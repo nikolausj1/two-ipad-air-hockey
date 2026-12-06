@@ -857,3 +857,25 @@ What differs from sections 19 to 23, or was decided while wiring.
 Not done in M3: a guest gets no round or match sound when it catches up by a
 `state` jump; the match-over card in pass and play is upright for Player 1
 only; landscape and phone widths are not laid out.
+
+## 26. M4 as built (integration notes)
+
+- **Where the bot runs.** `main.js` only (`planBotShot`, `botTick`). `table.js`
+  knows the bot's seat (`botSeat: 1`) so the finger cannot shoot for it, and
+  nothing else. The bot never runs on two iPads.
+- **A bot turn.** When `table.canShoot(1)` first holds, the bot waits 700 to
+  1500 ms, calls `chooseShot`, then moves the puck with `table.hold` for
+  750 ms (across to its start `x`, a short draw back) and calls
+  `table.fire(shot, 1)`. The table turns for the bot's shot as it does for a
+  second player.
+- **Pauses.** While a menu, sheet, the Tuning panel or calibration is open,
+  or the page is hidden, the bot puts the puck down and starts its turn again
+  afterwards.
+- **Failure.** If `chooseShot` throws or returns a bad shot, the bot pushes
+  straight up the middle at 75% of `maxSpeed`, so a match never stalls.
+- **Levels.** Release error as a fraction of speed and in radians:
+  easy 0.26 / 0.12, medium 0.12 / 0.055, hard 0.06 / 0.025. These are a
+  guess at human-like accuracy and have not been tried against people.
+- **Lobby.** `features.bot` is on: Home shows "Play the computer", Setup and
+  the match options sheet show the level row, and the level is saved in
+  `recRoom.settings.v1`.

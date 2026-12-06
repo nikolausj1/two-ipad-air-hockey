@@ -10,6 +10,7 @@
 //   audio.js   synthesised sound
 //   games/shuffleboard/sim.js, view.js   physics and drawing, in lane coordinates
 //   games/shuffleboard/rules.js          scoring, hammer, match
+//   games/shuffleboard/bot.js            the computer's shots (one iPad)
 //
 // Everything that needs the screen is here; everything that decides the game is
 // in table.js, which has no DOM and is tested headless.
@@ -24,6 +25,7 @@ import { ST } from './games/shuffleboard/sim.js';
 import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
+import { chooseShot } from './games/shuffleboard/bot.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -34,6 +36,10 @@ const GAP_MAX = 60;
 const BYE_FLUSH_MS = 150; // how long `bye` gets to leave before the link is dropped
 const TUNE_PUSH_MS = 250; // a tuning slider must rest this long before the table is rebuilt
 const KNOCK_FULL = 2500; // closing speed, px/s, of the loudest puck-to-puck knock
+const BOT_SEAT = 1; // the computer sits at the top edge
+const BOT_THINK_MIN_MS = 700; // it waits a moment before it moves, like a person
+const BOT_THINK_MAX_MS = 1500;
+const BOT_WIND_MS = 750; // carrying the puck across, drawing back and pushing through
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('lane');
@@ -95,6 +101,7 @@ let leaving = false; // `bye` is on its way out; stop() follows
 let leaveTimer = 0;
 let tuneTimer = 0;
 let overModel = null; // the match-over card's texts, built once per finished match
+let botPlan = null; // the computer's turn in progress: { thinkUntil, shot, t0 }
 let raf = 0;
 let timer = 0;
 
@@ -143,7 +150,7 @@ const lobby = createLobby({
   handlers: { onMessage, onPeer, onState },
   onStart: start,
   onSettings: applySettings,
-  features: { bot: false },
+  features: { bot: true },
 });
 applySettings();
 
@@ -252,6 +259,7 @@ function build(newCfg, newTuning) {
   unbindPointer = bindFlickPointer(canvas, table.lane, flick);
   measureLane();
   overModel = null;
+  botPlan = null;
 
   running = true;
   toast('');
@@ -306,6 +314,7 @@ function stop(message) {
   table = null;
   lastCfgMsg = null;
   lastStateMsg = null;
+  botPlan = null;
   closeMenu();
   closeOptions();
   closeConfirm();
@@ -325,6 +334,7 @@ function stop(message) {
 function onTableEvent(type, data) {
   switch (type) {
     case 'cfg':
+      botPlan = null; // planned for the old table
       // New geometry or tuning (the guest gets its tuning from the host).
       if (flick) flick.setGeo(table.sim.geo, table.tuning);
       if (view) view.setGeo(table.sim.geo, table.tuning);
@@ -362,6 +372,7 @@ function onTableEvent(type, data) {
       break;
     case 'restart':
       overModel = null;
+      botPlan = null;
       closeOptions();
       closeConfirm();
       break;
@@ -448,6 +459,67 @@ function tick(now) {
   const blocked = menuOpen || optionsOpen || tuneOpen || confirmYes !== null || table.calibOn;
   if (blocked && flick.held) flick.cancel();
   flick.enabled = !blocked && table.canShoot(table.localSeat());
+  // The computer waits while a sheet is open or nobody is looking.
+  if (hasBot()) botTick(now, blocked || document.hidden);
+}
+
+/** The computer's shot, or a plain push up the middle if the planner ever fails. */
+function planBotShot() {
+  try {
+    const s = chooseShot({
+      cfg: table.cfg,
+      tuning: table.tuning,
+      pucks: table.sim.getState().pucks,
+      seat: BOT_SEAT,
+      match: table.match.getState(),
+      level: session.bot,
+      random: Math.random,
+    });
+    if (s && [s.x, s.y, s.vx, s.vy].every((n) => Number.isFinite(n)) && s.vy < 0) return s;
+  } catch (err) {
+    console.error(err);
+  }
+  const geo = table.sim.geo;
+  return { x: geo.homeX, y: geo.homeY, vx: 0, vy: -0.75 * table.tuning.maxSpeed };
+}
+
+/**
+ * G10: the computer takes its turn like a second player would. It waits a
+ * moment, picks the puck up, carries it across, draws back and lets go.
+ */
+function botTick(now, blocked) {
+  if (!table.canShoot(BOT_SEAT)) {
+    botPlan = null;
+    return;
+  }
+  if (blocked) {
+    // A menu is open: put the puck down and start the turn again afterwards.
+    if (botPlan && botPlan.shot) table.holdOff();
+    botPlan = null;
+    return;
+  }
+  if (!botPlan) {
+    botPlan = { thinkUntil: now + BOT_THINK_MIN_MS + Math.random() * (BOT_THINK_MAX_MS - BOT_THINK_MIN_MS), shot: null, t0: 0 };
+    return;
+  }
+  if (!botPlan.shot) {
+    if (now < botPlan.thinkUntil) return;
+    botPlan.shot = planBotShot();
+    botPlan.t0 = now;
+    return;
+  }
+  const geo = table.sim.geo;
+  const shot = botPlan.shot;
+  const u = (now - botPlan.t0) / BOT_WIND_MS;
+  if (u >= 1) {
+    botPlan = null;
+    table.fire(shot, BOT_SEAT);
+    return;
+  }
+  const a = Math.min(1, u / 0.45);
+  const across = a * a * (3 - 2 * a);
+  const back = u > 0.45 ? Math.sin(((u - 0.45) / 0.55) * Math.PI) * geo.r * 0.9 : 0;
+  table.hold(geo.homeX + (shot.x - geo.homeX) * across, Math.min(geo.holdMaxY, geo.homeY + back));
 }
 
 /** The sliding hiss follows the fastest puck still on the board. */
