@@ -93,10 +93,11 @@
   text-transform: uppercase;
 }
 
-/* Puck dots: a disc in the seat colour with its ring or cross; a used puck is a faint outline. */
+/* Puck dots: a disc in the seat's resin colour, brass rimmed like the puck; a used puck is a faint outline. */
 .hud-dots { display: flex; gap: 3px; }
 .hud-dot { display: block; width: 14px; height: 14px; overflow: visible; }
-.hud-dot .body { fill: var(--c); stroke: rgba(0, 0, 0, 0.45); stroke-width: 0.8; }
+.hud-dot .body { fill: var(--c); stroke: var(--brass); stroke-width: 1.1; }
+.hud-dot .mark { stroke: var(--brass); stroke-width: 0.55; opacity: 0.9; }
 .hud-dot.used .body { fill: transparent; stroke: var(--chalk); stroke-opacity: 0.4; stroke-width: 0.9; stroke-dasharray: 2 1.4; }
 .hud-dot.used .mark { display: none; }
 

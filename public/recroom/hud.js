@@ -8,7 +8,7 @@
 //
 // Every rule lives in hud.css (loaded by index.html).
 
-import { PUCK, INK } from './games/shuffleboard/theme.js';
+import { PUCK } from './games/shuffleboard/theme.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const BUMP_MS = 700;
@@ -29,17 +29,13 @@ function svgEl(tag, attrs) {
   return e;
 }
 
-/** One puck dot: filled disc in the seat colour with its marking in INK. */
+/** One puck dot: a disc in the seat's resin colour with the puck's brass rim and thin brass ring. */
 function makeDot(seat) {
   const p = PUCK[seat] || PUCK[0];
   const svg = svgEl('svg', { viewBox: '-6 -6 12 12', width: '14', height: '14', class: 'hud-dot' });
   svg.style.setProperty('--c', p.fill);
   svg.append(svgEl('circle', { class: 'body', r: '5' }));
-  if (p.mark === 'cross') {
-    svg.append(svgEl('path', { class: 'mark', d: 'M-2.4 -2.4L2.4 2.4M2.4 -2.4L-2.4 2.4', stroke: INK, 'stroke-width': '1.6', 'stroke-linecap': 'round', fill: 'none' }));
-  } else {
-    svg.append(svgEl('circle', { class: 'mark', r: '2.4', stroke: INK, 'stroke-width': '1.6', fill: 'none' }));
-  }
+  svg.append(svgEl('circle', { class: 'mark', r: '2.7', fill: 'none' }));
   return svg;
 }
 

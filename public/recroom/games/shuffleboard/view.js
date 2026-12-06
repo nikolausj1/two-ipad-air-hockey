@@ -671,198 +671,226 @@ function bakeTable(g, want) {
  * One puck sprite, centred in a square canvas, lit from the upper left of the
  * sprite (the view turns it by `upright` so the light stays upper left on screen).
  */
+// The pucks are set E of docs/ideas/rec-room-pucks.html: polished resin (ivory
+// for seat 0, black obsidian for seat 1) in a brass body, with a thin brass
+// ring let into the top. No printed marks: the resin tells the players apart.
+
+// Eight stops round the circle. The lamp is at the upper left, so stop 5
+// (225 degrees) is the brightest and stop 1, opposite it, the second lobe.
+const BRASS = ['#a07f30', '#f1d98e', '#8d6c25', '#4a360e', '#a07f30', '#fff3c0', '#cfab57', '#5a4212'];
+const PK_WHITE = [255, 255, 255];
+const PK_BLACK = [0, 0, 0];
+
+function pkDisc(c, r) {
+  c.beginPath();
+  c.arc(0, 0, r, 0, TAU);
+}
+
+function pkBrass(c, R) {
+  if (typeof c.createConicGradient !== 'function') {
+    const g = c.createLinearGradient(-R * 0.71, -R * 0.71, R * 0.71, R * 0.71);
+    g.addColorStop(0, BRASS[5]);
+    g.addColorStop(0.5, BRASS[6]);
+    g.addColorStop(1, BRASS[3]);
+    return g;
+  }
+  const g = c.createConicGradient(0, 0, 0);
+  for (let i = 0; i < 8; i++) g.addColorStop(i / 8, BRASS[i]);
+  g.addColorStop(1, BRASS[0]);
+  return g;
+}
+
+/** A gradient along the light: `hi` at the upper left, `lo` at the lower right. */
+function pkAlong(c, r, hi, lo) {
+  const g = c.createLinearGradient(-r * 0.71, -r * 0.71, r * 0.71, r * 0.71);
+  g.addColorStop(0, hi);
+  g.addColorStop(1, lo);
+  return g;
+}
+
+/** Soft and wide, then a tight contact edge. Further away when lifted. */
+function pkShadow(c, R, lifted) {
+  c.save();
+  c.fillStyle = '#000';
+  const pass = (alpha, blur, ox, oy, rr) => {
+    c.shadowColor = `rgba(0,0,0,${alpha})`;
+    c.shadowBlur = blur * R;
+    c.shadowOffsetX = ox * R;
+    c.shadowOffsetY = oy * R;
+    pkDisc(c, R * rr);
+    c.fill();
+  };
+  if (lifted) {
+    pass(0.42, 0.75, 0.28, 0.42, 0.93);
+  } else {
+    pass(0.5, 0.42, 0.09, 0.14, 0.96);
+    pass(0.85, 0.07, 0.025, 0.04, 0.985);
+  }
+  c.restore();
+}
+
+/** The brass body: turned metal with a chamfered outer edge. */
+function pkBody(c, R, capR, seed) {
+  c.fillStyle = pkBrass(c, R);
+  pkDisc(c, R);
+  c.fill();
+  const rnd = makeRng(seed);
+  for (let i = 0; i < 12; i++) {
+    const rad = capR + (R * 0.93 - capR) * rnd();
+    c.strokeStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.12)';
+    c.lineWidth = Math.max(0.35, R * 0.007);
+    pkDisc(c, rad);
+    c.stroke();
+  }
+  // Chamfer: catches the lamp at the upper left, falls dark at the lower right.
+  c.lineWidth = R * 0.07;
+  c.strokeStyle = pkAlong(c, R, rgba(mixRgb(BRASS[5], PK_WHITE, 0.35), 0.9), 'rgba(0,0,0,0.62)');
+  pkDisc(c, R * 0.962);
+  c.stroke();
+  // Warm light off the wood, fading in toward the low edge.
+  c.lineWidth = R * 0.035;
+  c.strokeStyle = pkAlong(c, R, 'rgba(255,190,120,0)', 'rgba(255,190,120,0.3)');
+  pkDisc(c, R * 0.95);
+  c.stroke();
+  c.lineWidth = R * 0.022;
+  c.strokeStyle = 'rgba(8,8,10,0.8)';
+  pkDisc(c, R * 0.992);
+  c.stroke();
+}
+
+/** The cap stands a little proud of the body and shades the rim below it. */
+function pkSeat(c, r, R) {
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,0.6)';
+  c.shadowBlur = R * 0.07;
+  c.shadowOffsetX = R * 0.025;
+  c.shadowOffsetY = R * 0.04;
+  c.fillStyle = '#060608';
+  pkDisc(c, r + R * 0.012);
+  c.fill();
+  c.restore();
+  c.lineWidth = R * 0.014;
+  c.strokeStyle = pkAlong(c, r, 'rgba(255,255,255,0.45)', 'rgba(255,255,255,0)');
+  pkDisc(c, r + R * 0.03);
+  c.stroke();
+}
+
+/** A domed, polished resin cap. */
+function pkCap(c, r, base) {
+  const g = c.createRadialGradient(-r * 0.34, -r * 0.4, r * 0.04, 0, 0, r * 1.03);
+  g.addColorStop(0, rgba(mixRgb(base, PK_WHITE, 0.36), 1));
+  g.addColorStop(0.45, rgba(base, 1));
+  g.addColorStop(0.86, rgba(mixRgb(base, PK_BLACK, 0.3), 1));
+  g.addColorStop(1, rgba(mixRgb(base, PK_BLACK, 0.54), 1));
+  c.fillStyle = g;
+  pkDisc(c, r);
+  c.fill();
+  // The cap's own edge turns away from the light.
+  c.lineWidth = r * 0.035;
+  c.strokeStyle = pkAlong(c, r, 'rgba(255,255,255,0.22)', 'rgba(0,0,0,0.45)');
+  pkDisc(c, r * 0.982);
+  c.stroke();
+}
+
+/** Veins in the resin: each drawn several times, wide and faint to narrow. */
+function pkVeins(c, r, look) {
+  c.save();
+  pkDisc(c, r * 0.97);
+  c.clip();
+  c.lineCap = 'round';
+  const rnd = makeRng(look.seed);
+  const passes = [[7, 0.03], [4.5, 0.04], [2.6, 0.05], [1.3, 0.05]];
+  for (let i = 0; i < 7; i++) {
+    const a0 = rnd() * TAU;
+    const a1 = a0 + (0.8 + rnd() * 1.6) * (rnd() < 0.5 ? -1 : 1);
+    const r0 = r * (0.2 + rnd() * 0.8);
+    const r1 = r * (0.2 + rnd() * 0.8);
+    const col = rnd() < 0.6 ? look.vein : look.pale;
+    const w = r * (0.02 + rnd() * 0.035);
+    c.beginPath();
+    c.moveTo(Math.cos(a0) * r0, Math.sin(a0) * r0);
+    c.bezierCurveTo(
+      Math.cos(a0 + 0.5) * r * rnd(), Math.sin(a0 + 0.5) * r * rnd(),
+      Math.cos(a1 - 0.5) * r * rnd(), Math.sin(a1 - 0.5) * r * rnd(),
+      Math.cos(a1) * r1, Math.sin(a1) * r1,
+    );
+    for (const [m, alpha] of passes) {
+      c.lineWidth = w * m;
+      c.strokeStyle = rgba(col, alpha);
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
+/** The thin brass ring let into the top. */
+function pkInlay(c, ro, ri) {
+  c.fillStyle = pkBrass(c, ro);
+  c.beginPath();
+  c.arc(0, 0, ro, 0, TAU);
+  c.arc(0, 0, ri, 0, TAU, true);
+  c.fill();
+  c.lineWidth = Math.max(0.4, (ro - ri) * 0.16);
+  c.strokeStyle = 'rgba(0,0,0,0.5)';
+  pkDisc(c, ro);
+  c.stroke();
+  pkDisc(c, ri);
+  c.stroke();
+}
+
+/** The lamp in the resin: a hard window shape, a hot spot, and a bounce off the wood. */
+function pkShine(c, r, strength, bounce) {
+  c.save();
+  pkDisc(c, r * 0.985);
+  c.clip();
+  c.save();
+  c.translate(-r * 0.34, -r * 0.4);
+  c.rotate(-Math.PI / 4);
+  c.scale(1, 0.42);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, r * 0.66);
+  g.addColorStop(0, `rgba(255,255,255,${strength})`);
+  g.addColorStop(0.62, `rgba(255,255,255,${strength * 0.7})`);
+  g.addColorStop(0.72, `rgba(255,255,255,${strength * 0.08})`);
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g;
+  pkDisc(c, r * 0.66);
+  c.fill();
+  c.restore();
+  const h = c.createRadialGradient(-r * 0.4, -r * 0.47, 0, -r * 0.4, -r * 0.47, r * 0.16);
+  h.addColorStop(0, `rgba(255,255,255,${Math.min(1, strength * 1.5)})`);
+  h.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = h;
+  c.fillRect(-r, -r, r * 2, r * 2);
+  // Warm light off the wood: only on the low edge, fading in from nothing.
+  const bg = c.createLinearGradient(-r * 0.71, -r * 0.71, r * 0.71, r * 0.71);
+  bg.addColorStop(0, 'rgba(255,205,150,0)');
+  bg.addColorStop(0.6, 'rgba(255,205,150,0)');
+  bg.addColorStop(1, `rgba(255,205,150,${(0.1 + strength * 0.16) * bounce})`);
+  c.lineWidth = r * 0.12;
+  c.strokeStyle = bg;
+  pkDisc(c, r * 0.92);
+  c.stroke();
+  c.restore();
+}
+
 function bakePuck(owner, r, lifted) {
-  const look = PUCK[owner === 0 ? 0 : 1];
+  const seat = owner === 0 ? 0 : 1;
+  const look = PUCK[seat];
   const R = r * (lifted ? 1.1 : 1);
   const pad = R * (lifted ? 1.25 : 0.85);
   const S = Math.ceil((R + pad) * 2);
   const canvas = makeCanvas(S, S);
   const c = canvas.getContext('2d');
-  const cx = S / 2;
-  const cy = S / 2;
+  c.translate(S / 2, S / 2);
 
-  // Shadow: soft and wide, then a tight contact edge. Further away when lifted.
-  c.save();
-  c.fillStyle = '#000';
-  if (lifted) {
-    c.shadowColor = 'rgba(0,0,0,0.42)';
-    c.shadowBlur = R * 0.7;
-    c.shadowOffsetX = R * 0.26;
-    c.shadowOffsetY = R * 0.4;
-    c.beginPath();
-    c.arc(cx, cy, R * 0.94, 0, TAU);
-    c.fill();
-  } else {
-    c.shadowColor = 'rgba(0,0,0,0.55)';
-    c.shadowBlur = R * 0.42;
-    c.shadowOffsetX = R * 0.09;
-    c.shadowOffsetY = R * 0.14;
-    c.beginPath();
-    c.arc(cx, cy, R * 0.96, 0, TAU);
-    c.fill();
-    c.shadowColor = 'rgba(0,0,0,0.85)';
-    c.shadowBlur = R * 0.07;
-    c.shadowOffsetX = R * 0.025;
-    c.shadowOffsetY = R * 0.04;
-    c.beginPath();
-    c.arc(cx, cy, R * 0.99, 0, TAU);
-    c.fill();
-  }
-  c.restore();
-
-  // Steel body: turned metal, bright at the upper left, dark across the diagonal.
-  let steel;
-  if (typeof c.createConicGradient === 'function') {
-    steel = c.createConicGradient(0, cx, cy);
-    const st = [
-      [0, '#9ea4aa'], [0.125, '#dde1e4'], [0.25, '#767c82'], [0.375, '#444a4f'],
-      [0.5, '#8f959b'], [0.625, '#f4f6f7'], [0.75, '#aeb3b8'], [0.875, '#4d5357'], [1, '#9ea4aa'],
-    ];
-    for (const [t, col] of st) steel.addColorStop(t, col);
-  } else {
-    steel = c.createRadialGradient(cx - R * 0.4, cy - R * 0.4, R * 0.1, cx, cy, R);
-    steel.addColorStop(0, '#f0f2f3');
-    steel.addColorStop(0.6, '#8c9298');
-    steel.addColorStop(1, '#40464a');
-  }
-  c.fillStyle = steel;
-  c.beginPath();
-  c.arc(cx, cy, R, 0, TAU);
-  c.fill();
-  // Turned lines on the rim.
-  const lr = makeRng(900 + owner);
-  for (let i = 0; i < 16; i++) {
-    const rad = R * (0.81 + lr() * 0.18);
-    c.strokeStyle = lr() < 0.5 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.1)';
-    c.lineWidth = Math.max(0.6, R * 0.008);
-    c.beginPath();
-    c.arc(cx, cy, rad, 0, TAU);
-    c.stroke();
-  }
-  // Chamfered outer edge.
-  c.strokeStyle = 'rgba(255,255,255,0.55)';
-  c.lineWidth = R * 0.028;
-  c.beginPath();
-  c.arc(cx, cy, R * 0.952, 0, TAU);
-  c.stroke();
-  c.strokeStyle = 'rgba(12,14,16,0.75)';
-  c.lineWidth = R * 0.03;
-  c.beginPath();
-  c.arc(cx, cy, R * 0.99, 0, TAU);
-  c.stroke();
-
-  // Groove where the cap meets the rim.
-  const capR = R * 0.78;
-  c.strokeStyle = 'rgba(6,6,8,0.92)';
-  c.lineWidth = R * 0.05;
-  c.beginPath();
-  c.arc(cx, cy, R * 0.815, 0, TAU);
-  c.stroke();
-  c.strokeStyle = 'rgba(255,255,255,0.28)';
-  c.lineWidth = R * 0.016;
-  c.beginPath();
-  c.arc(cx, cy, R * 0.845, 0.1, Math.PI * 1.1);
-  c.stroke();
-
-  // Cap: a slightly domed, polished plastic.
-  const base = hex(look.fill);
-  const cg = c.createRadialGradient(cx - capR * 0.34, cy - capR * 0.4, capR * 0.05, cx, cy, capR * 1.05);
-  cg.addColorStop(0, rgba(mixRgb(base, [255, 255, 255], 0.3), 1));
-  cg.addColorStop(0.45, rgba(base, 1));
-  cg.addColorStop(0.85, rgba(mixRgb(base, [20, 8, 4], 0.22), 1));
-  cg.addColorStop(1, rgba(mixRgb(base, [10, 4, 2], 0.45), 1));
-  c.fillStyle = cg;
-  c.beginPath();
-  c.arc(cx, cy, capR, 0, TAU);
-  c.fill();
-  // Faint turned rings in the cap.
-  for (let i = 1; i <= 5; i++) {
-    c.strokeStyle = i % 2 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.06)';
-    c.lineWidth = Math.max(0.6, R * 0.01);
-    c.beginPath();
-    c.arc(cx, cy, capR * (0.2 + i * 0.15), 0, TAU);
-    c.stroke();
-  }
-  // Inner edge of the cap: shaded rim.
-  c.strokeStyle = 'rgba(0,0,0,0.4)';
-  c.lineWidth = R * 0.03;
-  c.beginPath();
-  c.arc(cx, cy, capR - R * 0.012, 0, TAU);
-  c.stroke();
-
-  // The marking, inlaid: a lit lower lip, a shadowed upper lip, then the colour.
-  const w = R * (look.mark === 'ring' ? 0.115 : 0.15);
-  const path = () => {
-    c.beginPath();
-    if (look.mark === 'ring') {
-      c.arc(cx, cy, R * 0.5, 0, TAU);
-    } else {
-      const d = R * 0.38;
-      c.moveTo(cx - d, cy - d);
-      c.lineTo(cx + d, cy + d);
-      c.moveTo(cx + d, cy - d);
-      c.lineTo(cx - d, cy + d);
-    }
-  };
-  c.save();
-  c.lineCap = 'butt';
-  c.translate(R * 0.014, R * 0.02);
-  c.strokeStyle = 'rgba(255,255,255,0.4)';
-  c.lineWidth = w * 1.18;
-  path();
-  c.stroke();
-  c.restore();
-  c.save();
-  c.lineCap = 'butt';
-  c.translate(-R * 0.01, -R * 0.014);
-  c.strokeStyle = 'rgba(0,0,0,0.5)';
-  c.lineWidth = w * 1.16;
-  path();
-  c.stroke();
-  c.restore();
-  c.lineCap = 'butt';
-  if (owner === 0) {
-    c.strokeStyle = '#33200f';
-    c.lineWidth = w;
-    path();
-    c.stroke();
-    c.strokeStyle = 'rgba(255,255,255,0.1)';
-    c.lineWidth = w * 0.25;
-    c.translate(-w * 0.2, -w * 0.2);
-    path();
-    c.stroke();
-    c.translate(w * 0.2, w * 0.2);
-  } else {
-    c.strokeStyle = '#f1e6c8';
-    c.lineWidth = w;
-    path();
-    c.stroke();
-    c.strokeStyle = 'rgba(0,0,0,0.18)';
-    c.lineWidth = w * 0.3;
-    c.translate(w * 0.2, w * 0.2);
-    path();
-    c.stroke();
-    c.translate(-w * 0.2, -w * 0.2);
-  }
-
-  // Highlights: a broad soft one on the cap and a small bright one.
-  c.save();
-  c.beginPath();
-  c.arc(cx, cy, capR, 0, TAU);
-  c.clip();
-  const sp = c.createRadialGradient(cx - capR * 0.36, cy - capR * 0.42, 0, cx - capR * 0.36, cy - capR * 0.42, capR * 0.55);
-  sp.addColorStop(0, 'rgba(255,255,255,0.5)');
-  sp.addColorStop(0.45, 'rgba(255,255,255,0.14)');
-  sp.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = sp;
-  c.fillRect(cx - capR, cy - capR, capR * 2, capR * 2);
-  c.restore();
-  c.strokeStyle = 'rgba(255,255,255,0.85)';
-  c.lineWidth = R * 0.03;
-  c.lineCap = 'round';
-  c.beginPath();
-  c.arc(cx, cy, R * 0.915, Math.PI * 1.12, Math.PI * 1.42);
-  c.stroke();
+  const capR = R * 0.82;
+  pkShadow(c, R, lifted);
+  pkBody(c, R, capR, 41 + seat);
+  pkSeat(c, capR, R);
+  pkCap(c, capR, hex(look.fill));
+  pkVeins(c, capR, look);
+  pkInlay(c, capR * 0.74, capR * 0.69);
+  pkShine(c, capR, look.shine, look.bounce);
 
   return { canvas, size: S };
 }

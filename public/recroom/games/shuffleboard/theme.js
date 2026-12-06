@@ -17,13 +17,19 @@ export const PALETTE = {
   cream: '#f3e6c8',
   ivory: '#f1e6c8',
   crimson: '#b32d24',
+  obsidian: '#131316',
   ink: '#1a0f08',
 };
 
-/** Seat 0 carries a ring, seat 1 a cross. `fill` is the cap colour. */
+/**
+ * The two resins. `fill` is the cap colour (the scoreboard dots use it too);
+ * `vein` and `pale` are the streaks inside it; `shine` and `bounce` set how
+ * hard the lamp and the light off the wood show. No printed marks: seat 0 is
+ * pale and seat 1 dark, so they differ by lightness, not only by hue.
+ */
 export const PUCK = [
-  { fill: '#f1e6c8', mark: 'ring', name: 'ivory' },
-  { fill: '#b32d24', mark: 'cross', name: 'crimson' },
+  { name: 'ivory', fill: '#efe3c4', vein: [150, 110, 60], pale: [255, 252, 240], seed: 700, shine: 0.7, bounce: 1 },
+  { name: 'obsidian', fill: '#131316', vein: [0, 0, 0], pale: [120, 128, 150], seed: 726, shine: 0.8, bounce: 0.45 },
 ];
 
 export const INK = '#1a0f08';

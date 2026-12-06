@@ -879,3 +879,20 @@ only; landscape and phone widths are not laid out.
 - **Lobby.** `features.bot` is on: Home shows "Play the computer", Setup and
   the match options sheet show the level row, and the level is saved in
   `recRoom.settings.v1`.
+
+## 27. Pucks: set E, ivory and obsidian (replaces the marks of sections 14 and 20)
+
+Chosen on 2026-12-06 from `docs/ideas/rec-room-pucks.html`.
+
+- **Look.** Polished resin in a brass body with a thin brass ring let into the
+  top. Seat 0 is ivory (`#efe3c4`), seat 1 is black obsidian (`#131316`).
+- **No printed marks.** The ring and the cross are gone. The players differ by
+  lightness (the palest puck against the darkest), so it does not rely on hue.
+- **`theme.js`.** `PUCK[seat]` is `{ name, fill, vein, pale, seed, shine,
+  bounce }`. There is no `mark` field any more.
+- **`view.js`.** `bakePuck` builds a sprite from `pkShadow`, `pkBody`, `pkSeat`,
+  `pkCap`, `pkVeins`, `pkInlay`, `pkShine`. Sprites are still baked once per
+  size and counter-turned so the shine stays under the lamp while the table
+  spins.
+- **Scoreboard dots.** A disc in `PUCK[seat].fill` with a brass rim and a thin
+  brass ring, so the black dot shows on the slate.
