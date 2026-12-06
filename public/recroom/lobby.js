@@ -10,22 +10,26 @@
 import { createTransport } from '../transport.js';
 
 const DEFAULT_GAP_MM = 16;
+const TARGETS = [11, 15, 21];
+const DEFAULT_TARGET = 15;
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
-/** Clamp loaded settings: `{ gap }` in mm, 0 to 60. */
+/** Clamp loaded settings: `{ gap, target }`: gap in mm, 0 to 60; target 11, 15 or 21. */
 function sanitize(s) {
   const src = s && typeof s === 'object' ? s : {};
   let gap = Math.round(Number(src.gap));
   if (!Number.isFinite(gap)) gap = DEFAULT_GAP_MM;
-  return { gap: Math.max(0, Math.min(60, gap)) };
+  let target = Math.round(Number(src.target));
+  if (!TARGETS.includes(target)) target = DEFAULT_TARGET;
+  return { gap: Math.max(0, Math.min(60, gap)), target };
 }
 
 /**
  * Build the lobby and wire it to the elements in index.html.
  * @param {{appId: string, settingsKey: string,
  *          handlers: {onMessage?: Function, onPeer?: Function, onState?: Function},
- *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number}) => void}} opts
- * @returns {{show: (message?: string) => void, settings: {gap: number}, saveSettings: () => void}}
+ *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number}) => void}} opts
+ * @returns {{show: (message?: string) => void, settings: {gap: number, target: number}, saveSettings: () => void}}
  */
 export function createLobby({ appId, settingsKey, handlers, onStart }) {
   const $ = (id) => document.getElementById(id);
@@ -40,7 +44,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
   }
   const settings = sanitize(loaded);
   function saveSettings() {
-    settings.gap = sanitize(settings).gap;
+    const clean = sanitize(settings);
+    settings.gap = clean.gap;
+    settings.target = clean.target;
     try {
       localStorage.setItem(settingsKey, JSON.stringify(settings));
     } catch {
@@ -268,7 +274,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
 
   function startSolo() {
     cancelPairing();
-    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap });
+    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target });
   }
 
   /** Host: start once both the table is open and a guest has joined. */
@@ -285,7 +291,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
     announceKey = '';
     const code = active.code;
     active = null;
-    finish({ mode: 'host', transport: t, code, gapMm: settings.gap });
+    finish({ mode: 'host', transport: t, code, gapMm: settings.gap, target: settings.target });
   }
 
   function syncAnnounce() {
@@ -367,7 +373,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
       await t.join(code);
       if (my !== attempt || t !== tr || !active) return;
       active = null;
-      finish({ mode: 'guest', transport: t, code, gapMm: settings.gap });
+      finish({ mode: 'guest', transport: t, code, gapMm: settings.gap, target: settings.target });
     } catch (err) {
       if (my !== attempt || t !== tr) return;
       pairingFailed(err);
@@ -404,6 +410,22 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
   }
 
   // --- wiring -------------------------------------------------------------------
+  function renderTarget() {
+    for (const b of document.querySelectorAll('#target-choice .seg-btn')) {
+      const on = Number(b.dataset.target) === settings.target;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+  for (const b of document.querySelectorAll('#target-choice .seg-btn')) {
+    b.addEventListener('click', () => {
+      settings.target = Number(b.dataset.target);
+      saveSettings();
+      renderTarget();
+    });
+  }
+  renderTarget();
+
   $('btn-host').addEventListener('click', startHosting);
   $('btn-solo').addEventListener('click', startSolo);
   $('btn-join').addEventListener('click', () => {

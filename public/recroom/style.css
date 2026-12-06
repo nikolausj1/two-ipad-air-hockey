@@ -230,3 +230,144 @@ input { -webkit-user-select: text; user-select: text; -webkit-touch-callout: def
 .tune-head h2 { margin: 0 0 6px; font-size: 20px; }
 .tune-foot { display: flex; gap: 10px; margin-top: 10px; }
 .tune-foot .btn { flex: 1; }
+
+/* Lobby: match length choice */
+.seg { display: flex; gap: 8px; }
+.seg .btn { flex: 1; font-size: 20px; font-variant-numeric: tabular-nums; }
+.seg .btn.selected { background: transparent; border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* HUD (hud.js). Everything ignores touches except the Play again button. */
+.hud { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+.hud * { pointer-events: none; }
+.hud .hud-again { pointer-events: auto; }
+.hud-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hud-score {
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  min-width: 1.2em;
+  text-align: center;
+}
+.hud-score.bump { animation: hud-bump 0.7s ease-out; }
+@keyframes hud-bump {
+  0% { transform: scale(1); color: var(--text); }
+  25% { transform: scale(1.5); color: var(--accent); }
+  100% { transform: scale(1); color: var(--text); }
+}
+.hud-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hud-nameline { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.hud-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.hud-dots { display: flex; gap: 3px; }
+.hud-dot { display: block; width: 14px; height: 14px; }
+.hud-dot .body { fill: var(--c); stroke: var(--c); stroke-width: 1.4; }
+.hud-dot.used .body { fill: transparent; }
+.hud-dot.used .mark { display: none; }
+.hud-dot.used { opacity: 0.45; }
+.hud-round { font-size: 11px; color: var(--dim); text-align: center; white-space: nowrap; line-height: 1.1; }
+
+/* duo bar */
+.hud-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(52px + var(--safe-t));
+  padding: var(--safe-t) calc(var(--safe-r) + 60px) 0 calc(var(--safe-l) + 12px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(30, 28, 26, 0.7);
+  border-bottom: 1px solid var(--line);
+  overflow: hidden;
+}
+.hud-bar .hud-row.right { flex-direction: row-reverse; text-align: right; }
+.hud-bar .hud-row.right .hud-nameline { flex-direction: row-reverse; }
+.hud-bar .hud-row.right .hud-dots { justify-content: flex-end; }
+.hud-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.hud-msg { max-width: 100%; font-weight: 700; font-size: 16px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-msg:empty { display: none; }
+
+/* solo cards */
+.hud-card {
+  position: absolute;
+  bottom: calc(var(--safe-b) + 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(30, 28, 26, 0.75);
+  border: 1px solid var(--line);
+}
+.hud-card.top { bottom: auto; top: calc(var(--safe-t) + 70px); transform: rotate(180deg); }
+.hud-card .hud-row:first-child .hud-score { font-size: 44px; color: var(--accent); }
+.hud-card .hud-nameline { flex-wrap: wrap; row-gap: 2px; }
+.hud-card .hud-row:nth-child(2) { opacity: 0.85; }
+.hud-card.tight { padding: 6px; gap: 4px; }
+.hud-card.tight .hud-score { font-size: 24px; }
+.hud-card.tight .hud-row:first-child .hud-score { font-size: 28px; }
+.hud-card.tight .hud-nameline { font-size: 11px; flex-wrap: wrap; }
+.hud-card.tight .hud-dots { gap: 2px; }
+.hud-card.tight .hud-dot { width: 10px; height: 10px; }
+.hud-card.tight .hud-row { gap: 4px; }
+.hud-card.tight .hud-round { font-size: 9px; white-space: normal; }
+
+/* round summary */
+.hud-summary {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  text-align: center;
+  font-size: 64px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--accent);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+}
+/* Two iPads: under the bar, clear of most resting pucks. */
+.hud.duo .hud-summary { top: calc(var(--safe-t) + 96px); font-size: 44px; }
+/* One iPad: both lines sit in the shooter's half, which has no pucks; each reads from its own end. */
+.hud.solo .hud-summary { top: 80%; font-size: 44px; }
+.hud.solo .hud-summary.flip { top: 64%; transform: translateY(-50%) rotate(180deg); }
+.hud.solo.flip .hud-summary { top: 36%; }
+.hud.solo.flip .hud-summary.flip { top: 20%; }
+
+/* match over: blocks touches, sits under #btn-menu (z 6) */
+.hud-over {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+.hud .hud-over { pointer-events: auto; }
+.hud-over-card {
+  width: min(360px, calc(100vw - 32px));
+  padding: 24px 18px;
+  border-radius: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.hud-over-title { font-size: 34px; font-weight: 800; }
+.hud-over-score { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--dim); }
+.hud-again { width: 100%; margin-top: 6px; }

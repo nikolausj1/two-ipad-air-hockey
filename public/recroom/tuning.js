@@ -19,7 +19,7 @@ export const TUNING = {
   flickGain: 1.0, // multiplies finger velocity
   flickWindowMs: 80, // how far back the release velocity looks
   spinMs: 1000, // table spin duration
-  shotsPerRound: 8, // table clears after this many shots; 0 = never
+  summaryMs: 3500, // how long the round summary shows
 };
 
 /** Allowed range of every key (used by sanitizeTuning). */
@@ -40,7 +40,7 @@ const RANGES = {
   flickGain: [0.2, 3, 0.05],
   flickWindowMs: [20, 250, 5],
   spinMs: [200, 4000, 50],
-  shotsPerRound: [0, 20, 1],
+  summaryMs: [1000, 8000, 100],
 };
 
 const LABELS = {
@@ -53,7 +53,7 @@ const LABELS = {
   flickGain: 'Flick gain',
   flickWindowMs: 'Flick window (ms)',
   spinMs: 'Spin time (ms)',
-  shotsPerRound: 'Shots per round',
+  summaryMs: 'Summary time (ms)',
   nearFoulFrac: 'Near foul line',
   farFoulFrac: 'Far foul line',
   zone3Frac: '3 zone depth',
@@ -71,7 +71,7 @@ export const TUNING_META = Object.keys(LABELS).map((key) => ({
 
 /**
  * Full tuning object from anything: unknown keys dropped, non-numbers replaced
- * by the default, numbers clamped to range, `shotsPerRound` rounded.
+ * by the default, numbers clamped to range.
  * @param {*} obj
  * @returns {typeof TUNING}
  */
@@ -83,7 +83,6 @@ export function sanitizeTuning(obj) {
     if (typeof v !== 'number' || !Number.isFinite(v)) v = TUNING[key];
     const [lo, hi] = RANGES[key];
     v = Math.min(hi, Math.max(lo, v));
-    if (key === 'shotsPerRound') v = Math.round(v);
     out[key] = v;
   }
   return out;

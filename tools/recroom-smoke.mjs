@@ -3,6 +3,7 @@
 import { TUNING, TUNING_META, sanitizeTuning, laneGeometry } from '../public/recroom/tuning.js';
 import { createSim, DT, FALL_S, ST } from '../public/recroom/games/shuffleboard/sim.js';
 import { createTurns, PHASE } from '../public/recroom/turns.js';
+import { PUCKS_EACH, TARGETS, DEFAULT_TARGET, puckValue, scoreRound, createMatch } from '../public/recroom/games/shuffleboard/rules.js';
 
 const cfg = { W: 810, H: 1080, G: 100 };
 let failures = 0;
@@ -244,67 +245,221 @@ function rest(sim, owner, x, y) {
 
 // ---- turns
 {
-  const t = createTurns({ shotsPerRound: 8 });
-  check(t.phase === PHASE.AIM && t.turn === 0 && t.shot === 0 && t.round === 1, 'turns: starts in AIM, seat 0, round 1');
+  const t = createTurns();
+  check(t.phase === PHASE.AIM && t.turn === 0 && t.next === 0, 'turns: starts in AIM facing seat 0');
   check(t.canShoot(0) && !t.canShoot(1), 'turns: only the shooting seat can shoot');
-  const seats = [];
-  let ok = true;
-  for (let i = 1; i <= 7; i++) {
-    seats.push(t.turn);
-    ok = ok && t.onShot() && t.phase === PHASE.MOVING && t.shot === i && !t.canShoot(t.turn);
-    ok = ok && t.onSettled().roundOver === false && t.phase === PHASE.SPIN;
-    ok = ok && t.onSpinDone() && t.phase === PHASE.AIM;
-  }
-  check(ok && seats.join('') === '0101010' && t.turn === 1, 'turns: AIM -> MOVING -> SPIN -> AIM alternates seats');
-  check(t.onShot() === true && t.onShot() === false && t.shot === 8, 'turns: onShot outside AIM returns false and changes nothing');
-  const last = t.onSettled();
-  check(last.roundOver === true && t.phase === PHASE.PAUSE, 'turns: the 8th shot goes to PAUSE');
-  t.onPauseDone();
-  check(t.phase === PHASE.SPIN && t.shot === 0 && t.round === 2, 'turns: onPauseDone resets shot, bumps round, enters SPIN');
+  check(t.onShot() === true && t.phase === PHASE.MOVING && !t.canShoot(0) && t.onShot() === false, 'turns: onShot is AIM -> MOVING, false in any other phase');
+  check(t.onSettled({ roundOver: false }) === true && t.phase === PHASE.SPIN && t.next === 1 && t.turn === 0, 'turns: settle without round over goes to SPIN toward the other seat');
+  check(t.onSettled({ roundOver: false }) === false && t.onPauseDone({ nextSeat: 0 }) === false, 'turns: onSettled and onPauseDone are false in the wrong phase');
+  check(t.onSpinDone() === true && t.phase === PHASE.AIM && t.turn === 1 && t.onSpinDone() === false, 'turns: onSpinDone is SPIN -> AIM and the table now faces next');
+  t.onShot();
+  check(t.onSettled({ roundOver: true }) === true && t.phase === PHASE.PAUSE && t.turn === 1, 'turns: settle with roundOver goes to PAUSE');
+  check(t.onPauseDone({ nextSeat: 0 }) === true && t.phase === PHASE.SPIN && t.next === 0, 'turns: PAUSE -> SPIN when the next shooter is the other seat');
   t.onSpinDone();
-  check(t.phase === PHASE.AIM && t.turn === 0, 'turns: after the pause the other seat shoots');
+  check(t.phase === PHASE.AIM && t.turn === 0, 'turns: spin done faces the next shooter');
+  t.onShot();
+  t.onSettled({ roundOver: true });
+  check(t.onPauseDone({ nextSeat: 0 }) === true && t.phase === PHASE.AIM && t.turn === 0, 'turns: PAUSE -> AIM with no spin when the table already faces the next shooter');
+  t.onShot();
+  t.onSettled({ roundOver: true });
+  t.onPauseDone({ over: true });
+  check(t.phase === PHASE.OVER && !t.canShoot(0) && !t.canShoot(1) && t.onShot() === false, 'turns: over goes to OVER and nobody can shoot');
+  t.restart({ nextSeat: 1 });
+  check(t.phase === PHASE.SPIN && t.next === 1 && t.turn === 0, 'turns: restart spins when the next seat differs from the one the table faces');
+  t.restart({ nextSeat: 0 });
+  check(t.phase === PHASE.AIM && t.turn === 0 && t.next === 0, 'turns: restart goes straight to AIM when the table already faces that seat');
   check(t.angleFor(0) === 0 && t.angleFor(1) === Math.PI, 'turns: angleFor');
-  const u = createTurns({ shotsPerRound: 0 });
-  let paused = false;
-  for (let i = 0; i < 30; i++) {
-    u.onShot();
-    if (u.onSettled().roundOver || u.phase === PHASE.PAUSE) paused = true;
-    u.onSpinDone();
-  }
-  check(!paused && u.shot === 30 && u.round === 1, 'turns: shotsPerRound 0 never pauses');
   t.onShot();
   const s = t.getState();
   const v = createTurns();
   v.setState(JSON.parse(JSON.stringify(s)));
-  check(JSON.stringify(v.getState()) === JSON.stringify(s), 'turns: getState/setState round-trips');
-  const w = createTurns({ firstSeat: 1 });
-  w.setShotsPerRound(3);
-  check(w.turn === 1 && w.getState().shotsPerRound === 3, 'turns: firstSeat and setShotsPerRound');
+  check(JSON.stringify(s) === '{"phase":"moving","turn":0,"next":0}' && JSON.stringify(v.getState()) === JSON.stringify(s), 'turns: getState/setState round-trips { phase, turn, next }');
+  check(createTurns({ firstSeat: 1 }).turn === 1, 'turns: firstSeat');
+}
+
+// ---- scoring: worked examples
+{
+  const geo = laneGeometry(cfg, TUNING);
+  const r = geo.r;
+  const plain = JSON.stringify(TUNING);
+  check(JSON.stringify(TUNING) === plain && PUCKS_EACH === 4 && DEFAULT_TARGET === 15 && TARGETS.join() === '11,15,21', 'rules: constants');
+  // yFor('3', 'in') puts a puck 1 px fully inside that zone; 'out' 1 px short of it (lower value).
+  const edge = { 3: geo.zone3Y, 2: geo.zone2Y, far: geo.farFoulY };
+  const yIn = (line) => edge[line] - r - 1; // fully past the line by 1 px
+  const yOut = (line) => edge[line] - r + 1; // 1 px short of fully past
+  const val = (y) => puckValue(geo, { id: 1, owner: 0, x: 405, y });
+  check(val(yIn('far')) === 1 && val(yOut('far')) === 0, 'value: 1 px past the far foul line scores 1, 1 px short scores 0');
+  check(val(edge.far - r) === 1, 'value: a puck touching the far foul line (fully past it exactly) still counts as 1');
+  check(val(yIn(2)) === 2 && val(yOut(2)) === 1, 'value: 2 zone starts when fully past the 2 line; 1 px short is 1');
+  check(val(edge[2] - r) === 1, 'value: a puck touching the 2 line scores the lower value, 1');
+  check(val(yIn(3)) === 3 && val(yOut(3)) === 2, 'value: 3 zone starts when fully past the 3 line; 1 px short is 2');
+  check(val(edge[3] - r) === 2, 'value: a puck touching the 3 line scores the lower value, 2');
+  check(val(geo.y0 + r + 1) === 3 && val(geo.y0 + r - 1) === 4, 'value: overhanging the far edge by 1 px scores 4, wholly on the board scores 3');
+  check(val(geo.y0 + r) === 3, 'value: touching the far edge from inside scores 3, not 4');
+  check(val(geo.y0 - 5) === 4, 'value: a hanger with its centre past the edge line scores 4');
+  check(puckValue(geo, { id: 1, owner: 0, x: 405, y: 300, st: ST.FALLING }) === 0, 'value: a falling puck is worth 0');
+
+  const at = (owner, y, id) => ({ id, owner, x: 405, y });
+  const deep3 = geo.y0 + r + 20; // value 3
+  const mid2 = (geo.zone3Y + geo.zone2Y) / 2 + r / 2 + 5; // value 2
+  const low1 = geo.zone2Y + r + 40; // value 1
+  check(val(deep3) === 3 && val(mid2) === 2 && val(low1) === 1, 'examples: the named depths below are worth 3, 2 and 1');
+  const ids = (res) => res.counted.map((c) => c.id).join(',');
+
+  let res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2, 2), at(0, low1, 3), at(1, geo.farFoulY - r - 1, 4)]);
+  check(res.winner === 0 && res.points === 6 && ids(res) === '1,2,3' && res.cutY === geo.farFoulY - r - 1, 'one player with all the deep pucks: seat 0 has 3, 2, 1 and seat 1 only a 1 behind them, so all of seat 0 scores 6');
+
+  res = scoreRound(geo, [at(0, deep3, 1), at(1, mid2 - 30, 2), at(0, mid2, 3), at(1, low1, 4), at(0, low1 - 10, 5)]);
+  check(res.winner === 0 && ids(res) === '1' && res.points === 3 && res.cutY === mid2 - 30, 'interleaved: only seat 0 pucks deeper than seat 1 best puck count (3 only; the 2 and the 1 are shallower)');
+
+  res = scoreRound(geo, [at(0, deep3, 1), at(0, deep3 + 60, 2), at(1, deep3 + 120, 3), at(1, low1, 4)]);
+  check(res.winner === 0 && res.points === 6 && ids(res) === '1,2', 'interleaved: seat 0 two pucks both beat the best of seat 1, so both score (3 + 3)');
+
+  res = scoreRound(geo, [at(1, geo.y0 - 2, 1), at(0, deep3, 2), at(1, low1, 3)]);
+  check(res.winner === 1 && res.points === 4 && ids(res) === '1' && res.cutY === deep3, 'a hanger: seat 1 puck hanging off the far edge (4) wins the round; their 1 is shallower than the 3 of seat 0, so only the hanger scores 4');
+  res = scoreRound(geo, [at(1, geo.y0 - 2, 1), at(0, deep3, 2), at(1, deep3 - 5, 3)]);
+  check(res.winner === 1 && res.points === 7 && ids(res) === '1,3', 'a hanger: hanger (4) plus a second seat 1 puck deeper than the opponent (3) scores 7');
+
+  res = scoreRound(geo, []);
+  check(res.winner === null && res.points === 0 && res.counted.length === 0 && res.cutY === null, 'empty table: nobody scores');
+  res = scoreRound(geo, [at(0, geo.farFoulY + 20, 1), { id: 2, owner: 1, x: 405, y: 100, st: ST.FALLING }]);
+  check(res.winner === null && res.points === 0, 'only worthless pucks (short of the foul line, or falling): nobody scores');
+
+  res = scoreRound(geo, [at(1, mid2, 1), at(1, low1, 2)]);
+  check(res.winner === 1 && res.points === 3 && res.cutY === null && ids(res) === '1,2', 'only one player on the table: all of their pucks score (2 + 1) and there is no cut line');
+
+  res = scoreRound(geo, [at(0, deep3, 1), at(1, deep3 + 0.3, 2)]);
+  check(res.winner === null && res.points === 0, 'level deepest pucks (0.3 px apart): nobody scores');
+  res = scoreRound(geo, [at(0, deep3, 1), at(1, deep3 + 0.6, 2)]);
+  check(res.winner === 0 && res.points === 3, 'deepest pucks 0.6 px apart are not level: the deeper puck wins');
+
+  res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2, 2), at(1, deep3 + 400, 3)]);
+  check(res.winner === 0 && res.counted[0].id === 1 && res.counted[1].id === 2, 'counted is listed deepest first');
+  const before = JSON.stringify([at(0, deep3, 1), at(1, mid2, 2)]);
+  const pk = [at(0, deep3, 1), at(1, mid2, 2)];
+  scoreRound(geo, pk);
+  check(JSON.stringify(pk) === before, 'scoreRound does not modify the pucks');
+}
+
+// ---- match
+{
+  const m = createMatch();
+  check(m.target === 15 && m.round === 1 && m.first === 0 && m.hammer === 1 && !m.over && m.winner === null && m.last === null && m.left.join() === '4,4', 'match: starts round 1, target 15, seat 0 first, seat 1 has the hammer');
+  check(m.nextSeat() === 0 && m.canShoot(0) && !m.canShoot(1), 'match: seat 0 is due');
+  check(m.onShot(1) === false && m.left.join() === '4,4', 'match: a shot out of turn is refused and changes nothing');
+  const order = [];
+  while (!m.roundDone) {
+    const seat = m.nextSeat();
+    order.push(seat);
+    if (!m.onShot(seat)) break;
+  }
+  check(order.join('') === '01010101' && m.roundDone && m.left.join() === '0,0', 'match: eight shots alternate 0 1 0 1 0 1 0 1');
+  check(m.canShoot(0) === false && m.onShot(0) === false, 'match: nobody can shoot once the round is done');
+
+  // hammer after a win, and after a scoreless round
+  let r = m.endRound({ winner: 1, points: 3, counted: [], cutY: null });
+  check(r.over === false && r.nextFirst === 1 && m.scores.join() === '0,3' && m.last.winner === 1, 'match: seat 1 wins the round, scores 3 and shoots first next');
+  m.nextRound(r.nextFirst);
+  check(m.round === 2 && m.first === 1 && m.hammer === 0 && m.left.join() === '4,4' && m.nextSeat() === 1, 'match: after a win the winner shoots first and the loser has the hammer');
+  for (let i = 0; i < 8; i++) m.onShot(m.nextSeat());
+  r = m.endRound({ winner: null, points: 0, counted: [], cutY: null });
+  check(r.nextFirst === 1 && m.scores.join() === '0,3' && m.last.winner === null, 'match: a scoreless round keeps the same first shooter and the scores');
+  m.nextRound(r.nextFirst);
+  check(m.round === 3 && m.first === 1 && m.hammer === 0, 'match: after a scoreless round the order stays');
+
+  // ends exactly on and past the target
+  const e = createMatch({ target: 11 });
+  e.scores = [8, 5];
+  r = e.endRound({ winner: 0, points: 3 });
+  check(r.over && e.over && e.winner === 0 && e.scores[0] === 11, 'match: ends exactly on the target');
+  e.nextRound(0);
+  check(e.round === 1 && e.over, 'match: nextRound has no effect once over');
+  const f = createMatch({ target: 11 });
+  f.scores = [10, 9];
+  r = f.endRound({ winner: 1, points: 4 });
+  check(r.over && f.winner === 1 && f.scores.join() === '10,13', 'match: ends past the target (13 to 10)');
+  const g = createMatch({ target: 11 });
+  g.scores = [10, 9];
+  r = g.endRound({ winner: 1, points: 1 });
+  check(!r.over && g.scores.join() === '10,10' && g.winner === null, 'match: one short of the target keeps going');
+  check(!f.canShoot(0) && !f.canShoot(1), 'match: nobody can shoot once over');
+
+  // reset and state
+  f.reset({ firstSeat: 1 });
+  check(!f.over && f.winner === null && f.scores.join() === '0,0' && f.round === 1 && f.first === 1 && f.target === 11 && f.last === null && f.left.join() === '4,4', 'match: reset keeps omitted fields (target) and clears the rest');
+  f.reset({ target: 21 });
+  check(f.target === 21 && f.first === 1, 'match: reset can change the target and keeps the first seat');
+  const h = createMatch({ target: 21, firstSeat: 1 });
+  h.onShot(1);
+  h.endRound({ winner: 0, points: 2, counted: [{ id: 1, value: 2 }], cutY: 100 });
+  const st = JSON.parse(JSON.stringify(h.getState()));
+  const k = createMatch();
+  k.setState(st);
+  check(JSON.stringify(k.getState()) === JSON.stringify(st) && k.hammer === h.hammer && k.nextSeat() === h.nextSeat(), 'match: getState/setState round-trips');
+}
+
+// ---- a full eight-shot round through sim, match and turns
+{
+  const sim = createSim(cfg, TUNING);
+  const geo = sim.geo;
+  const match = createMatch({ firstSeat: 0 });
+  const turns = createTurns({ firstSeat: match.first });
+  const speeds = [2800, 3000, 2600, 3200, 2900, 3100, 2700, 3050];
+  const seats = [];
+  let ok = true;
+  let lastSettle = null;
+  for (let i = 0; i < 8; i++) {
+    const seat = turns.turn;
+    seats.push(seat);
+    ok = ok && turns.canShoot(seat) && match.canShoot(seat);
+    ok = ok && match.onShot(seat) && turns.onShot() && turns.phase === PHASE.MOVING;
+    sim.shoot({ owner: seat, x: 250 + 40 * i, y: geo.nearFoulY, vx: 0, vy: -speeds[i] });
+    runOut(sim);
+    sim.settle();
+    lastSettle = turns.onSettled({ roundOver: match.roundDone });
+    if (i < 7) ok = ok && turns.phase === PHASE.SPIN && turns.next === 1 - seat && turns.onSpinDone() && turns.phase === PHASE.AIM;
+  }
+  check(ok && seats.join('') === '01010101', 'full round: seats alternate 0 1 0 1 0 1 0 1 through match and turns together');
+  check(lastSettle === true && turns.phase === PHASE.PAUSE && match.roundDone && turns.turn === 1, 'full round: the eighth shot settles into PAUSE with the table still facing seat 1');
+  const result = scoreRound(geo, sim.pucks);
+  const { over, nextFirst } = match.endRound(result);
+  check(!over && nextFirst === (result.winner === null ? 0 : result.winner), 'full round: next first shooter follows the hammer rule (winner, or unchanged when nobody scored)');
+  turns.onPauseDone({ nextSeat: nextFirst, over });
+  match.nextRound(nextFirst);
+  check(match.first === nextFirst && match.round === 2 && match.left.join() === '4,4', 'full round: next round starts with the right first shooter and four pucks each');
+  if (nextFirst === 1) check(turns.phase === PHASE.AIM && turns.turn === 1, 'full round: winner is the seat the table already faces, so PAUSE goes straight to AIM with no spin');
+  else check(turns.phase === PHASE.SPIN && turns.next === 0 && turns.onSpinDone() && turns.turn === 0 && turns.phase === PHASE.AIM, 'full round: first shooter differs from the table facing, so PAUSE -> SPIN -> AIM');
+  console.log(`     (real round: winner ${result.winner}, points ${result.points}, nextFirst ${nextFirst})`);
+
+  // The other branch of the same hand-over, with a forced result.
+  const t2 = createTurns();
+  t2.onShot();
+  t2.onSettled({ roundOver: true });
+  const m2 = createMatch();
+  for (let i = 0; i < 8; i++) m2.onShot(m2.nextSeat());
+  const r2 = m2.endRound({ winner: 1, points: 1, counted: [], cutY: null });
+  t2.turn = 1;
+  t2.onPauseDone({ nextSeat: r2.nextFirst, over: r2.over });
+  check(r2.nextFirst === 1 && t2.phase === PHASE.AIM, 'full round: forced seat 1 win with the table facing seat 1 goes PAUSE -> AIM');
+  const t3 = createTurns();
+  t3.onShot();
+  t3.onSettled({ roundOver: true });
+  t3.turn = 1;
+  t3.onPauseDone({ nextSeat: 0 });
+  check(t3.phase === PHASE.SPIN && t3.next === 0, 'full round: forced seat 0 win with the table facing seat 1 goes PAUSE -> SPIN');
 }
 
 // ---- sanitizeTuning
 {
   check(JSON.stringify(sanitizeTuning({})) === JSON.stringify(TUNING), 'sanitizeTuning: fills defaults');
   check(!('bogus' in sanitizeTuning({ bogus: 1 })), 'sanitizeTuning: drops unknown keys');
-  const c = sanitizeTuning({ friction: -5, maxSpeed: 1e9, restitution: 7, drag: 'x', shotsPerRound: 3.6, flickGain: NaN });
-  check(c.friction >= 0 && c.maxSpeed <= 12000 && c.restitution === 1 && c.drag === TUNING.drag && c.shotsPerRound === 4 && c.flickGain === TUNING.flickGain, 'sanitizeTuning: clamps, replaces non-numbers, rounds shotsPerRound');
+  const c = sanitizeTuning({ friction: -5, maxSpeed: 1e9, restitution: 7, drag: 'x', flickGain: NaN });
+  check(c.friction >= 0 && c.maxSpeed <= 12000 && c.restitution === 1 && c.drag === TUNING.drag && c.flickGain === TUNING.flickGain, 'sanitizeTuning: clamps and replaces non-numbers');
   const def = JSON.stringify(TUNING);
   check(JSON.stringify(sanitizeTuning(null)) === def && JSON.stringify(sanitizeTuning(42)) === def && JSON.stringify(sanitizeTuning('s')) === def, 'sanitizeTuning: survives null and non-objects');
+  check(!('shotsPerRound' in TUNING) && TUNING.summaryMs === 3500 && TUNING_META.some((m) => m.key === 'summaryMs' && m.min === 1000 && m.max === 8000 && m.step === 100) && !TUNING_META.some((m) => m.key === 'shotsPerRound'), 'tuning: shotsPerRound is gone, summaryMs 3500 has a 1000 to 8000 slider');
+  check(sanitizeTuning({ summaryMs: 99999 }).summaryMs === 8000 && !('shotsPerRound' in sanitizeTuning({ shotsPerRound: 3 })), 'sanitizeTuning: clamps summaryMs and drops shotsPerRound');
   check(TUNING_META.every((m) => m.key in TUNING && m.min < m.max && m.step > 0), 'TUNING_META: entries are valid');
-}
-
-// Lowering shots per round below the shots already taken must still end the round.
-{
-  const t = createTurns({ shotsPerRound: 8 });
-  for (let i = 0; i < 5; i++) {
-    t.onShot();
-    t.onSettled();
-    t.onSpinDone();
-  }
-  t.setShotsPerRound(3);
-  t.onShot();
-  const r = t.onSettled();
-  check(r.roundOver === true && t.phase === PHASE.PAUSE, 'turns: lowering shotsPerRound mid-round still ends the round');
 }
 
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `\nAll ${checks} checks passed`);

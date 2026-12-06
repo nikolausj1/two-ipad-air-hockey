@@ -307,3 +307,241 @@ failure, in the manner of `tools/sim-smoke.mjs`.
 `docs/ideas/rec-room-style.html`, plus a link added to `docs/ideas/index.html`.
 See PRD section 9. Uses `ideas.css` and `feedback.js` as the other review
 pages do.
+
+---
+
+# Rec Room M2: shuffleboard rules
+
+Scope: PRD 8.3 G1 to G9 (table, pucks, order, physics, short pucks, scoring,
+round summary, hammer, match) with a plain scoreboard. No bot (M4), no sound
+or real styling (M3). Sections 1 to 11 above still hold except where this part
+says otherwise. Seats and puck owners are the same numbers: seat 0's pucks are
+owner 0.
+
+## 12. Changes to M1 files
+
+- `tuning.js`: `shotsPerRound` is removed (the rules fix four pucks each).
+  New key `summaryMs: 3500` (how long the round summary shows; slider range
+  1000 to 8000, step 100).
+- `turns.js` no longer counts shots or rounds and no longer decides when a
+  round ends. New shape:
+
+```js
+export const PHASE = { AIM: 'aim', MOVING: 'moving', PAUSE: 'pause', SPIN: 'spin', OVER: 'over' };
+export function createTurns({ firstSeat = 0 } = {}) -> turns
+```
+
+| Member | Meaning |
+|---|---|
+| `phase`, `turn`, `next` | phase, the seat the table faces, and the seat it will face after the current spin |
+| `canShoot(seat)` | `phase === AIM && seat === turn` |
+| `onShot()` | AIM -> MOVING. False and no change in any other phase. |
+| `onSettled({ roundOver })` | MOVING -> PAUSE when `roundOver`, else MOVING -> SPIN with `next = 1 - turn`. Returns false in any other phase. |
+| `onPauseDone({ nextSeat, over })` | PAUSE -> OVER when `over`. Otherwise PAUSE -> SPIN with `next = nextSeat` when `nextSeat !== turn`, or PAUSE -> AIM when it is the same seat (no spin needed). |
+| `onSpinDone()` | SPIN -> AIM, `turn = next` |
+| `restart({ nextSeat })` | from any phase: -> SPIN with `next = nextSeat` when it differs from `turn`, else -> AIM |
+| `angleFor(seat)` | unchanged |
+| `getState()` / `setState(s)` | `{ phase, turn, next }` |
+
+## 13. `public/recroom/games/shuffleboard/rules.js` (package A)
+
+Pure, no DOM, no randomness. "Deeper" means a smaller `y` (nearer the far
+edge `y0`). `geo` is `laneGeometry(...)`; a puck is `{ id, owner, x, y }` with
+radius `geo.r`.
+
+```js
+export const PUCKS_EACH = 4;
+export const TARGETS = [11, 15, 21];
+export const DEFAULT_TARGET = 15;
+
+export function puckValue(geo, puck) -> 0 | 1 | 2 | 3 | 4
+export function scoreRound(geo, pucks) -> result
+export function createMatch({ target = 15, firstSeat = 0 } = {}) -> match
+```
+
+`puckValue` (G6): a puck counts for a zone only when it is **fully past** that
+zone's line, and touching a line scores the lower value.
+
+| Condition, checked in this order | Value |
+|---|---|
+| not fully past the far foul line (`y + r > farFoulY`) | 0 |
+| overhanging the far edge (`y - r < y0`; its centre is still on the board or the sim would have dropped it) | 4 |
+| fully inside the 3 zone (`y + r < zone3Y`) | 3 |
+| fully past the 2 line (`y + r < zone2Y`) | 2 |
+| otherwise | 1 |
+
+`scoreRound` (G6): only the player with the deepest puck scores, and they
+score each of their pucks that lies deeper than the other player's deepest
+puck. Pucks with value 0 are ignored throughout. Falling pucks (`st` set to
+falling) are ignored.
+
+```js
+result = {
+  winner: 0 | 1 | null,       // null when the table is empty or the two deepest pucks are level
+  points: number,             // 0 when winner is null
+  counted: [{ id, value }],   // the winner's pucks that scored, deepest first
+  cutY: number | null,        // y of the other player's deepest puck (the line the winner's pucks had to beat), null if they have none
+}
+```
+
+Two deepest pucks are "level" when their `y` differ by less than 0.5 px; then
+nobody scores.
+
+`match`:
+
+| Member | Meaning |
+|---|---|
+| `target`, `scores` (`[a, b]`), `round` (from 1), `first` (seat that shoots first this round), `left` (`[a, b]` pucks not yet shot), `over`, `winner` (`null` until over), `last` (the last round's `result`, or null) | state |
+| `hammer` | getter: `1 - first`, the seat with the last shot of this round |
+| `nextSeat()` | the seat due to shoot: `first` when an even number of shots has been taken this round, else `1 - first` |
+| `canShoot(seat)` | not over, `left[seat] > 0`, and `seat === nextSeat()` |
+| `onShot(seat)` | takes one puck from `left[seat]`. False and no change when `canShoot(seat)` is false. |
+| `roundDone` | getter: both `left` are 0 |
+| `endRound(result)` | adds `result.points` to the winner's score, stores `last`, sets `over` and `winner` when a score has reached `target`. Returns `{ over, nextFirst }` where `nextFirst` is the round winner, or the current `first` when nobody scored (G8). Does not start the next round. |
+| `nextRound(nextFirst)` | `round += 1`, `first = nextFirst`, `left = [4, 4]`. No effect when over. |
+| `reset({ firstSeat, target })` | a new match; omitted fields keep their current values |
+| `getState()` / `setState(s)` | plain JSON of every state field above |
+
+`tools/recroom-smoke.mjs` gains checks for all of this, including the PRD's
+"worked examples": each zone boundary one pixel either side, a puck touching a
+line, a hanger, one player with all the deep pucks, interleaved pucks (only
+those deeper than the opponent's deepest count), an empty table, only one
+player on the table, level deepest pucks, a full eight-shot round driven
+through `match` and `turns` together, hammer after a win, hammer after a
+scoreless round, and a match that ends exactly on and past the target.
+
+## 14. `view.js` and `theme.js` (package B)
+
+`public/recroom/games/shuffleboard/theme.js` exports the puck look so the
+view and the scoreboard agree:
+
+```js
+export const PUCK = [
+  { fill: '#f2b134', mark: 'ring',  name: 'amber' },
+  { fill: '#4cc3f0', mark: 'cross', name: 'blue' },
+];
+export const INK = '#10141a';
+```
+
+`view.draw(ctx, frame)` gets three more optional fields:
+
+```js
+{
+  upright,   // radians. Rotating text by this in the lane frame makes it read upright on this screen. Default 0.
+  summary: null | { counted: [{ id, value }], winner, cutY },   // set while the round summary shows
+  ghosts: [{ owner, x, y, ageMs }],   // pucks removed at settle (short of the foul line); fade and shrink over GHOST_MS
+}
+export const GHOST_MS = 500;
+```
+
+While `summary` is set: counted pucks get a bright ring and their value drawn
+on a label beside or above them (upright by `upright`, large enough to read at
+arm's length); every other puck is dimmed; when `cutY` is not null a dashed
+line is drawn across the board at `cutY` (the depth the winner had to beat).
+A puck worth 4 gets its label the same way. The zone numerals stay painted on
+the table as now.
+
+## 15. `hud.js`, `index.html`, `style.css`, `lobby.js` (package C)
+
+```js
+export function createHud() -> hud
+hud.update(model)    // call every frame; must be cheap when nothing changed
+hud.hide()           // back in the lobby
+hud.onAgain = fn     // "Play again" was pressed
+```
+
+```js
+model = {
+  mode: 'duo' | 'solo',
+  seat,                 // this device's seat (duo). Ignored in solo.
+  scores: [a, b], left: [a, b], pucksEach: 4,
+  round, target,
+  turn,                 // seat whose shot it is
+  hammer,               // seat with the last shot this round
+  message,              // one short line: whose turn, "Table turning", and so on
+  flip,                 // solo only: turn the message to face the player at the top edge
+  summary: null | { winner: 0 | 1 | null, points },   // while the round summary shows
+  over: null | { winner },                             // match finished
+  laneRect: { x, y, w, h },   // where the lane is on this screen, CSS px (solo: the centred strip; duo: the whole screen)
+}
+```
+
+Layout:
+
+- **duo** (each iPad shows its own): one bar across the top edge, at most
+  52 px tall plus the top safe area, leaving the top-right 60 px for
+  `#btn-menu`. Left block: this device's player ("You"), score, four puck
+  dots. Centre: `message`. Right block: the other player ("Them"), score,
+  dots. The bar sits over the strip of table next to the seam where no puck
+  can rest, so it must not grow taller.
+- **solo** (one iPad, a player at each end): the lane is a strip down the
+  centre (`laneRect`), with free margins left and right. One card in the
+  left margin near the bottom, upright, for Player 1; one card in the right
+  margin near the top, rotated 180 degrees, for Player 2. Each card shows both
+  scores with that card's own player first. `message` stays a pill at the top
+  centre, rotated when `flip`. If a margin is narrower than 110 px, shrink
+  the cards rather than cover the lane.
+- Puck dots use `PUCK[seat]` from `theme.js` (colour and marking); a used puck
+  is an outline. The player with the hammer gets a small "last shot" tag.
+  Round and target ("Round 3 · first to 15") are shown once, small.
+- `summary`: a large line over the middle of the screen for the length of the
+  pause: "+2 You", "+3 Player 2", or "No score" when `winner` is null. In solo
+  it is drawn twice, once each way up.
+- `over`: a centred card: who won, the final score, and a **Play again**
+  button that calls `hud.onAgain`. In solo the text is neutral ("Player 1
+  wins").
+- `#banner` now belongs to the HUD (the lead's `main.js` stops touching it).
+
+`lobby.js`: a three-way choice **First to 11 / 15 / 21** on the first lobby
+screen, saved as `settings.target` (default 15, only those three values) and
+passed on as `session.target`. `#m-clear` is relabelled **Restart match**.
+`#m-tune` and `#m-gap` stay.
+
+## 16. Messages (lead)
+
+`state` and `settled` also carry `match` (`match.getState()`) and `summary`
+(the `scoreRound` result while the round summary shows, else null). `clear`
+is replaced by `again` (either device -> host: start a new match; the host
+picks the first seat at random).
+
+## 17. M2 as built (integration notes)
+
+Decisions made while wiring M2 together. Where these differ from sections
+12 to 16, this section wins.
+
+- `puckValue` returns 0 for a puck with `st === ST.FALLING`, as well as
+  `scoreRound` ignoring falling pucks.
+- `scoreRound` returns `cutY: null` when the two deepest pucks are level
+  (nobody scores) and when only one player has a puck on the table.
+- `match.endRound` sets `match.winner` to the seat with the higher score once
+  either score reaches the target. `match.reset({firstSeat, target})` keeps
+  any field that is not passed.
+- `turns.onSettled()` and `turns.onPauseDone()` default their argument; a
+  missing `nextSeat` means the seat the table already faces.
+- `main.js` owns the order of calls on a shot: `turns.onShot()` then
+  `match.onShot(seat)`, both guarded by
+  `canShoot(seat) = turns.canShoot(seat) && match.canShoot(seat)`.
+- Value labels (`view.js`): a label that would hang off either end of the
+  board is drawn on the other side of its puck. In pass and play the labels
+  follow the table, so they read upright for the player who shot last.
+- Round summary line (`hud.js`, `style.css`): on two iPads it sits just under
+  the bar. In pass and play both copies sit in the shooter's half, which has
+  no pucks; `#hud` gets class `flip` when the table faces Player 2 so the
+  pair moves to the top half.
+- Lobby: the chosen match length is outlined, so it does not look like the
+  primary **Host a table** button.
+- The guest's own "First to" choice is ignored: the host's target arrives in
+  `state`.
+- Match epoch (added after QA): the host counts matches on a table in
+  `epoch` (0 at the start, +1 on every restart). `state` and `settled` carry
+  `epoch`; the guest echoes it as `e` on `shot` and `again`. The host ignores
+  a guest `shot` or `again` whose `e` is not the current epoch, so a flick
+  that crossed a restart, or a second **Play again** press, does nothing.
+- A host `shot` that reaches the guest while it is still waiting to adopt
+  the last `settled` makes the guest adopt it at once and then take the shot.
+- A size, gap or tuning change is held back during the round summary as well
+  as while pucks move.
+- At match over the table is not cleared: the last round's pucks stay in
+  view behind the result card until a new match starts.
+- Not changed: a puck exactly touching the far foul line stays on and scores
+  1 (`sim.settle` and `puckValue` agree on this).

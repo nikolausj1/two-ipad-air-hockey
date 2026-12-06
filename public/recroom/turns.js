@@ -1,17 +1,18 @@
 // Rec Room turn state machine. Pure; the host runs it and the guest mirrors it.
+// It does not count shots or rounds: the match (rules.js) decides when a round ends.
 
-export const PHASE = { AIM: 'aim', MOVING: 'moving', PAUSE: 'pause', SPIN: 'spin' };
+export const PHASE = { AIM: 'aim', MOVING: 'moving', PAUSE: 'pause', SPIN: 'spin', OVER: 'over' };
 
 /**
- * @param {{shotsPerRound?: number, firstSeat?: number}} [opts]
+ * @param {{firstSeat?: number}} [opts]
  */
-export function createTurns({ shotsPerRound = 8, firstSeat = 0 } = {}) {
+export function createTurns({ firstSeat = 0 } = {}) {
   const turns = {
     phase: PHASE.AIM,
+    /** The seat the table faces. */
     turn: firstSeat,
-    shot: 0,
-    round: 1,
-    shotsPerRound,
+    /** The seat the table will face after the current spin. */
+    next: firstSeat,
     /** True when `seat` may shoot right now. */
     canShoot(seat) {
       return turns.phase === PHASE.AIM && seat === turns.turn;
@@ -20,55 +21,53 @@ export function createTurns({ shotsPerRound = 8, firstSeat = 0 } = {}) {
     onShot() {
       if (turns.phase !== PHASE.AIM) return false;
       turns.phase = PHASE.MOVING;
-      turns.shot += 1;
       return true;
     },
-    /** MOVING -> SPIN, or PAUSE after the last shot of a round. */
-    onSettled() {
-      if (turns.phase !== PHASE.MOVING) return { roundOver: false };
-      // >= so lowering the count mid-round still ends the round.
-      const roundOver = turns.shotsPerRound !== 0 && turns.shot >= turns.shotsPerRound;
-      turns.phase = roundOver ? PHASE.PAUSE : PHASE.SPIN;
-      return { roundOver };
+    /** MOVING -> PAUSE when the round is over, else MOVING -> SPIN to the other seat. */
+    onSettled({ roundOver = false } = {}) {
+      if (turns.phase !== PHASE.MOVING) return false;
+      if (roundOver) {
+        turns.phase = PHASE.PAUSE;
+      } else {
+        turns.phase = PHASE.SPIN;
+        turns.next = 1 - turns.turn;
+      }
+      return true;
     },
-    /** PAUSE -> SPIN, new round. The caller clears the table. */
-    onPauseDone() {
+    /** PAUSE -> OVER, or SPIN toward `nextSeat`, or straight to AIM when it already faces that seat. */
+    onPauseDone({ nextSeat = turns.turn, over = false } = {}) {
       if (turns.phase !== PHASE.PAUSE) return false;
-      turns.phase = PHASE.SPIN;
-      turns.shot = 0;
-      turns.round += 1;
+      if (over) turns.phase = PHASE.OVER;
+      else enter(nextSeat);
       return true;
     },
-    /** SPIN -> AIM, the other seat shoots. */
+    /** SPIN -> AIM, the table now faces `next`. */
     onSpinDone() {
       if (turns.phase !== PHASE.SPIN) return false;
       turns.phase = PHASE.AIM;
-      turns.turn = 1 - turns.turn;
+      turns.turn = turns.next;
       return true;
+    },
+    /** From any phase: spin to `nextSeat`, or AIM at once when the table already faces it. */
+    restart({ nextSeat = turns.turn } = {}) {
+      enter(nextSeat);
     },
     /** Table angle when `seat` shoots. */
     angleFor(seat) {
       return seat === 0 ? 0 : Math.PI;
     },
     getState() {
-      return {
-        phase: turns.phase,
-        turn: turns.turn,
-        shot: turns.shot,
-        round: turns.round,
-        shotsPerRound: turns.shotsPerRound,
-      };
+      return { phase: turns.phase, turn: turns.turn, next: turns.next };
     },
     setState(s) {
       turns.phase = s.phase;
       turns.turn = s.turn;
-      turns.shot = s.shot;
-      turns.round = s.round;
-      turns.shotsPerRound = s.shotsPerRound;
-    },
-    setShotsPerRound(n) {
-      turns.shotsPerRound = n;
+      turns.next = s.next;
     },
   };
+  function enter(nextSeat) {
+    turns.next = nextSeat;
+    turns.phase = nextSeat !== turns.turn ? PHASE.SPIN : PHASE.AIM;
+  }
   return turns;
 }

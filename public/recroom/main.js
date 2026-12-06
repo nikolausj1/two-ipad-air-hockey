@@ -1,11 +1,13 @@
-// Rec Room, M1 prototype: flick a puck across two iPads, watch the table spin.
+// Rec Room: table shuffleboard across two iPads (or one, passed between two players).
 //
 // This file is the wiring. The parts live elsewhere (see docs/rec-room/CONTRACT.md):
 //   lobby.js   pairing, and the transport it hands over
 //   lane.js    lane <-> room <-> screen mapping and the table spin
 //   turns.js   whose turn, which phase
 //   flick.js   finger -> shot
+//   hud.js     scoreboard, round summary, match-over card
 //   games/shuffleboard/sim.js, view.js   physics and drawing, in lane coordinates
+//   games/shuffleboard/rules.js          scoring, hammer, match
 //
 // Authority: the host iPad (or the only iPad) owns the turn state and the
 // settled puck positions. A shot starts at once on the shooter's own device;
@@ -19,7 +21,9 @@ import { createTurns, PHASE } from './turns.js';
 import { createFlick, bindFlickPointer } from './flick.js';
 import { TUNING, TUNING_META, sanitizeTuning } from './tuning.js';
 import { createSim, DT } from './games/shuffleboard/sim.js';
-import { createView } from './games/shuffleboard/view.js';
+import { createView, GHOST_MS } from './games/shuffleboard/view.js';
+import { createMatch, scoreRound, PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
+import { createHud } from './hud.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -29,7 +33,6 @@ const GAP_MIN = 0;
 const GAP_MAX = 60;
 
 const HOLD_SEND_MS = 33; // at most 30 hold messages a second
-const PAUSE_MS = 1500; // round over: how long the full table is shown before it clears
 const SETTLE_WAIT_MS = 600; // guest: longest wait for its own sim before taking the host's result
 const RESYNC_MS = 3000; // guest: no `settled` this long after its sim stopped -> ask for the state
 const MAX_CATCHUP_S = 3; // longest stretch of sim time made up in one tick (tab was hidden)
@@ -39,7 +42,6 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('lane');
 const ctx = canvas.getContext('2d');
 const el = {
-  banner: $('banner'),
   btnMenu: $('btn-menu'),
   menu: $('menu'),
   mResume: $('m-resume'),
@@ -70,6 +72,7 @@ let tuning = loadTuning();
 let lane = null;
 let sim = null;
 let turns = null;
+let match = null; // scores, pucks left, who shoots first (games/shuffleboard/rules.js)
 let view = null;
 let flick = null;
 let unbindPointer = null;
@@ -80,9 +83,13 @@ let dpr = 1;
 
 let hand = null; // the shooter's puck before release: { owner, x, y, held }
 let spin = null; // { from, to, startMs, durMs } while the table is turning
-let pauseUntil = 0; // host: when the round-over pause ends
+let pauseUntil = 0; // host: when the round summary ends
+let summary = null; // the scoreRound result while the round summary shows
+let ghosts = []; // pucks taken off at settle (short of the foul line): { owner, x, y, t0 }
+let laneRect = { x: 0, y: 0, w: 1, h: 1 }; // where the lane is on this screen, CSS px
 let pending = null; // guest: { msg, at } a `settled` waiting for the local sim to stop
 let early = null; // a remote shot that arrived while this table was still turning
+let epoch = 0; // counts matches on this table; a shot or `again` from an older match is ignored
 let cfgDirty = false; // host and solo: gap, size or tuning changed; applied when nothing is moving
 let cfgHeld = null; // guest: a `cfg` that arrived while its pucks were still moving
 let idleSince = 0; // guest: when its sim stopped while still in MOVING
@@ -102,6 +109,12 @@ const isAuthority = () => session && session.mode !== 'guest';
 const isSolo = () => session && session.mode === 'solo';
 /** The seat this device may shoot for right now. */
 const localSeat = () => (isSolo() ? turns.turn : session.mode === 'host' ? 0 : 1);
+/** Both the table (turns) and the rules (match) must agree that `seat` is up. */
+const canShoot = (seat) => turns.canShoot(seat) && match.canShoot(seat);
+const randomSeat = () => (Math.random() < 0.5 ? 0 : 1);
+
+const hud = createHud();
+hud.onAgain = () => again();
 
 // ---------------------------------------------------------------------------
 // Tuning storage
@@ -184,7 +197,10 @@ function build(newCfg, newTuning) {
   lane = createLane(cfg);
   lane.setView(session.mode, cw, ch);
   sim = createSim(cfg, tuning);
-  turns = createTurns({ shotsPerRound: tuning.shotsPerRound, firstSeat: 0 });
+  // G8: the first round's order is random. A guest's copy is replaced by the host's state.
+  const firstSeat = isAuthority() ? randomSeat() : 0;
+  match = createMatch({ target: session.target || DEFAULT_TARGET, firstSeat });
+  turns = createTurns({ firstSeat });
   view = createView({ geo: sim.geo, tuning });
   flick = createFlick({ geo: sim.geo, tuning, onHold, onShot, onCancel });
   unbindPointer = bindFlickPointer(canvas, lane, flick);
@@ -195,15 +211,18 @@ function build(newCfg, newTuning) {
   cfgDirty = false;
   cfgHeld = null;
   pauseUntil = 0;
+  epoch = 0;
+  summary = null;
+  ghosts = [];
   idleSince = 0;
   acc = 0;
   calibOn = false;
+  measureLane();
   homeHand();
 
   running = true;
   toast('');
   show(el.btnMenu, true);
-  show(el.banner, true);
   show(el.mClear, true);
   show(el.mTune, isAuthority());
   show(el.mGap, session.mode === 'host');
@@ -214,7 +233,7 @@ function build(newCfg, newTuning) {
   clearInterval(timer);
   timer = setInterval(backgroundTick, 250);
   requestWakeLock();
-  window.__rr = { sim, turns, lane, flick, session, get tuning() { return tuning; }, get cfg() { return cfg; }, fire };
+  window.__rr = { sim, turns, match, lane, flick, session, fire, again, get tuning() { return tuning; }, get cfg() { return cfg; }, get summary() { return summary; }, get epoch() { return epoch; } };
 }
 
 function stop(message) {
@@ -237,7 +256,7 @@ function stop(message) {
   show(el.tune, false);
   show(el.calib, false);
   show(el.btnMenu, false);
-  show(el.banner, false);
+  hud.hide();
   toast('');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -254,8 +273,21 @@ function applyCfg(newCfg, newTuning) {
   sim.setConfig(cfg, tuning);
   flick.setGeo(sim.geo, tuning);
   view.setGeo(sim.geo, tuning);
-  turns.setShotsPerRound(tuning.shotsPerRound);
+  measureLane();
   if (hand && !hand.held) homeHand();
+}
+
+/** Where the lane sits on this screen, for the scoreboard's layout. */
+function measureLane() {
+  if (!lane) return;
+  if (isSolo()) {
+    const k = lane.scale;
+    const w = cfg.W * k;
+    const h = (2 * cfg.H + cfg.G) * k;
+    laneRect = { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
+  } else {
+    laneRect = { x: 0, y: 0, w: cw, h: ch };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -267,8 +299,11 @@ function stateMsg() {
   const now = performance.now();
   return {
     t: 'state',
+    epoch,
     turns: turns.getState(),
     sim: sim.getState(),
+    match: match.getState(),
+    summary,
     spin: spin ? { from: spin.from, to: spin.to, elapsed: now - spin.startMs, dur: spin.durMs } : null,
     calib: calibOn ? 1 : 0,
   };
@@ -329,11 +364,15 @@ function hostMessage(msg) {
       break;
     case 'shot':
       if (!validShot(msg)) break;
+      // Flicked before a restart reached the guest: it belongs to the old match.
+      // The guest already has, or is about to get, the new match's state.
+      if (msg.e !== epoch) break;
       if (remoteShot(msg, 1)) break;
       send(stateMsg()); // not the guest's turn: it rolls back to what is true
       break;
-    case 'clear':
-      clearTable();
+    case 'again':
+      // A second press, or one that crossed the host's own restart, is stale.
+      if (msg.e === epoch) again();
       break;
     default:
   }
@@ -354,7 +393,14 @@ function guestMessage(msg) {
       remoteHold(msg, 0);
       break;
     case 'shot':
-      if (validShot(msg)) remoteShot(msg, 0);
+      if (!validShot(msg)) break;
+      if (remoteShot(msg, 0)) break;
+      // The host has moved on (a short spin) while this table was still
+      // waiting to adopt its last `settled`: adopt it now, then take the shot.
+      if (pending) {
+        applySettled(pending.msg);
+        remoteShot(msg, 0);
+      }
       break;
     case 'settled':
       pending = { msg, at: performance.now() };
@@ -375,15 +421,16 @@ function guestMessage(msg) {
  * its spin: it is kept and played the moment the spin ends.
  */
 function remoteShot(msg, seat) {
-  if (turns.canShoot(seat)) {
+  if (canShoot(seat)) {
     turns.onShot();
+    match.onShot(seat);
     sim.shoot({ owner: seat, x: msg.x, y: msg.y, vx: msg.vx, vy: msg.vy });
     hand = null;
     acc = 0;
     idleSince = 0;
     return true;
   }
-  if (turns.phase === PHASE.SPIN && turns.turn === 1 - seat) {
+  if (turns.phase === PHASE.SPIN && turns.next === seat) {
     early = { msg, seat };
     return true;
   }
@@ -401,7 +448,7 @@ function remoteHold(msg, seat) {
   hand = { owner: seat, x: msg.x, y: msg.y, held: true };
 }
 
-/** Guest: take the host's full state (join, rejoin, rejected shot, clear). */
+/** Guest: take the host's full state (join, rejoin, rejected shot, new match). */
 function applyState(msg) {
   if (!running) {
     lastStateMsg = msg;
@@ -419,6 +466,10 @@ function applyState(msg) {
   }
   sim.setState(msg.sim);
   turns.setState(msg.turns);
+  if (msg.match) match.setState(msg.match);
+  if (typeof msg.epoch === 'number') epoch = msg.epoch;
+  summary = msg.summary || null;
+  ghosts = [];
   calibOn = !!msg.calib;
   if (flick.held) flick.cancel();
   if (turns.phase === PHASE.SPIN) {
@@ -435,14 +486,29 @@ function applyState(msg) {
 
 /** Guest: the host's rest positions after a shot, then the spin. */
 function applySettled(msg) {
+  const now = performance.now();
   pending = null;
   early = null;
   idleSince = 0;
   acc = 0;
+  // Pucks the host's settle took off (short of the foul line) fade out here too.
+  const wasShot = turns.phase === PHASE.MOVING;
+  const before = wasShot ? sim.pucks.map((p) => ({ id: p.id, owner: p.owner, x: p.x, y: p.y })) : null;
   sim.setState(msg.sim);
   turns.setState(msg.turns);
-  hand = null;
-  if (turns.phase === PHASE.SPIN) beginSpin(performance.now());
+  if (msg.match) match.setState(msg.match);
+  if (typeof msg.epoch === 'number') epoch = msg.epoch;
+  summary = msg.summary || null;
+  if (before) ghostMissing(before, now);
+  if (turns.phase === PHASE.SPIN) beginSpin(now);
+  homeHand();
+}
+
+/** Start a fade for every puck in `before` that is no longer on the table. */
+function ghostMissing(before, now) {
+  for (const b of before) {
+    if (!sim.pucks.some((p) => p.id === b.id)) ghosts.push({ owner: b.owner, x: b.x, y: b.y, t0: now });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -481,7 +547,7 @@ function onShot(shot) {
 /** A shot from this device. It starts here at once; the other device is told. */
 function fire(shot) {
   const seat = localSeat();
-  if (!turns.canShoot(seat)) return false;
+  if (!canShoot(seat)) return false;
   if (session.mode === 'guest' && !session.transport.peerPresent) {
     // The host would never hear of it. Keep the puck in hand.
     homeHand();
@@ -489,11 +555,12 @@ function fire(shot) {
     return false;
   }
   turns.onShot();
+  match.onShot(seat);
   sim.shoot({ owner: seat, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy });
   hand = null;
   acc = 0;
   idleSince = 0;
-  if (!isSolo()) send({ t: 'shot', n: turns.shot, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy });
+  if (!isSolo()) send({ t: 'shot', e: epoch, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy });
   return true;
 }
 
@@ -511,29 +578,49 @@ function spinDelay() {
 }
 
 function authorityTick(now) {
-  if (cfgDirty && turns.phase !== PHASE.MOVING) {
+  // Not under moving pucks, and not under a round summary scored on the old lines.
+  if (cfgDirty && turns.phase !== PHASE.MOVING && turns.phase !== PHASE.PAUSE) {
     cfgDirty = false;
     applyCfg(ownCfg(), tuning);
     send(cfgMsg());
   }
   if (turns.phase === PHASE.MOVING && !sim.moving) {
-    sim.settle();
-    const { roundOver } = turns.onSettled();
+    const before = sim.pucks.map((p) => ({ id: p.id, owner: p.owner, x: p.x, y: p.y }));
+    sim.settle(); // G5: short pucks come off
+    ghostMissing(before, now);
+    const roundOver = match.roundDone;
+    turns.onSettled({ roundOver });
     if (roundOver) {
-      pauseUntil = now + PAUSE_MS;
-      send({ t: 'settled', turns: turns.getState(), sim: sim.getState(), delay: 0 });
+      // G6, G7: score the table as it lies and show why for a few seconds.
+      summary = scoreRound(sim.geo, sim.pucks);
+      match.endRound(summary);
+      pauseUntil = now + tuning.summaryMs;
+      sendSettled(0);
     } else {
       const delay = spinDelay();
-      send({ t: 'settled', turns: turns.getState(), sim: sim.getState(), delay });
+      sendSettled(delay);
       beginSpin(now + delay);
     }
   } else if (turns.phase === PHASE.PAUSE && now >= pauseUntil) {
-    sim.clear();
-    turns.onPauseDone();
+    // G8: the round's winner shoots first in the next; nobody scored keeps the order.
+    const last = match.last;
+    const nextFirst = last && last.winner != null ? last.winner : match.first;
+    summary = null;
+    // At match over the last table stays in view behind the result card.
+    if (!match.over) {
+      sim.clear();
+      match.nextRound(nextFirst);
+    }
+    turns.onPauseDone({ nextSeat: nextFirst, over: match.over });
     const delay = spinDelay();
-    send({ t: 'settled', turns: turns.getState(), sim: sim.getState(), delay });
-    beginSpin(now + delay);
+    sendSettled(delay);
+    if (turns.phase === PHASE.SPIN) beginSpin(now + delay);
+    else homeHand();
   }
+}
+
+function sendSettled(delay) {
+  send({ t: 'settled', epoch, turns: turns.getState(), sim: sim.getState(), match: match.getState(), summary, delay });
 }
 
 function guestTick(now) {
@@ -558,18 +645,27 @@ function guestTick(now) {
   }
 }
 
-function clearTable() {
+/** A new match on the same table. Either device may ask; the host does it. */
+function again() {
+  if (!running) return;
   if (!isAuthority()) {
-    send({ t: 'clear' });
+    send({ t: 'again', e: epoch });
     return;
   }
-  if (turns.phase !== PHASE.AIM) {
-    toast('Wait for the pucks to stop.');
-    return;
-  }
+  const now = performance.now();
+  epoch += 1;
   sim.clear();
-  turns.setState({ ...turns.getState(), shot: 0 });
+  summary = null;
+  ghosts = [];
+  pauseUntil = 0;
+  early = null;
+  acc = 0;
+  spin = null;
   if (flick.held) flick.cancel();
+  lane.setAngle(turns.angleFor(turns.turn));
+  match.reset({ firstSeat: randomSeat() });
+  turns.restart({ nextSeat: match.first });
+  if (turns.phase === PHASE.SPIN) beginSpin(now + spinDelay());
   homeHand();
   send(stateMsg());
 }
@@ -615,7 +711,9 @@ function tick(now) {
     }
   }
 
-  flick.enabled = !menuOpen && !calibOn && turns.canShoot(localSeat());
+  if (ghosts.length && now - ghosts[0].t0 > GHOST_MS) ghosts = ghosts.filter((g) => now - g.t0 <= GHOST_MS);
+
+  flick.enabled = !menuOpen && !calibOn && canShoot(localSeat());
 }
 
 function frame(now) {
@@ -623,7 +721,7 @@ function frame(now) {
   raf = requestAnimationFrame(frame);
   tick(now);
   draw(now);
-  updateBanner();
+  updateHud();
 }
 
 /** Keeps the host deciding when its tab is hidden and frames have stopped. */
@@ -639,12 +737,18 @@ function draw(now) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   lane.applyLaneTransform(ctx, dpr);
+  for (const g of ghosts) g.ageMs = now - g.t0;
   view.draw(ctx, {
     pucks: sim.pucks,
     hand: turns.phase === PHASE.AIM ? hand : null,
     turn: turns.turn,
     phase: turns.phase,
     nowMs: now,
+    // Undo the table's turn (and the guest's flipped view) so labels read upright here.
+    // On one iPad the labels stay with the table, facing whoever just shot.
+    upright: isSolo() ? 0 : -(lane.angle + (session.mode === 'guest' ? Math.PI : 0)),
+    summary: turns.phase === PHASE.PAUSE ? summary : null,
+    ghosts,
   });
 
   if (calibOn) drawCalib();
@@ -667,27 +771,47 @@ function drawCalib() {
   ctx.stroke();
 }
 
-let bannerText = '';
-let bannerFlip = false;
-function updateBanner() {
-  let text;
+/** The one line of text that says what is happening. */
+function messageText() {
+  const ph = turns.phase;
+  if (calibOn) return session.mode === 'host' ? 'Line up the ring across both iPads' : 'The host is lining up the seam';
+  if (ph === PHASE.OVER) return '';
+  if (ph === PHASE.PAUSE) return `Round ${match.round} scored`;
+  if (ph === PHASE.SPIN) return 'Table turning';
   const seat = turns.turn;
-  if (calibOn) text = session.mode === 'host' ? 'Line up the ring across both iPads' : 'The host is lining up the seam';
-  else if (turns.phase === PHASE.SPIN) text = 'Table turning';
-  else if (turns.phase === PHASE.PAUSE) text = 'Round over. Clearing the table';
-  else if (isSolo()) text = `Player ${seat + 1}${turns.phase === PHASE.AIM ? ': flick a puck' : ''}`;
-  else if (seat === localSeat()) text = turns.phase === PHASE.AIM ? 'Your turn: flick a puck' : 'Your shot';
-  else text = 'Other player’s turn';
+  const fresh = ph === PHASE.AIM && match.left[0] === PUCKS_EACH && match.left[1] === PUCKS_EACH;
+  if (isSolo()) {
+    if (fresh) return `Round ${match.round} · Player ${seat + 1} shoots first`;
+    return ph === PHASE.AIM ? `Player ${seat + 1}: flick a puck` : `Player ${seat + 1}`;
+  }
+  const mine = seat === localSeat();
+  if (fresh) return `Round ${match.round} · ${mine ? 'you shoot' : 'they shoot'} first`;
+  if (mine) return ph === PHASE.AIM ? 'Your turn: flick a puck' : 'Your shot';
+  return 'Other player’s turn';
+}
+
+const hudModel = { scores: [0, 0], left: [0, 0] };
+function updateHud() {
+  const ph = turns.phase;
+  const m = hudModel;
+  m.mode = isSolo() ? 'solo' : 'duo';
+  m.seat = session.mode === 'guest' ? 1 : 0;
+  m.scores[0] = match.scores[0];
+  m.scores[1] = match.scores[1];
+  m.left[0] = match.left[0];
+  m.left[1] = match.left[1];
+  m.pucksEach = PUCKS_EACH;
+  m.round = match.round;
+  m.target = match.target;
+  m.turn = ph === PHASE.SPIN ? turns.next : turns.turn;
+  m.hammer = match.hammer;
+  m.message = messageText();
   // On one iPad the second player sits at the top edge, so turn the text to them.
-  const flip = isSolo() && seat === 1 && turns.phase !== PHASE.SPIN;
-  if (text !== bannerText) {
-    bannerText = text;
-    el.banner.textContent = text;
-  }
-  if (flip !== bannerFlip) {
-    bannerFlip = flip;
-    el.banner.classList.toggle('flip', flip);
-  }
+  m.flip = isSolo() && turns.turn === 1 && ph !== PHASE.SPIN;
+  m.summary = ph === PHASE.PAUSE && summary ? summary : null;
+  m.over = ph === PHASE.OVER ? match : null;
+  m.laneRect = laneRect;
+  hud.update(m);
 }
 
 // ---------------------------------------------------------------------------
@@ -708,7 +832,7 @@ el.btnMenu.addEventListener('click', openMenu);
 el.mResume.addEventListener('click', closeMenu);
 el.mClear.addEventListener('click', () => {
   closeMenu();
-  if (running) clearTable();
+  if (running && window.confirm('Start a new match? The score goes back to 0.')) again();
 });
 el.mLeave.addEventListener('click', () => {
   send({ t: 'bye' });
@@ -842,6 +966,7 @@ function onResize() {
     measure();
     if (!running || (cw === w0 && ch === h0)) return;
     lane.setView(session.mode, cw, ch);
+    measureLane();
     if (session.mode !== 'guest') cfgDirty = true; // the world is the host's screen
   }, 150);
 }
