@@ -226,7 +226,10 @@ input { -webkit-user-select: text; user-select: text; -webkit-touch-callout: def
 #toast:empty { display: none; }
 
 /* Added by the lead for main.js */
-#banner.flip { transform: translateX(-50%) rotate(180deg); }
+/* One iPad only (two iPads use the bar). It sits in the strip between the foul
+   lines, where no puck rests and no puck waits to be picked up. */
+#banner { top: 56%; transform: translate(-50%, -50%); }
+#banner.flip { top: 44%; transform: translate(-50%, -50%) rotate(180deg); }
 .tune-head h2 { margin: 0 0 6px; font-size: 20px; }
 .tune-foot { display: flex; gap: 10px; margin-top: 10px; }
 .tune-foot .btn { flex: 1; }

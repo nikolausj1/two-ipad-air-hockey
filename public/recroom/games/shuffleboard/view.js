@@ -97,15 +97,23 @@ export function createView({ geo, tuning }) {
     ctx.restore();
   }
 
-  // Value label on a dark pill, offset along the screen's "up" so it never covers the marking.
-  function label(ctx, p, value, upright) {
+  // Value label on a dark pill. `side` false: offset along the screen's "up" so it
+  // never covers the marking. `side` true (one iPad, a label for each end): offset
+  // to the reader's right, so the two labels sit either side of the puck.
+  function label(ctx, p, value, upright, side) {
     const r = g.r;
-    let lx = p.x + Math.sin(upright) * r * 2;
-    let ly = p.y - Math.cos(upright) * r * 2;
+    let dx = Math.sin(upright);
+    let dy = -Math.cos(upright);
+    if (side) {
+      dx = Math.cos(upright);
+      dy = Math.sin(upright);
+    }
+    let lx = p.x + dx * r * 2;
+    let ly = p.y + dy * r * 2;
     // A deep puck's label would hang off the end of the table: put it on the other side.
-    if (ly < g.y0 + r * 0.8 || ly > g.y1 - r * 0.8) {
-      lx = p.x - Math.sin(upright) * r * 2;
-      ly = p.y + Math.cos(upright) * r * 2;
+    if (!side && (ly < g.y0 + r * 0.8 || ly > g.y1 - r * 0.8)) {
+      lx = p.x - dx * r * 2;
+      ly = p.y - dy * r * 2;
     }
     ctx.save();
     ctx.translate(lx, ly);
@@ -154,6 +162,8 @@ export function createView({ geo, tuning }) {
       const counted = sum && sum.counted ? sum.counted : [];
       const nowMs = frame.nowMs || 0;
       const upright = frame.upright || 0;
+      // One iPad: a second label per puck, turned to the player at the other end.
+      const both = typeof frame.upright2 === 'number';
 
       if (sum && typeof sum.cutY === 'number') hline(ctx, sum.cutY, COL.cutLine, 4, [18, 12]);
 
@@ -184,7 +194,9 @@ export function createView({ geo, tuning }) {
         for (const p of pucks) {
           if (p.st === ST.FALLING) continue;
           const c = isCounted(counted, p.id);
-          if (c) label(ctx, p, c.value, upright);
+          if (!c) continue;
+          label(ctx, p, c.value, upright, both);
+          if (both) label(ctx, p, c.value, frame.upright2, true);
         }
       }
 

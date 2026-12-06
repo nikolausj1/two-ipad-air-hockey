@@ -2,6 +2,7 @@
 //
 // This file is the wiring. The parts live elsewhere (see docs/rec-room/CONTRACT.md):
 //   lobby.js   pairing, and the transport it hands over
+//   table.js   this device's copy of the game: turn flow, host/guest messages, spin
 //   lane.js    lane <-> room <-> screen mapping and the table spin
 //   turns.js   whose turn, which phase
 //   flick.js   finger -> shot
@@ -9,20 +10,16 @@
 //   games/shuffleboard/sim.js, view.js   physics and drawing, in lane coordinates
 //   games/shuffleboard/rules.js          scoring, hammer, match
 //
-// Authority: the host iPad (or the only iPad) owns the turn state and the
-// settled puck positions. A shot starts at once on the shooter's own device;
-// the other device starts it when the `shot` message arrives. Both run the same
-// fixed-step sim, and the host's `settled` state is adopted by the guest once
-// its own copy has stopped, so in normal play nothing visibly snaps.
+// Everything that needs the screen is here; everything that decides the game is
+// in table.js, which has no DOM and is tested headless.
 
 import { createLobby } from './lobby.js';
-import { createLane } from './lane.js';
-import { createTurns, PHASE } from './turns.js';
+import { createTable } from './table.js';
+import { PHASE } from './turns.js';
 import { createFlick, bindFlickPointer } from './flick.js';
 import { TUNING, TUNING_META, sanitizeTuning } from './tuning.js';
-import { createSim, DT } from './games/shuffleboard/sim.js';
 import { createView, GHOST_MS } from './games/shuffleboard/view.js';
-import { createMatch, scoreRound, PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
+import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
 import { createHud } from './hud.js';
 
 const APP_ID = 'rec-room';
@@ -31,12 +28,6 @@ const TUNING_KEY = 'recRoom.tuning.v1';
 const PX_PER_MM = 132 / 25.4; // iPad CSS pixels per millimetre
 const GAP_MIN = 0;
 const GAP_MAX = 60;
-
-const HOLD_SEND_MS = 33; // at most 30 hold messages a second
-const SETTLE_WAIT_MS = 600; // guest: longest wait for its own sim before taking the host's result
-const RESYNC_MS = 3000; // guest: no `settled` this long after its sim stopped -> ask for the state
-const MAX_CATCHUP_S = 3; // longest stretch of sim time made up in one tick (tab was hidden)
-const SPIN_DELAY_MAX_MS = 150;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('lane');
@@ -65,14 +56,10 @@ const show = (node, on) => node && node.classList.toggle('hidden', !on);
 // ---------------------------------------------------------------------------
 // State
 
-let session = null; // { mode, transport, code, gapMm } from the lobby
+let session = null; // { mode, transport, code, gapMm, target } from the lobby
 let running = false;
-let cfg = null; // { W, H, G }
 let tuning = loadTuning();
-let lane = null;
-let sim = null;
-let turns = null;
-let match = null; // scores, pucks left, who shoots first (games/shuffleboard/rules.js)
+let table = null; // this device's copy of the game (table.js)
 let view = null;
 let flick = null;
 let unbindPointer = null;
@@ -81,22 +68,7 @@ let cw = 0; // canvas size, CSS px
 let ch = 0;
 let dpr = 1;
 
-let hand = null; // the shooter's puck before release: { owner, x, y, held }
-let spin = null; // { from, to, startMs, durMs } while the table is turning
-let pauseUntil = 0; // host: when the round summary ends
-let summary = null; // the scoreRound result while the round summary shows
-let ghosts = []; // pucks taken off at settle (short of the foul line): { owner, x, y, t0 }
 let laneRect = { x: 0, y: 0, w: 1, h: 1 }; // where the lane is on this screen, CSS px
-let pending = null; // guest: { msg, at } a `settled` waiting for the local sim to stop
-let early = null; // a remote shot that arrived while this table was still turning
-let epoch = 0; // counts matches on this table; a shot or `again` from an older match is ignored
-let cfgDirty = false; // host and solo: gap, size or tuning changed; applied when nothing is moving
-let cfgHeld = null; // guest: a `cfg` that arrived while its pucks were still moving
-let idleSince = 0; // guest: when its sim stopped while still in MOVING
-let acc = 0; // sim time owed, seconds
-let lastTick = 0;
-let lastHoldSent = 0;
-let calibOn = false;
 let menuOpen = false;
 let raf = 0;
 let timer = 0;
@@ -107,11 +79,6 @@ let lastStateMsg = null;
 
 const isAuthority = () => session && session.mode !== 'guest';
 const isSolo = () => session && session.mode === 'solo';
-/** The seat this device may shoot for right now. */
-const localSeat = () => (isSolo() ? turns.turn : session.mode === 'host' ? 0 : 1);
-/** Both the table (turns) and the rules (match) must agree that `seat` is up. */
-const canShoot = (seat) => turns.canShoot(seat) && match.canShoot(seat);
-const randomSeat = () => (Math.random() < 0.5 ? 0 : 1);
 
 const hud = createHud();
 hud.onAgain = () => again();
@@ -176,7 +143,7 @@ function start(s) {
     send({ t: 'sync' });
     if (lastCfgMsg) {
       build({ W: lastCfgMsg.W, H: lastCfgMsg.H, G: lastCfgMsg.G }, sanitizeTuning(lastCfgMsg.tuning));
-      if (lastStateMsg) applyState(lastStateMsg);
+      if (lastStateMsg) table.applyState(lastStateMsg);
     } else {
       toast('Waiting for the host iPad…', 0);
       show(el.btnMenu, true); // so there is a way out if the host never answers
@@ -188,37 +155,33 @@ function start(s) {
     return;
   }
   build(ownCfg(), tuning);
-  if (s.mode === 'host') sync();
+  if (s.mode === 'host') table.sync();
 }
 
 function build(newCfg, newTuning) {
-  cfg = newCfg;
   tuning = newTuning;
-  lane = createLane(cfg);
-  lane.setView(session.mode, cw, ch);
-  sim = createSim(cfg, tuning);
-  // G8: the first round's order is random. A guest's copy is replaced by the host's state.
-  const firstSeat = isAuthority() ? randomSeat() : 0;
-  match = createMatch({ target: session.target || DEFAULT_TARGET, firstSeat });
-  turns = createTurns({ firstSeat });
-  view = createView({ geo: sim.geo, tuning });
-  flick = createFlick({ geo: sim.geo, tuning, onHold, onShot, onCancel });
-  unbindPointer = bindFlickPointer(canvas, lane, flick);
-  lane.setAngle(turns.angleFor(turns.turn));
-  spin = null;
-  pending = null;
-  early = null;
-  cfgDirty = false;
-  cfgHeld = null;
-  pauseUntil = 0;
-  epoch = 0;
-  summary = null;
-  ghosts = [];
-  idleSince = 0;
-  acc = 0;
-  calibOn = false;
+  table = createTable({
+    mode: session.mode,
+    cfg: newCfg,
+    tuning,
+    target: session.target || DEFAULT_TARGET,
+    view: { w: cw, h: ch },
+    send,
+    rtt: () => (session && session.transport ? session.transport.rtt : null),
+    peerPresent: () => !!(session && session.transport && session.transport.peerPresent),
+    ghostMs: GHOST_MS,
+    on: onTableEvent,
+  });
+  view = createView({ geo: table.sim.geo, tuning: table.tuning });
+  flick = createFlick({
+    geo: table.sim.geo,
+    tuning: table.tuning,
+    onHold: (x, y) => table.hold(x, y),
+    onShot: (shot) => table.fire(shot),
+    onCancel: () => table.holdOff(),
+  });
+  unbindPointer = bindFlickPointer(canvas, table.lane, flick);
   measureLane();
-  homeHand();
 
   running = true;
   toast('');
@@ -227,13 +190,26 @@ function build(newCfg, newTuning) {
   show(el.mTune, isAuthority());
   show(el.mGap, session.mode === 'host');
   if (el.mCode) el.mCode.textContent = session.code ? `Table ${session.code}` : 'One iPad';
-  lastTick = performance.now();
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(frame);
   clearInterval(timer);
   timer = setInterval(backgroundTick, 250);
   requestWakeLock();
-  window.__rr = { sim, turns, match, lane, flick, session, fire, again, get tuning() { return tuning; }, get cfg() { return cfg; }, get summary() { return summary; }, get epoch() { return epoch; } };
+  window.__rr = {
+    table,
+    sim: table.sim,
+    turns: table.turns,
+    match: table.match,
+    lane: table.lane,
+    flick,
+    session,
+    fire: (shot, seat) => table.fire(shot, seat),
+    again,
+    get tuning() { return table.tuning; },
+    get cfg() { return table.cfg; },
+    get summary() { return table.summary; },
+    get epoch() { return table.epoch; },
+  };
 }
 
 function stop(message) {
@@ -250,6 +226,7 @@ function stop(message) {
     }
   }
   session = null;
+  table = null;
   lastCfgMsg = null;
   lastStateMsg = null;
   closeMenu();
@@ -264,26 +241,33 @@ function stop(message) {
   lobby.show(message || '');
 }
 
-/** New geometry or tuning on a running game. Pucks keep their lane positions. */
-function applyCfg(newCfg, newTuning) {
-  cfg = newCfg;
-  tuning = newTuning;
-  lane.setConfig(cfg);
-  lane.setView(session.mode, cw, ch);
-  sim.setConfig(cfg, tuning);
-  flick.setGeo(sim.geo, tuning);
-  view.setGeo(sim.geo, tuning);
-  measureLane();
-  if (hand && !hand.held) homeHand();
+/** What the table reports: see CONTRACT 18. */
+function onTableEvent(type, data) {
+  switch (type) {
+    case 'cfg':
+      // New geometry or tuning (the guest gets its tuning from the host).
+      if (flick) flick.setGeo(table.sim.geo, table.tuning);
+      if (view) view.setGeo(table.sim.geo, table.tuning);
+      measureLane();
+      break;
+    case 'cancelInput':
+      if (flick && flick.held) flick.cancel();
+      break;
+    case 'notice':
+      toast(data.text);
+      break;
+    default:
+  }
 }
 
 /** Where the lane sits on this screen, for the scoreboard's layout. */
 function measureLane() {
-  if (!lane) return;
+  if (!table) return;
   if (isSolo()) {
-    const k = lane.scale;
-    const w = cfg.W * k;
-    const h = (2 * cfg.H + cfg.G) * k;
+    const c = table.cfg;
+    const k = table.lane.scale;
+    const w = c.W * k;
+    const h = (2 * c.H + c.G) * k;
     laneRect = { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
   } else {
     laneRect = { x: 0, y: 0, w: cw, h: ch };
@@ -293,29 +277,6 @@ function measureLane() {
 // ---------------------------------------------------------------------------
 // Messages
 
-const cfgMsg = () => ({ t: 'cfg', W: cfg.W, H: cfg.H, G: cfg.G, tuning });
-
-function stateMsg() {
-  const now = performance.now();
-  return {
-    t: 'state',
-    epoch,
-    turns: turns.getState(),
-    sim: sim.getState(),
-    match: match.getState(),
-    summary,
-    spin: spin ? { from: spin.from, to: spin.to, elapsed: now - spin.startMs, dur: spin.durMs } : null,
-    calib: calibOn ? 1 : 0,
-  };
-}
-
-/** Host: bring the guest fully up to date. */
-function sync() {
-  if (!running || session.mode !== 'host') return;
-  send(cfgMsg());
-  send(stateMsg());
-}
-
 function onPeer(ev) {
   if (!running) return;
   if (ev === 'left') {
@@ -323,8 +284,7 @@ function onPeer(ev) {
     return;
   }
   toast(ev === 'rejoined' ? 'The other iPad is back.' : '');
-  if (session.mode === 'host') sync();
-  else send({ t: 'sync' });
+  table.onPeer(ev);
 }
 
 function onState(st) {
@@ -343,377 +303,29 @@ function onMessage(msg) {
     else if (msg.t === 'state') lastStateMsg = msg;
     if (session && session.mode === 'guest' && msg.t === 'cfg') {
       build({ W: msg.W, H: msg.H, G: msg.G }, sanitizeTuning(msg.tuning));
-      if (lastStateMsg) applyState(lastStateMsg);
+      if (lastStateMsg) table.applyState(lastStateMsg);
     }
     return;
   }
-  if (session.mode === 'host') hostMessage(msg);
-  else if (session.mode === 'guest') guestMessage(msg);
-}
-
-function hostMessage(msg) {
-  switch (msg.t) {
-    case 'sync':
-      sync();
-      break;
-    case 'bye':
-      toast(`The other iPad left. Table ${session.code} is still open.`, 0);
-      break;
-    case 'hold':
-      remoteHold(msg, 1);
-      break;
-    case 'shot':
-      if (!validShot(msg)) break;
-      // Flicked before a restart reached the guest: it belongs to the old match.
-      // The guest already has, or is about to get, the new match's state.
-      if (msg.e !== epoch) break;
-      if (remoteShot(msg, 1)) break;
-      send(stateMsg()); // not the guest's turn: it rolls back to what is true
-      break;
-    case 'again':
-      // A second press, or one that crossed the host's own restart, is stale.
-      if (msg.e === epoch) again();
-      break;
-    default:
-  }
-}
-
-function guestMessage(msg) {
-  switch (msg.t) {
-    case 'cfg':
-      lastCfgMsg = msg;
-      // Changing friction under a moving puck would pull the two sims apart.
-      if (sim.moving) cfgHeld = msg;
-      else applyCfg({ W: msg.W, H: msg.H, G: msg.G }, sanitizeTuning(msg.tuning));
-      break;
-    case 'state':
-      applyState(msg);
-      break;
-    case 'hold':
-      remoteHold(msg, 0);
-      break;
-    case 'shot':
-      if (!validShot(msg)) break;
-      if (remoteShot(msg, 0)) break;
-      // The host has moved on (a short spin) while this table was still
-      // waiting to adopt its last `settled`: adopt it now, then take the shot.
-      if (pending) {
-        applySettled(pending.msg);
-        remoteShot(msg, 0);
-      }
-      break;
-    case 'settled':
-      pending = { msg, at: performance.now() };
-      break;
-    case 'calib':
-      calibOn = !!msg.on;
-      break;
-    case 'bye':
-      stop('The host closed the table.');
-      break;
-    default:
-  }
-}
-
-/**
- * A shot from the other device. The two tables finish turning a few
- * milliseconds apart, so a quick shot can arrive while this one is still in
- * its spin: it is kept and played the moment the spin ends.
- */
-function remoteShot(msg, seat) {
-  if (canShoot(seat)) {
-    turns.onShot();
-    match.onShot(seat);
-    sim.shoot({ owner: seat, x: msg.x, y: msg.y, vx: msg.vx, vy: msg.vy });
-    hand = null;
-    acc = 0;
-    idleSince = 0;
-    return true;
-  }
-  if (turns.phase === PHASE.SPIN && turns.next === seat) {
-    early = { msg, seat };
-    return true;
-  }
-  return false;
-}
-
-function validShot(m) {
-  return [m.x, m.y, m.vx, m.vy].every((n) => typeof n === 'number' && Number.isFinite(n));
-}
-
-function remoteHold(msg, seat) {
-  if (turns.phase !== PHASE.AIM || turns.turn !== seat) return;
-  if (msg.off) return homeHand();
-  if (typeof msg.x !== 'number' || typeof msg.y !== 'number') return;
-  hand = { owner: seat, x: msg.x, y: msg.y, held: true };
-}
-
-/** Guest: take the host's full state (join, rejoin, rejected shot, new match). */
-function applyState(msg) {
-  if (!running) {
-    lastStateMsg = msg;
+  if (msg.t === 'bye') {
+    if (session.mode === 'guest') stop('The host closed the table.');
+    else toast(`The other iPad left. Table ${session.code} is still open.`, 0);
     return;
   }
-  const now = performance.now();
-  pending = null;
-  early = null;
-  idleSince = 0;
-  acc = 0;
-  if (cfgHeld) {
-    const m = cfgHeld;
-    cfgHeld = null;
-    applyCfg({ W: m.W, H: m.H, G: m.G }, sanitizeTuning(m.tuning));
-  }
-  sim.setState(msg.sim);
-  turns.setState(msg.turns);
-  if (msg.match) match.setState(msg.match);
-  if (typeof msg.epoch === 'number') epoch = msg.epoch;
-  summary = msg.summary || null;
-  ghosts = [];
-  calibOn = !!msg.calib;
-  if (flick.held) flick.cancel();
-  if (turns.phase === PHASE.SPIN) {
-    const s = msg.spin;
-    const from = s ? s.from : turns.angleFor(turns.turn);
-    spin = { from, to: s ? s.to : from + Math.PI, startMs: now - (s ? s.elapsed : 0), durMs: s ? s.dur : tuning.spinMs };
-    lane.startSpin(spin.from, spin.to, spin.startMs, spin.durMs);
-  } else {
-    spin = null;
-    lane.setAngle(turns.angleFor(turns.turn));
-  }
-  homeHand();
-}
-
-/** Guest: the host's rest positions after a shot, then the spin. */
-function applySettled(msg) {
-  const now = performance.now();
-  pending = null;
-  early = null;
-  idleSince = 0;
-  acc = 0;
-  // Pucks the host's settle took off (short of the foul line) fade out here too.
-  const wasShot = turns.phase === PHASE.MOVING;
-  const before = wasShot ? sim.pucks.map((p) => ({ id: p.id, owner: p.owner, x: p.x, y: p.y })) : null;
-  sim.setState(msg.sim);
-  turns.setState(msg.turns);
-  if (msg.match) match.setState(msg.match);
-  if (typeof msg.epoch === 'number') epoch = msg.epoch;
-  summary = msg.summary || null;
-  if (before) ghostMissing(before, now);
-  if (turns.phase === PHASE.SPIN) beginSpin(now);
-  homeHand();
-}
-
-/** Start a fade for every puck in `before` that is no longer on the table. */
-function ghostMissing(before, now) {
-  for (const b of before) {
-    if (!sim.pucks.some((p) => p.id === b.id)) ghosts.push({ owner: b.owner, x: b.x, y: b.y, t0: now });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Turn flow
-
-function homeHand() {
-  if (!turns || turns.phase !== PHASE.AIM) {
-    hand = null;
-    return;
-  }
-  hand = { owner: turns.turn, x: sim.geo.homeX, y: sim.geo.homeY, held: false };
-}
-
-function onHold(x, y) {
-  if (!hand) homeHand();
-  if (!hand) return;
-  hand.x = x;
-  hand.y = y;
-  hand.held = true;
-  const now = performance.now();
-  if (!isSolo() && now - lastHoldSent >= HOLD_SEND_MS) {
-    lastHoldSent = now;
-    send({ t: 'hold', x, y });
-  }
-}
-
-function onCancel() {
-  homeHand();
-  if (!isSolo()) send({ t: 'hold', off: 1 });
-}
-
-function onShot(shot) {
-  fire(shot);
-}
-
-/** A shot from this device. It starts here at once; the other device is told. */
-function fire(shot) {
-  const seat = localSeat();
-  if (!canShoot(seat)) return false;
-  if (session.mode === 'guest' && !session.transport.peerPresent) {
-    // The host would never hear of it. Keep the puck in hand.
-    homeHand();
-    toast('Not connected to the other iPad yet.');
-    return false;
-  }
-  turns.onShot();
-  match.onShot(seat);
-  sim.shoot({ owner: seat, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy });
-  hand = null;
-  acc = 0;
-  idleSince = 0;
-  if (!isSolo()) send({ t: 'shot', e: epoch, x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy });
-  return true;
-}
-
-function beginSpin(startMs) {
-  const from = turns.angleFor(turns.turn);
-  spin = { from, to: from + Math.PI, startMs, durMs: tuning.spinMs };
-  lane.startSpin(spin.from, spin.to, spin.startMs, spin.durMs);
-}
-
-/** Host and solo: the half round trip, so both tables start turning together. */
-function spinDelay() {
-  if (session.mode !== 'host') return 0;
-  const rtt = session.transport.rtt;
-  return rtt == null ? 0 : clamp(rtt / 2, 0, SPIN_DELAY_MAX_MS);
-}
-
-function authorityTick(now) {
-  // Not under moving pucks, and not under a round summary scored on the old lines.
-  if (cfgDirty && turns.phase !== PHASE.MOVING && turns.phase !== PHASE.PAUSE) {
-    cfgDirty = false;
-    applyCfg(ownCfg(), tuning);
-    send(cfgMsg());
-  }
-  if (turns.phase === PHASE.MOVING && !sim.moving) {
-    const before = sim.pucks.map((p) => ({ id: p.id, owner: p.owner, x: p.x, y: p.y }));
-    sim.settle(); // G5: short pucks come off
-    ghostMissing(before, now);
-    const roundOver = match.roundDone;
-    turns.onSettled({ roundOver });
-    if (roundOver) {
-      // G6, G7: score the table as it lies and show why for a few seconds.
-      summary = scoreRound(sim.geo, sim.pucks);
-      match.endRound(summary);
-      pauseUntil = now + tuning.summaryMs;
-      sendSettled(0);
-    } else {
-      const delay = spinDelay();
-      sendSettled(delay);
-      beginSpin(now + delay);
-    }
-  } else if (turns.phase === PHASE.PAUSE && now >= pauseUntil) {
-    // G8: the round's winner shoots first in the next; nobody scored keeps the order.
-    const last = match.last;
-    const nextFirst = last && last.winner != null ? last.winner : match.first;
-    summary = null;
-    // At match over the last table stays in view behind the result card.
-    if (!match.over) {
-      sim.clear();
-      match.nextRound(nextFirst);
-    }
-    turns.onPauseDone({ nextSeat: nextFirst, over: match.over });
-    const delay = spinDelay();
-    sendSettled(delay);
-    if (turns.phase === PHASE.SPIN) beginSpin(now + delay);
-    else homeHand();
-  }
-}
-
-function sendSettled(delay) {
-  send({ t: 'settled', epoch, turns: turns.getState(), sim: sim.getState(), match: match.getState(), summary, delay });
-}
-
-function guestTick(now) {
-  if (cfgHeld && !sim.moving) {
-    const m = cfgHeld;
-    cfgHeld = null;
-    applyCfg({ W: m.W, H: m.H, G: m.G }, sanitizeTuning(m.tuning));
-  }
-  if (pending && (!sim.moving || now - pending.at > SETTLE_WAIT_MS)) {
-    applySettled(pending.msg);
-    return;
-  }
-  // The local copy stopped and the host has said nothing: ask.
-  if (turns.phase === PHASE.MOVING && !sim.moving && !pending) {
-    if (!idleSince) idleSince = now;
-    else if (now - idleSince > RESYNC_MS) {
-      idleSince = now;
-      send({ t: 'sync' });
-    }
-  } else {
-    idleSince = 0;
-  }
+  table.onMessage(msg);
 }
 
 /** A new match on the same table. Either device may ask; the host does it. */
-function again() {
-  if (!running) return;
-  if (!isAuthority()) {
-    send({ t: 'again', e: epoch });
-    return;
-  }
-  const now = performance.now();
-  epoch += 1;
-  sim.clear();
-  summary = null;
-  ghosts = [];
-  pauseUntil = 0;
-  early = null;
-  acc = 0;
-  spin = null;
-  if (flick.held) flick.cancel();
-  lane.setAngle(turns.angleFor(turns.turn));
-  match.reset({ firstSeat: randomSeat() });
-  turns.restart({ nextSeat: match.first });
-  if (turns.phase === PHASE.SPIN) beginSpin(now + spinDelay());
-  homeHand();
-  send(stateMsg());
+function again(opts) {
+  if (running) table.again(opts);
 }
 
 // ---------------------------------------------------------------------------
 // Loop
 
 function tick(now) {
-  let dt = (now - lastTick) / 1000;
-  lastTick = now;
-  if (!(dt > 0)) dt = 0;
-  if (dt > MAX_CATCHUP_S) dt = MAX_CATCHUP_S;
-
-  if (sim.moving) {
-    acc += dt;
-    while (acc >= DT) {
-      sim.step();
-      acc -= DT;
-      if (!sim.moving) {
-        acc = 0;
-        break;
-      }
-    }
-  } else {
-    acc = 0;
-  }
-
-  if (isAuthority()) authorityTick(now);
-  else guestTick(now);
-
-  if (spin) {
-    const going = lane.tickSpin(now);
-    if (!going && now >= spin.startMs + spin.durMs) {
-      spin = null;
-      turns.onSpinDone();
-      lane.setAngle(turns.angleFor(turns.turn));
-      homeHand();
-      if (early) {
-        const e = early;
-        early = null;
-        if (!remoteShot(e.msg, e.seat) && session.mode === 'host') send(stateMsg());
-      }
-    }
-  }
-
-  if (ghosts.length && now - ghosts[0].t0 > GHOST_MS) ghosts = ghosts.filter((g) => now - g.t0 <= GHOST_MS);
-
-  flick.enabled = !menuOpen && !calibOn && canShoot(localSeat());
+  table.tick(now);
+  flick.enabled = !menuOpen && !table.calibOn && table.canShoot(table.localSeat());
 }
 
 function frame(now) {
@@ -728,35 +340,40 @@ function frame(now) {
 function backgroundTick() {
   if (!running) return;
   const now = performance.now();
-  if (now - lastTick > 200) tick(now);
+  if (now - table.lastTick > 200) tick(now);
 }
 
 function draw(now) {
+  const { lane, sim, turns } = table;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#16130f';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   lane.applyLaneTransform(ctx, dpr);
+  const ghosts = table.ghosts;
   for (const g of ghosts) g.ageMs = now - g.t0;
+  // Undo the table's turn (and the guest's flipped view) so labels read upright here.
+  const upright = -(lane.angle + (session.mode === 'guest' ? Math.PI : 0));
   view.draw(ctx, {
     pucks: sim.pucks,
-    hand: turns.phase === PHASE.AIM ? hand : null,
+    hand: turns.phase === PHASE.AIM ? table.hand : null,
     turn: turns.turn,
     phase: turns.phase,
     nowMs: now,
-    // Undo the table's turn (and the guest's flipped view) so labels read upright here.
-    // On one iPad the labels stay with the table, facing whoever just shot.
-    upright: isSolo() ? 0 : -(lane.angle + (session.mode === 'guest' ? Math.PI : 0)),
-    summary: turns.phase === PHASE.PAUSE ? summary : null,
+    upright,
+    // On one iPad each counted puck gets a second label, for the player at the top edge.
+    upright2: isSolo() ? upright + Math.PI : undefined,
+    summary: turns.phase === PHASE.PAUSE ? table.summary : null,
     ghosts,
   });
 
-  if (calibOn) drawCalib();
+  if (table.calibOn) drawCalib();
 }
 
 /** A ring and a cross centred on the seam. They line up when the gap is right. */
 function drawCalib() {
-  lane.applyRoomTransform(ctx, dpr);
+  const cfg = table.cfg;
+  table.lane.applyRoomTransform(ctx, dpr);
   const cx = cfg.W / 2;
   const cy = (2 * cfg.H + cfg.G) / 2;
   const r = cfg.W * 0.32;
@@ -773,8 +390,9 @@ function drawCalib() {
 
 /** The one line of text that says what is happening. */
 function messageText() {
+  const { turns, match } = table;
   const ph = turns.phase;
-  if (calibOn) return session.mode === 'host' ? 'Line up the ring across both iPads' : 'The host is lining up the seam';
+  if (table.calibOn) return session.mode === 'host' ? 'Line up the ring across both iPads' : 'The host is lining up the seam';
   if (ph === PHASE.OVER) return '';
   if (ph === PHASE.PAUSE) return `Round ${match.round} scored`;
   if (ph === PHASE.SPIN) return 'Table turning';
@@ -784,7 +402,7 @@ function messageText() {
     if (fresh) return `Round ${match.round} · Player ${seat + 1} shoots first`;
     return ph === PHASE.AIM ? `Player ${seat + 1}: flick a puck` : `Player ${seat + 1}`;
   }
-  const mine = seat === localSeat();
+  const mine = seat === table.localSeat();
   if (fresh) return `Round ${match.round} · ${mine ? 'you shoot' : 'they shoot'} first`;
   if (mine) return ph === PHASE.AIM ? 'Your turn: flick a puck' : 'Your shot';
   return 'Other player’s turn';
@@ -792,6 +410,7 @@ function messageText() {
 
 const hudModel = { scores: [0, 0], left: [0, 0] };
 function updateHud() {
+  const { turns, match } = table;
   const ph = turns.phase;
   const m = hudModel;
   m.mode = isSolo() ? 'solo' : 'duo';
@@ -808,7 +427,7 @@ function updateHud() {
   m.message = messageText();
   // On one iPad the second player sits at the top edge, so turn the text to them.
   m.flip = isSolo() && turns.turn === 1 && ph !== PHASE.SPIN;
-  m.summary = ph === PHASE.PAUSE && summary ? summary : null;
+  m.summary = ph === PHASE.PAUSE && table.summary ? table.summary : null;
   m.over = ph === PHASE.OVER ? match : null;
   m.laneRect = laneRect;
   hud.update(m);
@@ -850,11 +469,9 @@ el.mGap.addEventListener('click', () => {
 
 function setCalib(on) {
   if (!running || session.mode !== 'host') return;
-  calibOn = on;
-  if (on && flick.held) flick.cancel();
+  table.setCalib(on);
   show(el.calib, on);
   el.calibValue.textContent = `${session.gapMm} mm`;
-  send({ t: 'calib', on: on ? 1 : 0 });
 }
 
 function adjustGap(delta) {
@@ -865,7 +482,7 @@ function adjustGap(delta) {
     lobby.settings.gap = session.gapMm;
     lobby.saveSettings();
   }
-  cfgDirty = true;
+  table.requestCfg(ownCfg(), tuning);
 }
 
 el.calibMinus.addEventListener('click', () => adjustGap(-1));
@@ -874,7 +491,7 @@ el.calibDone.addEventListener('click', () => setCalib(false));
 
 function pushTuning() {
   saveTuning();
-  if (running) cfgDirty = true;
+  if (running && isAuthority()) table.requestCfg(ownCfg(), tuning);
 }
 
 function buildTunePanel() {
@@ -965,9 +582,9 @@ function onResize() {
     const h0 = ch;
     measure();
     if (!running || (cw === w0 && ch === h0)) return;
-    lane.setView(session.mode, cw, ch);
+    table.setView(cw, ch);
     measureLane();
-    if (session.mode !== 'guest') cfgDirty = true; // the world is the host's screen
+    if (isAuthority()) table.requestCfg(ownCfg(), tuning); // the world is the host's screen
   }, 150);
 }
 window.addEventListener('resize', onResize);
@@ -1002,7 +619,7 @@ function releaseWakeLock() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && running) {
     requestWakeLock();
-    if (session.mode === 'guest') send({ t: 'sync' });
+    if (table) table.resync();
   }
 });
 

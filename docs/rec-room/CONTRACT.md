@@ -545,3 +545,274 @@ Decisions made while wiring M2 together. Where these differ from sections
   view behind the result card until a new match starts.
 - Not changed: a puck exactly touching the far foul line stays on and scores
   1 (`sim.settle` and `puckValue` agree on this).
+
+## 18. `public/recroom/table.js` (lead, added before M3)
+
+Everything that decides the game moved out of `main.js` into `table.js`,
+which has no DOM and runs under plain node (`tools/recroom-table-test.mjs`).
+`main.js` keeps the screen: canvas, lobby, menus, HUD model, sound.
+
+```js
+createTable({ mode, cfg, tuning, target, view: { w, h }, send, rtt, peerPresent,
+              random, now, botSeat, ghostMs, on }) -> table
+table.sim / turns / match / lane          // the parts
+table.cfg / tuning / epoch / summary / ghosts / hand / spinning / calibOn / lastTick
+table.localSeat()        // the seat this device's finger may shoot for now, or -1
+table.canShoot(seat)
+table.tick(now)
+table.fire(shot, seat?)  // seat is passed only for the bot (solo)
+table.hold(x, y) / table.holdOff()
+table.again({ target }?) // new match; target only on the host or one iPad
+table.onMessage(msg) / onPeer(ev) / sync() / resync() / applyState(msg)
+table.requestCfg(cfg, tuning)   // host or one iPad: applied and sent once nothing moves
+table.setView(w, h) / setCalib(on)
+```
+
+Events through `on(type, data)`:
+
+| type | data | when |
+|---|---|---|
+| `cfg` | none | geometry or tuning changed |
+| `cancelInput` | none | the finger must let go (state replaced, restart, calibration) |
+| `notice` | `{ text }` | one line for the player |
+| `shot` | `{ seat, local, speed }` | a puck was released, here (`local`) or on the other device |
+| `hit` | `{ speed, x, y, a, b }` | puck to puck, `speed` is the closing speed in px/s |
+| `off` | `{ id, side }` | a puck left the table |
+| `short` | `{ count }` | pucks taken off at settle (short of the far foul line) |
+| `spin` | `{ durMs, delayMs }` | the table starts to turn |
+| `turn` | `{ seat }` | the spin ended, `seat` is up |
+| `round` | `{ summary }` | the round summary begins |
+| `over` | `{ winner }` | the match is over |
+| `restart` | none | a new match began |
+| `calib` | `{ on }` | guest: the host opened or closed seam calibration |
+
+## 19. M3: style tokens (every package)
+
+Direction A, "Walnut Bar": dark walnut, green felt, brass, chalk on slate,
+serif type, warm lamp light. It must not look like Air Hockey (no neon, no
+glow, no system sans headings). Justin's note: **the wood and the pucks must
+look realistic.** Everything is drawn in code: no image files, no web fonts.
+
+| token | value | use |
+|---|---|---|
+| `--walnut-dark` | `#2b1810` | page background, cabinet |
+| `--walnut` | `#6b3f24` | lane, panels |
+| `--walnut-light` | `#8a5a34` | panel edges, highlights |
+| `--felt` | `#1f5a3a` | gutters, primary surfaces |
+| `--felt-dark` | `#143b27` | felt shadow |
+| `--brass` | `#c9a24a` | primary buttons, fittings, accents |
+| `--brass-light` | `#e6c877` | brass highlight |
+| `--brass-dark` | `#8a6a26` | brass shadow, borders |
+| `--slate` | `#1d2a26` | scoreboard, cards |
+| `--slate-light` | `#2c3d37` | slate highlight |
+| `--chalk` | `#f1efe6` | scoreboard text |
+| `--cream` | `#f3e6c8` | body text on wood |
+| `--dim` | `#b9a98a` | secondary text |
+| `--ink` | `#1a0f08` | text on brass, outlines |
+| `--ivory` | `#f1e6c8` | puck, seat 0 |
+| `--crimson` | `#b32d24` | puck, seat 1 |
+| `--err` | `#ff9a8a` | errors |
+| `--serif` | `"Hoefler Text", Baskerville, "Baskerville Old Face", Georgia, serif` | everything in the shell |
+| `--chalk-font` | `Chalkduster, "Marker Felt", "Bradley Hand", cursive` | scoreboard only |
+
+`style.css` defines these on `:root` (plus the existing `--safe-*`).
+`hud.css` uses them and must not redefine them. `theme.js` exports the same
+hex values for the canvas.
+
+Shared classes, defined in `style.css`, used by `hud.js` too: `.hidden`,
+`.btn`, `.btn.primary` (brass), `.btn.quiet` (text only), `.seg` (a row of
+equal `.btn`s) with `.selected` on the chosen one (outlined in brass, so it
+never looks like a primary button), `.overlay` + `.card`.
+
+Stacking: canvas 0, `#hud` 4 (its match-over card 5), `#btn-menu` 6,
+`#lobby` 10, `#calib` 15, `#menu` / `#options` / `#confirm` 20, `#tune` 25,
+`#toast` 40. Minimum touch target 48 px. iPad portrait is the target
+(820 x 1180 CSS px); nothing may need scrolling there except the join list
+and the tuning panel.
+
+## 20. M3: `view.js`, `theme.js`, `dev/art.html` (package V)
+
+```js
+// theme.js
+export const PALETTE = { walnutDark, walnut, walnutLight, felt, feltDark, brass, brassLight, brassDark,
+                         slate, slateLight, chalk, cream, ivory, crimson, ink };   // the hex values of section 19
+export const PUCK = [
+  { fill: '#f1e6c8', mark: 'ring',  name: 'ivory' },
+  { fill: '#b32d24', mark: 'cross', name: 'crimson' },
+];
+export const INK = '#1a0f08';
+export const FONT = { serif: '"Hoefler Text", Baskerville, "Baskerville Old Face", Georgia, serif',
+                      chalk: 'Chalkduster, "Marker Felt", "Bradley Hand", cursive' };
+
+// view.js: the existing API is unchanged
+export const GHOST_MS = 500;
+export function createView({ geo, tuning }) -> view
+view.setGeo(geo, tuning)
+view.draw(ctx, frame)                 // lane transform already applied; frame as in sections 7 and 14,
+                                      // plus frame.upright2 (see below)
+// new
+view.drawBackdrop(ctx, wPx, hPx)      // identity transform, device pixels: the dark room behind the table
+view.drawSeamTarget(ctx, cfg)         // room transform already applied: the ring and cross of seam calibration
+```
+
+`frame.upright2` (number or undefined): when set (one iPad, two players) each
+counted puck gets a second value label turned by `upright2`; the two labels
+then sit to the left and right of the puck (each reader's right) instead of
+above it. This already works in the M2 view and must keep working.
+
+What it draws, in lane coordinates (`geo` from `laneGeometry`): the board
+`x0..x1, y0..y1`, the gutters between the board and the lane rectangle
+`0..W, 0..L`, a cabinet rail outside the lane rectangle (seen on one iPad and
+while the table turns), zone lines at `zone3Y` and `zone2Y`, numerals 3 / 2 /
+1, the far foul line `farFoulY`, the near foul line `nearFoulY`.
+
+Rules:
+- The static table (rail, felt, board, grain, finish, lines, numerals) is
+  rendered once into an offscreen canvas and blitted each frame. Rebuild only
+  when `geo` or the pixel scale changes. Read the pixel scale from
+  `ctx.getTransform()`; cap the offscreen at about 6 million pixels.
+- Pucks are pre-rendered sprites (one per seat) at the same pixel scale.
+- `draw` runs at 60 fps on an iPad with nine pucks: no per-frame gradients
+  over large areas, no `filter`, no `shadowBlur` in the per-frame path
+  (bake shadows into sprites).
+- Markings stay: seat 0 a ring, seat 1 a cross, readable at arm's length and
+  without colour.
+- `dev/art.html` (+ `dev/art.js` if wanted): a page with no pairing that
+  shows the view at the two real scales (two iPads: lane width = 820 px
+  canvas; one iPad: the whole lane fitted into 820 x 1180) with sample pucks,
+  a held puck, a falling puck, a ghost, and a toggle for the round summary.
+  `noindex`. It imports the real `view.js`, `tuning.js`, `sim.js`.
+
+## 21. M3: `index.html`, `style.css`, `lobby.js` (package S)
+
+```js
+createLobby({ appId, settingsKey, handlers, onStart, onSettings, features: { bot } }) -> lobby
+lobby.show(message?)      // back to the first screen
+lobby.settings            // { gap, target, sound, level, calibrated }
+lobby.saveSettings()
+lobby.refresh()           // re-draw the lobby's controls from lobby.settings
+onStart(session)          // { mode: 'host'|'guest'|'solo', transport, code, gapMm, target,
+                          //   game: 'shuffleboard', bot: null|'easy'|'medium'|'hard' }
+onSettings(settings)      // after the lobby changed and saved a setting
+```
+
+Settings (key `recRoom.settings.v1`, sanitised on load): `gap` mm 0..60
+(16), `target` 11 | 15 | 21 (15), `sound` boolean (true), `level` 'easy' |
+'medium' | 'hard' ('medium'), `calibrated` boolean (false).
+
+Lobby flow:
+1. **Home**: the Rec Room sign, the game picker (four cards: Shuffleboard,
+   selectable and selected; Darts, Bowling, Alley Roll marked "Coming soon"
+   and not startable), then three ways to play: **Two iPads**, **Pass and
+   play**, **Play the computer** (the last only when `features.bot`), and a
+   **Sound** toggle.
+2. **Setup** for the chosen way: **First to 11 / 15 / 21**; for the
+   computer also **Easy / Medium / Hard**; then **Host a table** and **Join
+   a table** (two iPads) or **Start** (one iPad); **Back**.
+3. **Join** and **Wait** as in M1 (nearby list, 4-letter code, QR, link).
+
+Guest rejoin after a reload: when a join succeeds the lobby stores the code
+in `sessionStorage['recRoom.rejoin.v1']`; on load, with no `?join=` in the
+address, a stored code is joined at once ("Rejoining table ABCD"); the key
+is cleared by `lobby.show()` (the player left, or the table closed) and when
+that join fails.
+
+DOM ids `main.js` uses (keep these exactly): `lane`, `btn-menu`, `lobby`,
+`menu`, `m-code`, `m-resume`, `m-clear`, `m-sound`, `m-tune`, `m-gap`,
+`m-leave`, `tune`, `calib`, `calib-text`, `calib-minus`, `calib-value`,
+`calib-plus`, `calib-done`, `toast`, and new:
+
+- `#confirm.overlay` > `.card` with `#confirm-text`, `#confirm-yes` (primary), `#confirm-no`.
+- `#options.overlay` > `.card` with a title, `#opt-target.seg` (three
+  `button[data-target]`), `#opt-level-row` (hidden by `main.js` unless a bot
+  is playing) holding `#opt-level.seg` (three `button[data-level]`),
+  `#opt-start` (primary, "Start match"), `#opt-cancel`.
+
+`#banner` is removed from `index.html` (the HUD makes its own).
+`index.html` links `style.css` then `hud.css`. `#menu` order: table code,
+Resume, Restart match, Sound, Tuning, Seam gap, Leave table. `main.js` sets
+the text of `#m-sound` ("Sound: on" / "Sound: off") and of `#m-code`.
+
+## 22. M3: `hud.js`, `hud.css` (package H)
+
+```js
+createHud() -> hud
+hud.update(model)      // every frame; writes the DOM only when a value changed
+hud.hide()
+hud.onAgain / hud.onOptions / hud.onLeave     // the three buttons of the match-over card
+
+model = {
+  mode: 'duo' | 'solo',
+  twoSided,             // solo only: true = a player at each end (pass and play); false = one player at the bottom (bot)
+  seat,                 // duo: this device's seat, shown on the left
+  labels: [s0, s1],     // the name of each seat, already worded for this screen ("You", "Them", "Player 1", "Computer")
+  scores: [a, b], left: [a, b], pucksEach, round, target,
+  turn,                 // the seat that is up (or will be after the spin): its row is marked
+  hammer,               // the seat with the last shot this round
+  message,              // one short line
+  flip,                 // solo, twoSided: the shooter sits at the top edge
+  summaryText,          // '' or the round summary line ("+3 You", "No score")
+  over: null | { title, score, canOptions, note },   // match-over card
+  laneRect: { x, y, w, h },
+}
+```
+
+The HUD is a chalk scoreboard: slate (`--slate`) with a thin walnut and brass
+frame, text in `--chalk-font` and `--chalk`. All layout rules of section 15
+still hold (duo bar at most 52 px tall plus the safe area with 60 px free at
+the right; solo cards in the side margins, shrinking under 110 px), with
+these changes:
+
+- `hud.css` holds every HUD rule (they leave `style.css`).
+- The message pill of one iPad is made by `hud.js` itself (`.hud-banner`),
+  at 56% of the screen height, or 44% and turned 180 degrees when `flip`:
+  the strip between the foul lines, where no puck rests or waits.
+- `twoSided === false`: only the bottom-left card, and one summary line.
+- Summary line positions stay: duo just under the bar; solo in the
+  shooter's half (80% and 64% turned, or 36% and 20% turned when `flip`).
+- Match-over card: `over.title`, `over.score`, **Play again** (primary),
+  **Change options** (only when `over.canOptions`), **Leave table** (quiet),
+  and `over.note` as a small line when not empty.
+- The row of the seat that is up gets a clear mark that does not rely on
+  colour alone.
+
+## 23. M3: `audio.js` (package A)
+
+Web Audio only, synthesised, no files. Warm and woody, not Air Hockey's
+electronic sounds. Nothing ever throws; everything is a no-op until
+`unlock()` has run inside a user gesture and while sound is off.
+
+```js
+createAudio() -> audio
+audio.unlock()
+audio.setEnabled(on) / audio.enabled
+audio.shot(level)        // 0..1: a puck leaves the hand
+audio.slide(level)       // 0..1, called every frame: the continuous hiss of a sliding puck; 0 fades it out
+audio.knock(level)       // 0..1: puck against puck
+audio.fall()             // a puck drops off the table
+audio.short()            // a puck is taken off (it stopped short)
+audio.spin(durMs, delayMs)   // the table turns
+audio.score(points)      // round scored: 0 = nobody
+audio.win() / audio.lose()
+audio.tap()              // a button
+```
+
+## 24. M4: `games/shuffleboard/bot.js` (package B)
+
+Pure, no DOM, deterministic for a given `random`.
+
+```js
+export const LEVELS = ['easy', 'medium', 'hard'];
+export function chooseShot({ cfg, tuning, pucks, seat, match, level, random }) -> { x, y, vx, vy, plan }
+//   cfg     { W, H, G }
+//   pucks   sim.getState().pucks (resting pucks, lane frame)
+//   match   match.getState(): scores, left, first, target
+//   plan    a short word for tests and debugging: 'draw', 'knock', 'guard', ...
+```
+
+The shot starts from `y = geo.homeY`, `x` within `holdMinX..holdMaxX`, with
+`vy < 0`, forward speed above `tuning.minShotSpeed` and total speed at most
+`tuning.maxSpeed`. The bot works distances out from `tuning` (by running the
+real sim), never from fixed numbers, so retuning friction does not break it.
+G10: Easy is beatable by a child; Hard aims for knock-offs and for the 3
+zone and uses the last shot sensibly.
