@@ -202,8 +202,10 @@ export function createTable(o) {
         // waiting to adopt its last `settled`: adopt it now, then take the shot.
         if (pending) {
           applySettled(pending.msg);
-          remoteShot(msg, 0);
+          if (remoteShot(msg, 0)) break;
         }
+        // A host shot this table cannot place: it has lost step. Ask for everything.
+        send({ t: 'sync' });
         break;
       case 'settled':
         pending = { msg, at: clock() };
