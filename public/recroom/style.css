@@ -109,7 +109,7 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
 
 /* A row of equal buttons; the chosen one is outlined in brass, never filled. */
 .seg { display: flex; gap: 10px; }
-.seg .btn { flex: 1; font-size: 22px; font-variant-numeric: tabular-nums; }
+.seg .btn { flex: 1; font-size: 22px; font-variant-numeric: lining-nums tabular-nums; }
 .seg .btn.selected {
   background: linear-gradient(180deg, #1c0f08, #2b1810);
   border: 2px solid var(--brass-light);
@@ -377,7 +377,7 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
 }
 .tune-row label { font-size: 16px; color: var(--chalk); }
 .tune-row input[type=range] { width: 100%; min-height: 48px; accent-color: var(--brass); touch-action: pan-y; }
-.tune-row .value { text-align: right; font-variant-numeric: tabular-nums; color: var(--brass-light); }
+.tune-row .value { text-align: right; font-variant-numeric: lining-nums tabular-nums; color: var(--brass-light); }
 .tune-foot { display: flex; gap: 10px; margin-top: 10px; }
 .tune-foot .btn { flex: 1; }
 #tune-close { width: 100%; margin-top: 10px; }
@@ -401,7 +401,7 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
 }
 .calib-text { flex: 0 0 100%; margin: 0; text-align: center; font-size: 16px; font-style: italic; color: #d6d9cd; }
 .calib-text:empty { display: none; }
-#calib-value { min-width: 5em; text-align: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--brass-light); }
+#calib-value { min-width: 5em; text-align: center; font-size: 22px; font-weight: 700; font-variant-numeric: lining-nums tabular-nums; color: var(--brass-light); }
 #calib .btn { min-width: 56px; }
 
 /* ---------- Toast ---------- */

@@ -48,7 +48,7 @@
   font-size: 38px;
   font-weight: 400;
   line-height: 1;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
   min-width: 1.1em;
   text-align: center;
   color: var(--chalk);
@@ -215,7 +215,7 @@
   gap: 12px;
 }
 .hud-over-title { font-size: 36px; line-height: 1.1; text-align: center; color: var(--chalk); }
-.hud-over-score { font-family: "Marker Felt", "Bradley Hand", var(--chalk-font); font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--brass-light); }
+.hud-over-score { font-family: "Marker Felt", "Bradley Hand", var(--chalk-font); font-size: 30px; line-height: 1; font-variant-numeric: lining-nums tabular-nums; color: var(--brass-light); }
 .hud-over-card .btn { width: 100%; }
 .hud-over-card .hud-again { margin-top: 6px; }
 .hud-over-note { font-size: 13px; line-height: 1.3; text-align: center; color: var(--dim); }
