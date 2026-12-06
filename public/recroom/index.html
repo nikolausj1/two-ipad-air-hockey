@@ -9,14 +9,14 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Rec Room" />
   <meta name="format-detection" content="telephone=no" />
-  <meta name="theme-color" content="#2a2725" />
+  <meta name="theme-color" content="#2b1810" />
   <title>Rec Room</title>
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="hud.css" />
 </head>
 <body>
   <canvas id="lane"></canvas>
 
-  <div id="banner" class="hidden"></div>
   <button id="btn-menu" class="hidden" type="button" aria-label="Menu">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
   </button>
@@ -25,22 +25,113 @@
   <div id="lobby">
     <div class="lobby-inner">
       <header class="brand">
-        <h1>Rec Room</h1>
-        <p class="tagline">Prototype: flick and spin</p>
+        <div class="sign"><h1>Rec Room</h1></div>
+        <p class="tagline">A games room for two iPads</p>
       </header>
 
       <p id="lobby-message" class="message hidden"></p>
 
-      <section id="screen-menu" class="screen">
-        <div class="field-label" id="target-label">First to</div>
-        <div id="target-choice" class="seg" role="group" aria-labelledby="target-label">
+      <!-- Home: pick a game, pick a way to play -->
+      <section id="screen-home" class="screen">
+        <div class="field-label" id="game-label">Tonight's game</div>
+        <div id="game-picker" class="game-picker" role="group" aria-labelledby="game-label">
+          <button class="game-card selected" type="button" data-game="shuffleboard" aria-pressed="true">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="6" width="84" height="44" rx="4" stroke="#e6c877" stroke-width="2"/>
+              <path d="M6 18h84M6 38h84" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
+              <path d="M62 6v44" stroke="#f3e6c8" stroke-width="1.2" stroke-dasharray="3 3" opacity=".55"/>
+              <circle cx="24" cy="28" r="6" fill="#f3e6c8" stroke="#f3e6c8" stroke-width="1"/>
+              <circle cx="46" cy="22" r="6" fill="#b32d24" stroke="#e6c877" stroke-width="1"/>
+              <circle cx="74" cy="31" r="6" fill="#f3e6c8" stroke="#f3e6c8" stroke-width="1"/>
+            </svg>
+            <span class="game-name">Shuffleboard</span>
+            <span class="game-sub">Slide pucks down the table</span>
+          </button>
+          <button class="game-card" type="button" data-game="darts" disabled aria-disabled="true">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="48" cy="28" r="23" stroke="#e6c877" stroke-width="2"/>
+              <circle cx="48" cy="28" r="15" stroke="#f3e6c8" stroke-width="1.4"/>
+              <circle cx="48" cy="28" r="7" stroke="#f3e6c8" stroke-width="1.4"/>
+              <circle cx="48" cy="28" r="2" fill="#e6c877" stroke="none"/>
+              <path d="M74 6L52 25" stroke="#f3e6c8" stroke-width="2.2"/>
+              <path d="M74 6l7-1-1 7z" fill="#e6c877" stroke="#e6c877" stroke-width="1"/>
+            </svg>
+            <span class="game-name">Darts</span>
+            <span class="game-sub">Three throws a turn</span>
+            <span class="stamp">Coming soon</span>
+          </button>
+          <button class="game-card" type="button" data-game="bowling" disabled aria-disabled="true">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M68 6c-4 0-5 4-3.500 8 1.500 4-3.500 7-3.500 15 0 6 3 9 3 15h8c0-6 3-9 3-15 0-8-5-11-3.500-15C73 10 72 6 68 6z" stroke="#f3e6c8" stroke-width="1.8"/>
+              <path d="M64.500 17h7" stroke="#b32d24" stroke-width="2.200"/>
+              <circle cx="26" cy="36" r="13" stroke="#e6c877" stroke-width="2"/>
+              <circle cx="22" cy="31" r="1.8" fill="#e6c877" stroke="none"/>
+              <circle cx="28" cy="30" r="1.8" fill="#e6c877" stroke="none"/>
+              <circle cx="25" cy="36" r="1.8" fill="#e6c877" stroke="none"/>
+            </svg>
+            <span class="game-name">Bowling</span>
+            <span class="game-sub">Roll across both iPads</span>
+            <span class="stamp">Coming soon</span>
+          </button>
+          <button class="game-card" type="button" data-game="alley-roll" disabled aria-disabled="true">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 48L30 8h36l20 40z" stroke="#e6c877" stroke-width="2"/>
+              <path d="M26 48L38 8M70 48L58 8" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
+              <path d="M18 34h60M24 22h48" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
+              <circle cx="48" cy="38" r="7" fill="#f3e6c8" stroke="#f3e6c8" stroke-width="1"/>
+              <circle cx="48" cy="15" r="3.5" stroke="#e6c877" stroke-width="1.6"/>
+            </svg>
+            <span class="game-name">Alley Roll</span>
+            <span class="game-sub">Roll for the high rings</span>
+            <span class="stamp">Coming soon</span>
+          </button>
+        </div>
+
+        <div class="field-label" id="ways-label">How do you want to play?</div>
+        <div class="ways" role="group" aria-labelledby="ways-label">
+          <button id="way-duo" class="btn primary way" type="button">
+            <span class="way-title">Two iPads</span>
+            <span class="way-desc">Top edge to top edge. One long table across both.</span>
+          </button>
+          <button id="way-pass" class="btn way" type="button">
+            <span class="way-title">Pass and play</span>
+            <span class="way-desc">One iPad, a player at each end.</span>
+          </button>
+          <button id="way-bot" class="btn way hidden" type="button">
+            <span class="way-title">Play the computer</span>
+            <span class="way-desc">One iPad, you against the house.</span>
+          </button>
+        </div>
+
+        <button id="btn-sound" class="btn quiet sound-toggle" type="button" aria-pressed="true">Sound: on</button>
+      </section>
+
+      <!-- Setup for the chosen way -->
+      <section id="screen-setup" class="screen hidden">
+        <h2 id="setup-title">Two iPads</h2>
+        <div class="field-label" id="setup-target-label">First to</div>
+        <div id="setup-target" class="seg" role="group" aria-labelledby="setup-target-label">
           <button class="btn seg-btn" type="button" data-target="11" aria-pressed="false">11</button>
           <button class="btn seg-btn" type="button" data-target="15" aria-pressed="true">15</button>
           <button class="btn seg-btn" type="button" data-target="21" aria-pressed="false">21</button>
         </div>
-        <button id="btn-host" class="btn primary" type="button">Host a table</button>
-        <button id="btn-join" class="btn" type="button">Join a table</button>
-        <button id="btn-solo" class="btn" type="button">One iPad (pass and play)</button>
+        <div id="setup-level-row" class="setup-row hidden">
+          <div class="field-label" id="setup-level-label">The computer plays</div>
+          <div id="setup-level" class="seg" role="group" aria-labelledby="setup-level-label">
+            <button class="btn seg-btn" type="button" data-level="easy" aria-pressed="false">Easy</button>
+            <button class="btn seg-btn" type="button" data-level="medium" aria-pressed="true">Medium</button>
+            <button class="btn seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
+          </div>
+        </div>
+        <div id="setup-duo" class="setup-actions">
+          <button id="btn-host" class="btn primary" type="button">Host a table</button>
+          <button id="btn-join" class="btn" type="button">Join a table</button>
+          <p class="note">The host's match length is the one used.</p>
+        </div>
+        <div id="setup-one" class="setup-actions hidden">
+          <button id="btn-start" class="btn primary" type="button">Start</button>
+        </div>
+        <button id="btn-setup-back" class="btn quiet" type="button">Back</button>
       </section>
 
       <section id="screen-join" class="screen hidden">
@@ -72,14 +163,45 @@
   </div>
 
   <!-- ===================== Game overlays ===================== -->
-  <div id="menu" class="overlay hidden">
+  <div id="menu" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Menu">
     <div class="card">
+      <p id="m-code" class="note"></p>
       <button id="m-resume" class="btn primary" type="button">Resume</button>
       <button id="m-clear" class="btn" type="button">Restart match</button>
+      <button id="m-sound" class="btn" type="button">Sound: on</button>
       <button id="m-tune" class="btn" type="button">Tuning</button>
       <button id="m-gap" class="btn" type="button">Seam gap</button>
-      <button id="m-leave" class="btn" type="button">Leave</button>
-      <p id="m-code" class="note"></p>
+      <button id="m-leave" class="btn" type="button">Leave table</button>
+    </div>
+  </div>
+
+  <div id="confirm" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-text">
+    <div class="card">
+      <p id="confirm-text" class="card-text"></p>
+      <button id="confirm-yes" class="btn primary" type="button">Yes</button>
+      <button id="confirm-no" class="btn" type="button">Cancel</button>
+    </div>
+  </div>
+
+  <div id="options" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Match options">
+    <div class="card">
+      <h2 class="card-title">Match options</h2>
+      <div class="field-label" id="opt-target-label">First to</div>
+      <div id="opt-target" class="seg" role="group" aria-labelledby="opt-target-label">
+        <button class="btn seg-btn" type="button" data-target="11" aria-pressed="false">11</button>
+        <button class="btn seg-btn" type="button" data-target="15" aria-pressed="true">15</button>
+        <button class="btn seg-btn" type="button" data-target="21" aria-pressed="false">21</button>
+      </div>
+      <div id="opt-level-row" class="hidden">
+        <div class="field-label" id="opt-level-label">The computer plays</div>
+        <div id="opt-level" class="seg" role="group" aria-labelledby="opt-level-label">
+          <button class="btn seg-btn" type="button" data-level="easy" aria-pressed="false">Easy</button>
+          <button class="btn seg-btn" type="button" data-level="medium" aria-pressed="true">Medium</button>
+          <button class="btn seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
+        </div>
+      </div>
+      <button id="opt-start" class="btn primary" type="button">Start match</button>
+      <button id="opt-cancel" class="btn quiet" type="button">Cancel</button>
     </div>
   </div>
 
@@ -88,6 +210,7 @@
   </div>
 
   <div id="calib" class="hidden">
+    <p id="calib-text" class="calib-text"></p>
     <button id="calib-minus" class="btn" type="button" aria-label="Smaller gap">-</button>
     <span id="calib-value">16 mm</span>
     <button id="calib-plus" class="btn" type="button" aria-label="Larger gap">+</button>

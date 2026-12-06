@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rec Room audio test</title>
+<style>
+  body { font: 16px/1.4 -apple-system, system-ui, sans-serif; background: #2b1d14; color: #eadfc8; margin: 0; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: #c9a14a; margin: 18px 0 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; padding: 12px 18px; border-radius: 8px; border: 1px solid #6b4a2b; background: #4a3220; color: #f3e7cf; min-width: 64px; touch-action: manipulation; }
+  button:active { background: #6b4a2b; }
+  #status { background: #1b120c; border: 1px solid #6b4a2b; border-radius: 8px; padding: 10px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; white-space: pre-wrap; }
+  #err { color: #ff8c7a; }
+  input[type=range] { width: min(520px, 100%); }
+</style>
+</head>
+<body>
+<h1>Rec Room audio test</h1>
+<p>Tap anywhere to unlock sound (iPad Safari needs a tap first).</p>
+<div id="status">context: none (tap to unlock)
+enabled: true
+errors: none</div>
+<div id="err"></div>
+
+<h2>Master</h2>
+<div class="row"><button id="toggle">Sound: on</button></div>
+
+<h2>Shot</h2>
+<div class="row">
+  <button data-call="shot" data-arg="0.2">shot soft</button>
+  <button data-call="shot" data-arg="0.55">shot medium</button>
+  <button data-call="shot" data-arg="0.95">shot hard</button>
+</div>
+
+<h2>Knock (puck on puck)</h2>
+<div class="row">
+  <button data-call="knock" data-arg="0.2">knock soft</button>
+  <button data-call="knock" data-arg="0.55">knock medium</button>
+  <button data-call="knock" data-arg="0.95">knock hard</button>
+  <button id="burst">knock x5 in a frame</button>
+</div>
+
+<h2>Slide (drives slide(level) every frame)</h2>
+<div class="row"><input id="slide" type="range" min="0" max="1" step="0.01" value="0"> <span id="slideVal">0.00</span></div>
+
+<h2>Others</h2>
+<div class="row">
+  <button data-call="fall">fall</button>
+  <button data-call="short">short</button>
+  <button id="spin">table turn (1500 ms)</button>
+  <button id="spinD">table turn (2500 ms, delay 600)</button>
+  <button data-call="tap">tap</button>
+</div>
+
+<h2>Score</h2>
+<div class="row">
+  <button data-call="score" data-arg="0">score 0</button>
+  <button data-call="score" data-arg="1">score 1</button>
+  <button data-call="score" data-arg="3">score 3</button>
+  <button data-call="score" data-arg="7">score 7</button>
+</div>
+
+<h2>Match end</h2>
+<div class="row">
+  <button data-call="win">win</button>
+  <button data-call="lose">lose</button>
+</div>
+
+<script type="module">
+import { createAudio } from '../audio.js';
+
+const audio = createAudio();
+const status = document.getElementById('status');
+const errBox = document.getElementById('err');
+const errors = [];
+
+function show() {
+  status.textContent =
+    'context: ' + audio.state + '\n' +
+    'enabled: ' + audio.enabled + '\n' +
+    'errors: ' + (errors.length ? errors.length : 'none');
+  errBox.textContent = errors.slice(-3).join('\n');
+}
+function addError(e) {
+  errors.push(String((e && e.message) || e));
+  show();
+}
+audio.onError = addError;
+window.addEventListener('error', (ev) => addError(ev.message));
+window.addEventListener('unhandledrejection', (ev) => addError(ev.reason));
+
+function call(name, ...args) {
+  try {
+    audio.unlock();
+    audio[name](...args);
+  } catch (e) {
+    addError(e);
+  }
+  show();
+}
+
+// First tap anywhere unlocks.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  document.addEventListener(type, () => { audio.unlock(); setTimeout(show, 100); }, { capture: true, passive: true });
+}
+
+for (const b of document.querySelectorAll('button[data-call]')) {
+  b.addEventListener('click', () => {
+    const a = b.dataset.arg;
+    if (a === undefined) call(b.dataset.call);
+    else call(b.dataset.call, Number(a));
+  });
+}
+document.getElementById('burst').addEventListener('click', () => {
+  audio.unlock();
+  for (let i = 0; i < 5; i++) audio.knock(0.8);
+  show();
+});
+document.getElementById('spin').addEventListener('click', () => call('spin', 1500, 0));
+document.getElementById('spinD').addEventListener('click', () => call('spin', 2500, 600));
+const toggle = document.getElementById('toggle');
+toggle.addEventListener('click', () => {
+  audio.unlock();
+  audio.setEnabled(!audio.enabled);
+  toggle.textContent = 'Sound: ' + (audio.enabled ? 'on' : 'off');
+  show();
+});
+
+const slider = document.getElementById('slide');
+const sv = document.getElementById('slideVal');
+function frame() {
+  const v = Number(slider.value);
+  sv.textContent = v.toFixed(2);
+  audio.slide(v);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+setInterval(show, 500);
+show();
+</script>
+</body>
+</html>

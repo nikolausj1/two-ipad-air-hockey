@@ -1,10 +1,12 @@
 // Rec Room scoreboard: duo bar or two solo cards, the message, the round
-// summary line and the match-over card. See docs/rec-room/CONTRACT.md section 15.
+// summary line and the match-over card. See docs/rec-room/CONTRACT.md sections 15 and 22.
 //
 //   const hud = createHud();
 //   hud.update(model)   // every frame; the DOM is built once and only changed fields are written
 //   hud.hide()          // back in the lobby
-//   hud.onAgain = fn    // "Play again" was pressed
+//   hud.onAgain / hud.onOptions / hud.onLeave = fn   // the buttons of the match-over card
+//
+// Every rule lives in hud.css (loaded by index.html).
 
 import { PUCK, INK } from './games/shuffleboard/theme.js';
 
@@ -54,7 +56,7 @@ function makeRow() {
   meta.append(nameLine, dots);
   root.append(score, meta);
 
-  const c = { score: undefined, name: '', hammer: null, dotsKey: '', left: -1 };
+  const c = { score: undefined, name: '', hammer: null, turn: null, dotsKey: '', left: -1 };
   let dotEls = [];
   let bumpTimer = 0;
 
@@ -68,7 +70,7 @@ function makeRow() {
 
   return {
     root,
-    set(seat, label, scoreVal, left, n, hammer) {
+    set(seat, label, scoreVal, left, n, hammer, turn) {
       if (c.name !== label) {
         c.name = label;
         name.textContent = label;
@@ -82,6 +84,10 @@ function makeRow() {
       if (c.hammer !== hammer) {
         c.hammer = hammer;
         tag.classList.toggle('hidden', !hammer);
+      }
+      if (c.turn !== turn) {
+        c.turn = turn;
+        root.classList.toggle('turn', turn);
       }
       const key = seat + ':' + n;
       if (c.dotsKey !== key) {
@@ -105,8 +111,7 @@ function makeRow() {
 }
 
 export function createHud() {
-  const hud = { onAgain: null, update, hide };
-  const banner = document.getElementById('banner');
+  const hud = { onAgain: null, onOptions: null, onLeave: null, update, hide };
 
   // --- build the DOM once -------------------------------------------------------
   const root = el('div', 'hud hidden');
@@ -134,6 +139,9 @@ export function createHud() {
     return { card, rows, round };
   });
 
+  // one-iPad message pill
+  const banner = el('div', 'hud-banner hidden');
+
   // summary line (solo draws it twice)
   const sumA = el('div', 'hud-summary hidden');
   sumA.id = 'hud-summary';
@@ -142,20 +150,30 @@ export function createHud() {
 
   // match over
   const over = el('div', 'hud-over hidden');
+  over.setAttribute('role', 'dialog');
+  over.setAttribute('aria-modal', 'true');
+  over.setAttribute('aria-label', 'Match over');
   over.id = 'hud-over';
   const overCard = el('div', 'hud-over-card');
   const overTitle = el('div', 'hud-over-title');
   const overScore = el('div', 'hud-over-score');
-  const again = el('button', 'btn primary hud-again', 'Play again');
-  again.id = 'hud-again';
-  again.type = 'button';
-  again.addEventListener('click', () => {
-    if (typeof hud.onAgain === 'function') hud.onAgain();
-  });
-  overCard.append(overTitle, overScore, again);
+  const overNote = el('div', 'hud-over-note hidden');
+  function button(cls, text, id, key) {
+    const b = el('button', cls, text);
+    b.id = id;
+    b.type = 'button';
+    b.addEventListener('click', () => {
+      if (typeof hud[key] === 'function') hud[key]();
+    });
+    return b;
+  }
+  const again = button('btn primary hud-again', 'Play again', 'hud-again', 'onAgain');
+  const options = button('btn hud-options hidden', 'Change options', 'hud-options', 'onOptions');
+  const leave = button('btn quiet hud-leave', 'Leave table', 'hud-leave', 'onLeave');
+  overCard.append(overTitle, overScore, again, options, leave, overNote);
   over.append(overCard);
 
-  root.append(bar, cards[0].card, cards[1].card, sumA, sumB, over);
+  root.append(bar, cards[0].card, cards[1].card, banner, sumA, sumB, over);
   document.body.append(root);
 
   // --- change detection ---------------------------------------------------------
@@ -165,8 +183,8 @@ export function createHud() {
     mode: '',
     roundKey: '',
     msg: undefined,
-    bannerHidden: undefined,
     flip: undefined,
+    twoSided: undefined,
     sum: '',
     over: '',
     lr: { x: NaN, y: NaN, w: NaN, h: NaN },
@@ -201,22 +219,10 @@ export function createHud() {
     r.classList.toggle('tight', rightMargin < TIGHT_MARGIN);
   }
 
-  function summaryText(m) {
-    const s = m.summary;
-    if (!s) return '';
-    if (s.winner === null || s.winner === undefined || !s.points) return 'No score';
-    const who = m.mode === 'solo' ? 'Player ' + (s.winner + 1) : s.winner === m.seat ? 'You' : 'Them';
-    return '+' + s.points + ' ' + who;
-  }
-
-  function overTexts(m) {
-    const o = m.over;
-    if (!o) return null;
-    if (m.mode === 'solo') {
-      return { title: 'Player ' + (o.winner + 1) + ' wins', score: m.scores[0] + ' – ' + m.scores[1] };
-    }
-    const me = m.seat;
-    return { title: o.winner === me ? 'You win' : 'You lose', score: m.scores[me] + ' – ' + m.scores[1 - me] };
+  function labelOf(m, seat, me) {
+    if (m.labels && m.labels[seat] != null) return String(m.labels[seat]);
+    if (m.mode === 'solo') return 'Player ' + (seat + 1);
+    return seat === me ? 'You' : 'Them';
   }
 
   function update(m) {
@@ -225,10 +231,10 @@ export function createHud() {
       c.shown = true;
       root.classList.remove('hidden');
       c.msg = undefined;
-      c.bannerHidden = undefined;
       c.flip = undefined;
     }
     const solo = m.mode === 'solo';
+    const two = solo && m.twoSided !== false; // a player at each end
     const modeKey = solo ? 'solo' : 'duo';
     if (c.mode !== modeKey) {
       c.mode = modeKey;
@@ -236,26 +242,36 @@ export function createHud() {
       root.classList.toggle('duo', !solo);
       c.layoutDirty = true;
     }
+    if (c.twoSided !== two) {
+      c.twoSided = two;
+      root.classList.toggle('one-sided', solo && !two);
+      c.layoutDirty = true;
+    }
     const n = m.pucksEach;
+    const me = m.seat === 1 ? 1 : 0;
+    const l0 = labelOf(m, 0, me);
+    const l1 = labelOf(m, 1, me);
+    const labels = [l0, l1];
 
     // players
     if (solo) {
       show(bar, false);
       show(cards[0].card, true);
-      show(cards[1].card, true);
-      for (let i = 0; i < 2; i++) {
+      show(cards[1].card, two);
+      for (let i = 0; i < (two ? 2 : 1); i++) {
         const rows = cards[i].rows;
         const other = 1 - i;
-        rows[0].set(i, 'Player ' + (i + 1), m.scores[i], m.left[i], n, m.hammer === i);
-        rows[1].set(other, 'Player ' + (other + 1), m.scores[other], m.left[other], n, m.hammer === other);
+        rows[0].set(i, labels[i], m.scores[i], m.left[i], n, m.hammer === i, m.turn === i);
+        rows[1].set(other, labels[other], m.scores[other], m.left[other], n, m.hammer === other, m.turn === other);
       }
     } else {
       show(bar, true);
       show(cards[0].card, false);
       show(cards[1].card, false);
-      const me = m.seat === 1 ? 1 : 0;
-      barL.set(me, 'You', m.scores[me], m.left[me], n, m.hammer === me);
-      barR.set(1 - me, 'Them', m.scores[1 - me], m.left[1 - me], n, m.hammer === 1 - me);
+      const you = me;
+      const them = 1 - me;
+      barL.set(you, labels[you], m.scores[you], m.left[you], n, m.hammer === you, m.turn === you);
+      barR.set(them, labels[them], m.scores[them], m.left[them], n, m.hammer === them, m.turn === them);
     }
 
     // round and target, once
@@ -278,65 +294,57 @@ export function createHud() {
       }
     }
 
-    // message: bar centre in duo, #banner pill in solo
+    // message: bar centre in duo, the .hud-banner pill in solo
     const msg = m.message || '';
     if (c.msg !== msg) {
       c.msg = msg;
       barMsg.textContent = msg;
-      if (banner) banner.textContent = msg;
+      banner.textContent = msg;
     }
-    if (banner) {
-      const bh = !solo || !msg;
-      if (c.bannerHidden !== bh) {
-        c.bannerHidden = bh;
-        banner.classList.toggle('hidden', bh);
-      }
-    }
-    // flip: the table faces Player 2, so the empty (shooter's) half is the top one
-    const flip = solo && !!m.flip;
+    show(banner, solo && !!msg);
+    // flip: the shooter sits at the top edge, so the empty half is the top one
+    const flip = two && !!m.flip;
     if (c.flip !== flip) {
       c.flip = flip;
       root.classList.toggle('flip', flip);
-      if (banner) banner.classList.toggle('flip', flip);
     }
 
-    // round summary
-    const sum = summaryText(m);
-    const sumKey = (solo ? 's' : 'd') + sum;
+    // round summary; one-sided shows only the upright line
+    const sum = typeof m.summaryText === 'string' ? m.summaryText : '';
+    const sumKey = (solo ? (two ? 's2' : 's1') : 'd') + sum;
     if (c.sum !== sumKey) {
       c.sum = sumKey;
       sumA.textContent = sum;
       sumB.textContent = sum;
       show(sumA, !!sum);
-      show(sumB, !!sum && solo);
+      show(sumB, !!sum && two);
     }
 
     // match over
-    const ot = overTexts(m);
-    const overKey = ot ? ot.title + '|' + ot.score : '';
+    const o = m.over;
+    const overKey = o ? [o.title, o.score, o.canOptions ? 1 : 0, o.note || ''].join('|') : '';
     if (c.over !== overKey) {
       c.over = overKey;
-      if (ot) {
-        overTitle.textContent = ot.title;
-        overScore.textContent = ot.score;
+      if (o) {
+        overTitle.textContent = o.title || '';
+        overScore.textContent = o.score || '';
+        overNote.textContent = o.note || '';
+        show(options, !!o.canOptions);
+        show(overNote, !!o.note);
       }
-      show(over, !!ot);
+      show(over, !!o);
     }
   }
 
   function hide() {
     c.shown = false;
     root.classList.add('hidden');
-    if (banner) {
-      banner.classList.add('hidden');
-      c.bannerHidden = true;
-    }
     c.msg = undefined;
     c.flip = undefined;
     c.sum = '';
     c.over = '';
     vis.clear();
-    for (const n of [bar, cards[0].card, cards[1].card, sumA, sumB, over]) n.classList.add('hidden');
+    for (const n of [bar, cards[0].card, cards[1].card, banner, sumA, sumB, over]) n.classList.add('hidden');
   }
 
   return hud;

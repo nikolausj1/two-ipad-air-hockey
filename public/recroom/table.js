@@ -103,6 +103,7 @@ export function createTable(o) {
   let lastTick = clock();
   let lastHoldSent = 0;
   let calibOn = false;
+  homeHand(); // the first puck waits at home from the start
 
   /** The seat this device's finger may shoot for right now, or -1. */
   function localSeat() {

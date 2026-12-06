@@ -1,39 +1,56 @@
-// Rec Room lobby: three entries (Host a table, Join a table, One iPad), the
-// pairing flow, and the transport that the game then uses.
+// Rec Room lobby: Home (game picker, ways to play, sound), Setup (match length,
+// computer level, host / join / start), then Join and Wait for two iPads.
 //
-//   const lobby = createLobby({ appId, settingsKey, handlers, onStart });
-//   lobby.show(message?)  lobby.settings  lobby.saveSettings()
+//   const lobby = createLobby({ appId, settingsKey, handlers, onStart, onSettings, features });
+//   lobby.show(message?)  lobby.settings  lobby.saveSettings()  lobby.refresh()
 //
-// Copied and simplified from public/main.js (Air Hockey): P2P only, no server
-// probing, no connection-type choice, no resume across reloads.
+// Pairing is copied and simplified from public/main.js (Air Hockey): P2P only, no
+// server probing, no connection-type choice. A guest that reloads rejoins its table.
 
 import { createTransport } from '../transport.js';
 
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
 const DEFAULT_TARGET = 15;
+const LEVELS = ['easy', 'medium', 'hard'];
+const DEFAULT_LEVEL = 'medium';
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+const REJOIN_KEY = 'recRoom.rejoin.v1';
+const WAYS = {
+  duo: 'Two iPads',
+  pass: 'Pass and play',
+  bot: 'Play the computer',
+};
 
-/** Clamp loaded settings: `{ gap, target }`: gap in mm, 0 to 60; target 11, 15 or 21. */
+/** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated. */
 function sanitize(s) {
   const src = s && typeof s === 'object' ? s : {};
   let gap = Math.round(Number(src.gap));
   if (!Number.isFinite(gap)) gap = DEFAULT_GAP_MM;
   let target = Math.round(Number(src.target));
   if (!TARGETS.includes(target)) target = DEFAULT_TARGET;
-  return { gap: Math.max(0, Math.min(60, gap)), target };
+  return {
+    gap: Math.max(0, Math.min(60, gap)),
+    target,
+    sound: typeof src.sound === 'boolean' ? src.sound : true,
+    level: LEVELS.includes(src.level) ? src.level : DEFAULT_LEVEL,
+    calibrated: src.calibrated === true,
+  };
 }
 
 /**
  * Build the lobby and wire it to the elements in index.html.
  * @param {{appId: string, settingsKey: string,
  *          handlers: {onMessage?: Function, onPeer?: Function, onState?: Function},
- *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number}) => void}} opts
- * @returns {{show: (message?: string) => void, settings: {gap: number, target: number}, saveSettings: () => void}}
+ *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number, game: 'shuffleboard', bot: null|'easy'|'medium'|'hard'}) => void,
+ *          onSettings?: (settings: object) => void,
+ *          features?: {bot?: boolean}}} opts
+ * @returns {{show: (message?: string) => void, settings: object, saveSettings: () => void, refresh: () => void}}
  */
-export function createLobby({ appId, settingsKey, handlers, onStart }) {
+export function createLobby({ appId, settingsKey, handlers, onStart, onSettings, features }) {
   const $ = (id) => document.getElementById(id);
   const h = handlers || {};
+  const hasBot = !!(features && features.bot);
 
   // --- settings ---------------------------------------------------------------
   let loaded = null;
@@ -45,8 +62,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
   const settings = sanitize(loaded);
   function saveSettings() {
     const clean = sanitize(settings);
-    settings.gap = clean.gap;
-    settings.target = clean.target;
+    Object.assign(settings, clean);
     try {
       localStorage.setItem(settingsKey, JSON.stringify(settings));
     } catch {
@@ -57,7 +73,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
   // --- state ------------------------------------------------------------------
   let tr = null; // current transport, or null
   let gen = 0; // bumped on every teardown; callbacks from older transports are ignored
-  let screen = 'menu';
+  let screen = 'home';
+  let way = 'duo'; // chosen way to play: 'duo' | 'pass' | 'bot'
   let active = null; // { role: 'host'|'guest', code, ready, peer } while pairing
   let attempt = 0; // bumped to cancel a host()/join() still in flight
   let watching = false;
@@ -133,7 +150,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
   // --- screens ----------------------------------------------------------------
   function showScreen(name) {
     screen = name;
-    for (const s of ['menu', 'join', 'wait']) $('screen-' + s).classList.toggle('hidden', s !== name);
+    for (const s of ['home', 'setup', 'join', 'wait']) $('screen-' + s).classList.toggle('hidden', s !== name);
     syncNearby();
   }
   function setMessage(text) {
@@ -256,8 +273,33 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
       else if (state === 'reconnecting') $('wait-text').textContent = 'Reconnecting…';
       else $('wait-text').textContent = 'Lay the iPads flat, top edge against top edge, in portrait.';
     } else {
-      $('wait-title').textContent = active.code ? 'Joining table ' + active.code : 'Looking for a table…';
+      const verb = active.rejoin ? 'Rejoining' : 'Joining';
+      $('wait-title').textContent = active.code ? `${verb} table ${active.code}` : 'Looking for a table…';
       $('wait-text').textContent = state === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+    }
+  }
+
+  // --- guest rejoin (sessionStorage; may throw in private mode) ----------------
+  function rememberRejoin(code) {
+    try {
+      sessionStorage.setItem(REJOIN_KEY, code);
+    } catch {
+      /* ignore */
+    }
+  }
+  function forgetRejoin() {
+    try {
+      sessionStorage.removeItem(REJOIN_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+  function storedRejoin() {
+    try {
+      const c = String(sessionStorage.getItem(REJOIN_KEY) || '').trim().toUpperCase();
+      return /^[A-Z]{4}$/.test(c) ? c : '';
+    } catch {
+      return '';
     }
   }
 
@@ -272,9 +314,21 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
     callSafe(onStart, session);
   }
 
+  function makeSession(mode, transport, code) {
+    return {
+      mode,
+      transport,
+      code,
+      gapMm: settings.gap,
+      target: settings.target,
+      game: 'shuffleboard',
+      bot: mode === 'solo' && way === 'bot' && hasBot ? settings.level : null,
+    };
+  }
+
   function startSolo() {
     cancelPairing();
-    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target });
+    finish(makeSession('solo', null, null));
   }
 
   /** Host: start once both the table is open and a guest has joined. */
@@ -291,7 +345,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
     announceKey = '';
     const code = active.code;
     active = null;
-    finish({ mode: 'host', transport: t, code, gapMm: settings.gap, target: settings.target });
+    finish(makeSession('host', t, code));
   }
 
   function syncAnnounce() {
@@ -359,12 +413,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
     }
   }
 
-  async function startJoining(rawCode) {
+  async function startJoining(rawCode, rejoin) {
     const code = String(rawCode || '').trim().toUpperCase();
     cancelPairing();
     setMessage('');
     const my = ++attempt;
-    active = { role: 'guest', code, peer: false, connecting: true, started: false };
+    active = { role: 'guest', code, peer: false, connecting: true, started: false, rejoin: !!rejoin };
     showScreen('wait');
     renderQr('');
     renderWait();
@@ -373,7 +427,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
       await t.join(code);
       if (my !== attempt || t !== tr || !active) return;
       active = null;
-      finish({ mode: 'guest', transport: t, code, gapMm: settings.gap, target: settings.target });
+      rememberRejoin(code);
+      finish(makeSession('guest', t, code));
     } catch (err) {
       if (my !== attempt || t !== tr) return;
       pairingFailed(err);
@@ -386,6 +441,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
     const tried = active ? active.code : '';
     cancelPairing();
     if (role === 'guest') {
+      forgetRejoin();
       let text;
       if (/no table|not found|no longer/i.test(m)) text = tried ? `No table with code ${tried}. Check the code on the host iPad.` : 'No table found.';
       else if (/full/i.test(m)) text = 'That table already has two iPads.';
@@ -394,7 +450,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
       showJoinError(text, tried);
       return;
     }
-    showScreen('menu');
+    showScreen('home');
     setMessage('Could not open a table. Check your internet connection and try again.');
   }
 
@@ -404,30 +460,79 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
     cancelPairing();
     clearJoinError();
     $('code-input').value = '';
+    forgetRejoin();
     $('lobby').classList.remove('hidden');
     setMessage(message || '');
-    showScreen('menu');
+    refresh();
+    showScreen('home');
   }
 
   // --- wiring -------------------------------------------------------------------
-  function renderTarget() {
-    for (const b of document.querySelectorAll('#target-choice .seg-btn')) {
-      const on = Number(b.dataset.target) === settings.target;
+  function markSeg(root, attr, value) {
+    for (const b of document.querySelectorAll(`#${root} .seg-btn`)) {
+      const on = String(b.dataset[attr]) === String(value);
       b.classList.toggle('selected', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
   }
-  for (const b of document.querySelectorAll('#target-choice .seg-btn')) {
+
+  /** Re-draw every control from `settings` (the lead changes it from the pause menu). */
+  function refresh() {
+    const clean = sanitize(settings);
+    Object.assign(settings, clean);
+    markSeg('setup-target', 'target', settings.target);
+    markSeg('setup-level', 'level', settings.level);
+    markSeg('opt-target', 'target', settings.target);
+    markSeg('opt-level', 'level', settings.level);
+    const snd = $('btn-sound');
+    snd.textContent = settings.sound ? 'Sound: on' : 'Sound: off';
+    snd.setAttribute('aria-pressed', settings.sound ? 'true' : 'false');
+    $('way-bot').classList.toggle('hidden', !hasBot);
+    const t = $('setup-title');
+    t.textContent = WAYS[way] || WAYS.duo;
+    $('setup-level-row').classList.toggle('hidden', way !== 'bot');
+    $('setup-duo').classList.toggle('hidden', way !== 'duo');
+    $('setup-one').classList.toggle('hidden', way === 'duo');
+  }
+
+  function changed() {
+    saveSettings();
+    refresh();
+    callSafe(onSettings, settings);
+  }
+
+  for (const b of document.querySelectorAll('#setup-target .seg-btn')) {
     b.addEventListener('click', () => {
       settings.target = Number(b.dataset.target);
-      saveSettings();
-      renderTarget();
+      changed();
     });
   }
-  renderTarget();
+  for (const b of document.querySelectorAll('#setup-level .seg-btn')) {
+    b.addEventListener('click', () => {
+      settings.level = b.dataset.level;
+      changed();
+    });
+  }
+  $('btn-sound').addEventListener('click', () => {
+    settings.sound = !settings.sound;
+    changed();
+  });
+
+  // Only Shuffleboard can be chosen, and it already is: the other cards are disabled in the markup.
+
+  function chooseWay(w) {
+    way = w;
+    setMessage('');
+    refresh();
+    showScreen('setup');
+  }
+  $('way-duo').addEventListener('click', () => chooseWay('duo'));
+  $('way-pass').addEventListener('click', () => chooseWay('pass'));
+  $('way-bot').addEventListener('click', () => hasBot && chooseWay('bot'));
+  $('btn-setup-back').addEventListener('click', () => showScreen('home'));
 
   $('btn-host').addEventListener('click', startHosting);
-  $('btn-solo').addEventListener('click', startSolo);
+  $('btn-start').addEventListener('click', startSolo);
   $('btn-join').addEventListener('click', () => {
     setMessage('');
     clearJoinError();
@@ -436,12 +541,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
   $('btn-join-back').addEventListener('click', () => {
     cancelPairing();
     clearJoinError();
-    showScreen('menu');
+    showScreen('setup');
   });
   $('btn-wait-cancel').addEventListener('click', () => {
     const wasGuest = active && active.role === 'guest';
     cancelPairing();
-    showScreen(wasGuest ? 'join' : 'menu');
+    showScreen(wasGuest ? 'join' : 'setup');
   });
 
   function submitCode() {
@@ -469,6 +574,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
     urlCode = '';
   }
   if (/^[A-Z]{4}$/.test(urlCode)) {
+    refresh();
     try {
       const u = new URL(location.href);
       u.searchParams.delete('join');
@@ -478,8 +584,11 @@ export function createLobby({ appId, settingsKey, handlers, onStart }) {
     }
     startJoining(urlCode);
   } else {
-    showScreen('menu');
+    const stored = storedRejoin();
+    refresh();
+    if (stored) startJoining(stored, true);
+    else showScreen('home');
   }
 
-  return { show, settings, saveSettings };
+  return { show, settings, saveSettings, refresh };
 }

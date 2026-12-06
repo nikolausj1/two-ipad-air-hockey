@@ -816,3 +816,44 @@ The shot starts from `y = geo.homeY`, `x` within `holdMinX..holdMaxX`, with
 real sim), never from fixed numbers, so retuning friction does not break it.
 G10: Easy is beatable by a child; Hard aims for knock-offs and for the 3
 zone and uses the last shot sensibly.
+
+## 25. M3 as built (integration notes)
+
+What differs from sections 19 to 23, or was decided while wiring.
+
+- **First puck.** `createTable` calls `homeHand()` itself, so the first puck
+  waits at home before any event fires.
+- **Score numerals.** `.hud-score` and `.hud-over-score` use Marker Felt (then
+  Bradley Hand, then `--chalk-font`). Chalkduster's 0 fills in and reads as a
+  puck. `html, body, button` set `font-variant-numeric: lining-nums`.
+- **Value labels.** `view.js` places each round-summary label in the clearest
+  of eight spots around its puck (`placeLabel`), so labels of pucks that sit
+  together do not overlap.
+- **View memory.** `view.dispose()` shrinks the cached canvases to nothing.
+  `main.js` calls it before replacing a view and in `stop()`. `ensure()` and
+  `drawBackdrop()` release the old bitmap before baking a new one.
+- **Audio unlock.** `main.js` and `dev/audio.html` call `audio.unlock()` on
+  `pointerdown`, `pointerup`, `touchend`, `click` and `keydown` (iOS counts
+  the last four, not `pointerdown`). `unlock()` returns at once after the
+  silent buffer has played on a running context.
+- **What blocks the flick.** Menu, options sheet, confirm sheet, seam
+  calibration and the open Tuning panel. A held puck is let go when one opens.
+- **Tuning sliders.** `pushTuning()` saves at once and sends the new `cfg`
+  250 ms after the last change.
+- **Leaving.** `leave()` on two iPads sends `bye`, waits 150 ms, then stops.
+  The host remembers a `bye` so the drop that follows does not replace
+  "The other iPad left" with "dropped off". Question text: one iPad "Leave
+  this match?", host "Leave the table? The match ends for both iPads.", guest
+  "Leave the table?".
+- **Waiting guest.** A transport `closed` before the first `cfg` returns the
+  guest to the lobby with "The table was closed."
+- **Restart** closes an open confirm sheet and the options sheet on both iPads.
+- **Seam calibration** opens by itself the first time an iPad hosts
+  (`settings.calibrated`), and from the menu after that.
+- **Dialogs.** `#menu`, `#confirm`, `#options` and the match-over card carry
+  `role="dialog"` and `aria-modal="true"`.
+- **HUD bar sizes.** Names 16 px, round line 13 px, tag 11 px, message 18 px.
+
+Not done in M3: a guest gets no round or match sound when it catches up by a
+`state` jump; the match-over card in pass and play is upright for Player 1
+only; landscape and phone widths are not laid out.

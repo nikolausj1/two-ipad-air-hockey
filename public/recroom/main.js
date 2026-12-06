@@ -7,6 +7,7 @@
 //   turns.js   whose turn, which phase
 //   flick.js   finger -> shot
 //   hud.js     scoreboard, round summary, match-over card
+//   audio.js   synthesised sound
 //   games/shuffleboard/sim.js, view.js   physics and drawing, in lane coordinates
 //   games/shuffleboard/rules.js          scoring, hammer, match
 //
@@ -19,8 +20,10 @@ import { PHASE } from './turns.js';
 import { createFlick, bindFlickPointer } from './flick.js';
 import { TUNING, TUNING_META, sanitizeTuning } from './tuning.js';
 import { createView, GHOST_MS } from './games/shuffleboard/view.js';
+import { ST } from './games/shuffleboard/sim.js';
 import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
 import { createHud } from './hud.js';
+import { createAudio } from './audio.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -28,6 +31,9 @@ const TUNING_KEY = 'recRoom.tuning.v1';
 const PX_PER_MM = 132 / 25.4; // iPad CSS pixels per millimetre
 const GAP_MIN = 0;
 const GAP_MAX = 60;
+const BYE_FLUSH_MS = 150; // how long `bye` gets to leave before the link is dropped
+const TUNE_PUSH_MS = 250; // a tuning slider must rest this long before the table is rebuilt
+const KNOCK_FULL = 2500; // closing speed, px/s, of the loudest puck-to-puck knock
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('lane');
@@ -37,17 +43,29 @@ const el = {
   menu: $('menu'),
   mResume: $('m-resume'),
   mClear: $('m-clear'),
+  mSound: $('m-sound'),
   mTune: $('m-tune'),
   mGap: $('m-gap'),
   mLeave: $('m-leave'),
   mCode: $('m-code'),
   tune: $('tune'),
   calib: $('calib'),
+  calibText: $('calib-text'),
   calibMinus: $('calib-minus'),
   calibValue: $('calib-value'),
   calibPlus: $('calib-plus'),
   calibDone: $('calib-done'),
   toast: $('toast'),
+  confirm: $('confirm'),
+  confirmText: $('confirm-text'),
+  confirmYes: $('confirm-yes'),
+  confirmNo: $('confirm-no'),
+  options: $('options'),
+  optTarget: $('opt-target'),
+  optLevelRow: $('opt-level-row'),
+  optLevel: $('opt-level'),
+  optStart: $('opt-start'),
+  optCancel: $('opt-cancel'),
 };
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -56,7 +74,7 @@ const show = (node, on) => node && node.classList.toggle('hidden', !on);
 // ---------------------------------------------------------------------------
 // State
 
-let session = null; // { mode, transport, code, gapMm, target } from the lobby
+let session = null; // { mode, transport, code, gapMm, target, game, bot } from the lobby
 let running = false;
 let tuning = loadTuning();
 let table = null; // this device's copy of the game (table.js)
@@ -70,6 +88,13 @@ let dpr = 1;
 
 let laneRect = { x: 0, y: 0, w: 1, h: 1 }; // where the lane is on this screen, CSS px
 let menuOpen = false;
+let optionsOpen = false;
+let confirmYes = null; // what the open confirm sheet does on "yes", or null when it is closed
+let peerSaidBye = false; // the other iPad left on purpose; its drop is not news
+let leaving = false; // `bye` is on its way out; stop() follows
+let leaveTimer = 0;
+let tuneTimer = 0;
+let overModel = null; // the match-over card's texts, built once per finished match
 let raf = 0;
 let timer = 0;
 
@@ -79,9 +104,16 @@ let lastStateMsg = null;
 
 const isAuthority = () => session && session.mode !== 'guest';
 const isSolo = () => session && session.mode === 'solo';
+/** One iPad, one person: the other seat is the computer. */
+const hasBot = () => !!(session && session.mode === 'solo' && session.bot);
+/** The seat of the person at this device (pass and play: seat 0, the bottom edge). */
+const mySeat = () => (session && session.mode === 'guest' ? 1 : 0);
 
+const audio = createAudio();
 const hud = createHud();
 hud.onAgain = () => again();
+hud.onOptions = () => openOptions();
+hud.onLeave = () => leave();
 
 // ---------------------------------------------------------------------------
 // Tuning storage
@@ -110,7 +142,38 @@ const lobby = createLobby({
   settingsKey: SETTINGS_KEY,
   handlers: { onMessage, onPeer, onState },
   onStart: start,
+  onSettings: applySettings,
+  features: { bot: false },
 });
+applySettings();
+
+/** Sound on or off, from the lobby or the pause menu. */
+function applySettings() {
+  const on = lobby.settings.sound !== false;
+  audio.setEnabled(on);
+  if (el.mSound) el.mSound.textContent = on ? 'Sound: on' : 'Sound: off';
+}
+
+function setSound(on) {
+  lobby.settings.sound = !!on;
+  lobby.saveSettings();
+  lobby.refresh();
+  applySettings();
+}
+
+// iOS only starts audio inside a touch, and it counts pointerup / touchend /
+// click, not pointerdown. Listen for all of them: unlock() is cheap to repeat.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+  document.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+}
+document.addEventListener(
+  'click',
+  (e) => {
+    const t = e.target;
+    if (t && t.closest && t.closest('button')) audio.tap();
+  },
+  true,
+);
 
 function send(msg) {
   return !!(session && session.transport && session.transport.send(msg));
@@ -155,7 +218,11 @@ function start(s) {
     return;
   }
   build(ownCfg(), tuning);
-  if (s.mode === 'host') table.sync();
+  if (s.mode === 'host') {
+    table.sync();
+    // S4: the first table on this iPad starts with the seam lined up.
+    if (!lobby.settings.calibrated) setCalib(true);
+  }
 }
 
 function build(newCfg, newTuning) {
@@ -165,6 +232,7 @@ function build(newCfg, newTuning) {
     cfg: newCfg,
     tuning,
     target: session.target || DEFAULT_TARGET,
+    botSeat: hasBot() ? 1 : null,
     view: { w: cw, h: ch },
     send,
     rtt: () => (session && session.transport ? session.transport.rtt : null),
@@ -172,6 +240,7 @@ function build(newCfg, newTuning) {
     ghostMs: GHOST_MS,
     on: onTableEvent,
   });
+  if (view) view.dispose();
   view = createView({ geo: table.sim.geo, tuning: table.tuning });
   flick = createFlick({
     geo: table.sim.geo,
@@ -182,6 +251,7 @@ function build(newCfg, newTuning) {
   });
   unbindPointer = bindFlickPointer(canvas, table.lane, flick);
   measureLane();
+  overModel = null;
 
   running = true;
   toast('');
@@ -218,21 +288,31 @@ function stop(message) {
   clearInterval(timer);
   if (unbindPointer) unbindPointer();
   unbindPointer = null;
-  if (session && session.transport) {
+  clearTimeout(leaveTimer);
+  clearTimeout(tuneTimer);
+  leaving = false;
+  peerSaidBye = false;
+  const gone = session && session.transport;
+  session = null; // first, so a 'closed' from leave() finds nothing to stop
+  if (view) view.dispose();
+  view = null;
+  if (gone) {
     try {
-      session.transport.leave();
+      gone.leave();
     } catch {
       /* already gone */
     }
   }
-  session = null;
   table = null;
   lastCfgMsg = null;
   lastStateMsg = null;
   closeMenu();
+  closeOptions();
+  closeConfirm();
   show(el.tune, false);
   show(el.calib, false);
   show(el.btnMenu, false);
+  audio.slide(0);
   hud.hide();
   toast('');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -255,6 +335,35 @@ function onTableEvent(type, data) {
       break;
     case 'notice':
       toast(data.text);
+      break;
+    case 'shot':
+      audio.shot(clamp(data.speed / table.tuning.maxSpeed, 0, 1));
+      break;
+    case 'hit':
+      audio.knock(clamp(data.speed / KNOCK_FULL, 0, 1));
+      break;
+    case 'off':
+      audio.fall();
+      break;
+    case 'short':
+      audio.short();
+      break;
+    case 'spin':
+      audio.spin(data.durMs, data.delayMs);
+      break;
+    case 'round':
+      audio.score(data.summary && data.summary.winner != null ? data.summary.points : 0);
+      break;
+    case 'over':
+      // Pass and play has a winner at the table either way.
+      if (isSolo() && !hasBot()) audio.win();
+      else if (data.winner === mySeat()) audio.win();
+      else audio.lose();
+      break;
+    case 'restart':
+      overModel = null;
+      closeOptions();
+      closeConfirm();
       break;
     default:
   }
@@ -280,15 +389,22 @@ function measureLane() {
 function onPeer(ev) {
   if (!running) return;
   if (ev === 'left') {
-    toast('The other iPad dropped off. Waiting for it to come back…', 0);
+    // After a `bye` the drop is expected: keep the "left" notice on screen.
+    if (!peerSaidBye) toast('The other iPad dropped off. Waiting for it to come back…', 0);
     return;
   }
+  peerSaidBye = false;
   toast(ev === 'rejoined' ? 'The other iPad is back.' : '');
   table.onPeer(ev);
 }
 
 function onState(st) {
-  if (!running || isSolo()) return;
+  if (!session || isSolo()) return;
+  if (!running) {
+    // A guest still waiting for the host's first answer.
+    if (st === 'closed') stop('The table was closed.');
+    return;
+  }
   if (st === 'reconnecting') toast('Reconnecting…', 0);
   else if (st === 'open') toast('');
   else if (st === 'closed') stop('The table was closed.');
@@ -309,7 +425,10 @@ function onMessage(msg) {
   }
   if (msg.t === 'bye') {
     if (session.mode === 'guest') stop('The host closed the table.');
-    else toast(`The other iPad left. Table ${session.code} is still open.`, 0);
+    else {
+      peerSaidBye = true;
+      toast(`The other iPad left. Table ${session.code} is still open.`, 0);
+    }
     return;
   }
   table.onMessage(msg);
@@ -325,13 +444,30 @@ function again(opts) {
 
 function tick(now) {
   table.tick(now);
-  flick.enabled = !menuOpen && !table.calibOn && table.canShoot(table.localSeat());
+  const tuneOpen = !el.tune.classList.contains('hidden');
+  const blocked = menuOpen || optionsOpen || tuneOpen || confirmYes !== null || table.calibOn;
+  if (blocked && flick.held) flick.cancel();
+  flick.enabled = !blocked && table.canShoot(table.localSeat());
+}
+
+/** The sliding hiss follows the fastest puck still on the board. */
+function slideLevel() {
+  let top = 0;
+  const pucks = table.sim.pucks;
+  for (let i = 0; i < pucks.length; i++) {
+    const p = pucks[i];
+    if (p.st !== ST.MOVING) continue;
+    const s = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    if (s > top) top = s;
+  }
+  return clamp(top / (table.tuning.maxSpeed * 0.8), 0, 1);
 }
 
 function frame(now) {
   if (!running) return;
   raf = requestAnimationFrame(frame);
   tick(now);
+  audio.slide(slideLevel());
   draw(now);
   updateHud();
 }
@@ -346,8 +482,7 @@ function backgroundTick() {
 function draw(now) {
   const { lane, sim, turns } = table;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#16130f';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  view.drawBackdrop(ctx, canvas.width, canvas.height);
 
   lane.applyLaneTransform(ctx, dpr);
   const ghosts = table.ghosts;
@@ -361,32 +496,28 @@ function draw(now) {
     phase: turns.phase,
     nowMs: now,
     upright,
-    // On one iPad each counted puck gets a second label, for the player at the top edge.
-    upright2: isSolo() ? upright + Math.PI : undefined,
+    // Pass and play: each counted puck gets a second label, for the player at the top edge.
+    upright2: isSolo() && !hasBot() ? upright + Math.PI : undefined,
     summary: turns.phase === PHASE.PAUSE ? table.summary : null,
     ghosts,
   });
 
-  if (table.calibOn) drawCalib();
+  if (table.calibOn) {
+    // A ring and a cross centred on the seam. They line up when the gap is right.
+    lane.applyRoomTransform(ctx, dpr);
+    view.drawSeamTarget(ctx, table.cfg);
+  }
 }
 
-/** A ring and a cross centred on the seam. They line up when the gap is right. */
-function drawCalib() {
-  const cfg = table.cfg;
-  table.lane.applyRoomTransform(ctx, dpr);
-  const cx = cfg.W / 2;
-  const cy = (2 * cfg.H + cfg.G) / 2;
-  const r = cfg.W * 0.32;
-  ctx.lineWidth = Math.max(3, cfg.W * 0.008);
-  ctx.strokeStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.moveTo(cx - r * 1.3, cy - r * 1.3);
-  ctx.lineTo(cx + r * 1.3, cy + r * 1.3);
-  ctx.moveTo(cx + r * 1.3, cy - r * 1.3);
-  ctx.lineTo(cx - r * 1.3, cy + r * 1.3);
-  ctx.stroke();
+/** The name of each seat as this screen words it. */
+function seatLabels() {
+  if (!isSolo()) return session.mode === 'guest' ? LABELS_GUEST : LABELS_HOST;
+  return hasBot() ? LABELS_BOT : LABELS_PASS;
 }
+const LABELS_HOST = ['You', 'Them'];
+const LABELS_GUEST = ['Them', 'You'];
+const LABELS_PASS = ['Player 1', 'Player 2'];
+const LABELS_BOT = ['You', 'Computer'];
 
 /** The one line of text that says what is happening. */
 function messageText() {
@@ -398,14 +529,38 @@ function messageText() {
   if (ph === PHASE.SPIN) return 'Table turning';
   const seat = turns.turn;
   const fresh = ph === PHASE.AIM && match.left[0] === PUCKS_EACH && match.left[1] === PUCKS_EACH;
-  if (isSolo()) {
+  if (isSolo() && !hasBot()) {
     if (fresh) return `Round ${match.round} · Player ${seat + 1} shoots first`;
     return ph === PHASE.AIM ? `Player ${seat + 1}: flick a puck` : `Player ${seat + 1}`;
   }
-  const mine = seat === table.localSeat();
-  if (fresh) return `Round ${match.round} · ${mine ? 'you shoot' : 'they shoot'} first`;
+  const mine = seat === mySeat();
+  const them = hasBot() ? 'the computer shoots' : 'they shoot';
+  if (fresh) return `Round ${match.round} · ${mine ? 'you shoot' : them} first`;
   if (mine) return ph === PHASE.AIM ? 'Your turn: flick a puck' : 'Your shot';
-  return 'Other player’s turn';
+  return hasBot() ? 'The computer’s turn' : 'Other player’s turn';
+}
+
+function summaryText() {
+  const s = table.summary;
+  if (!s || s.winner == null || !s.points) return 'No score';
+  return `+${s.points} ${seatLabels()[s.winner]}`;
+}
+
+/** Texts of the match-over card. Built once per finished match: the HUD compares by value. */
+function buildOver() {
+  const { match } = table;
+  const w = match.winner;
+  const me = mySeat();
+  let title;
+  let score;
+  if (isSolo() && !hasBot()) {
+    title = `Player ${w + 1} wins`;
+    score = `${match.scores[0]} – ${match.scores[1]}`;
+  } else {
+    title = w === me ? 'You win' : hasBot() ? 'The computer wins' : 'You lose';
+    score = `${match.scores[me]} – ${match.scores[1 - me]}`;
+  }
+  return { title, score, canOptions: isAuthority(), note: isAuthority() ? '' : 'The host can change the options.' };
 }
 
 const hudModel = { scores: [0, 0], left: [0, 0] };
@@ -413,8 +568,11 @@ function updateHud() {
   const { turns, match } = table;
   const ph = turns.phase;
   const m = hudModel;
+  const twoSided = isSolo() && !hasBot();
   m.mode = isSolo() ? 'solo' : 'duo';
-  m.seat = session.mode === 'guest' ? 1 : 0;
+  m.twoSided = twoSided;
+  m.seat = mySeat();
+  m.labels = seatLabels();
   m.scores[0] = match.scores[0];
   m.scores[1] = match.scores[1];
   m.left[0] = match.left[0];
@@ -425,10 +583,15 @@ function updateHud() {
   m.turn = ph === PHASE.SPIN ? turns.next : turns.turn;
   m.hammer = match.hammer;
   m.message = messageText();
-  // On one iPad the second player sits at the top edge, so turn the text to them.
-  m.flip = isSolo() && turns.turn === 1 && ph !== PHASE.SPIN;
-  m.summary = ph === PHASE.PAUSE && table.summary ? table.summary : null;
-  m.over = ph === PHASE.OVER ? match : null;
+  // Pass and play: the second player sits at the top edge, so turn the text to them.
+  m.flip = twoSided && turns.turn === 1 && ph !== PHASE.SPIN;
+  m.summaryText = ph === PHASE.PAUSE && table.summary ? summaryText() : '';
+  if (ph === PHASE.OVER) {
+    if (!overModel) overModel = buildOver();
+  } else {
+    overModel = null;
+  }
+  m.over = overModel;
   m.laneRect = laneRect;
   hud.update(m);
 }
@@ -451,11 +614,16 @@ el.btnMenu.addEventListener('click', openMenu);
 el.mResume.addEventListener('click', closeMenu);
 el.mClear.addEventListener('click', () => {
   closeMenu();
-  if (running && window.confirm('Start a new match? The score goes back to 0.')) again();
+  if (running) ask('Start a new match? The score goes back to 0.', 'Restart', () => again());
 });
+el.mSound.addEventListener('click', () => setSound(lobby.settings.sound === false));
 el.mLeave.addEventListener('click', () => {
-  send({ t: 'bye' });
-  stop('');
+  closeMenu();
+  // A match under way is worth one more tap before it is thrown away.
+  const m = table && table.match;
+  const under = m && !m.over && (m.round > 1 || m.left[0] + m.left[1] < 2 * PUCKS_EACH);
+  if (under) ask(leaveQuestion(), 'Leave', leave);
+  else leave();
 });
 el.mTune.addEventListener('click', () => {
   closeMenu();
@@ -467,11 +635,103 @@ el.mGap.addEventListener('click', () => {
   setCalib(true);
 });
 
+function leaveQuestion() {
+  if (isSolo()) return 'Leave this match?';
+  // Only the host's leaving closes the table; a guest can come back to it.
+  return isAuthority() ? 'Leave the table? The match ends for both iPads.' : 'Leave the table?';
+}
+
+function leave() {
+  if (leaving) return;
+  if (!session || isSolo() || !send({ t: 'bye' })) return stop('');
+  // Give `bye` a moment to get out before the link is dropped.
+  leaving = true;
+  leaveTimer = setTimeout(() => stop(''), BYE_FLUSH_MS);
+}
+
+// --- confirm sheet -----------------------------------------------------------
+function ask(text, yesLabel, onYes) {
+  if (flick && flick.held) flick.cancel();
+  el.confirmText.textContent = text;
+  el.confirmYes.textContent = yesLabel;
+  confirmYes = onYes;
+  show(el.confirm, true);
+}
+function closeConfirm() {
+  confirmYes = null;
+  show(el.confirm, false);
+}
+el.confirmNo.addEventListener('click', closeConfirm);
+el.confirmYes.addEventListener('click', () => {
+  const fn = confirmYes;
+  closeConfirm();
+  if (fn && running) fn();
+});
+
+// --- options after a match (S12): the host, or the only iPad -----------------
+let optTarget = DEFAULT_TARGET;
+let optLevel = 'medium';
+
+function markSeg(box, attr, value) {
+  if (!box) return;
+  for (const b of box.querySelectorAll('button')) {
+    const on = String(b.dataset[attr]) === String(value);
+    b.classList.toggle('selected', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+function openOptions() {
+  if (!running || !isAuthority()) return;
+  optTarget = table.match.target;
+  optLevel = session.bot || lobby.settings.level || 'medium';
+  markSeg(el.optTarget, 'target', optTarget);
+  markSeg(el.optLevel, 'level', optLevel);
+  show(el.optLevelRow, hasBot());
+  optionsOpen = true;
+  show(el.options, true);
+}
+function closeOptions() {
+  optionsOpen = false;
+  show(el.options, false);
+}
+el.optTarget.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('button[data-target]');
+  if (!b) return;
+  optTarget = Number(b.dataset.target);
+  markSeg(el.optTarget, 'target', optTarget);
+});
+el.optLevel.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('button[data-level]');
+  if (!b) return;
+  optLevel = b.dataset.level;
+  markSeg(el.optLevel, 'level', optLevel);
+});
+el.optCancel.addEventListener('click', closeOptions);
+el.optStart.addEventListener('click', () => {
+  if (!running || !isAuthority()) return closeOptions();
+  // The choice is remembered, as it is in the lobby.
+  lobby.settings.target = optTarget;
+  session.target = optTarget;
+  if (hasBot()) {
+    lobby.settings.level = optLevel;
+    session.bot = optLevel;
+  }
+  lobby.saveSettings();
+  lobby.refresh();
+  closeOptions();
+  again({ target: optTarget });
+});
+
 function setCalib(on) {
   if (!running || session.mode !== 'host') return;
   table.setCalib(on);
   show(el.calib, on);
   el.calibValue.textContent = `${session.gapMm} mm`;
+  if (el.calibText) el.calibText.textContent = 'Press − or + until the ring is round across both iPads.';
+  if (!on && !lobby.settings.calibrated) {
+    lobby.settings.calibrated = true;
+    lobby.saveSettings();
+  }
 }
 
 function adjustGap(delta) {
@@ -489,9 +749,13 @@ el.calibMinus.addEventListener('click', () => adjustGap(-1));
 el.calibPlus.addEventListener('click', () => adjustGap(1));
 el.calibDone.addEventListener('click', () => setCalib(false));
 
+/** A dragged slider fires many times a second; rebuild the table once it rests. */
 function pushTuning() {
   saveTuning();
-  if (running && isAuthority()) table.requestCfg(ownCfg(), tuning);
+  clearTimeout(tuneTimer);
+  tuneTimer = setTimeout(() => {
+    if (running && isAuthority()) table.requestCfg(ownCfg(), tuning);
+  }, TUNE_PUSH_MS);
 }
 
 function buildTunePanel() {

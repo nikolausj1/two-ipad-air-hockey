@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rec Room art check</title>
+<style>
+  html, body { margin: 0; background: #000; color: #f3e6c8; font: 13px/1.3 system-ui, sans-serif; }
+  #bar { width: 820px; box-sizing: border-box; padding: 6px 8px; background: #1d2a26; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  #bar label { white-space: nowrap; }
+  #bar button, #bar select { font: inherit; }
+  #stage { position: relative; width: 820px; height: 1180px; overflow: hidden; }
+  #inner { transform-origin: 0 0; }
+  canvas { display: block; }
+  #out { padding: 4px 8px; width: 820px; box-sizing: border-box; color: #b9a98a; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <label>Screen <select id="mode">
+    <option value="host">Two iPads: near iPad</option>
+    <option value="guest">Two iPads: far iPad</option>
+    <option value="solo">One iPad</option>
+  </select></label>
+  <label>Pixel ratio <select id="dpr"><option>1</option><option selected>2</option><option>3</option></select></label>
+  <label><input type="checkbox" id="summary"> Round summary</label>
+  <label><input type="checkbox" id="turn37"> Table at 37&deg;</label>
+  <label><input type="checkbox" id="half"> Turned 180&deg;</label>
+  <label><input type="checkbox" id="two"> Second label (one iPad)</label>
+  <label><input type="checkbox" id="backdrop" checked> Backdrop</label>
+  <label><input type="checkbox" id="seam"> Seam target</label>
+  <label><input type="checkbox" id="grey"> Greyscale</label>
+  <label>Hand <select id="hand"><option value="home">waiting</option><option value="held">held</option><option value="none">none</option></select></label>
+  <button id="bench">Time 200 draws</button>
+</div>
+<div id="stage"><div id="inner"><canvas id="cv"></canvas></div></div>
+<div id="out"></div>
+<script type="module">
+import { laneGeometry, TUNING } from '../tuning.js';
+import { createLane } from '../lane.js';
+import { createView } from '../games/shuffleboard/view.js';
+import { ST } from '../games/shuffleboard/sim.js';
+
+const $ = (id) => document.getElementById(id);
+const cv = $('cv');
+const ctx = cv.getContext('2d');
+const CW = 820;
+const CH = 1180;
+const state = { mode: 'host', dpr: 2, summary: false, turn37: false, half: false, two: false, backdrop: true, seam: false, grey: false, hand: 'home' };
+let view = null;
+let lane = null;
+let geo = null;
+let cfg = null;
+
+function build() {
+  cfg = state.mode === 'solo' ? { W: CW, H: CH, G: 0 } : { W: CW, H: CH, G: 150 };
+  geo = laneGeometry(cfg, TUNING);
+  lane = createLane(cfg);
+  lane.setView(state.mode, CW, CH);
+  if (view) view.setGeo(geo, TUNING);
+  else view = createView({ geo, tuning: TUNING });
+  cv.width = Math.round(CW * state.dpr);
+  cv.height = Math.round(CH * state.dpr);
+  cv.style.width = `${CW}px`;
+  cv.style.height = `${CH}px`;
+  cv.style.filter = state.grey ? 'grayscale(1)' : 'none';
+}
+
+function samplePucks() {
+  const g = geo;
+  const H = g.H;
+  const W = g.W;
+  const P = (id, owner, x, y) => ({ id, owner, x, y, vx: 0, vy: 0, st: ST.REST, fallS: 0 });
+  return [
+    P(1, 0, W * 0.5, g.y0 + (g.zone3Y - g.y0) * 0.55),
+    P(2, 1, W * 0.4, g.zone3Y + 0.06 * H),
+    P(3, 0, W * 0.6, g.zone2Y - 0.05 * H),
+    P(4, 1, W * 0.62, g.zone2Y + 0.0 * H),
+    P(5, 0, W * 0.38, g.zone2Y + 0.1 * H),
+    P(6, 1, W * 0.5, g.farFoulY - 0.07 * H),
+    P(7, 1, W * 0.7, g.nearFoulY + 0.12 * H),
+    P(8, 0, W * 0.3, g.nearFoulY + 0.22 * H),
+    P(9, 0, W * 0.34 + g.r * 1.9, g.nearFoulY + 0.22 * H + g.r * 0.4),
+    Object.assign(P(10, 1, W * 0.8, g.zone3Y - 0.02 * H), { st: ST.FALLING, fallS: 0.12 }),
+  ];
+}
+
+function frame(now) {
+  const pucks = samplePucks();
+  const g = geo;
+  const ang = state.turn37 ? (37 * Math.PI) / 180 : state.half ? Math.PI : 0;
+  lane.setAngle(ang);
+  const upright = -(lane.angle + (state.mode === 'guest' ? Math.PI : 0));
+  let hand = null;
+  if (state.hand === 'home') hand = { owner: 0, x: g.homeX, y: g.homeY, held: false };
+  else if (state.hand === 'held') hand = { owner: 1, x: g.W * 0.55, y: g.nearFoulY + 0.4 * g.H, held: true };
+  const fr = {
+    pucks,
+    hand,
+    turn: 0,
+    phase: 'aim',
+    nowMs: now,
+    upright,
+    upright2: state.two && state.mode === 'solo' ? upright + Math.PI : undefined,
+    summary: state.summary ? { counted: [{ id: 1, value: 3 }, { id: 3, value: 2 }, { id: 4, value: 2 }, { id: 6, value: 1 }], winner: 0, cutY: g.zone2Y + 0.05 * g.H } : null,
+    ghosts: [{ owner: 0, x: g.W * 0.22, y: g.nearFoulY + 0.04 * g.H, ageMs: 200 }],
+  };
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (state.backdrop) view.drawBackdrop(ctx, cv.width, cv.height);
+  else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height); }
+  lane.applyLaneTransform(ctx, state.dpr);
+  view.draw(ctx, fr);
+  if (state.seam) {
+    lane.applyRoomTransform(ctx, state.dpr);
+    view.drawSeamTarget(ctx, cfg);
+  }
+}
+
+let frozen = null;
+function tick(t) {
+  frame(frozen === null ? t : frozen);
+  requestAnimationFrame(tick);
+}
+
+for (const id of ['mode', 'dpr']) {
+  $(id).addEventListener('change', () => { state[id] = id === 'dpr' ? Number($(id).value) : $(id).value; build(); });
+}
+for (const id of ['summary', 'turn37', 'half', 'two', 'backdrop', 'seam', 'grey']) {
+  $(id).addEventListener('change', () => { state[id] = $(id).checked; if (id === 'grey') build(); });
+}
+$('hand').addEventListener('change', () => { state.hand = $('hand').value; });
+$('bench').addEventListener('click', () => $('out').textContent = JSON.stringify(window.art.bench()));
+
+window.art = {
+  state,
+  set(o) {
+    Object.assign(state, o);
+    for (const k of Object.keys(o)) {
+      const el = $(k);
+      if (!el) continue;
+      if (el.type === 'checkbox') el.checked = !!o[k]; else el.value = o[k];
+    }
+    build();
+  },
+  freeze(ms) { frozen = ms; },
+  // Look closely: show CSS point (cx, cy) of the canvas in the middle at z times.
+  zoom(z, cx, cy) {
+    $('inner').style.transform = z === 1 ? 'none' : `translate(${410 - cx * z}px, ${590 - cy * z}px) scale(${z})`;
+  },
+  info: () => view.info(),
+  bench() {
+    const pucks = samplePucks();
+    const g = geo;
+    lane.setAngle(0);
+    lane.applyLaneTransform(ctx, state.dpr);
+    const fr = { pucks, hand: { owner: 0, x: g.homeX, y: g.homeY, held: false }, turn: 0, phase: 'aim', nowMs: 0, upright: 0 };
+    view.draw(ctx, fr); // warm the cache
+    const t0 = performance.now();
+    for (let i = 0; i < 200; i++) { fr.nowMs = i * 16; view.draw(ctx, fr); }
+    const dt = performance.now() - t0;
+    return { avgMs: dt / 200, pucks: pucks.length, info: view.info() };
+  },
+};
+
+build();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
