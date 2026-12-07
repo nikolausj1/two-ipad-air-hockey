@@ -73,7 +73,7 @@
             <span class="game-sub">Roll across both iPads</span>
             <span class="stamp">Coming soon</span>
           </button>
-          <button class="game-card" type="button" data-game="alley-roll" disabled aria-disabled="true">
+          <button class="game-card" type="button" data-game="alley" aria-pressed="false">
             <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="M10 48L30 8h36l20 40z" stroke="#e6c877" stroke-width="2"/>
               <path d="M26 48L38 8M70 48L58 8" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
@@ -81,9 +81,8 @@
               <circle cx="48" cy="38" r="7" fill="#f3e6c8" stroke="#f3e6c8" stroke-width="1"/>
               <circle cx="48" cy="15" r="3.5" stroke="#e6c877" stroke-width="1.6"/>
             </svg>
-            <span class="game-name">Alley Roll</span>
-            <span class="game-sub">Roll for the high rings</span>
-            <span class="stamp">Coming soon</span>
+            <span class="game-name"></span>
+            <span class="game-sub"></span>
           </button>
         </div>
 
@@ -92,6 +91,10 @@
           <button id="way-duo" class="btn primary way" type="button">
             <span class="way-title">Two iPads</span>
             <span class="way-desc">Top edge to top edge. One long table across both.</span>
+          </button>
+          <button id="way-solo" class="btn primary way hidden" type="button">
+            <span class="way-title">One iPad</span>
+            <span class="way-desc">Nine balls. Beat your best.</span>
           </button>
           <button id="way-pass" class="btn way" type="button">
             <span class="way-title">Pass and play</span>
@@ -102,6 +105,7 @@
             <span class="way-desc">One iPad, you against the house.</span>
           </button>
         </div>
+        <p id="ways-note" class="note hidden">Two iPads comes next.</p>
 
         <button id="btn-sound" class="btn quiet sound-toggle" type="button" aria-pressed="true">Sound: on</button>
       </section>

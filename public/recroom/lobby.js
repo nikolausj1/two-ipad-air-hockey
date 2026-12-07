@@ -8,10 +8,13 @@
 // server probing, no connection-type choice. A guest that reloads rejoins its table.
 
 import { createTransport } from '../transport.js';
+import { NAME, TAGLINE } from './games/alley/name.js';
 
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
 const DEFAULT_TARGET = 15;
+const GAMES = ['shuffleboard', 'alley'];
+const DEFAULT_GAME = 'shuffleboard';
 const LEVELS = ['easy', 'medium', 'hard'];
 const DEFAULT_LEVEL = 'medium';
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
@@ -22,7 +25,7 @@ const WAYS = {
   bot: 'Play the computer',
 };
 
-/** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated. */
+/** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated, game. */
 function sanitize(s) {
   const src = s && typeof s === 'object' ? s : {};
   let gap = Math.round(Number(src.gap));
@@ -35,6 +38,7 @@ function sanitize(s) {
     sound: typeof src.sound === 'boolean' ? src.sound : true,
     level: LEVELS.includes(src.level) ? src.level : DEFAULT_LEVEL,
     calibrated: src.calibrated === true,
+    game: GAMES.includes(src.game) ? src.game : DEFAULT_GAME,
   };
 }
 
@@ -42,7 +46,7 @@ function sanitize(s) {
  * Build the lobby and wire it to the elements in index.html.
  * @param {{appId: string, settingsKey: string,
  *          handlers: {onMessage?: Function, onPeer?: Function, onState?: Function},
- *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number, game: 'shuffleboard', bot: null|'easy'|'medium'|'hard'}) => void,
+ *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number, game: 'shuffleboard'|'alley', bot: null|'easy'|'medium'|'hard'}) => void,
  *          onSettings?: (settings: object) => void,
  *          features?: {bot?: boolean}}} opts
  * @returns {{show: (message?: string) => void, settings: object, saveSettings: () => void, refresh: () => void}}
@@ -314,14 +318,14 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     callSafe(onStart, session);
   }
 
-  function makeSession(mode, transport, code) {
+  function makeSession(mode, transport, code, game) {
     return {
       mode,
       transport,
       code,
       gapMm: settings.gap,
       target: settings.target,
-      game: 'shuffleboard',
+      game: game || 'shuffleboard', // the alley roller builds its own session in startAlley()
       bot: mode === 'solo' && way === 'bot' && hasBot ? settings.level : null,
     };
   }
@@ -329,6 +333,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   function startSolo() {
     cancelPairing();
     finish(makeSession('solo', null, null));
+  }
+
+  /** Alley: one iPad, no setup screen. */
+  function startAlley() {
+    cancelPairing();
+    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'alley', bot: null });
   }
 
   /** Host: start once both the table is open and a guest has joined. */
@@ -428,7 +438,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       if (my !== attempt || t !== tr || !active) return;
       active = null;
       rememberRejoin(code);
-      finish(makeSession('guest', t, code));
+      finish(makeSession('guest', t, code, 'shuffleboard'));
     } catch (err) {
       if (my !== attempt || t !== tr) return;
       pairingFailed(err);
@@ -487,7 +497,18 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     const snd = $('btn-sound');
     snd.textContent = settings.sound ? 'Sound: on' : 'Sound: off';
     snd.setAttribute('aria-pressed', settings.sound ? 'true' : 'false');
-    $('way-bot').classList.toggle('hidden', !hasBot);
+    const alley = settings.game === 'alley';
+    for (const c of document.querySelectorAll('#game-picker .game-card')) {
+      const g = c.dataset.game;
+      if (!GAMES.includes(g)) continue;
+      c.classList.toggle('selected', g === settings.game);
+      c.setAttribute('aria-pressed', g === settings.game ? 'true' : 'false');
+    }
+    $('way-duo').classList.toggle('hidden', alley);
+    $('way-pass').classList.toggle('hidden', alley);
+    $('way-bot').classList.toggle('hidden', alley || !hasBot);
+    $('way-solo').classList.toggle('hidden', !alley);
+    $('ways-note').classList.toggle('hidden', !alley);
     const t = $('setup-title');
     t.textContent = WAYS[way] || WAYS.duo;
     $('setup-level-row').classList.toggle('hidden', way !== 'bot');
@@ -518,7 +539,20 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     changed();
   });
 
-  // Only Shuffleboard can be chosen, and it already is: the other cards are disabled in the markup.
+  // Shuffleboard and the alley game can be chosen; the other cards are disabled in the markup.
+  const alleyCard = document.querySelector('#game-picker .game-card[data-game="alley"]');
+  if (alleyCard) {
+    alleyCard.querySelector('.game-name').textContent = NAME;
+    alleyCard.querySelector('.game-sub').textContent = TAGLINE;
+  }
+  for (const c of document.querySelectorAll('#game-picker .game-card')) {
+    if (!GAMES.includes(c.dataset.game)) continue;
+    c.addEventListener('click', () => {
+      settings.game = c.dataset.game;
+      changed();
+    });
+  }
+  $('way-solo').addEventListener('click', startAlley);
 
   function chooseWay(w) {
     way = w;

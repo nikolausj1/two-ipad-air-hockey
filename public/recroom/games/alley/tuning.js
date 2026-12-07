@@ -1,0 +1,247 @@
+// Alley roller tuning: defaults, slider metadata, sanitising and geometry.
+// Pure: no DOM, safe to import under plain node.
+// See docs/rec-room/CONTRACT-alley.md sections 1 and 2.
+
+/** Screen height the physics numbers were tuned on. */
+export const REF_H = 1180;
+/** Screen width that goes with it: the shape the ring layout was drawn for. */
+export const REF_W = 820;
+
+/** Default tuning values. Speeds and accelerations are in reference px (H = REF_H). */
+export const TUNING = {
+  // --- sizes ---------------------------------------------------------------
+  ballRFrac: 0.048, // ball radius / W
+  railFrac: 0.16, // width of each side rail / W; the lane is what is left
+  nearEndFrac: 0.03, // gap between the lane's near end and the lane rectangle / H
+  nearFoulFrac: 0.55, // near foul line: this fraction of H from the seam, on the shooter's screen
+  rampLipFrac: 0.03, // ramp lip: this fraction of H from the seam, on the shooter's screen
+  rampLenFrac: 0.11, // ramp length / H
+  rampHFrac: 0.125, // ramp height at the lip / H
+  boardEdgeFrac: 0.02, // board near edge: this fraction of H from the seam, on the far screen
+  boardSideFrac: 0.06, // gap between the board and the lane rectangle, each side / W
+  glassFrac: 0.19, // depth of the score glass at the far end / H
+  troughFrac: 0.025, // depth of the open trough along the board's near edge / H
+  boardSlope: 0.19, // board rise per px toward the far end
+  boardZ0Frac: 0, // height of the board's near edge / ramp height
+  cupK: 1.47, // cup (30, 40, 50, 100) ring radius / ball radius
+  lipHK: 0.44, // ring lip height / ball radius
+  // --- physics -------------------------------------------------------------
+  gravity: 5600, // px/s^2
+  rollFriction: 170, // rolling resistance on the lane, px/s^2
+  rollDrag: 0.12, // linear drag on the lane, 1/s
+  railRest: 0.6, // ball against a side rail
+  boardRest: 0.16, // landing on the board: speed kept along the board's normal
+  boardGrip: 0.3, // landing on the board: speed kept along the board
+  lipRest: 0.12, // ball against the top of a ring lip, in the air
+  wallRest: 0.3, // rolling ball against a ring wall or the board's sides
+  netRest: 0.4, // ball against the nets
+  ballRest: 0.8, // ball against ball
+  boardFriction: 80, // rolling resistance on the board, px/s^2
+  boardDrag: 0.6, // linear drag on the board, 1/s
+  stopSpeed: 8, // below this a ball on the flat lane is at rest, px/s
+  // --- flick ---------------------------------------------------------------
+  maxSpeed: 3200, // cap on release speed, px/s
+  minShotSpeed: 400, // forward speed below which a release is not a roll, px/s
+  flickGain: 1.0, // multiplies finger velocity
+  flickWindowMs: 80, // how far back the release velocity looks
+};
+
+/** Allowed range of every key: [min, max, slider step]. */
+const RANGES = {
+  ballRFrac: [0.03, 0.07, 0.001],
+  railFrac: [0.08, 0.24, 0.005],
+  nearEndFrac: [0, 0.1, 0.005],
+  nearFoulFrac: [0.3, 0.85, 0.01],
+  rampLipFrac: [0.01, 0.1, 0.005],
+  rampLenFrac: [0.05, 0.35, 0.005],
+  rampHFrac: [0.01, 0.2, 0.001],
+  boardEdgeFrac: [0, 0.1, 0.005],
+  boardSideFrac: [0, 0.15, 0.005],
+  glassFrac: [0.1, 0.3, 0.005],
+  troughFrac: [0.02, 0.1, 0.005],
+  boardSlope: [0.02, 0.6, 0.01],
+  boardZ0Frac: [0, 1, 0.05],
+  cupK: [1.2, 2, 0.01],
+  lipHK: [0.1, 1, 0.02],
+  gravity: [300, 12000, 50],
+  rollFriction: [0, 1500, 10],
+  rollDrag: [0, 3, 0.01],
+  railRest: [0, 1, 0.02],
+  boardRest: [0, 1, 0.02],
+  boardGrip: [0, 1, 0.02],
+  lipRest: [0, 1, 0.02],
+  wallRest: [0, 1, 0.02],
+  netRest: [0, 1, 0.01],
+  ballRest: [0, 1, 0.02],
+  boardFriction: [0, 3000, 10],
+  boardDrag: [0, 6, 0.05],
+  stopSpeed: [1, 50, 1],
+  maxSpeed: [500, 12000, 50],
+  minShotSpeed: [0, 2000, 10],
+  flickGain: [0.1, 3, 0.02],
+  flickWindowMs: [20, 250, 5],
+};
+
+const LABELS = {
+  flickGain: 'Flick gain',
+  maxSpeed: 'Top speed',
+  minShotSpeed: 'Minimum roll',
+  flickWindowMs: 'Flick window (ms)',
+  gravity: 'Gravity',
+  rollFriction: 'Lane friction',
+  rollDrag: 'Lane drag',
+  rampHFrac: 'Ramp height',
+  rampLenFrac: 'Ramp length',
+  boardSlope: 'Board slope',
+  boardRest: 'Board bounce',
+  boardGrip: 'Board grip',
+  lipRest: 'Lip bounce',
+  wallRest: 'Ring wall bounce',
+  netRest: 'Net bounce',
+  ballRest: 'Ball to ball bounce',
+  railRest: 'Rail bounce',
+  boardFriction: 'Board friction',
+  boardDrag: 'Board drag',
+  ballRFrac: 'Ball size',
+  cupK: 'Cup size',
+  lipHK: 'Lip height',
+  nearFoulFrac: 'Foul line',
+};
+
+/** Keys worth a slider: { key, label, min, max, step }. */
+export const TUNING_META = Object.keys(LABELS).map((key) => ({
+  key,
+  label: LABELS[key],
+  min: RANGES[key][0],
+  max: RANGES[key][1],
+  step: RANGES[key][2],
+}));
+
+/**
+ * Full tuning object from anything: unknown keys dropped, non-numbers replaced
+ * by the default, numbers clamped to range.
+ * @param {*} obj
+ * @returns {typeof TUNING}
+ */
+export function sanitizeTuning(obj) {
+  const src = obj && typeof obj === 'object' ? obj : {};
+  const out = {};
+  for (const key of Object.keys(TUNING)) {
+    let v = src[key];
+    if (typeof v !== 'number' || !Number.isFinite(v)) v = TUNING[key];
+    const [lo, hi] = RANGES[key];
+    out[key] = Math.min(hi, Math.max(lo, v));
+  }
+  return out;
+}
+
+/**
+ * The machine in the lane frame: the roller stands at y = L and rolls toward
+ * y = 0. Heights (z) are px above the flat lane surface.
+ *
+ * Ring sizes come from the ball radius, so a ball can always pass between two
+ * rings wherever the layout means it to, whatever the ball size slider says.
+ * Each inner ring sits a little up the board from the centre of the ring
+ * around it, so the gap between them widens downhill and nothing can wedge.
+ *
+ * @param {{W:number,H:number,G:number}} cfg
+ * @param {typeof TUNING} [tuning]
+ */
+export function alleyGeometry(cfg, tuning) {
+  const t = tuning || TUNING;
+  const { W, H, G } = cfg;
+  const L = 2 * H + G;
+  const s = H / REF_H;
+  // The ball, and so the rings, follow the screen's width, but never more than a screen
+  // of the reference shape would give: on a shorter screen (a browser tab, landscape)
+  // the ring stack would otherwise run off the far end of the board.
+  const r = t.ballRFrac * Math.min(W, (H * REF_W) / REF_H);
+
+  // Lane and approach (the shooter's screen).
+  const x0 = t.railFrac * W;
+  const x1 = W - x0;
+  const y1 = L - t.nearEndFrac * H;
+  const nearFoulY = H + G + t.nearFoulFrac * H;
+  const lipY = H + G + t.rampLipFrac * H;
+  const rampBaseY = lipY + t.rampLenFrac * H;
+  const rampH = t.rampHFrac * H;
+  const rampSlope = rampH / (rampBaseY - lipY);
+
+  // Ball return: a slot in the right rail holding the waiting balls, nearest ball first.
+  const chuteX = x1 + (W - x1) / 2;
+  const chuteY1 = y1 - 0.5 * r;
+  const chute = { x: chuteX, y1: chuteY1, y0: chuteY1 - 18.6 * r, w: 2.3 * r, step: 2.05 * r };
+
+  // Board (the far screen).
+  const bx0 = t.boardSideFrac * W;
+  const bx1 = W - bx0;
+  const boardY1 = H - t.boardEdgeFrac * H;
+  const boardY0 = t.glassFrac * H;
+  const troughY = boardY1 - t.troughFrac * H;
+  const boardZ0 = t.boardZ0Frac * rampH;
+  const lipH = t.lipHK * r;
+  const lipT = 0.12 * r;
+  const cx = W / 2;
+
+  // Radii.
+  const cupR = t.cupK * r;
+  const pad = 0.4 * r;
+  const R20 = cupR + 2 * r + pad;
+  const R10 = R20 + 2.55 * r;
+  const hole10R = 1.3 * r;
+  const hole20R = 1.15 * r;
+  const cupHoleR = cupR - lipT;
+
+  // Centres, measured up the board from its near edge (u), then turned into y.
+  const u10 = t.troughFrac * H + 0.5 * r + R10;
+  // The shifts leave 2.2 r between walls at the uphill end of each channel (a ball
+  // passes) and room for the hole at the downhill end.
+  const u20 = u10 + 0.35 * r;
+  const u30 = u20 + 0.2 * r;
+  const u40 = u10 + R10 + 0.15 * r + cupR;
+  const u50 = u40 + 2 * cupR + 0.6 * r;
+  const uTop = boardY1 - boardY0;
+  const u100 = uTop - cupR - 0.4 * r;
+  const x100 = cupR + 0.45 * r;
+  const Y = (u) => boardY1 - u;
+  const gapHole = lipT / 2 + 0.1 * r;
+
+  const rings = [
+    { id: 'r10', value: 10, cx, cy: Y(u10), R: R10, hole: { x: cx, y: Y(u10 - R10 + gapHole + hole10R), R: hole10R } },
+    { id: 'r20', value: 20, cx, cy: Y(u20), R: R20, hole: { x: cx, y: Y(u20 - R20 + gapHole + hole20R), R: hole20R } },
+    { id: 'c30', value: 30, cx, cy: Y(u30), R: cupR, hole: { x: cx, y: Y(u30), R: cupHoleR } },
+    { id: 'c40', value: 40, cx, cy: Y(u40), R: cupR, hole: { x: cx, y: Y(u40), R: cupHoleR } },
+    { id: 'c50', value: 50, cx, cy: Y(u50), R: cupR, hole: { x: cx, y: Y(u50), R: cupHoleR } },
+    { id: 'c100l', value: 100, cx: bx0 + x100, cy: Y(u100), R: cupR, hole: { x: bx0 + x100, y: Y(u100), R: cupHoleR } },
+    { id: 'c100r', value: 100, cx: bx1 - x100, cy: Y(u100), R: cupR, hole: { x: bx1 - x100, y: Y(u100), R: cupHoleR } },
+  ];
+
+  return {
+    W, H, G, L, s, r,
+    x0, x1, y1,
+    nearFoulY,
+    homeX: cx,
+    homeY: y1 - 2 * r,
+    holdMinX: x0 + r,
+    holdMaxX: x1 - r,
+    holdMaxY: y1 - r,
+    rampBaseY, lipY, rampH, rampSlope,
+    chute,
+    bx0, bx1, boardY0, boardY1, troughY,
+    boardZ0, boardSlope: t.boardSlope,
+    glassY: boardY0,
+    lipH, lipT,
+    rings,
+  };
+}
+
+/** Height of the board's surface at lane y (only meaningful for boardY0 <= y <= boardY1). */
+export function boardZ(geo, y) {
+  return geo.boardZ0 + geo.boardSlope * (geo.boardY1 - y);
+}
+
+/** Height of the lane or ramp surface at lane y (only meaningful for y >= lipY). */
+export function laneZ(geo, y) {
+  if (y >= geo.rampBaseY) return 0;
+  return geo.rampSlope * (geo.rampBaseY - y);
+}

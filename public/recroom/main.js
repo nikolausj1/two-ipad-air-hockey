@@ -1,6 +1,7 @@
-// Rec Room: table shuffleboard across two iPads (or one, passed between two players).
+// Rec Room: table games across two iPads (or one). This file starts the game
+// the lobby names in `session.game`.
 //
-// This file is the wiring. The parts live elsewhere (see docs/rec-room/CONTRACT.md):
+// Shuffleboard is wired here directly. The parts live elsewhere (see docs/rec-room/CONTRACT.md):
 //   lobby.js   pairing, and the transport it hands over
 //   table.js   this device's copy of the game: turn flow, host/guest messages, spin
 //   lane.js    lane <-> room <-> screen mapping and the table spin
@@ -14,6 +15,11 @@
 //
 // Everything that needs the screen is here; everything that decides the game is
 // in table.js, which has no DOM and is tested headless.
+//
+// The alley roller brings its own runner, games/alley/play.js (sim, rules,
+// flick, view and HUD). This file gives it the canvas, the frame loop, the
+// menu, the tuning panel and the way back to the lobby. See
+// docs/rec-room/CONTRACT-alley.md section 8.
 
 import { createLobby } from './lobby.js';
 import { createTable } from './table.js';
@@ -26,6 +32,7 @@ import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { chooseShot } from './games/shuffleboard/bot.js';
+import { createPlay } from './games/alley/play.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -84,6 +91,7 @@ let session = null; // { mode, transport, code, gapMm, target, game, bot } from 
 let running = false;
 let tuning = loadTuning();
 let table = null; // this device's copy of the game (table.js)
+let play = null; // the alley roller's runner (games/alley/play.js), when that is the game
 let view = null;
 let flick = null;
 let unbindPointer = null;
@@ -204,8 +212,11 @@ function ownCfg() {
 }
 
 function start(s) {
+  if (s.game === 'alley') return startAlley(s);
   session = s;
   measure();
+  if (el.mClear) el.mClear.textContent = 'Restart match';
+  if (el.mLeave) el.mLeave.textContent = 'Leave table';
   if (s.mode === 'guest') {
     // The host answers `sync` with cfg and state. It may also have sent them
     // already, before the lobby finished. (Not named `hello`: the transport
@@ -230,6 +241,42 @@ function start(s) {
     // S4: the first table on this iPad starts with the seam lined up.
     if (!lobby.settings.calibrated) setCalib(true);
   }
+}
+
+/** The alley roller: one iPad for now, so there is no pairing and no table.js. */
+function startAlley(s) {
+  session = s;
+  measure();
+  hud.hide();
+  try {
+    play = createPlay({ canvas, ctx, cw, ch, dpr, onLeave: leave });
+  } catch (err) {
+    console.error(err);
+    play = null;
+    stop('Could not start the game.');
+    return;
+  }
+  running = true;
+  toast('');
+  show(el.btnMenu, true);
+  show(el.mClear, true);
+  show(el.mTune, true);
+  show(el.mGap, false);
+  if (el.mClear) el.mClear.textContent = 'New game';
+  if (el.mLeave) el.mLeave.textContent = 'Leave game';
+  if (el.mCode) el.mCode.textContent = 'One iPad';
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(frameAlley);
+  clearInterval(timer);
+  requestWakeLock();
+  window.__rr = { play, sim: play.sim, game: play.game, lane: play.lane, flick: play.flick, session };
+}
+
+function frameAlley(now) {
+  if (!running || !play) return;
+  raf = requestAnimationFrame(frameAlley);
+  const tuneOpen = !el.tune.classList.contains('hidden');
+  play.frame(now, menuOpen || tuneOpen || confirmYes !== null);
 }
 
 function build(newCfg, newTuning) {
@@ -304,6 +351,8 @@ function stop(message) {
   session = null; // first, so a 'closed' from leave() finds nothing to stop
   if (view) view.dispose();
   view = null;
+  if (play) play.dispose();
+  play = null;
   if (gone) {
     try {
       gone.leave();
@@ -688,11 +737,21 @@ el.btnMenu.addEventListener('click', openMenu);
 el.mResume.addEventListener('click', closeMenu);
 el.mClear.addEventListener('click', () => {
   closeMenu();
+  if (running && play) {
+    if (play.underWay) ask('Start a new game? The score goes back to 0.', 'New game', () => play && play.restart());
+    else play.restart();
+    return;
+  }
   if (running) ask('Start a new match? The score goes back to 0.', 'Restart', () => again());
 });
 el.mSound.addEventListener('click', () => setSound(lobby.settings.sound === false));
 el.mLeave.addEventListener('click', () => {
   closeMenu();
+  if (play) {
+    if (play.underWay) ask('Leave this game?', 'Leave', leave);
+    else leave();
+    return;
+  }
   // A match under way is worth one more tap before it is thrown away.
   const m = table && table.match;
   const under = m && !m.over && (m.round > 1 || m.left[0] + m.left[1] < 2 * PUCKS_EACH);
@@ -832,7 +891,33 @@ function pushTuning() {
   }, TUNE_PUSH_MS);
 }
 
+/** Which game's sliders the panel shows, and how a change reaches that game. */
+function tuneSource() {
+  if (play) {
+    const p = play;
+    return {
+      meta: p.tuningMeta,
+      get: () => p.tuning,
+      set: (key, value) => p.setTuning({ ...p.tuning, [key]: value }),
+      reset: () => p.resetTuning(),
+    };
+  }
+  return {
+    meta: TUNING_META,
+    get: () => tuning,
+    set: (key, value) => {
+      tuning = sanitizeTuning({ ...tuning, [key]: value });
+      pushTuning();
+    },
+    reset: () => {
+      tuning = sanitizeTuning({ ...TUNING });
+      pushTuning();
+    },
+  };
+}
+
 function buildTunePanel() {
+  const src = tuneSource();
   const box = el.tune;
   box.textContent = '';
   const head = document.createElement('div');
@@ -848,7 +933,7 @@ function buildTunePanel() {
   head.append(title);
   box.append(head);
 
-  for (const m of TUNING_META) {
+  for (const m of src.meta) {
     const row = document.createElement('div');
     row.className = 'tune-row';
     const name = document.createElement('label');
@@ -858,14 +943,13 @@ function buildTunePanel() {
     input.min = m.min;
     input.max = m.max;
     input.step = m.step;
-    input.value = tuning[m.key];
+    input.value = src.get()[m.key];
     const out = document.createElement('span');
     out.className = 'value';
-    out.textContent = String(tuning[m.key]);
+    out.textContent = String(src.get()[m.key]);
     input.addEventListener('input', () => {
-      tuning = sanitizeTuning({ ...tuning, [m.key]: Number(input.value) });
-      out.textContent = String(tuning[m.key]);
-      pushTuning();
+      src.set(m.key, Number(input.value));
+      out.textContent = String(src.get()[m.key]);
     });
     row.append(name, input, out);
     box.append(row);
@@ -878,8 +962,7 @@ function buildTunePanel() {
   reset.className = 'btn';
   reset.textContent = 'Reset to defaults';
   reset.addEventListener('click', () => {
-    tuning = sanitizeTuning({ ...TUNING });
-    pushTuning();
+    src.reset();
     buildTunePanel();
   });
   const copy = document.createElement('button');
@@ -887,7 +970,7 @@ function buildTunePanel() {
   copy.className = 'btn';
   copy.textContent = 'Copy values';
   copy.addEventListener('click', async () => {
-    const text = JSON.stringify(tuning);
+    const text = JSON.stringify(src.get());
     try {
       await navigator.clipboard.writeText(text);
       toast('Tuning copied. Paste it into the chat.');
@@ -920,6 +1003,7 @@ function onResize() {
     const h0 = ch;
     measure();
     if (!running || (cw === w0 && ch === h0)) return;
+    if (play) return play.resize(cw, ch, dpr);
     table.setView(cw, ch);
     measureLane();
     if (isAuthority()) table.requestCfg(ownCfg(), tuning); // the world is the host's screen
