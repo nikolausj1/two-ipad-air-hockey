@@ -504,6 +504,36 @@ function scenarioBot() {
   check('14 bot: the finger cannot fire', t.fire(shotFrom(t, 0, V.D1)) === false);
   const left = t.match.left[1];
   check('14 bot: the bot can fire for seat 1', t.fire(shotFrom(t, 0, V.D1), 1) === true && t.match.left[1] === left - 1);
+
+  // Against the computer the table never turns: both seats shoot from the same end.
+  const s = makeWorld({ mode: 'solo', botSeat: 1, seed: 21 });
+  const b = s.host;
+  let turned = false;
+  const seats = new Set();
+  const ended = s.run(1200000, () => {
+    if (b.lane.angle !== 0) turned = true;
+    if (b.turns.phase === 'aim' && b.hand) {
+      seats.add(b.turns.turn);
+      b.fire(variedShot(b, b.turns.turn), b.turns.turn);
+    }
+  }, () => b.match.over && b.turns.phase === 'over');
+  check('14 bot: a whole match is played', ended && b.match.over);
+  check('14 bot: both seats shot', seats.has(0) && seats.has(1));
+  check('14 bot: the table angle stays 0 all match', b.still === true && !turned);
+  check('14 bot: no spin event (no spin sound)', evs(s, 'host', 'spin').length === 0, evs(s, 'host', 'spin').length);
+  check('14 bot: turn events still mark each new turn', evs(s, 'host', 'turn').length >= 8, evs(s, 'host', 'turn').length);
+
+  // Pass and play still turns: someone sits at each end.
+  const pw = makeWorld({ mode: 'solo', seed: 21 });
+  const pt = pw.host;
+  const playPass = autoplay(pw, variedShot);
+  let seat1Angle = null;
+  pw.run(60000, () => {
+    if (pt.turns.turn === 1 && pt.turns.phase === 'aim') seat1Angle = pt.lane.angle;
+    else playPass();
+  }, () => seat1Angle !== null);
+  check('14 pass and play: the table has turned for seat 1', pt.still === false && seat1Angle === Math.PI, seat1Angle);
+  check('14 pass and play: a spin event was emitted', evs(pw, 'host', 'spin').length >= 1);
 }
 
 function scenarioEvents() {

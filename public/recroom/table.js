@@ -26,6 +26,7 @@ const SETTLE_WAIT_MS = 600; // guest: longest wait for its own sim before taking
 const RESYNC_MS = 3000; // guest: no `settled` this long after its sim stopped -> ask for the state
 const MAX_CATCHUP_S = 3; // longest stretch of sim time made up in one tick (tab was hidden)
 const SPIN_DELAY_MAX_MS = 150;
+const STILL_BEAT_MS = 400; // a table that does not turn: the pause between one turn and the next
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const defaultNow = () => performance.now();
@@ -52,6 +53,9 @@ export function createTable(o) {
   const authority = mode !== 'guest';
   const ownSeat = mode === 'guest' ? 1 : 0;
   const botSeat = solo && (o.botSeat === 0 || o.botSeat === 1) ? o.botSeat : null;
+  // Against the computer nobody sits at the far end, so the table never turns:
+  // both seats shoot from this end and SPIN is only a short beat between turns.
+  const still = botSeat !== null;
   const random = typeof o.random === 'function' ? o.random : Math.random;
   const clock = typeof o.now === 'function' ? o.now : defaultNow;
   const ghostMs = typeof o.ghostMs === 'number' ? o.ghostMs : 500;
@@ -86,7 +90,9 @@ export function createTable(o) {
   const firstSeat = authority ? randomSeat() : 0;
   const match = createMatch({ target: o.target || DEFAULT_TARGET, firstSeat });
   const turns = createTurns({ firstSeat });
-  lane.setAngle(turns.angleFor(turns.turn));
+  /** The table angle when `seat` shoots. */
+  const faceAngle = (seat) => (still ? 0 : turns.angleFor(seat));
+  lane.setAngle(faceAngle(turns.turn));
 
   let hand = null; // the shooter's puck before release: { owner, x, y, held }
   let spin = null; // { from, to, startMs, durMs } while the table is turning
@@ -278,12 +284,12 @@ export function createTable(o) {
     emit('cancelInput');
     if (turns.phase === PHASE.SPIN) {
       const s = msg.spin;
-      const from = s ? s.from : turns.angleFor(turns.turn);
+      const from = s ? s.from : faceAngle(turns.turn);
       spin = { from, to: s ? s.to : from + Math.PI, startMs: now - (s ? s.elapsed : 0), durMs: s ? s.dur : tuning.spinMs };
       lane.startSpin(spin.from, spin.to, spin.startMs, spin.durMs);
     } else {
       spin = null;
-      lane.setAngle(turns.angleFor(turns.turn));
+      lane.setAngle(faceAngle(turns.turn));
     }
     homeHand();
     if (epoch !== wasEpoch) emit('restart');
@@ -379,10 +385,12 @@ export function createTable(o) {
   }
 
   function beginSpin(startMs) {
-    const from = turns.angleFor(turns.turn);
-    spin = { from, to: from + Math.PI, startMs, durMs: tuning.spinMs };
+    const from = faceAngle(turns.turn);
+    spin = still
+      ? { from, to: from, startMs, durMs: STILL_BEAT_MS }
+      : { from, to: from + Math.PI, startMs, durMs: tuning.spinMs };
     lane.startSpin(spin.from, spin.to, spin.startMs, spin.durMs);
-    emit('spin', { durMs: spin.durMs, delayMs: Math.max(0, startMs - clock()) });
+    if (!still) emit('spin', { durMs: spin.durMs, delayMs: Math.max(0, startMs - clock()) });
   }
 
   /** Host: the half round trip, so both tables start turning together. */
@@ -482,7 +490,7 @@ export function createTable(o) {
     acc = 0;
     spin = null;
     emit('cancelInput');
-    lane.setAngle(turns.angleFor(turns.turn));
+    lane.setAngle(faceAngle(turns.turn));
     match.reset({ firstSeat: randomSeat(), target });
     turns.restart({ nextSeat: match.first });
     if (turns.phase === PHASE.SPIN) beginSpin(now + spinDelay());
@@ -527,7 +535,7 @@ export function createTable(o) {
       if (!going && now >= spin.startMs + spin.durMs) {
         spin = null;
         turns.onSpinDone();
-        lane.setAngle(turns.angleFor(turns.turn));
+        lane.setAngle(faceAngle(turns.turn));
         homeHand();
         emit('turn', { seat: turns.turn });
         if (early) {
@@ -564,6 +572,10 @@ export function createTable(o) {
     },
     get hand() {
       return hand;
+    },
+    /** True when this table never turns (a game against the computer). */
+    get still() {
+      return still;
     },
     get spinning() {
       return spin !== null;

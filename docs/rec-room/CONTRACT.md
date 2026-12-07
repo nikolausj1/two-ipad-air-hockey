@@ -918,3 +918,22 @@ felt, lie there about a second, then go.
   is lower), rocks once, shades it, and fades it over the last 0.22 s.
 - **Tests.** The table test's shot speeds were found again by sweep for the
   new board (`D3` 5060, `D2` 4725).
+
+## 29. No table turn against the computer (changes sections 18 and 26)
+
+Asked for on 2026-12-06: the table only needs to turn when people sit at
+both ends. Against the computer nobody sits at the far end.
+
+- **`table.js`.** A solo table with a `botSeat` is `still` (new getter
+  `table.still`). Its lane angle is 0 for both seats, so the computer's puck
+  starts at the player's end and slides the same way. The SPIN phase is kept
+  as a 400 ms beat between turns (`STILL_BEAT_MS`) with no angle change, and
+  no `spin` event is emitted, so there is no turning sound. The `turn` event
+  still fires when the beat ends.
+- **`main.js`.** During that beat the message already names the next turn
+  ("Your turn: flick a puck" or "The computer's turn") instead of "Table
+  turning".
+- **Unchanged.** Two iPads and pass and play turn the table as before.
+- **Tests.** `recroom-table-test` scenario 14 plays a whole match against a
+  bot seat and checks the angle stays 0 with no `spin` event, and that pass
+  and play still turns.

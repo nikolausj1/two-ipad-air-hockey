@@ -36,7 +36,7 @@ const GAP_MAX = 60;
 const BYE_FLUSH_MS = 150; // how long `bye` gets to leave before the link is dropped
 const TUNE_PUSH_MS = 250; // a tuning slider must rest this long before the table is rebuilt
 const KNOCK_FULL = 2500; // closing speed, px/s, of the loudest puck-to-puck knock
-const BOT_SEAT = 1; // the computer sits at the top edge
+const BOT_SEAT = 1; // the computer shoots from the player's end: the table does not turn for it
 const BOT_THINK_MIN_MS = 700; // it waits a moment before it moves, like a person
 const BOT_THINK_MAX_MS = 1500;
 const BOT_WIND_MS = 750; // carrying the puck across, drawing back and pushing through
@@ -598,9 +598,11 @@ function messageText() {
   if (table.calibOn) return session.mode === 'host' ? 'Line up the ring across both iPads' : 'The host is lining up the seam';
   if (ph === PHASE.OVER) return '';
   if (ph === PHASE.PAUSE) return `Round ${match.round} scored`;
-  if (ph === PHASE.SPIN) return 'Table turning';
-  const seat = turns.turn;
-  const fresh = ph === PHASE.AIM && match.left[0] === PUCKS_EACH && match.left[1] === PUCKS_EACH;
+  // Against the computer the table stays put, so the beat between turns reads as the next turn.
+  if (ph === PHASE.SPIN && !table.still) return 'Table turning';
+  const seat = ph === PHASE.SPIN ? turns.next : turns.turn;
+  const aiming = ph === PHASE.AIM || ph === PHASE.SPIN;
+  const fresh = aiming && match.left[0] === PUCKS_EACH && match.left[1] === PUCKS_EACH;
   if (isSolo() && !hasBot()) {
     if (fresh) return `Round ${match.round} · Player ${seat + 1} shoots first`;
     return ph === PHASE.AIM ? `Player ${seat + 1}: flick a puck` : `Player ${seat + 1}`;
@@ -608,7 +610,7 @@ function messageText() {
   const mine = seat === mySeat();
   const them = hasBot() ? 'the computer shoots' : 'they shoot';
   if (fresh) return `Round ${match.round} · ${mine ? 'you shoot' : them} first`;
-  if (mine) return ph === PHASE.AIM ? 'Your turn: flick a puck' : 'Your shot';
+  if (mine) return aiming ? 'Your turn: flick a puck' : 'Your shot';
   return hasBot() ? 'The computer’s turn' : 'Other player’s turn';
 }
 
