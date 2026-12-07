@@ -3,7 +3,7 @@
 import { laneGeometry, sanitizeTuning } from '../../tuning.js';
 
 export const DT = 1 / 120; // fixed step, seconds
-export const FALL_S = 0.35; // how long a puck is shown falling
+export const FALL_S = 1.2; // how long a fallen puck stays in the gutter before it is taken away
 export const ST = { REST: 0, MOVING: 1, FALLING: 2 };
 
 const FALL_DECEL = 7; // 1/s, extra linear drag while falling

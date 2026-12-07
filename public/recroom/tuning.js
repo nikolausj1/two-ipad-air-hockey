@@ -3,9 +3,12 @@
 
 /** Default tuning values, shared by every module. */
 export const TUNING = {
-  puckRFrac: 0.06, // puck radius / W
-  gutterFrac: 0.07, // side gutter width / W
-  endFrac: 0.03, // gap between board end and lane end / H
+  puckRFrac: 0.055, // puck radius / W
+  // The gutters are a little wider than a puck (2 * puckRFrac of W), so a puck
+  // that falls off the board can lie flat on the felt.
+  gutterFrac: 0.115, // side gutter width / W
+  endFrac: 0.085, // far end: gap between board end and lane end / H
+  nearEndFrac: 0.03, // shooter's end: the same gap, kept small to leave room to wind up
   nearFoulFrac: 0.42, // near foul line: this fraction of H from the seam, on the shooter's screen
   farFoulFrac: 0.05, // far foul line: this fraction of H past the seam, on the far screen
   zone3Frac: 0.18, // depth of the 3 zone / H
@@ -26,7 +29,8 @@ export const TUNING = {
 const RANGES = {
   puckRFrac: [0.02, 0.12, 0.005],
   gutterFrac: [0, 0.2, 0.005],
-  endFrac: [0, 0.1, 0.005],
+  endFrac: [0, 0.15, 0.005],
+  nearEndFrac: [0, 0.1, 0.005],
   nearFoulFrac: [0.1, 0.8, 0.01],
   farFoulFrac: [0.01, 0.3, 0.01],
   zone3Frac: [0.05, 0.4, 0.01],
@@ -101,7 +105,7 @@ export function laneGeometry(cfg, tuning) {
   const x0 = t.gutterFrac * W;
   const x1 = W - x0;
   const y0 = t.endFrac * H;
-  const y1 = L - y0;
+  const y1 = L - t.nearEndFrac * H;
   const nearFoulY = H + G + t.nearFoulFrac * H;
   const farFoulY = H - t.farFoulFrac * H;
   const zone3Y = y0 + t.zone3Frac * H;

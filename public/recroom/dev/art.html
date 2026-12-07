@@ -82,7 +82,13 @@ function samplePucks() {
     P(7, 1, W * 0.7, g.nearFoulY + 0.12 * H),
     P(8, 0, W * 0.3, g.nearFoulY + 0.22 * H),
     P(9, 0, W * 0.34 + g.r * 1.9, g.nearFoulY + 0.22 * H + g.r * 0.4),
-    Object.assign(P(10, 1, W * 0.8, g.zone3Y - 0.02 * H), { st: ST.FALLING, fallS: 0.12 }),
+    // Fallen pucks at four moments: tipping, landing, lying on the felt, fading.
+    Object.assign(P(10, 1, g.x1 + 6, g.zone3Y + 0.02 * H), { st: ST.FALLING, fallS: 0.09 }),
+    Object.assign(P(11, 0, g.x1 + 20, g.zone2Y + 0.02 * H), { st: ST.FALLING, fallS: 0.2 }),
+    Object.assign(P(12, 1, g.x0 - 30, g.zone2Y + 0.08 * H), { st: ST.FALLING, fallS: 0.7 }),
+    Object.assign(P(13, 0, W * 0.3, g.y0 - 8), { st: ST.FALLING, fallS: 0.13 }),
+    Object.assign(P(14, 1, W * 0.62, g.y0 - 30), { st: ST.FALLING, fallS: 0.7 }),
+    Object.assign(P(15, 0, g.x0 - 30, g.zone3Y + 0.02 * H), { st: ST.FALLING, fallS: 1.1 }),
   ];
 }
 

@@ -29,7 +29,7 @@ import { chooseShot } from './games/shuffleboard/bot.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
-const TUNING_KEY = 'recRoom.tuning.v1';
+const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller pucks
 const PX_PER_MM = 132 / 25.4; // iPad CSS pixels per millimetre
 const GAP_MIN = 0;
 const GAP_MAX = 60;

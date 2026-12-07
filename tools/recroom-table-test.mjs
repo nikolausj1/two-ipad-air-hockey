@@ -119,13 +119,13 @@ function makeWorld(opt = {}) {
 
 // ---- shots: lane coordinates, fired from the table's home spot toward y = 0
 // Speeds found by sweeping a lone puck on CFG with default tuning (see the shot library check).
-const V = { OFF: 5800, D3: 5200, D2: 4800, D1: 4000, SHORT: 2000 };
+const V = { OFF: 5800, D3: 5060, D2: 4725, D1: 4000, SHORT: 2000 };
 const shotFrom = (tb, dx, v, vx = 0) => ({ x: tb.sim.geo.homeX + dx, y: tb.sim.geo.homeY, vx, vy: -v });
 
 // A varied list per seat; the round number shifts it so rounds differ.
 const LIST = [
-  [[-250, V.D3, 0], [-80, V.D2, 10], [120, V.D1, -10], [260, V.SHORT, 0], [-170, 4400, 0], [30, 5000, 20], [170, 4100, 0], [-30, 3300, 0]],
-  [[-170, 4400, 0], [30, 5000, 20], [170, 4100, 0], [-30, 3300, 0], [-250, V.D3, 0], [-80, V.D2, 10], [120, V.D1, -10], [260, V.SHORT, 0]],
+  [[-250, V.D3, 0], [-80, V.D2, 10], [120, V.D1, -10], [260, V.SHORT, 0], [-170, 4400, 0], [30, 4800, 20], [170, 4100, 0], [-30, 3300, 0]],
+  [[-170, 4400, 0], [30, 4800, 20], [170, 4100, 0], [-30, 3300, 0], [-250, V.D3, 0], [-80, V.D2, 10], [120, V.D1, -10], [260, V.SHORT, 0]],
 ];
 function variedShot(tb, seat) {
   const k = PUCKS_EACH - tb.match.left[seat];

@@ -896,3 +896,25 @@ Chosen on 2026-12-06 from `docs/ideas/rec-room-pucks.html`.
   spins.
 - **Scoreboard dots.** A disc in `PUCK[seat].fill` with a brass rim and a thin
   brass ring, so the black dot shows on the slate.
+
+## 28. Gutters and the fall off the board (changes sections 3 and 14)
+
+Asked for on 2026-12-06: a puck that leaves the board should tip onto the
+felt, lie there about a second, then go.
+
+- **Geometry (`tuning.js`).** `puckRFrac` 0.055 (was 0.06), `gutterFrac` 0.115
+  (was 0.07), `endFrac` 0.085 (was 0.03, now the far end only), new
+  `nearEndFrac` 0.03 for the shooter's end. The side and far gutters are a
+  little wider than a puck, so one lies flat in them. The board is 0.77 W wide
+  (was 0.86 W) and still about seven pucks across. The board is no longer
+  symmetric end to end.
+- **Saved tuning.** The storage key is `recRoom.tuning.v2`, so old saved
+  values do not bring the narrow gutters back.
+- **`sim.js`.** `FALL_S` is 1.2 s (was 0.35). A falling puck still counts as
+  moving, so the next turn starts once it has gone.
+- **`view.js`, `fallen()`.** Works out which edge the puck crossed from its
+  position, moves it from that edge to the middle of the gutter in 0.26 s,
+  squashed along the way it falls (the tilt) and shrinking to 0.93 (the felt
+  is lower), rocks once, shades it, and fades it over the last 0.22 s.
+- **Tests.** The table test's shot speeds were found again by sweep for the
+  new board (`D3` 5060, `D2` 4725).

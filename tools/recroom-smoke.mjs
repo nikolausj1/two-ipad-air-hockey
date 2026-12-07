@@ -37,7 +37,9 @@ function rest(sim, owner, x, y) {
 // ---- geometry
 {
   const g = laneGeometry(cfg, TUNING);
-  check(near(g.x0 + g.x1, g.W) && near(g.y0 + g.y1, g.L), 'geometry: board symmetric about the lane centre');
+  check(near(g.x0 + g.x1, g.W), 'geometry: board centred between the side gutters');
+  check(near(g.y0, TUNING.endFrac * g.H) && near(g.L - g.y1, TUNING.nearEndFrac * g.H), 'geometry: far and near end gaps follow endFrac and nearEndFrac');
+  check(g.x0 >= 2 * g.r && g.y0 >= 2 * g.r, 'geometry: a puck fits flat in the side and far gutters');
   check(g.y0 < g.zone3Y && g.zone3Y < g.zone2Y && g.zone2Y < g.farFoulY && g.farFoulY < g.H, 'geometry: y0 < zone3 < zone2 < far foul < seam');
   check(g.H + g.G < g.nearFoulY && g.nearFoulY < g.y1, 'geometry: seam < near foul < board end');
   const inGap = (y) => y >= g.H && y <= g.H + g.G;

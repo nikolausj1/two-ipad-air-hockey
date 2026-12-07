@@ -1017,6 +1017,61 @@ export function createView({ geo, tuning }) {
     blit(ctx, lifted ? it.lift : it.norm, x, y, scale, alpha, rot);
   }
 
+  // A puck that has left the board: it tips over the edge, drops onto the
+  // felt, rocks once, lies there, and is taken away at the end of FALL_S.
+  const TIP_S = 0.26; // from the edge to flat on the felt
+  const ROCK_S = 0.2; // one small rock after it lands
+  const FADE_S = 0.22; // the fade at the very end
+  const GUTTER_SCALE = 0.93; // the felt is lower than the board, so the puck looks a touch smaller
+
+  function fallen(ctx, p, upright) {
+    const t = Math.max(0, p.fallS);
+    // Which edge it went over, from where the sim has it now.
+    let ax = 0; // unit vector pointing off the board
+    let ay = 0;
+    let edge; // the board edge it crossed
+    let rest; // the middle of that gutter
+    if (p.x < g.x0) { ax = -1; edge = g.x0; rest = g.x0 / 2; }
+    else if (p.x > g.x1) { ax = 1; edge = g.x1; rest = (g.x1 + g.W) / 2; }
+    else if (p.y < g.y0) { ay = -1; edge = g.y0; rest = g.y0 / 2; }
+    else { ay = 1; edge = g.y1; rest = (g.y1 + g.L) / 2; }
+    const u = Math.min(1, t / TIP_S);
+    const drop = 1 - (1 - u) * (1 - u); // quick off the edge, easing as it lands
+    // Across the edge it goes to the middle of the gutter; along it, it keeps
+    // sliding the way the sim has it, but stays on the table.
+    const across = edge + (rest - edge) * drop;
+    const x = ax ? across : Math.min(g.W - g.r, Math.max(g.r, p.x));
+    const y = ay ? across : Math.min(g.L - g.r, Math.max(g.r, p.y));
+    // Tilt: seen from above, a tipping puck is squashed along the way it falls.
+    let squash = 1 - 0.3 * Math.sin(Math.PI * u);
+    if (u >= 1 && t < TIP_S + ROCK_S) {
+      const v = (t - TIP_S) / ROCK_S;
+      squash = 1 - 0.07 * Math.sin(Math.PI * v) * (1 - v);
+    }
+    const sc = 1 + (GUTTER_SCALE - 1) * drop;
+    const left = FALL_S - t;
+    const alpha = left >= FADE_S ? 1 : Math.max(0, left / FADE_S);
+    if (alpha <= 0) return;
+    const it = sprites.items[p.owner === 0 ? 0 : 1];
+    const spr = it.norm;
+    const side = (spr.size / sprites.scale) * sc;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    if (ax) ctx.scale(squash, 1);
+    else ctx.scale(1, squash);
+    ctx.save();
+    if (upright) ctx.rotate(upright);
+    ctx.drawImage(spr.canvas, -side / 2, -side / 2, side, side);
+    ctx.restore();
+    // Down in the gutter it sits in the shade of the board and the rail.
+    ctx.fillStyle = `rgba(8,5,3,${0.26 * drop})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, g.r * sc, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function isCounted(counted, id) {
     for (let i = 0; i < counted.length; i++) if (counted[i].id === id) return counted[i];
     return null;
@@ -1203,8 +1258,7 @@ export function createView({ geo, tuning }) {
       const summaryOn = counted.length > 0;
       for (const p of pucks) {
         if (p.st === ST.FALLING) {
-          const f = Math.min(1, Math.max(0, p.fallS / FALL_S)); // fallS counts up from 0 to FALL_S
-          puck(ctx, p.owner, p.x, p.y, 1 - f, 1 - f, upright, false);
+          fallen(ctx, p, upright);
         } else {
           puck(ctx, p.owner, p.x, p.y, 1, 1, upright, false);
           if (summaryOn && !isCounted(counted, p.id)) dimOverlay(ctx, p);
