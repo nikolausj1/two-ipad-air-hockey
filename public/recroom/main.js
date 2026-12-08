@@ -22,6 +22,9 @@
 // target and the way back to the lobby. A guest learns which game it has
 // joined from the host's `cfg` message. See docs/rec-room/CONTRACT-alley.md
 // sections 8 and 15.
+//
+// Bowling has a runner of the same shape, games/bowling/play.js, started the
+// same way (docs/rec-room/CONTRACT-bowling.md section 14).
 
 import { createLobby } from './lobby.js';
 import { createTable } from './table.js';
@@ -34,7 +37,8 @@ import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { chooseShot } from './games/shuffleboard/bot.js';
-import { createPlay } from './games/alley/play.js';
+import { createPlay as createAlleyPlay } from './games/alley/play.js';
+import { createPlay as createBowlingPlay } from './games/bowling/play.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -60,6 +64,7 @@ const el = {
   mClear: $('m-clear'),
   mSound: $('m-sound'),
   mTune: $('m-tune'),
+  mLook: $('m-look'),
   mGap: $('m-gap'),
   mBest: $('m-best'),
   mLeave: $('m-leave'),
@@ -94,7 +99,7 @@ let session = null; // { mode, transport, code, gapMm, target, game, bot } from 
 let running = false;
 let tuning = loadTuning();
 let table = null; // this device's copy of the game (table.js)
-let play = null; // the alley roller's runner (games/alley/play.js), when that is the game
+let play = null; // the runner of a game that brings its own (games/alley/play.js, games/bowling/play.js)
 let view = null;
 let flick = null;
 let unbindPointer = null;
@@ -126,6 +131,9 @@ const isSolo = () => session && session.mode === 'solo';
 const hasBot = () => !!(session && session.mode === 'solo' && session.bot);
 /** The seat of the person at this device (pass and play: seat 0, the bottom edge). */
 const mySeat = () => (session && session.mode === 'guest' ? 1 : 0);
+
+/** The games that bring their own runner, and how each is made. */
+const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay };
 
 const audio = createAudio();
 const hud = createHud();
@@ -215,7 +223,7 @@ function ownCfg() {
 }
 
 function start(s) {
-  if (s.game === 'alley') return startAlley(s);
+  if (RUNNERS[s.game]) return startRunner(s);
   session = s;
   measure();
   if (el.mClear) el.mClear.textContent = 'Restart match';
@@ -247,9 +255,9 @@ function start(s) {
 
 /** A guest has the host's `cfg`: build the game it names (shuffleboard when it names none). */
 function buildGuest(msg) {
-  if (msg.game === 'alley') {
-    session.game = 'alley';
-    startAlley(session, msg);
+  if (RUNNERS[msg.game]) {
+    session.game = msg.game;
+    startRunner(session, msg);
     if (play && lastStateMsg) play.applyState(lastStateMsg);
     return;
   }
@@ -258,10 +266,10 @@ function buildGuest(msg) {
 }
 
 /**
- * The alley roller, through games/alley/play.js. One iPad, or two: the host
- * builds the world from its own screen, a guest from the host's `cfg` message.
+ * The alley roller or bowling, through that game's play.js. One iPad, or two: the
+ * host builds the world from its own screen, a guest from the host's `cfg` message.
  */
-function startAlley(s, cfgMsg) {
+function startRunner(s, cfgMsg) {
   // Never two runners on one canvas: a start that crosses a rejoin replaces the old one.
   if (play) play.dispose();
   play = null;
@@ -270,7 +278,7 @@ function startAlley(s, cfgMsg) {
   hud.hide();
   const guest = s.mode === 'guest';
   try {
-    play = createPlay({
+    play = RUNNERS[s.game]({
       canvas,
       ctx,
       cw,
@@ -285,6 +293,10 @@ function startAlley(s, cfgMsg) {
       peerPresent: () => !!(session && session.transport && session.transport.peerPresent),
       onNotice: (text) => toast(text),
       audio,
+      // Bowling: the length of the game, and who the second player is on one iPad.
+      frames: s.frames,
+      bot: s.mode === 'solo' ? s.bot : null,
+      pass: s.mode === 'solo' && !!s.pass,
     });
   } catch (err) {
     console.error(err);
@@ -298,12 +310,16 @@ function startAlley(s, cfgMsg) {
   show(el.mClear, true);
   show(el.mTune, isAuthority());
   show(el.mGap, s.mode === 'host');
-  show(el.mBest, isSolo()); // the saved best belongs to the one-iPad game
+  // The saved best belongs to a game played alone on one iPad.
+  show(el.mBest, isSolo() && !s.bot && !s.pass);
+  // Bowling's three looks are the host's (or the only iPad's) to change.
+  show(el.mLook, !!play.cycleLook && isAuthority());
+  if (el.mLook && play.cycleLook) el.mLook.textContent = `Look: ${play.lookName}`;
   if (el.mClear) el.mClear.textContent = 'New game';
   if (el.mLeave) el.mLeave.textContent = isSolo() ? 'Leave game' : 'Leave table';
   if (el.mCode) el.mCode.textContent = s.code ? `Table ${s.code}` : 'One iPad';
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(frameAlley);
+  raf = requestAnimationFrame(frameRunner);
   clearInterval(timer);
   timer = setInterval(backgroundTick, 250);
   requestWakeLock();
@@ -315,9 +331,9 @@ function startAlley(s, cfgMsg) {
   }
 }
 
-function frameAlley(now) {
+function frameRunner(now) {
   if (!running || !play) return;
-  raf = requestAnimationFrame(frameAlley);
+  raf = requestAnimationFrame(frameRunner);
   const tuneOpen = !el.tune.classList.contains('hidden');
   play.frame(now, menuOpen || tuneOpen || confirmYes !== null);
 }
@@ -397,6 +413,7 @@ function stop(message) {
   if (play) play.dispose();
   play = null;
   show(el.mBest, false);
+  show(el.mLook, false);
   if (gone) {
     try {
       gone.leave();
@@ -817,6 +834,17 @@ el.mGap.addEventListener('click', () => {
   closeMenu();
   setCalib(true);
 });
+if (el.mLook) {
+  // The menu closes so the lane can be seen in its new look; the toast names it.
+  el.mLook.addEventListener('click', () => {
+    closeMenu();
+    if (!running || !play || !play.cycleLook) return;
+    const name = play.cycleLook();
+    if (!name) return;
+    el.mLook.textContent = `Look: ${name}`;
+    toast(`Look: ${name}`);
+  });
+}
 if (el.mBest) {
   el.mBest.addEventListener('click', () => {
     closeMenu();

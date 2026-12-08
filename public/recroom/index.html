@@ -55,7 +55,7 @@
               <circle cx="48" cy="40" r="5" fill="#f3e6c8" stroke="#e6c877" stroke-width="1.4"/>
             </svg>
             <span class="way-title">One iPad, on your own</span>
-            <span class="way-desc">Play the computer, or roll for a high score.</span>
+            <span class="way-desc">Play the computer, or go for a high score.</span>
           </button>
           <button id="way-pass" class="way-card" type="button">
             <svg class="way-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -103,7 +103,7 @@
             <span class="game-sub">Three throws a turn</span>
             <span class="stamp">Coming soon</span>
           </button>
-          <button class="game-card" type="button" data-game="bowling" disabled aria-disabled="true">
+          <button class="game-card" type="button" data-game="bowling" aria-pressed="false">
             <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="M68 6c-4 0-5 4-3.500 8 1.500 4-3.500 7-3.500 15 0 6 3 9 3 15h8c0-6 3-9 3-15 0-8-5-11-3.500-15C73 10 72 6 68 6z" stroke="#f3e6c8" stroke-width="1.8"/>
               <path d="M64.500 17h7" stroke="#b32d24" stroke-width="2.200"/>
@@ -113,8 +113,8 @@
               <circle cx="25" cy="36" r="1.8" fill="#e6c877" stroke="none"/>
             </svg>
             <span class="game-name">Bowling</span>
-            <span class="game-sub">Roll across both iPads</span>
-            <span class="stamp">Coming soon</span>
+            <span class="game-sub">Ten pins. Flick, and hook it.</span>
+            <span class="stamp hidden"></span>
           </button>
           <button class="game-card" type="button" data-game="alley" aria-pressed="false">
             <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -145,6 +145,18 @@
           <button class="btn seg-btn" type="button" data-target="11" aria-pressed="false">11</button>
           <button class="btn seg-btn" type="button" data-target="15" aria-pressed="true">15</button>
           <button class="btn seg-btn" type="button" data-target="21" aria-pressed="false">21</button>
+        </div>
+        <div class="field-label hidden" id="setup-frames-label">Frames</div>
+        <div id="setup-frames" class="seg hidden" role="group" aria-labelledby="setup-frames-label">
+          <button class="btn seg-btn" type="button" data-frames="5" aria-pressed="false">5</button>
+          <button class="btn seg-btn" type="button" data-frames="10" aria-pressed="true">10</button>
+        </div>
+        <div id="setup-solo-row" class="setup-row hidden">
+          <div class="field-label" id="setup-solo-label">Play</div>
+          <div id="setup-solo" class="seg" role="group" aria-labelledby="setup-solo-label">
+            <button class="btn seg-btn" type="button" data-solo="score" aria-pressed="true">For a high score</button>
+            <button class="btn seg-btn" type="button" data-solo="bot" aria-pressed="false">The computer</button>
+          </div>
         </div>
         <div id="setup-level-row" class="setup-row hidden">
           <div class="field-label" id="setup-level-label">The computer plays</div>
@@ -201,6 +213,7 @@
       <button id="m-clear" class="btn" type="button">Restart match</button>
       <button id="m-sound" class="btn" type="button">Sound: on</button>
       <button id="m-tune" class="btn" type="button">Tuning</button>
+      <button id="m-look" class="btn hidden" type="button">Look</button>
       <button id="m-gap" class="btn" type="button">Seam gap</button>
       <button id="m-best" class="btn hidden" type="button">Clear high score</button>
       <button id="m-leave" class="btn" type="button">Leave table</button>

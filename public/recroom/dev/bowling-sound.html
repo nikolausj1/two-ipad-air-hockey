@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bowling sound check</title>
+<style>
+  :root { --deep: #14202a; --amber: #d89a3a; --amber-dark: #7a5416; --cream: #f1ead6; --dim: #a9a08a; }
+  html, body { margin: 0; background: #000; color: var(--cream); font: 14px/1.35 system-ui, sans-serif; }
+  main { max-width: 820px; padding: 10px; }
+  h2 { margin: 16px 0 6px; font-size: 14px; color: var(--amber); font-weight: 600; }
+  #status { padding: 6px 8px; background: var(--deep); border-radius: 6px; color: var(--dim); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { font: inherit; padding: 8px 12px; background: #1d2d3a; color: var(--cream); border: 1px solid var(--amber-dark); border-radius: 6px; }
+  button:active, button.on { background: var(--amber-dark); color: #000; }
+  input[type=range] { width: 220px; }
+  table { border-collapse: collapse; }
+  td, th { padding: 3px 4px; font-weight: 400; color: var(--dim); text-align: left; }
+</style>
+</head>
+<body>
+<main>
+  <div id="status">Audio: not started. Press any button to unlock.</div>
+
+  <h2>Rolling ball</h2>
+  <div class="row">
+    <label>Speed <input type="range" id="lvl" min="0" max="1" step="0.01" value="0.5"> <output id="lvlOut">0.50</output></label>
+    <button id="hold">Hold to roll</button>
+    <button id="toggle">Roll on / off</button>
+    <button id="quiet">quiet()</button>
+  </div>
+
+  <h2>Hit level</h2>
+  <div class="row">
+    <label>Level <input type="range" id="hlvl" min="0" max="1" step="0.01" value="0.7"> <output id="hlvlOut">0.70</output></label>
+  </div>
+  <h2>Ball and pins</h2>
+  <div class="row" id="pins"></div>
+
+  <h2>Lane, gutter, pit</h2>
+  <div class="row" id="lane"></div>
+
+  <h2>Pinsetter and ball return</h2>
+  <div class="row" id="machine"></div>
+
+  <h2>Calls (look 0 mechanical, 1 arcade, 2 synth)</h2>
+  <table id="calls"></table>
+
+  <h2>Match</h2>
+  <div class="row" id="match"></div>
+
+  <h2>A whole delivery</h2>
+  <div class="row"><button id="whole">Roll, crash, sweep, ball home</button></div>
+</main>
+<script type="module">
+import { createAudio } from '../audio.js';
+import { createBowlingSounds } from '../games/bowling/sounds.js';
+import { cyclePlan, returnPlan } from '../games/bowling/cycle.js';
+
+const audio = createAudio();
+const sounds = createBowlingSounds(audio);
+const $ = (id) => document.getElementById(id);
+const status = $('status');
+const hl = () => Number($('hlvl').value);
+
+function refresh() {
+  const run = audio.output !== null;
+  status.textContent = 'Audio: ' + (run ? 'running' : 'not running (' + audio.state + ')') + (audio.lastError ? ', last error: ' + audio.lastError : '');
+}
+// The first press unlocks; every press goes through here.
+function press(fn) {
+  return (e) => {
+    audio.unlock();
+    fn(e);
+    setTimeout(refresh, 100);
+  };
+}
+function add(parent, label, fn) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.addEventListener('pointerdown', press(fn));
+  (typeof parent === 'string' ? $(parent) : parent).append(b);
+  return b;
+}
+
+add('pins', 'hit', () => sounds.hit(hl()));
+add('pins', 'hit x3 (a rack, then two more)', () => { sounds.hit(hl()); setTimeout(() => sounds.hit(hl() * 0.5), 260); setTimeout(() => sounds.hit(hl() * 0.3), 520); });
+add('pins', 'clack', () => sounds.clack(hl()));
+add('pins', 'clack run', () => { for (let i = 0; i < 8; i++) setTimeout(() => sounds.clack(hl() * (0.5 + Math.random() * 0.5)), i * 70 + Math.random() * 40); });
+add('pins', 'wall', () => sounds.wall(hl()));
+add('pins', 'fall', () => sounds.fall());
+add('pins', 'fall x5', () => { for (let i = 0; i < 5; i++) setTimeout(() => sounds.fall(), i * 110); });
+
+add('lane', 'release', () => sounds.release(hl()));
+add('lane', 'gutter', () => sounds.gutter());
+add('lane', 'pit', () => sounds.pit(hl()));
+add('lane', 'pick', () => sounds.pick());
+add('lane', 'buzzer', () => sounds.buzzer());
+
+add('machine', "cycle('spare')", () => sounds.cycle(cyclePlan('spare')));
+add('machine', "cycle('rack')", () => sounds.cycle(cyclePlan('rack')));
+add('machine', 'returnBall', () => sounds.returnBall(returnPlan()));
+
+const kinds = ['strike', 'double', 'turkey', 'spare', 'gutter', 'foul', 'split'];
+for (const k of kinds) {
+  const tr = document.createElement('tr');
+  const th = document.createElement('th');
+  th.textContent = k;
+  tr.append(th);
+  for (const look of [0, 1, 2]) {
+    const td = document.createElement('td');
+    add(td, 'look ' + look, () => sounds.call(k, look));
+    tr.append(td);
+  }
+  $('calls').append(tr);
+}
+
+add('match', 'win', () => sounds.win());
+add('match', 'lose', () => sounds.lose());
+
+// Rolling: the page calls rolling every frame, as the game does, while held or toggled on.
+let toggled = false;
+let held = false;
+let raf = 0;
+function frame() {
+  if (toggled || held) {
+    sounds.rolling(Number($('lvl').value));
+    raf = requestAnimationFrame(frame);
+  } else {
+    raf = 0;
+  }
+}
+function wake() { if (!raf) raf = requestAnimationFrame(frame); }
+$('lvl').addEventListener('input', () => { $('lvlOut').textContent = Number($('lvl').value).toFixed(2); });
+$('hlvl').addEventListener('input', () => { $('hlvlOut').textContent = Number($('hlvl').value).toFixed(2); });
+$('hold').addEventListener('pointerdown', press(() => { held = true; wake(); }));
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('hold').addEventListener(ev, () => { held = false; });
+$('toggle').addEventListener('pointerdown', press(() => {
+  toggled = !toggled;
+  $('toggle').classList.toggle('on', toggled);
+  wake();
+}));
+$('quiet').addEventListener('pointerdown', press(() => { toggled = false; held = false; $('toggle').classList.remove('on'); sounds.quiet(); }));
+
+// One delivery as the game would play it: set down, a roll that quickens then slows, the crash with
+// clacks and falls, the pit, then the pinsetter and the ball coming home.
+$('whole').addEventListener('pointerdown', press(() => {
+  const t0 = performance.now();
+  const rollMs = 1800;
+  sounds.release(0.7);
+  const id = setInterval(() => {
+    const t = performance.now() - t0;
+    sounds.rolling(t < rollMs ? 0.75 - 0.25 * (t / rollMs) : 0);
+    if (t > rollMs) clearInterval(id);
+  }, 16);
+  setTimeout(() => sounds.hit(0.9), rollMs);
+  for (let i = 0; i < 9; i++) setTimeout(() => sounds.clack(0.4 + Math.random() * 0.5), rollMs + 80 + i * 70);
+  for (let i = 0; i < 5; i++) setTimeout(() => sounds.fall(), rollMs + 250 + i * 130);
+  setTimeout(() => sounds.wall(0.6), rollMs + 400);
+  setTimeout(() => sounds.pit(0.6), rollMs + 900);
+  setTimeout(() => sounds.cycle(cyclePlan('rack')), rollMs + 1600);
+  setTimeout(() => sounds.returnBall(returnPlan()), rollMs + 1000);
+}));
+refresh();
+</script>
+</body>
+</html>

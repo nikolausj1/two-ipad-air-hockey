@@ -13,7 +13,9 @@ import { NAME, TAGLINE } from './games/alley/name.js';
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
 const DEFAULT_TARGET = 15;
-const GAMES = ['shuffleboard', 'alley'];
+const FRAME_COUNTS = [5, 10];
+const DEFAULT_FRAMES = 10;
+const GAMES = ['shuffleboard', 'alley', 'bowling'];
 const DEFAULT_GAME = 'shuffleboard';
 const LEVELS = ['easy', 'medium', 'hard'];
 const DEFAULT_LEVEL = 'medium';
@@ -31,7 +33,7 @@ const PICKS = {
   pass: 'One iPad, two players',
 };
 
-/** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated, game. */
+/** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated, game, bowling frames 5|10 and solo mode. */
 function sanitize(s) {
   const src = s && typeof s === 'object' ? s : {};
   let gap = Math.round(Number(src.gap));
@@ -45,6 +47,8 @@ function sanitize(s) {
     level: LEVELS.includes(src.level) ? src.level : DEFAULT_LEVEL,
     calibrated: src.calibrated === true,
     game: GAMES.includes(src.game) ? src.game : DEFAULT_GAME,
+    frames: FRAME_COUNTS.includes(Math.round(Number(src.frames))) ? Math.round(Number(src.frames)) : DEFAULT_FRAMES,
+    bowlSolo: src.bowlSolo === 'bot' ? 'bot' : 'score',
   };
 }
 
@@ -52,7 +56,7 @@ function sanitize(s) {
  * Build the lobby and wire it to the elements in index.html.
  * @param {{appId: string, settingsKey: string,
  *          handlers: {onMessage?: Function, onPeer?: Function, onState?: Function},
- *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number, game: 'shuffleboard'|'alley', bot: null|'easy'|'medium'|'hard'}) => void,
+ *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number, game: 'shuffleboard'|'alley'|'bowling', bot: null|'easy'|'medium'|'hard', pass: boolean, frames: 5|10}) => void,
  *          onSettings?: (settings: object) => void,
  *          features?: {bot?: boolean}}} opts
  * @returns {{show: (message?: string) => void, settings: object, saveSettings: () => void, refresh: () => void}}
@@ -327,6 +331,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   }
 
   function makeSession(mode, transport, code, game) {
+    const bowling = game === 'bowling';
     return {
       mode,
       transport,
@@ -334,19 +339,24 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       gapMm: settings.gap,
       target: settings.target,
       game: game || 'shuffleboard', // a guest stays shuffleboard; the host passes its chosen game
-      bot: mode === 'solo' && way === 'bot' && hasBot ? settings.level : null,
+      // Bowling: the computer only when asked for on your own; the others keep their old rule.
+      bot: bowling
+        ? (mode === 'solo' && way === 'bot' && settings.bowlSolo === 'bot' ? settings.level : null)
+        : (mode === 'solo' && way === 'bot' && hasBot ? settings.level : null),
+      pass: bowling && mode === 'solo' && way === 'pass', // bowling, one iPad, two players
+      frames: settings.frames, // a guest's is ignored: the host's cfg decides
     };
   }
 
   function startSolo() {
     cancelPairing();
-    finish(makeSession('solo', null, null));
+    finish(makeSession('solo', null, null, settings.game === 'bowling' ? 'bowling' : undefined));
   }
 
   /** Alley: one iPad, no setup screen. */
   function startAlley() {
     cancelPairing();
-    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'alley', bot: null });
+    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'alley', bot: null, pass: false, frames: settings.frames });
   }
 
   /** Host: start once both the table is open and a guest has joined. */
@@ -499,9 +509,11 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   function offered(g) {
     if (g === 'shuffleboard') return pick === 'one' ? hasBot : true;
     if (g === 'alley') return pick !== 'pass';
+    if (g === 'bowling') return true;
     return false;
   }
   function gameName(g) {
+    if (g === 'bowling') return 'Bowling';
     return g === 'alley' ? NAME : 'Shuffleboard';
   }
 
@@ -511,6 +523,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     Object.assign(settings, clean);
     markSeg('setup-target', 'target', settings.target);
     markSeg('setup-level', 'level', settings.level);
+    markSeg('setup-frames', 'frames', settings.frames);
+    markSeg('setup-solo', 'solo', settings.bowlSolo);
     markSeg('opt-target', 'target', settings.target);
     markSeg('opt-level', 'level', settings.level);
     const snd = $('btn-sound');
@@ -536,13 +550,21 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
         stamp.classList.toggle('hidden', ok);
       }
     }
+    const bowl = settings.game === 'bowling';
     // The alley has no match length and no computer: its setup is just Host / Join.
-    $('setup-target-label').classList.toggle('hidden', alley);
-    $('setup-target').classList.toggle('hidden', alley);
+    // Bowling counts frames instead of points, and on your own asks who to play.
+    $('setup-target-label').classList.toggle('hidden', alley || bowl);
+    $('setup-target').classList.toggle('hidden', alley || bowl);
+    $('setup-frames-label').classList.toggle('hidden', !bowl);
+    $('setup-frames').classList.toggle('hidden', !bowl);
+    $('setup-solo-row').classList.toggle('hidden', !(bowl && way === 'bot'));
     $('setup-duo-note').classList.toggle('hidden', alley);
+    $('setup-duo-note').textContent = bowl ? "The host's choice of frames is the one used." : "The host's match length is the one used.";
+    $('btn-start').textContent = bowl ? 'Start bowling' : 'Start';
     const t = $('setup-title');
-    t.textContent = `${gameName(settings.game)} · ${WAYS[way] || WAYS.duo}`;
-    $('setup-level-row').classList.toggle('hidden', way !== 'bot' || alley);
+    const wayName = bowl && way === 'bot' ? 'On your own' : WAYS[way] || WAYS.duo;
+    t.textContent = `${gameName(settings.game)} · ${wayName}`;
+    $('setup-level-row').classList.toggle('hidden', bowl ? !(way === 'bot' && settings.bowlSolo === 'bot') : way !== 'bot' || alley);
     $('setup-duo').classList.toggle('hidden', way !== 'duo');
     $('setup-one').classList.toggle('hidden', way === 'duo');
   }
@@ -565,12 +587,24 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       changed();
     });
   }
+  for (const b of document.querySelectorAll('#setup-frames .seg-btn')) {
+    b.addEventListener('click', () => {
+      settings.frames = Number(b.dataset.frames);
+      changed();
+    });
+  }
+  for (const b of document.querySelectorAll('#setup-solo .seg-btn')) {
+    b.addEventListener('click', () => {
+      settings.bowlSolo = b.dataset.solo === 'bot' ? 'bot' : 'score';
+      changed();
+    });
+  }
   $('btn-sound').addEventListener('click', () => {
     settings.sound = !settings.sound;
     changed();
   });
 
-  // Shuffleboard and the alley game can be chosen; the other cards are disabled in the markup.
+  // Shuffleboard, the alley game and bowling can be chosen; the other cards are disabled in the markup.
   const alleyCard = document.querySelector('#game-picker .game-card[data-game="alley"]');
   if (alleyCard) {
     alleyCard.querySelector('.game-name').textContent = NAME;
