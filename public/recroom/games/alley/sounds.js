@@ -57,6 +57,7 @@ export function createAlleySounds(audio) {
   const lastAt = {}; // per sound name: ctx time it last started
   const rumbles = new Map(); // id -> voice
   let watch = null; // interval that fades rumble voices nobody is feeding
+  let roll = null; // the one standing voice of rolling(), or null while it is idle
 
   // Look up the output for this call. A new context (the shell rebuilt it) drops old state.
   function bind() {
@@ -65,6 +66,7 @@ export function createAlleySounds(audio) {
     if (o.ctx !== ctx) {
       ctx = o.ctx;
       rumbles.clear();
+      roll = null; // its graph belongs to the old context
       voiceEnds.length = 0;
       noiseBuf = null;
     }
@@ -345,51 +347,177 @@ export function createAlleySounds(audio) {
     stopWatch();
   }
 
+  // The ball rolling down the lane: ONE standing voice for the whole module, fed the speed of the
+  // fastest ball (0 to 1) every frame. Looped noise into two parallel bands, a body (bandpass about
+  // 300 Hz) and the wood (650 Hz up to a ceiling that rises with speed), a shared wobble gain moved
+  // by two slow unrelated oscillators, then a master gain. Params are eased (setTargetAtTime) and
+  // only touched when the level moved by more than 0.02; at 0 it eases out and is released.
+  const ROLL_TC = 0.04;
+  function rollParams(r, L) {
+    const now = ctx.currentTime;
+    // Set from an offline render: RMS about 0.035 at a slow roll and 0.08 flat out, most of it 650 Hz to 2.8 kHz.
+    r.master.gain.setTargetAtTime(0.5 * Math.pow(L, 0.8), now, ROLL_TC);
+    r.woodG.gain.setTargetAtTime(0.35 + 0.2 * L, now, ROLL_TC);
+    r.woodLp.frequency.setTargetAtTime(1500 + 1300 * L, now, ROLL_TC);
+    r.level = L;
+  }
+
+  function buildRoll() {
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+    const bodyBp = ctx.createBiquadFilter();
+    bodyBp.type = 'bandpass';
+    bodyBp.frequency.value = 300;
+    bodyBp.Q.value = 0.5;
+    const bodyG = ctx.createGain();
+    bodyG.gain.value = 0.9;
+    const woodHp = ctx.createBiquadFilter();
+    woodHp.type = 'highpass';
+    woodHp.frequency.value = 650;
+    woodHp.Q.value = 0.7;
+    const woodLp = ctx.createBiquadFilter();
+    woodLp.type = 'lowpass';
+    woodLp.frequency.value = 1500;
+    woodLp.Q.value = 0.7;
+    const woodG = ctx.createGain();
+    woodG.gain.value = 0.35;
+    const wob = ctx.createGain();
+    wob.gain.value = 0.66;
+    const master = ctx.createGain();
+    master.gain.value = 0;
+    const lfoA = ctx.createOscillator();
+    lfoA.type = 'sine';
+    lfoA.frequency.value = rand(1.1, 1.9);
+    const lfoB = ctx.createOscillator();
+    lfoB.type = 'sine';
+    lfoB.frequency.value = rand(2.9, 4.6);
+    const dA = ctx.createGain();
+    dA.gain.value = 0.17;
+    const dB = ctx.createGain();
+    dB.gain.value = 0.17;
+    src.connect(bodyBp);
+    bodyBp.connect(bodyG);
+    bodyG.connect(wob);
+    src.connect(woodHp);
+    woodHp.connect(woodLp);
+    woodLp.connect(woodG);
+    woodG.connect(wob);
+    wob.connect(master);
+    master.connect(out);
+    lfoA.connect(dA);
+    dA.connect(wob.gain);
+    lfoB.connect(dB);
+    dB.connect(wob.gain);
+    src.start(now, Math.random() * 0.4);
+    lfoA.start(now);
+    lfoB.start(now);
+    return { ctx, src, lfoA, lfoB, bodyBp, bodyG, woodHp, woodLp, woodG, wob, master, dA, dB, level: -1 };
+  }
+
+  // Release the voice. hard: silence and cut it now (quiet(), sound off); otherwise ease out in ~80 ms.
+  function dropRoll(hard) {
+    const r = roll;
+    if (!r) return;
+    roll = null;
+    try {
+      const now = r.ctx.currentTime;
+      r.master.gain.cancelScheduledValues(now);
+      if (hard) r.master.gain.setValueAtTime(0, now);
+      else r.master.gain.setTargetAtTime(0, now, 0.02);
+      const stopT = now + (hard ? 0.01 : 0.12);
+      r.src.stop(stopT);
+      r.lfoA.stop(stopT);
+      r.lfoB.stop(stopT);
+      if (hard) disconnectAll(r.master);
+    } catch {
+      /* ignore */
+    }
+    finish(r.src, r.bodyBp, r.bodyG, r.woodHp, r.woodLp, r.woodG, r.wob, r.master);
+    finish(r.lfoA, r.dA);
+    finish(r.lfoB, r.dB);
+  }
+
+  function rolling(level) {
+    try {
+      const L = level01(level, 0);
+      if (!bind()) {
+        dropRoll(true); // sound off: nothing keeps running
+        return;
+      }
+      if (L < 0.01) {
+        dropRoll(false);
+        return;
+      }
+      if (!roll) {
+        if (L < 0.02) return;
+        roll = buildRoll();
+      }
+      if (Math.abs(L - roll.level) > 0.02) rollParams(roll, L);
+    } catch {
+      /* a sound must never break the game */
+    }
+  }
+
+  function quietAll() {
+    try {
+      dropRoll(true);
+    } catch {
+      /* ignore */
+    }
+    quietRumbles();
+  }
+  const quietRumbles = guard(quiet);
+
   // --- short sounds ---------------------------------------------------------------
 
-  // The ball hits the ramp and leaves the lip: a dull hollow thump, then a light tick as the
-  // ball lets go of the edge.
+  // The ball meets the ramp: a dull low thump (200 to 650 Hz, peak near 300, nothing above about
+  // 1.3 kHz, a fast onset) and a soft low tail of 150 to 450 Hz that dies over 0.25 to 0.5 s.
   function thump(level) {
     const L = level01(level, 0.5);
-    const t = begin('thump', 0.3);
+    const t = begin('thump', 0.6);
     if (t < 0) return;
-    tone(t, 'sine', 120 + 30 * L, 0.16, 0.18 + 0.4 * L, { endFreq: 52, attack: 0.004 });
-    tone(t, 'triangle', 230, 0.07, 0.05 + 0.12 * L, { endFreq: 120, lp: 700 });
-    noise(t, 0.05, 'lowpass', 520, 0.05 + 0.1 * L, { q: 0.7, attack: 0.004 });
-    noise(t + 0.05, 0.03, 'bandpass', 1500, 0.025 + 0.05 * L, { q: 1.2 });
+    tone(t, 'sine', 300 * rand(0.97, 1.03), 0.14 + 0.06 * L, 0.2 + 0.4 * L, { endFreq: 235, attack: 0.003 });
+    tone(t, 'sine', 470, 0.07, 0.04 + 0.12 * L, { endFreq: 380, attack: 0.003 });
+    noise(t, 0.05, 'lowpass', 520, 0.04 + 0.1 * L, { q: 0.7, attack: 0.003 });
+    tone(t + 0.01, 'sine', 230, 0.28 + 0.22 * L, 0.06 + 0.12 * L, { endFreq: 165, attack: 0.02 }); // the soft tail
   }
 
-  // The ball lands on the board: the hollow cabinet answers (two body resonances), with a
-  // woody knock on top.
+  // The ball comes down on the board by the cups: a dull knock centred 450 to 900 Hz, 20 dB down in
+  // about 25 ms; a hard one also draws a quiet hollow answer from the plastic (damped partials, not
+  // harmonic, 450 to 1900 Hz, up to 0.3 s). Nothing above 2.8 kHz.
   function land(level) {
     const L = level01(level, 0.5);
-    const t = begin('land', 0.35);
+    const t = begin('land', 0.4);
     if (t < 0) return;
-    tone(t, 'sine', 165, 0.2, 0.14 + 0.3 * L, { endFreq: 88, attack: 0.003 });
-    tone(t, 'sine', 232, 0.13, 0.08 + 0.16 * L, { endFreq: 170, attack: 0.003 });
-    noise(t, 0.03, 'bandpass', 1100, 0.06 + 0.14 * L, { q: 1.1 });
-    noise(t, 0.012, 'highpass', 3000, 0.02 + 0.06 * L);
+    tone(t, 'sine', 650 * rand(0.96, 1.04), 0.08, 0.14 + 0.3 * L, { endFreq: 520, attack: 0.002 });
+    tone(t, 'sine', 880, 0.05, 0.05 + 0.12 * L, { attack: 0.002 });
+    noise(t, 0.04, 'bandpass', 700, 0.05 + 0.12 * L, { q: 0.8 });
+    if (L > 0.5) {
+      const g = 0.03 + 0.07 * L;
+      const ta = t + 0.012;
+      tone(ta, 'sine', 520 * rand(0.97, 1.03), 0.3, g, { attack: 0.004 });
+      tone(ta, 'sine', 1070 * rand(0.97, 1.03), 0.2, g * 0.7, { attack: 0.004 });
+      tone(ta, 'sine', 1730 * rand(0.97, 1.03), 0.11, g * 0.4, { attack: 0.004 });
+    }
   }
 
-  // Hard, woody, short: a ball against a ring lip. Partials of a wood block, not a bell.
-  // With `size` (0 a cup .. 1 the big ring) a hollow hoop tone rings on top of the click: it
-  // falls in pitch with size and grows in loudness and length with level; over level 0.6 the
-  // ball also chatters on the rim. Without `size` it is the plain click, as it always was.
+  // A ball against a ring or cup lip: a dull, dry knock on moulded plastic. A damped body from about
+  // 430 Hz (the biggest ring) to 950 Hz (the smallest cup), 20 dB down in 30 to 60 ms, a short
+  // overtone under 1.9 kHz, a click of noise low-passed at or below 2.6 kHz, and for a hard hit one
+  // quieter second knock as the wall flexes back. Nothing rings.
   function clack(level, size) {
-    // A ball on hollow moulded plastic: a dull, dry knock. A damped body thump (about 620 Hz for
-    // the smallest cup down to 260 Hz for the biggest ring, gone in 40 to 90 ms), a click of
-    // low-passed noise at the front, and for a hard hit one quieter, hollow second knock as the
-    // wall flexes back. Nothing here lasts past about 120 ms, so nothing rings.
     const L = level01(level, 0.5);
     const S = typeof size === 'number' && Number.isFinite(size) ? clamp(size, 0, 1) : 0.5;
-    const t = begin('clack', 0.14);
+    const t = begin('clack', 0.22);
     if (t < 0) return;
-    const f0 = (620 - 360 * S) * rand(0.97, 1.03);
-    const bodyLen = 0.05 + 0.06 * L; // 50 to 110 ms to nothing; most of it is over in the first third
+    const f0 = (950 - 520 * S) * rand(0.97, 1.03);
+    const bodyLen = 0.1 + 0.08 * L; // 20 dB down at 30 to 55 ms
     const gn = 0.2 + 0.32 * L;
-    tone(t, 'sine', f0, bodyLen, gn, { attack: 0.002, endFreq: f0 * 0.78 });
-    tone(t, 'sine', f0 * 2 * rand(0.98, 1.02), bodyLen * 0.5, gn * 0.4, { attack: 0.002 }); // the hollow shell's "tock", gone in a flash
-    noise(t, 0.01 + 0.014 * L, 'lowpass', 1600 + 1200 * L, 0.1 + 0.2 * L, { q: 0.7 });
+    tone(t, 'sine', f0, bodyLen, gn, { attack: 0.002, endFreq: f0 * 0.85 });
+    tone(t, 'sine', f0 * 1.75 * rand(0.98, 1.02), bodyLen * 0.5, gn * 0.4, { attack: 0.002 }); // under 1.9 kHz
+    noise(t, 0.01 + 0.014 * L, 'lowpass', 1400 + 1000 * L, 0.1 + 0.2 * L, { q: 0.7 });
     if (L > 0.6) {
       const t2 = t + rand(0.025, 0.045);
       const g2 = gn * (0.2 + 0.25 * (L - 0.6));
@@ -398,17 +526,89 @@ export function createAlleySounds(audio) {
     }
   }
 
-  // Ball against ball: brighter and glassier than a lip, almost no body.
+  // One wooden ball on another: energy 900 to 1900 Hz (peak near 1.3 kHz), almost nothing above
+  // 2.8 kHz, 20 dB down in about 17 ms, over within 70 ms. `gn` the loudness, `p` a pitch nudge.
+  function woodKnock(t, gn, p) {
+    tone(t, 'sine', 1300 * p, 0.056, gn * 0.8, { attack: 0.001 });
+    tone(t, 'sine', 1750 * p, 0.04, gn * 0.3, { attack: 0.001 });
+    tone(t, 'sine', 950 * p, 0.05, gn * 0.3, { attack: 0.001 });
+    noise(t, 0.014, 'bandpass', 1500, gn * 0.45, { q: 0.9 });
+  }
+
   function knock(level) {
     const L = level01(level, 0.5);
-    const t = begin('knock', 0.12);
+    const t = begin('knock', 0.09);
     if (t < 0) return;
-    const f = (1900 + 700 * L) * rand(0.95, 1.05);
-    const gn = 0.08 + 0.26 * L;
-    tone(t, 'sine', f, 0.04, gn * 0.8, { attack: 0.001 });
-    tone(t, 'sine', f * 1.58, 0.028, gn * 0.5, { attack: 0.001 });
-    tone(t, 'sine', 520, 0.04, gn * 0.3, { endFreq: 380 });
-    noise(t, 0.01, 'bandpass', 4500, 0.06 + 0.12 * L, { q: 1 });
+    woodKnock(t, 0.08 + 0.26 * L, rand(0.95, 1.05));
+  }
+
+  // The ball put down on the lane as it is let go: one hard short knock (a body near 350 Hz, a
+  // harder part at 700 to 1900 Hz, a click of noise 300 Hz to 2.8 kHz; 20 dB down in about 20 ms),
+  // then a lighter, brighter bounce 0.2 to 0.24 s later, a second, quieter one 0.15 s after that
+  // for a hard drop, and none at all for a soft one.
+  function set(level) {
+    const L = level01(level, 0.5);
+    const t = begin('set', 0.5);
+    if (t < 0) return;
+    const gn = 0.1 + 0.3 * L;
+    tone(t, 'sine', 350 * rand(0.97, 1.03), 0.08, gn, { attack: 0.0015, endFreq: 300 });
+    tone(t, 'sine', 750 * rand(0.97, 1.03), 0.065, gn * 0.6, { attack: 0.0015 });
+    tone(t, 'sine', 1300 * rand(0.97, 1.03), 0.055, gn * 0.5, { attack: 0.0015 });
+    tone(t, 'sine', 1900, 0.04, gn * 0.25, { attack: 0.0015 });
+    noise(t, 0.04, 'bandpass', 1000, gn * 0.5, { q: 0.45, attack: 0.0015 });
+    const bounce = (tb, g) => {
+      tone(tb, 'sine', 1300 * rand(0.95, 1.05), 0.033, g, { attack: 0.001 });
+      tone(tb, 'sine', 1750, 0.025, g * 0.5, { attack: 0.001 });
+      noise(tb, 0.02, 'bandpass', 1400, g * 0.4, { q: 0.8, attack: 0.001 });
+    };
+    if (L >= 0.3) {
+      const t1 = t + rand(0.2, 0.24);
+      bounce(t1, gn * 0.5);
+      if (L > 0.7) bounce(t1 + 0.15, gn * 0.25);
+    }
+  }
+
+  // The perforation of a ticket strip torn across: ten to fourteen tiny crackles (2 to 4 ms, 2 to
+  // 6 kHz, uneven) over about 140 ms and bunching toward the end, on a soft paper rasp (1 to 5 kHz,
+  // fading), then a soft low flap (200 to 400 Hz, about 40 ms).
+  function tear() {
+    const t = begin('tear', 0.25);
+    if (t < 0) return;
+    const n = 10 + Math.floor(Math.random() * 5);
+    const times = [[], [], []];
+    const gains = [[], [], []];
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      const at = 0.14 * (1 - Math.pow(1 - u, 1.35)) + rand(0, 0.002);
+      times[i % 3].push(at);
+      gains[i % 3].push(rand(0.14, 0.55));
+    }
+    [
+      [2600, 0.003],
+      [3800, 0.0025],
+      [5200, 0.0035],
+    ].forEach(([f, len], j) => {
+      if (times[j].length) noiseTrain(t, times[j], len, 'bandpass', f, 1.6, gains[j]);
+    });
+    noise(t, 0.13, 'bandpass', 2800, 0.16, { q: 0.45, attack: 0.012 });
+    const tf = t + 0.135;
+    tone(tf, 'sine', 300, 0.04, 0.2, { attack: 0.004, endFreq: 220 });
+    noise(tf, 0.03, 'lowpass', 400, 0.1, { q: 0.7, attack: 0.004 });
+  }
+
+  // A plastic arcade push button: a microswitch tick near 2.5 kHz (2 to 3 ms) and a second, quieter
+  // one 25 to 40 ms later as it lets go, on a small low plastic thock (about 300 Hz, 25 ms).
+  function button() {
+    const t = begin('button', 0.12);
+    if (t < 0) return;
+    tone(t, 'sine', 300, 0.07, 0.2, { attack: 0.003, endFreq: 240 });
+    noise(t, 0.015, 'lowpass', 700, 0.05, { q: 0.7, attack: 0.003 });
+    const click = (tc, g) => {
+      noise(tc, 0.005, 'bandpass', 2500, g, { q: 2, attack: 0.0015 });
+      tone(tc, 'sine', 2500, 0.005, g * 0.3, { attack: 0.0015 });
+    };
+    click(t, 0.7);
+    click(t + rand(0.025, 0.04), 0.35);
   }
 
   // A ball against a side rail: a duller, lower tap with the rail's thin board humming.
@@ -604,11 +804,11 @@ export function createAlleySounds(audio) {
     tone(t2, 'sine', 240 * p, 0.07, 0.07, { endFreq: 170 * p });
   }
 
-  // The nine balls let go at once: they roll down a wooden chute and slam into each other. A
-  // low rumble (plus a thinner woody band) with a quick wobble swells to the first knock, thins
-  // in a step as each ball stops, and ends with the last knock. The first ball hits the stop
-  // (heavy, low), each later one clacks on the ball ahead at plan.arrive[k] (hard, bright,
-  // short, a little different each time), then one or two small ticks as they settle.
+  // The balls let go at once: they roll down the chute, then knock home one after another. A
+  // roll at 300 and 900 Hz is heard at once and swells to the first knock; the first ball hits the
+  // stop (lower, heavier), each later one clacks on the ball ahead at plan.arrive[k], louder as the
+  // run goes on (about half to full). After each of those a quieter rebound clack follows 28 to
+  // 45 ms behind, so the whole is a dense rattle that builds; it ends dead.
   function ballsLoad(n) {
     const plan = loadPlan(n);
     const m = plan.arrive.length;
@@ -664,33 +864,31 @@ export function createAlleySounds(audio) {
       finish(src, bp, wob, g);
       finish(lfo, depth);
     }
-    // Levels set by measuring the render: the roll is about a fifth of a knock's peak, not a whisper.
-    rollLayer(230, 0.6, 1.5, 5, 13); // the weight: roughly 100 to 500 Hz (an iPad's speaker gives little below 200)
-    rollLayer(760, 1.0, 0.5, 4, 11); // the wood
+    rollLayer(300, 0.6, 1.1, 5, 13); // the weight (an iPad's speaker gives little below 200)
+    rollLayer(900, 0.8, 0.6, 4, 11); // the wood, where the measured roll is strongest
 
     for (let k = 0; k < m; k++) {
-      const p = rand(0.88, 1.12);
-      const v = rand(0.7, 1);
+      const p = rand(0.92, 1.08);
       const a = at[k];
       if (k === 0) {
-        // the first ball hits the stop: heavier and lower
-        tone(a, 'sine', 120 * p, 0.09, 0.4, { attack: 0.002, endFreq: 80 * p });
-        tone(a, 'sine', 330 * p, 0.04, 0.16, { attack: 0.002 });
-        noise(a, 0.02, 'lowpass', 1800, 0.22, { q: 0.7 });
-      } else {
-        // hard wooden ball on ball: bright, short, a different pitch and weight each time
-        tone(a, 'sine', 1750 * p, 0.045, 0.2 * v, { attack: 0.001 });
-        tone(a, 'sine', 1750 * p * 1.55, 0.03, 0.11 * v, { attack: 0.001 });
-        tone(a, 'sine', 430 * p, 0.055, 0.14 * v, { attack: 0.002, endFreq: 310 * p });
-        noise(a, 0.014, 'highpass', 2800, 0.13 * v);
+        // the first ball hits the stop: lower and heavier
+        tone(a, 'sine', 150 * p, 0.09, 0.4, { attack: 0.002, endFreq: 100 * p });
+        tone(a, 'sine', 420 * p, 0.05, 0.2, { attack: 0.002 });
+        noise(a, 0.02, 'bandpass', 1500, 0.18, { q: 0.8 });
+        continue;
       }
-    }
-    // They settle: a tick or two within 150 ms of the last knock.
-    const ticks = rand(0, 1) < 0.5 ? 1 : 2;
-    for (let i = 0; i < ticks; i++) {
-      const a = lastAt + (i ? rand(0.1, 0.14) : rand(0.04, 0.07));
-      tone(a, 'sine', rand(800, 1100), 0.015, 0.05, { attack: 0.001 });
-      noise(a, 0.01, 'bandpass', rand(2000, 2600), 0.06, { q: 1 });
+      // ball on ball: louder as the run goes on, about half to full
+      const amp = (m > 1 ? 0.5 + 0.5 * (k / (m - 1)) : 1) * rand(0.88, 1);
+      woodKnock(a, 0.3 * amp, p);
+      // the rebound: one or two quieter clacks right behind it (0.25 to 0.5 of the knock);
+      // the very last has one only, so nothing is left after about 80 ms
+      const rebounds = k === m - 1 ? 1 : rand(0, 1) < 0.5 ? 1 : 2;
+      for (let r = 0; r < rebounds; r++) {
+        const tr = a + (r ? rand(0.036, 0.045) : rand(0.028, 0.034));
+        const g = 0.3 * amp * rand(0.25, 0.5);
+        tone(tr, 'sine', 1300 * p * rand(0.95, 1.05), 0.03, g * 0.8, { attack: 0.001 });
+        noise(tr, 0.01, 'bandpass', 1500, g * 0.45, { q: 0.9 });
+      }
     }
   }
 
@@ -727,7 +925,11 @@ export function createAlleySounds(audio) {
 
   return {
     rumble: guard(rumble),
-    quiet: guard(quiet),
+    quiet: quietAll,
+    rolling,
+    set: guard(set),
+    tear: guard(tear),
+    button: guard(button),
     thump: guard(thump),
     land: guard(land),
     clack: guard(clack),

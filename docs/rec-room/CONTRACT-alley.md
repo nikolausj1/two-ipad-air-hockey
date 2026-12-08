@@ -19,8 +19,9 @@ Rules for everyone:
 - Do not commit. Do not start dev servers or use a browser. Test with `node`
   only. The lead runs the browser.
 - The game's name is never typed: import `NAME` from `games/alley/name.js`.
-  Do not use the words "Skee" or "Skee-Ball" anywhere, and do not imitate that
-  brand's script logo.
+  Do not use the words "Skee" or "Skee-Ball" anywhere else (since 32.8
+  `name.js` itself carries the name), and do not imitate that brand's script
+  logo.
 
 Files:
 
@@ -1337,3 +1338,142 @@ by `loadPlan`, each knocking home at its time.
   (an exponential fade-in from nothing); it now comes in over 60 ms. The
   roll's bands are 230 Hz and 760 Hz: an iPad's speaker gives little
   below 200 Hz. Nobody has heard any of it yet.
+
+## 32. Sounds after two recordings, a machine-front result panel, tickets that tear off, the menu the other way round
+
+Justin, 2026-12-07: "borrow from" two videos of real machines for the
+ball hitting the lane, travelling down it, hitting the ramp, hitting the
+board around the cups, and the balls returning and clanking; choose how
+to play first and the game second, as Air Hockey does; let the player rip
+the tickets off; make the result UI look like the front of the machine
+where the tickets come out, with a red, plastic, LED-lit play button.
+
+### 32.1 What the recordings measure (lead)
+
+No audio from the videos is in the game: the recordings are their
+makers'. They were measured (spectrum against the room, decay, timing)
+and the synthesis is set to the numbers. A: a modern machine, laminate
+lane, plastic board, close microphone (19 s). B: an old boardwalk alley
+with a wooden lane (75 s).
+
+| Sound | Measured |
+| --- | --- |
+| Ball put down on the lane (A) | one hard knock, 300 Hz to 2.8 kHz (strongest near 350 Hz and 650 to 1900 Hz), 20 dB down in about 12 ms; lighter, brighter bounces 0.22 s and 0.39 s later (900 to 1900 Hz, 8 ms). On B's wood the same hit reaches 6 kHz and takes 80 to 200 ms to die. |
+| Ball rolling down the lane | B: a broad wooden roar 10 to 24 dB over the room from 120 Hz to 6 kHz, strongest 650 Hz to 4 kHz, about 3 s, its level wandering at about 1 to 5 Hz. A: barely over the room, 450 to 1300 Hz. |
+| Ball meeting the ramp (A) | a dull low thump, 200 to 650 Hz, nothing above 1.3 kHz, a soft tail of up to 0.6 s. |
+| Ball on the board by the cups (A) | a dull knock, 450 to 900 Hz, 20 dB down in 25 ms; heard from the lane end 900 to 1900 Hz, 60 ms; a hollow answer from the plastic at 450 to 1900 Hz for up to 0.4 s as it runs round a cup. |
+| Balls coming back (A) | a rattle that builds and stops dead: a roll at 450 to 1300 Hz (strongest near 900 Hz), then about twenty clacks in 0.9 s, 30 to 50 ms apart, each louder than the last; a clack is 900 to 1900 Hz (peak near 1.3 kHz), almost nothing above 2.8 kHz, 20 dB down in 17 ms. |
+
+### 32.2 `load.js` (lead)
+
+The plan is quicker, as the recording: first knock at 520 ms, 380 ms of
+it in sight, gaps closing from 95 to 50 ms, still 160 ms after the last.
+
+### 32.3 `sounds.js` (worker S)
+
+- `set(level)`, new: the ball put down on the lane. The knock of the
+  table above, then one lighter, brighter bounce 0.2 to 0.24 s later
+  (two for a hard one, the second 0.15 s after the first); a soft one has
+  none.
+- `rolling(level)`, new, continuous: one standing voice. `level` 0 to 1
+  is called every frame; 0 fades it out in about 80 ms and frees it. Two
+  bands of looped noise, a body at 150 to 600 Hz and the wood at 650 Hz
+  to 4 kHz, the level wandering irregularly at 1 to 5 Hz; louder and
+  brighter with `level`, changes eased over about 40 ms. Quieter than
+  any knock (RMS about 0.07 at full). Silent when sound is off; stopped
+  by `quiet()`.
+- `thump(level)`: retuned to the ramp row of the table.
+- `land(level)` and `clack(level, size)`: retuned to the board row.
+  `clack`'s body runs from about 430 Hz (biggest ring) to 950 Hz
+  (smallest cup), 20 dB down in 30 to 60 ms, nothing rings.
+- `knock(level)`: ball on ball, the clack of the last row; wooden, not
+  glassy.
+- `ballsLoad(n)`: retuned to the last row: the roll at 300 and 900 Hz,
+  the main knocks at `loadPlan(n).arrive` rising in loudness to the last,
+  each with one or two quieter rebounds 28 to 45 ms after it, ending
+  dead.
+- `tear()`, new: a perforation torn: ten to fourteen tiny crackles over
+  about 140 ms on a short paper rasp, then a soft flap.
+- `button()`, new: a plastic arcade button: a microswitch click on a
+  small low thock.
+
+### 32.4 `front.js`, new, and `tickets.js` (worker F)
+
+`createFront({ onAgain, onLeave, onTear, onButton })` gives `{ el,
+setResult({ headline, sub }), print(count, { onTicket }), clear(),
+dispose() }`. `el` is the result panel: the front of the machine, drawn
+in CSS, after the reference photo's lower front (not its lettering or
+logo): a painted cabinet face with a yellow trim, a black glass window
+with the headline and the line under it glowing, a black door with a
+speaker grille and the ticket dispenser at its foot, brushed steel
+blocks with barrel locks at the two lower corners. On the right block
+the play button: a red translucent plastic lens in a black bezel, lit
+from inside by an LED that breathes, lettered PLAY AGAIN; it goes down
+and flares when pressed. It is a real `<button>`. On the left block a
+small LEAVE button. The ticket count is on the dispenser's plate.
+
+The strip hangs from the dispenser, out of the panel and over the game,
+as in 31.5. When printing has ended the strip can be torn off: a finger
+takes it and it swings to follow; dragged 36 px or let go after a tap it
+tears at the slot (`onTear(count)`), comes away with the finger, and on
+release falls off the bottom of the screen turning a little. Enter or
+Space on the strip tears it too. `clear()` puts everything back.
+`tickets.js` keeps its pure exports and its API, with `onTear` added to
+`print`'s options and a `torn` getter.
+
+### 32.5 Menu: the way first, the game second (worker M)
+
+`index.html`, `lobby.js`, `style.css` (Rec Room's own; Air Hockey's
+files are not touched). Home asks "How do you want to play?": Two iPads;
+One iPad, on your own (the computer at shuffleboard, a high score at the
+alley); One iPad, two players (pass and play). Then "Tonight's game":
+the four cards; a game that is not played that way is shown disabled
+with a stamp saying so. A playable card goes on to the setup that game
+and way need, or straight into the game when there is nothing to set
+(the alley on one iPad). With Two iPads the games screen also has "Join
+a table", since the joining iPad does not choose the game. Back goes one
+step. Hosting, joining by code, link or QR, rejoining and the messages
+are unchanged.
+
+### 32.6 Lead
+
+`play.js`: the result card is `createFront`; `roll` plays `set`, each
+frame `rolling` gets the fastest lane ball's speed on this screen, the
+play button and the tear are heard. Tests and the dev pages follow.
+
+### 32.7 As built
+
+- Sounds, measured from an offline render at 44.1 kHz (share of energy
+  below 300 Hz, 300 to 650, 650 to 1300, 1300 to 2800, above):
+  `set(1)` 4/60/25/11/0, 20 dB down in 18 ms, its bounce done by 0.38 s;
+  `thump(1)` 24/76/0/0/0, over by 0.24 s; `land(1)` 0/79/20/1/0;
+  `clack(1, size)` 20 dB down in 45 ms, nine tenths of it at 300 to 650
+  Hz for the biggest ring and at 650 to 1300 Hz for a cup; `knock(1)`
+  0/0/65/35/0, 20 dB down in 14 ms; `ballsLoad(9)` over by 1.15 s, the
+  rattle 7/20/44/21/8. `rolling` renders at RMS 0.02 (level 0.3), 0.04
+  (0.6) and 0.07 (1), three quarters of it between 650 Hz and 2.8 kHz,
+  and is silent within 100 ms of level 0. The first build of `rolling`
+  was twice too loud and half hiss above 2.8 kHz at full; `tear` was a
+  third as loud as now. Nobody has heard any of it.
+- `play.js`: `roll` plays `set` at the ball's speed; `rolling` gets the
+  fastest lane ball on this screen every frame, 0 while a menu is open
+  and from `backgroundTick`. The panel sits 11vh from the top.
+- `tickets.js`: `print` also takes `onPrinted` (the panel shows "tear
+  off your tickets" then).
+- Menu: the way cards are `way-duo`, `way-one`, `way-pass`; `way-solo`
+  and `way-bot` are gone (sections 19 and 24 above name them as they
+  were then). Checked in a browser: every path of 32.5 reaches the right
+  screen, the alley starts from One iPad, shuffleboard starts from pass
+  and play.
+
+### 32.8 The name (lead)
+
+Justin reported the trademark owner's OK on 2026-12-07 and asked for the
+machine's logo to read the name. `NAME` in `name.js` changed from
+'Alley Roll' to the name, so the marquee (one word either side of the score
+window, as `view.js` already splits it), the menu's game card and the solo
+result headline all read it. The marquee keeps the room's own lettering:
+the words changed, the look did not. `name.js` stays the only file that
+spells it, and the tests still scan the others. File names, storage keys
+and this document still say "alley". Checked in a browser at 820 by 1180:
+the marquee fits, the card and the panel read the name.

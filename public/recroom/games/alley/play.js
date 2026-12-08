@@ -7,7 +7,8 @@ import { TUNING, TUNING_META, REF_W, REF_H, sanitizeTuning } from './tuning.js';
 import { createAlleyTable } from './table.js';
 import { createArcade } from './arcade.js';
 import { createAlleySounds } from './sounds.js';
-import { createTicketStrip } from './tickets.js';
+import { createFront } from './front.js';
+import { ST } from './sim.js';
 import { ticketsFor } from './rules.js';
 import { createView } from './view.js';
 import { NAME } from './name.js';
@@ -353,31 +354,19 @@ export function createPlay(o) {
   over.setAttribute('role', 'dialog');
   over.setAttribute('aria-modal', 'true');
   over.setAttribute('aria-label', 'Game over');
-  const card = document.createElement('div');
-  card.className = 'card';
-  const overTitle = document.createElement('h2');
-  overTitle.className = 'card-title';
-  const overText = document.createElement('p');
-  overText.className = 'card-text';
-  const againBtn = document.createElement('button');
-  againBtn.type = 'button';
-  againBtn.className = 'btn primary';
-  againBtn.textContent = 'Play again';
-  const leaveBtn = document.createElement('button');
-  leaveBtn.type = 'button';
-  leaveBtn.className = 'btn quiet';
-  leaveBtn.textContent = 'Leave';
-  const strip = createTicketStrip();
-  // The printer hangs its strip from the card's bottom edge, out over the game (CONTRACT-alley 31.5).
-  card.classList.add('alley-over-card');
-  // The card sits in the upper part of the screen so the strip has room to hang.
+  // The result is the front of the machine: a lit window, the red play button, and the ticket
+  // dispenser with its strip hanging out over the game (CONTRACT-alley 32.4).
+  const front = createFront({
+    onAgain: () => restart(),
+    onLeave: () => onLeave && onLeave(),
+    onTear: () => sfx.tear(),
+    onButton: () => sfx.button(),
+  });
+  // It sits in the upper part of the screen so the strip has room to hang.
   over.style.alignItems = 'flex-start';
-  over.style.paddingTop = '13vh';
-  card.append(overTitle, overText, strip.label, againBtn, leaveBtn, strip.el);
-  over.append(card);
+  over.style.paddingTop = '11vh';
+  over.append(front.el);
   document.body.append(over);
-  againBtn.addEventListener('click', () => restart());
-  leaveBtn.addEventListener('click', () => onLeave && onLeave());
 
   function showOver() {
     overShown = true;
@@ -388,26 +377,24 @@ export function createPlay(o) {
         best = mine;
         saveBest(best);
       }
-      overTitle.textContent = `${NAME}: ${mine}`;
-      overText.textContent = newBest ? 'A new high score on this iPad.' : verdict(mine);
+      front.setResult({ headline: `${NAME} ${mine}`.toUpperCase(), sub: newBest ? 'A new high score on this iPad.' : verdict(mine) });
       if (newBest) sfx.bell('best');
     } else {
       const won = match.winner === me;
-      overTitle.textContent = won ? 'You win' : 'You lose';
-      overText.textContent = `${mine} – ${match.scores[1 - me]}`;
+      front.setResult({ headline: won ? 'YOU WIN' : 'YOU LOSE', sub: `${mine} – ${match.scores[1 - me]}` });
       // The winner's iPad rings and the other one does not, so the two are never a beat apart.
       if (won) sfx.bell('winner');
       else sfx.lose();
     }
     over.classList.remove('hidden');
-    strip.print(ticketsFor(mine, table.tuning), { onTicket: () => sfx.ticket() });
+    front.print(ticketsFor(mine, table.tuning), { onTicket: () => sfx.ticket() });
   }
 
   function hideOver() {
     overAt = 0;
     overShown = false;
     newBest = false;
-    strip.clear();
+    front.clear();
     over.classList.add('hidden');
   }
 
@@ -443,6 +430,23 @@ export function createPlay(o) {
   const glassHere = () => solo || !showsLane();
   /** The coin, lever and chute are at the roller's end. */
   const railHere = () => solo || showsLane();
+  const ballOf = (id) => {
+    const list = sim.balls;
+    for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  };
+  /** How fast the fastest ball rolling on the lane on this screen is going, 0 to 1: the rolling sound. */
+  const laneRoll = () => {
+    const list = sim.balls;
+    let top = 0;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if (b.st !== ST.LANE || !here(b.y)) continue;
+      const v = Math.hypot(b.vx, b.vy);
+      if (v > top) top = v;
+    }
+    return Math.min(1, top / (table.tuning.maxSpeed * sim.geo.s));
+  };
   const ballY = (id) => {
     const list = sim.balls;
     for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i].y;
@@ -573,8 +577,14 @@ export function createPlay(o) {
         // The table itself turning is the room's sound, the same for every game.
         if (o.audio && o.audio.spin) o.audio.spin(data.durMs, data.delayMs);
         break;
+      case 'roll': {
+        // The ball is put down on the lane (CONTRACT-alley 32.3). Its rolling is heard every frame.
+        const b = ballOf(data.id);
+        if (b && here(b.y)) sfx.set(loud(Math.hypot(b.vx, b.vy), 2600));
+        break;
+      }
       default:
-      // roll, gone, ready, inning, tie, turn, over: nothing to hear
+      // gone, ready, inning, tie, turn, over: nothing to hear
     }
   }
 
@@ -700,12 +710,15 @@ export function createPlay(o) {
       arcade.sync({ active: !stop && table.canPrep(), coin: match.prep.coin, racked: match.prep.racked, balls: match.game.balls });
       arcade.tick(now);
       const seat = step(now);
+      sfx.rolling(blocked ? 0 : laneRoll());
       draw(now, seat);
     },
 
     /** Keeps the game deciding while the tab is hidden and frames have stopped. */
     backgroundTick(now) {
-      if (!disposed) table.tick(now);
+      if (disposed) return;
+      sfx.rolling(0); // no frames, so nothing keeps the roll in step: it is not heard
+      table.tick(now);
     },
 
     /**
@@ -795,7 +808,7 @@ export function createPlay(o) {
       unbind();
       unbindArcade();
       sfx.quiet();
-      strip.dispose();
+      front.dispose();
       view.dispose();
       hint.remove();
       board.remove();

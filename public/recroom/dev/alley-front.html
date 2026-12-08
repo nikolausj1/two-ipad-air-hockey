@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alley front (dev)</title>
+<style>
+  body { margin: 0; padding: 16px 12px 900px; background: radial-gradient(ellipse at 50% 0%, #2a1d3a, #0b0a12 70%); color: #e8e4f0; font: 14px/1.4 system-ui, sans-serif; }
+  .stage { max-width: 420px; margin: 0 auto; }
+  .controls { max-width: 420px; margin: 18px auto 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .controls button, .controls input { font: inherit; padding: 6px 10px; }
+  .controls input { width: 4.5em; }
+  #log { max-width: 420px; margin: 10px auto 0; min-height: 1.4em; color: #ffd27a; font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage"></div>
+<div class="controls">
+  <label>Tickets <input id="count" type="number" min="0" max="60" value="6"></label>
+  <button id="print" type="button">Print</button>
+  <button id="clear" type="button">Clear</button>
+  <button id="solo" type="button">Solo result</button>
+  <button id="win" type="button">Win</button>
+  <button id="lose" type="button">Lose</button>
+</div>
+<div id="log" aria-live="polite"></div>
+<script type="module">
+import { createFront } from '../games/alley/front.js';
+import { NAME } from '../games/alley/name.js';
+
+const log = document.getElementById('log');
+const say = (t) => { log.textContent = t + '  (' + new Date().toLocaleTimeString() + ')'; };
+const front = createFront({
+  onAgain: () => say('onAgain'),
+  onLeave: () => say('onLeave'),
+  onTear: (n) => say('onTear(' + n + ')'),
+  onButton: () => say('onButton'),
+});
+document.getElementById('stage').append(front.el);
+
+const count = () => Number(document.getElementById('count').value);
+const print = () => front.print(count(), { onTicket: () => { log.textContent = 'ticket out'; } });
+const SOLO = { headline: `${NAME} 390`.toUpperCase(), sub: 'A new high score on this iPad.' };
+document.getElementById('print').onclick = print;
+document.getElementById('clear').onclick = () => front.clear();
+document.getElementById('solo').onclick = () => front.setResult(SOLO);
+document.getElementById('win').onclick = () => front.setResult({ headline: 'YOU WIN', sub: '390 – 250' });
+document.getElementById('lose').onclick = () => front.setResult({ headline: 'YOU LOSE', sub: '250 – 390' });
+
+front.setResult(SOLO);
+front.print(6, { onTicket: () => { log.textContent = 'ticket out'; } });
+</script>
+</body>
+</html>

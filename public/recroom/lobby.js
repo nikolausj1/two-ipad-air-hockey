@@ -1,5 +1,5 @@
-// Rec Room lobby: Home (game picker, ways to play, sound), Setup (match length,
-// computer level, host / join / start), then Join and Wait for two iPads.
+// Rec Room lobby: Home (way to play, sound), Games (the game for that way), Setup
+// (match length, computer level, host / join / start), then Join and Wait for two iPads.
 //
 //   const lobby = createLobby({ appId, settingsKey, handlers, onStart, onSettings, features });
 //   lobby.show(message?)  lobby.settings  lobby.saveSettings()  lobby.refresh()
@@ -23,6 +23,12 @@ const WAYS = {
   duo: 'Two iPads',
   pass: 'Pass and play',
   bot: 'Play the computer',
+};
+// The three ways on Home, and the title of the games screen for each.
+const PICKS = {
+  duo: 'Two iPads',
+  one: 'One iPad, on your own',
+  pass: 'One iPad, two players',
 };
 
 /** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated, game. */
@@ -78,7 +84,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   let tr = null; // current transport, or null
   let gen = 0; // bumped on every teardown; callbacks from older transports are ignored
   let screen = 'home';
-  let way = 'duo'; // chosen way to play: 'duo' | 'pass' | 'bot'
+  let way = 'duo'; // setup way: 'duo' | 'pass' | 'bot'
+  let pick = 'duo'; // way chosen on Home: 'duo' | 'one' | 'pass'
+  let joinFrom = 'games'; // screen that opened Join: 'games' | 'setup'
   let active = null; // { role: 'host'|'guest', code, ready, peer } while pairing
   let attempt = 0; // bumped to cancel a host()/join() still in flight
   let watching = false;
@@ -154,7 +162,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   // --- screens ----------------------------------------------------------------
   function showScreen(name) {
     screen = name;
-    for (const s of ['home', 'setup', 'join', 'wait']) $('screen-' + s).classList.toggle('hidden', s !== name);
+    for (const s of ['home', 'games', 'setup', 'join', 'wait']) $('screen-' + s).classList.toggle('hidden', s !== name);
     syncNearby();
   }
   function setMessage(text) {
@@ -487,6 +495,16 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     }
   }
 
+  /** Which games each way offers: duo both; one the alley, and shuffleboard only against a bot; pass shuffleboard. */
+  function offered(g) {
+    if (g === 'shuffleboard') return pick === 'one' ? hasBot : true;
+    if (g === 'alley') return pick !== 'pass';
+    return false;
+  }
+  function gameName(g) {
+    return g === 'alley' ? NAME : 'Shuffleboard';
+  }
+
   /** Re-draw every control from `settings` (the lead changes it from the pause menu). */
   function refresh() {
     const clean = sanitize(settings);
@@ -499,22 +517,31 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     snd.textContent = settings.sound ? 'Sound: on' : 'Sound: off';
     snd.setAttribute('aria-pressed', settings.sound ? 'true' : 'false');
     const alley = settings.game === 'alley';
+    // Games screen: the title, which games this way offers, and Join a table.
+    $('games-title').textContent = PICKS[pick] || PICKS.duo;
+    $('games-join').classList.toggle('hidden', pick !== 'duo');
     for (const c of document.querySelectorAll('#game-picker .game-card')) {
       const g = c.dataset.game;
       if (!GAMES.includes(g)) continue;
-      c.classList.toggle('selected', g === settings.game);
-      c.setAttribute('aria-pressed', g === settings.game ? 'true' : 'false');
+      const ok = offered(g);
+      c.disabled = !ok;
+      if (ok) c.removeAttribute('aria-disabled');
+      else c.setAttribute('aria-disabled', 'true');
+      const on = ok && g === settings.game;
+      c.classList.toggle('selected', on);
+      c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const stamp = c.querySelector('.stamp');
+      if (stamp) {
+        stamp.textContent = g === 'alley' ? 'Not pass and play' : 'Coming soon';
+        stamp.classList.toggle('hidden', ok);
+      }
     }
-    $('way-duo').classList.remove('hidden'); // Two iPads is offered for both games
-    $('way-pass').classList.toggle('hidden', alley);
-    $('way-bot').classList.toggle('hidden', alley || !hasBot);
-    $('way-solo').classList.toggle('hidden', !alley);
     // The alley has no match length and no computer: its setup is just Host / Join.
     $('setup-target-label').classList.toggle('hidden', alley);
     $('setup-target').classList.toggle('hidden', alley);
     $('setup-duo-note').classList.toggle('hidden', alley);
     const t = $('setup-title');
-    t.textContent = WAYS[way] || WAYS.duo;
+    t.textContent = `${gameName(settings.game)} · ${WAYS[way] || WAYS.duo}`;
     $('setup-level-row').classList.toggle('hidden', way !== 'bot' || alley);
     $('setup-duo').classList.toggle('hidden', way !== 'duo');
     $('setup-one').classList.toggle('hidden', way === 'duo');
@@ -552,26 +579,41 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   for (const c of document.querySelectorAll('#game-picker .game-card')) {
     if (!GAMES.includes(c.dataset.game)) continue;
     c.addEventListener('click', () => {
-      settings.game = c.dataset.game;
+      const g = c.dataset.game;
+      if (!offered(g)) return;
+      settings.game = g;
+      way = pick === 'one' ? 'bot' : pick; // 'one' at shuffleboard is the computer
       changed();
+      if (pick === 'one' && g === 'alley') startAlley();
+      else showScreen('setup');
     });
   }
-  $('way-solo').addEventListener('click', startAlley);
 
-  function chooseWay(w) {
-    way = w;
+  function choosePick(p) {
+    pick = p;
     setMessage('');
     refresh();
-    showScreen('setup');
+    showScreen('games');
   }
-  $('way-duo').addEventListener('click', () => chooseWay('duo'));
-  $('way-pass').addEventListener('click', () => chooseWay('pass'));
-  $('way-bot').addEventListener('click', () => hasBot && chooseWay('bot'));
-  $('btn-setup-back').addEventListener('click', () => showScreen('home'));
+  $('way-duo').addEventListener('click', () => choosePick('duo'));
+  $('way-one').addEventListener('click', () => choosePick('one'));
+  $('way-pass').addEventListener('click', () => choosePick('pass'));
+  $('btn-games-back').addEventListener('click', () => showScreen('home'));
+  $('btn-games-join').addEventListener('click', () => {
+    joinFrom = 'games';
+    setMessage('');
+    clearJoinError();
+    showScreen('join');
+  });
+  $('btn-setup-back').addEventListener('click', () => {
+    refresh();
+    showScreen('games');
+  });
 
   $('btn-host').addEventListener('click', startHosting);
   $('btn-start').addEventListener('click', startSolo);
   $('btn-join').addEventListener('click', () => {
+    joinFrom = 'setup';
     setMessage('');
     clearJoinError();
     showScreen('join');
@@ -579,7 +621,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   $('btn-join-back').addEventListener('click', () => {
     cancelPairing();
     clearJoinError();
-    showScreen('setup');
+    refresh();
+    showScreen(joinFrom);
   });
   $('btn-wait-cancel').addEventListener('click', () => {
     const wasGuest = active && active.role === 'guest';

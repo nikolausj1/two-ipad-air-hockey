@@ -81,7 +81,7 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   background: linear-gradient(180deg, #4e2c18 0%, #5c3520 100%);
   box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.6), 0 0 0 #1a0f08;
 }
-.btn:focus-visible, .game-card:focus-visible, #code-input:focus-visible, #btn-menu:focus-visible {
+.btn:focus-visible, .game-card:focus-visible, .way-card:focus-visible, #code-input:focus-visible, #btn-menu:focus-visible {
   outline: 3px solid var(--brass-light);
   outline-offset: 2px;
 }
@@ -236,20 +236,32 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   white-space: nowrap;
 }
 
-/* Ways to play */
-.ways { display: flex; flex-direction: column; gap: 12px; }
-.btn.way {
+/* Ways to play: big cards, one drawing, a bold title, a line of description */
+.way-cards { display: flex; flex-direction: column; gap: 12px; }
+.way-card {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-height: 78px;
-  padding: 12px 20px;
-  text-align: left;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 150px;
+  padding: 14px 16px;
+  border: 1px solid var(--brass-dark);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #84502c, #55321b);
+  color: var(--cream);
+  font-family: var(--serif);
+  text-align: center;
+  touch-action: manipulation;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 220, 160, 0.25), 0 3px 8px rgba(0, 0, 0, 0.5);
 }
-.way-title { font-size: 24px; font-weight: 700; }
-.way-desc { font-size: 16px; font-style: italic; font-weight: 400; color: #ecd9b0; }
-.btn.primary .way-desc { color: #3b2410; text-shadow: none; }
+.way-card:active { transform: translateY(2px); }
+.way-art { width: 100%; max-width: 150px; height: 66px; flex: none; }
+.way-title { font-size: 24px; font-weight: 700; line-height: 1.15; }
+.way-desc { font-size: 16px; font-style: italic; font-weight: 400; line-height: 1.25; color: #ecd9b0; }
+.games-join { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.games-join .btn { min-height: 58px; }
 .sound-toggle { align-self: center; }
 
 /* Setup */
@@ -434,8 +446,8 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   .game-picker { grid-template-columns: repeat(4, 1fr); }
   .game-card { min-height: 128px; }
   .game-art { height: 52px; }
-  .ways { flex-direction: row; }
-  .ways .btn.way { flex: 1; }
+  .way-cards { flex-direction: row; }
+  .way-card { flex: 1; min-height: 190px; }
 }
 /* Short screens: tighten. */
 @media (max-height: 760px) {
@@ -445,7 +457,8 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   .screen { gap: 10px; }
   .game-card { min-height: 112px; padding: 8px; }
   .game-art { height: 44px; }
-  .btn.way { min-height: 64px; padding: 8px 18px; }
+  .way-card { min-height: 128px; padding: 10px 14px; }
+  .way-art { height: 48px; }
 }
 /* Phones. */
 @media (max-width: 480px) {
@@ -458,6 +471,7 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   .game-name { font-size: 19px; }
   .game-sub { font-size: 13px; }
   .stamp { top: 6px; right: 4px; font-size: 10px; padding: 2px 6px; }
+  .way-card { min-height: 120px; }
   .way-title { font-size: 21px; }
   .way-desc { font-size: 14px; }
   .wait-code { font-size: 46px; }

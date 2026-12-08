@@ -6,7 +6,7 @@
 //   const strip = createTicketStrip();
 //   card.classList.add('alley-over-card');
 //   card.append(strip.label, ..., strip.el);
-//   strip.print(7, { onTicket: () => sounds.ticket() });
+//   strip.print(7, { onTicket: () => sounds.ticket(), onTear: (n) => ... });
 //   strip.clear();  strip.dispose();
 //
 // The pure parts (timing plan, wording, ticket lettering) are exported so they can be tested
@@ -15,6 +15,12 @@
 import { TICKET_TITLE } from './name.js';
 
 export const PRINT_BUDGET_MS = 2500; // every ticket is out within about this long
+const FALL_MS = 650; // a torn strip falls off the screen this long
+const FADE_MS = 200; // ... or fades this long with reduced motion
+const TEAR_PX = 36; // dragged this far (client px) from where the finger went down, it tears
+const TAP_PX = 10; // a tap moves less than this ...
+const TAP_MS = 250; // ... and lifts within this long
+const MAX_SWING = 25; // degrees the strip may swing to follow the finger
 const TRAVEL_MS = 240; // the last ticket's slide out of the slot
 const MAX_GAP_MS = 260; // a few tickets come out at a relaxed pace
 const MAX_TICKETS = 30; // the most ticket elements built
@@ -33,6 +39,11 @@ export function printPlan(count) {
   const times = [];
   for (let i = 0; i < n; i++) times.push(Math.round(i * gap));
   return { times, total: times[n - 1] + TRAVEL_MS };
+}
+
+// The label once the strip has been torn off: "13 tickets, torn off".
+export function tornWording(count) {
+  return countWording(count) + ', torn off';
 }
 
 // "No tickets this time", "1 ticket", "7 tickets".
@@ -80,6 +91,10 @@ const CSS = `
 .alley-ticket-sway { position: absolute; left: 0; top: 0; width: ${TW}px; height: 0; transform-origin: 50% 0; transform: rotate(0.5deg); filter: drop-shadow(2px 3px 3px rgba(0, 0, 0, 0.4)); }
 .alley-ticket-sway.alley-ticket-hang { animation: alley-ticket-sway 3.6s ease-in-out infinite alternate; }
 @keyframes alley-ticket-sway { from { transform: rotate(-1.2deg); } to { transform: rotate(1.2deg); } }
+.alley-ticket-chute.alley-ticket-loose { clip-path: none; }
+.alley-ticket-strip.alley-ticket-grab { pointer-events: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.alley-ticket-strip.alley-ticket-grab.is-held { cursor: grabbing; }
+.alley-ticket-strip.alley-ticket-grab:focus-visible { outline: 3px solid #f2c230; outline-offset: 3px; }
 .alley-ticket-strip { position: absolute; left: 0; top: 0; width: ${TW}px; display: flex; flex-direction: column; transition: transform 170ms ease-out; will-change: transform; }
 .alley-ticket { position: relative; flex: none; width: ${TW}px; height: ${TH}px; overflow: hidden; box-shadow: inset 0 1px 0 rgba(60, 40, 10, 0.25);
   -webkit-mask-image: radial-gradient(circle at 0 calc(100% - 4.5px), transparent 4px, #000 4.5px), radial-gradient(circle at 100% calc(100% - 4.5px), transparent 4px, #000 4.5px);
@@ -188,27 +203,152 @@ export function createTicketStrip() {
 
   let timers = [];
   let gone = false;
+  let isPrinted = false; // the last ticket is out
+  let isTorn = false; // onTear has fired
+  let falling = false;
+  let grabbable = false;
+  let total = 0; // the count of the current print
+  let loose = false; // the strip is cut loose from the slot
+  let drag = null; // { id, x0, y0, t0, tx0, ty0, angle, dir }
 
   function stopTimers() {
     for (const id of timers) clearTimeout(id);
     timers = [];
   }
 
+  function setGrab(on) {
+    grabbable = on;
+    strip.classList.toggle('alley-ticket-grab', on);
+    if (on) {
+      strip.setAttribute('role', 'button');
+      strip.setAttribute('tabindex', '0');
+      strip.setAttribute('aria-label', 'Tear off the tickets');
+    } else {
+      strip.removeAttribute('role');
+      strip.removeAttribute('tabindex');
+      strip.removeAttribute('aria-label');
+      strip.classList.remove('is-held');
+    }
+  }
+
   function clear() {
     stopTimers();
+    drag = null;
+    isPrinted = false;
+    isTorn = false;
+    falling = false;
+    loose = false;
+    total = 0;
+    setGrab(false);
+    chute.classList.remove('alley-ticket-loose');
     sway.classList.remove('alley-ticket-hang');
+    sway.style.transition = '';
+    sway.style.transform = '';
+    sway.style.opacity = '';
     strip.textContent = '';
     strip.style.transform = '';
     label.textContent = '';
     el.removeAttribute('aria-label');
   }
 
+  // The printer's slot, in client pixels: the point the strip swings about.
+  function pivot() {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top };
+  }
+
+  function swing(px, py, c) {
+    const a = (Math.atan2(-(px - c.x), py - c.y) * 180) / Math.PI;
+    return Math.max(-MAX_SWING, Math.min(MAX_SWING, a));
+  }
+
+  function place() {
+    if (!drag) return;
+    sway.style.transform = 'translate(' + drag.tx + 'px, ' + drag.ty + 'px) rotate(' + drag.angle + 'deg)';
+  }
+
+  function hangAgain() {
+    drag = null;
+    strip.classList.remove('is-held');
+    sway.style.transition = 'transform 200ms ease-out';
+    sway.style.transform = '';
+    timers.push(
+      setTimeout(() => {
+        sway.style.transition = '';
+        if (grabbable && !isTorn) sway.classList.add('alley-ticket-hang');
+      }, 220),
+    );
+  }
+
+  // Cut loose from the slot, once. `at` is the finger (client px) at that moment, or null.
+  function tear(opts, at) {
+    if (isTorn) return;
+    isTorn = true;
+    loose = true;
+    chute.classList.add('alley-ticket-loose');
+    if (!drag) drag = { id: null, x0: 0, y0: 0, t0: 0, angle: 0, tx: 0, ty: 0, dir: 1 };
+    drag.fx = at ? at.x : 0;
+    drag.fy = at ? at.y : 0;
+    drag.tx = 0;
+    drag.ty = 0;
+    try {
+      if (opts && typeof opts.onTear === 'function') opts.onTear(total);
+    } catch {
+      /* a callback problem must not stop the fall */
+    }
+    label.textContent = tornWording(total);
+    el.setAttribute('aria-label', tornWording(total));
+  }
+
+  function fall() {
+    if (falling) return;
+    falling = true;
+    setGrab(false);
+    sway.classList.remove('alley-ticket-hang');
+    const d = drag || { angle: 0, tx: 0, ty: 0, dir: 1 };
+    drag = null;
+    if (reducedMotion()) {
+      sway.style.transition = 'opacity ' + FADE_MS + 'ms linear';
+      sway.style.opacity = '0';
+      timers.push(setTimeout(removeStrip, FADE_MS + 30));
+      return;
+    }
+    const len = strip.getBoundingClientRect().height || total * TH * SCALE;
+    const slotTop = Math.max(0, pivot().y);
+    const dist = ((typeof innerHeight === 'number' ? innerHeight : 1000) + len + slotTop + 40) / SCALE;
+    const turn = d.angle + d.dir * (10 + Math.round(Math.random() * 10));
+    sway.style.transition = 'transform ' + FALL_MS + 'ms ease-in';
+    void sway.offsetHeight;
+    sway.style.transform = 'translate(' + (d.tx || 0) + 'px, ' + ((d.ty || 0) + dist) + 'px) rotate(' + turn + 'deg)';
+    timers.push(setTimeout(removeStrip, FALL_MS + 40));
+  }
+
+  function removeStrip() {
+    strip.textContent = '';
+    sway.style.transition = '';
+    sway.style.transform = '';
+    sway.style.opacity = '0';
+  }
+
   function print(count, opts) {
     if (gone) return;
     clear();
     const n = whole(count);
+    total = n;
     const m = Math.min(n, MAX_TICKETS); // ticket elements built
     const onTicket = opts && typeof opts.onTicket === 'function' ? opts.onTicket : null;
+    const onPrinted = opts && typeof opts.onPrinted === 'function' ? opts.onPrinted : null;
+    const ready = () => {
+      isPrinted = true;
+      setGrab(true);
+      lastOpts = opts;
+      try {
+        if (onPrinted) onPrinted();
+      } catch {
+        /* ignore */
+      }
+    };
+    lastOpts = opts;
     const fire = () => {
       try {
         if (onTicket) onTicket();
@@ -227,11 +367,15 @@ export function createTicketStrip() {
     strip.style.transform = offset(0); // wholly above the slot
     void strip.offsetHeight; // settle that position so the first slide animates
     const plan = printPlan(n);
-    const hang = () => sway.classList.add('alley-ticket-hang');
+    const hang = () => {
+      sway.classList.add('alley-ticket-hang');
+      ready();
+    };
     if (reducedMotion()) {
       strip.style.transform = offset(m);
       label.textContent = countWording(n);
       plan.times.forEach((ms) => timers.push(setTimeout(fire, ms)));
+      ready();
       return;
     }
     plan.times.forEach((ms, i) => {
@@ -246,6 +390,59 @@ export function createTicketStrip() {
     timers.push(setTimeout(hang, plan.total + 120));
   }
 
+  let lastOpts = null;
+
+  strip.addEventListener('pointerdown', (e) => {
+    if (!grabbable || isTorn || falling || drag) return;
+    if (e.button !== undefined && e.button > 0) return;
+    e.preventDefault();
+    try {
+      strip.setPointerCapture(e.pointerId);
+    } catch {
+      /* not capturable: moves still arrive while over the strip */
+    }
+    sway.classList.remove('alley-ticket-hang');
+    sway.style.transition = '';
+    sway.style.transform = 'rotate(0.5deg)';
+    strip.classList.add('is-held');
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: Date.now(), angle: 0, tx: 0, ty: 0, dir: 1, fx: 0, fy: 0 };
+  });
+  strip.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id || falling) return;
+    if (!isTorn) {
+      drag.angle = swing(e.clientX, e.clientY, pivot());
+      drag.dir = drag.angle < 0 ? -1 : 1;
+      place();
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) >= TEAR_PX) tear(lastOpts, { x: e.clientX, y: e.clientY });
+    } else {
+      drag.tx = (e.clientX - drag.fx) / SCALE;
+      drag.ty = (e.clientY - drag.fy) / SCALE;
+      place();
+    }
+  });
+  const lift = (e, cancelled) => {
+    if (!drag || e.pointerId !== drag.id || falling) return;
+    if (isTorn) {
+      fall();
+      return;
+    }
+    const tap = !cancelled && Date.now() - drag.t0 <= TAP_MS && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < TAP_PX;
+    if (tap) {
+      tear(lastOpts, null);
+      fall();
+    } else hangAgain();
+  };
+  strip.addEventListener('pointerup', (e) => lift(e, false));
+  strip.addEventListener('pointercancel', (e) => lift(e, true));
+  strip.addEventListener('keydown', (e) => {
+    if (!grabbable || isTorn || falling) return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault();
+      tear(lastOpts, null);
+      fall();
+    }
+  });
+
   function dispose() {
     gone = true;
     clear();
@@ -253,5 +450,17 @@ export function createTicketStrip() {
     if (label.parentNode) label.parentNode.removeChild(label);
   }
 
-  return { el, label, print, clear, dispose };
+  return {
+    el,
+    label,
+    print,
+    clear,
+    dispose,
+    get torn() {
+      return isTorn;
+    },
+    get printed() {
+      return isPrinted;
+    },
+  };
 }

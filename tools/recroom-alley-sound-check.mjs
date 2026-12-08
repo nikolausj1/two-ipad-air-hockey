@@ -12,10 +12,12 @@ function check(cond, msg) {
 }
 
 // ---- a small fake AudioContext ------------------------------------------------
+let autoEvents = 0; // every automation call on any param, so a test can count them
 function makeParam(v = 0) {
   const p = { value: v };
   for (const m of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime', 'cancelScheduledValues', 'setValueCurveAtTime']) {
     p[m] = (a) => {
+      autoEvents++;
       if (typeof a === 'number' && m === 'setValueAtTime') p.value = a;
       return p;
     };
@@ -91,7 +93,11 @@ const audioWith = (ctx) => ({ output: ctx ? { ctx, out: { connect() {}, disconne
 // Every call of section 22, with a sensible argument.
 const CALLS = [
   ['rumble', ['b1', 0.6]],
+  ['rolling', [0.5]],
   ['quiet', []],
+  ['set', [0.8]],
+  ['tear', []],
+  ['button', []],
   ['thump', [0.7]],
   ['land', [0.7]],
   ['clack', [0.7]],
@@ -228,14 +234,14 @@ check(typeof tickets.createTicketStrip === 'function' && typeof document === 'un
   const c2 = makeCtx();
   const s2 = createAlleySounds(audioWith(c2));
   c2.advance(1);
-  const shorts = ['thump', 'land', 'clack', 'knock', 'rail', 'net', 'drop', 'gutter', 'back', 'tick', 'coin', 'coinPick', 'ratchet', 'leverBack', 'ballDown', 'ticket'];
+  const shorts = ['thump', 'land', 'clack', 'knock', 'rail', 'net', 'drop', 'gutter', 'back', 'tick', 'coin', 'coinPick', 'ratchet', 'leverBack', 'ballDown', 'ticket', 'set', 'tear', 'button'];
   let played = 0;
   for (const n of shorts) {
     const before = c2.nodes;
     s2[n](0.8);
     if (c2.nodes > before) played++;
   }
-  check(played <= 12 && played >= 10, 'sixteen different short sounds at one instant: ' + played + ' play (cap about a dozen)');
+  check(played <= 12 && played >= 10, 'nineteen different short sounds at one instant: ' + played + ' play (cap about a dozen)');
   const b = c2.nodes;
   s2.bell('best');
   s2.lose();
@@ -276,6 +282,74 @@ check(typeof tickets.createTicketStrip === 'function' && typeof document === 'un
   check(rumbleSrc.length > 0 && rumbleSrc.every((x) => x.disc), 'rumble voices disconnect when they end');
 }
 
+// ---- rolling(level): one standing voice --------------------------------------------------
+{
+  const ctx = makeCtx();
+  const s = createAlleySounds(audioWith(ctx));
+  ctx.advance(1);
+  const running = () => ctx.sources.filter((x) => x.started && !x.ended && x.stopT === null).length;
+  const n0 = ctx.nodes;
+  s.rolling(0);
+  s.rolling('x');
+  s.rolling(NaN);
+  check(ctx.nodes === n0 && running() === 0, 'rolling(0) before anything builds nothing');
+  s.rolling(0.5);
+  const built = ctx.nodes - n0;
+  check(built > 0 && running() === 3, 'rolling(0.5) builds the voice once (' + built + ' nodes, 3 sources running)');
+  const e0 = autoEvents;
+  for (let i = 0; i < 200; i++) s.rolling(0.5);
+  check(ctx.nodes === n0 + built && autoEvents - e0 <= 4, '200 more calls at 0.5 build nothing and schedule ' + (autoEvents - e0) + ' automation events');
+  for (let i = 0; i < 200; i++) s.rolling(0.5 + (i % 2) * 0.01);
+  check(autoEvents - e0 <= 4, 'wobbling by 0.01 schedules nothing either');
+  s.rolling(0.9);
+  check(ctx.nodes === n0 + built && running() === 3 && autoEvents - e0 <= 12, 'changing to 0.9 does not rebuild (' + (autoEvents - e0) + ' events)');
+  ctx.advance(1.5);
+  check(running() === 3, 'a voice that is being called keeps running');
+  s.rolling(0);
+  check(running() === 0 && ctx.sources.every((x) => !x.started || x.stopT !== null), 'rolling(0) schedules the stop of every node');
+  ctx.advance(3);
+  const gone = ctx.sources.filter((x) => x.ended);
+  check(gone.length === 3 && gone.every((x) => x.disc), 'after the fade the nodes are released and disconnected');
+  const n1 = ctx.nodes;
+  for (let i = 0; i < 50; i++) s.rolling(0);
+  check(ctx.nodes === n1, 'an idle voice stays idle at 0');
+  s.rolling(0.4);
+  check(ctx.nodes > n1 && running() === 3, 'the next non-zero call builds it again');
+  s.quiet();
+  check(running() === 0, 'quiet() stops the voice at once');
+  ctx.advance(6);
+  check(ctx.sources.filter((x) => x.kind === 'buf' || x.kind === 'osc').every((x) => x.ended && x.disc), 'quiet() releases every node');
+  // rolling does not use the short-sound slots
+  const c2 = makeCtx();
+  const s2 = createAlleySounds(audioWith(c2));
+  c2.advance(1);
+  s2.rolling(0.8);
+  let played = 0;
+  for (const n of ['thump', 'land', 'clack', 'knock', 'rail', 'net', 'drop', 'gutter', 'back', 'tick', 'coin', 'coinPick']) {
+    const before = c2.nodes;
+    s2[n](0.8);
+    if (c2.nodes > before) played++;
+  }
+  check(played === 12, 'a rolling voice leaves all twelve short-sound slots free (' + played + ')');
+  // sound switched off: silent, and a running voice is cut
+  const c3 = makeCtx();
+  const off3 = { output: null };
+  const s3 = createAlleySounds(off3);
+  const m0 = c3.nodes;
+  s3.rolling(0.8);
+  check(m0 === c3.nodes, 'with sound off rolling builds nothing');
+  const on3 = { output: { ctx: c3, out: { connect() {}, disconnect() {} } } };
+  const aud = on3;
+  const s4 = createAlleySounds(aud);
+  c3.advance(1);
+  s4.rolling(0.8);
+  const live4 = () => c3.sources.filter((x) => x.started && !x.ended && x.stopT === null).length;
+  check(live4() === 3, 'sound on: the voice runs');
+  aud.output = null;
+  s4.rolling(0.8);
+  check(live4() === 0, 'sound switched off: the running voice is stopped');
+}
+
 // ---- clack(level, size): the ring hit ------------------------------------------------
 {
   const count = (call) => {
@@ -290,7 +364,7 @@ check(typeof tickets.createTicketStrip === 'function' && typeof document === 'un
     }
     return { n: ctx.nodes, threw };
   };
-  const SOFT_NODES = 7; // a soft hit: body thump (2), flat overtone (2), noise click (3)
+  const SOFT_NODES = 7; // a soft hit: body (2), overtone (2), noise click (3)
   const HARD_NODES = 12; // a hard hit (level above 0.6) adds the hollow second knock: a tone (2) and a noise tick (3)
   check(count((s) => s.clack(0.5)).n === SOFT_NODES && count((s) => s.clack(0.3, 1)).n === SOFT_NODES, 'a soft clack builds exactly ' + SOFT_NODES + ' nodes');
   check(count((s) => s.clack(0.7)).n === HARD_NODES && count((s) => s.clack(1, 0)).n === HARD_NODES, 'a hard clack builds exactly ' + HARD_NODES + ' nodes (one more knock)');

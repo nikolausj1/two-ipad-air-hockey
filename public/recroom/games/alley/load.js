@@ -1,17 +1,18 @@
 // Alley roller: the nine balls coming down when the lever is pulled. One timing plan, pure and
 // with no clock of its own, that the sound and the picture both read, so the knocks are heard
-// when they are seen. See docs/rec-room/CONTRACT-alley.md section 31.
+// when they are seen. The pace is a real machine's (section 32.1): a rattle of under a second.
+// See docs/rec-room/CONTRACT-alley.md sections 31 and 32.
 //
 //   const plan = loadPlan(9);
 //   plan.roll    // ms a ball is seen rolling down the chute before it knocks
 //   plan.arrive  // [ms] when ball k (0 is the first, at the stop) knocks home
 //   plan.total   // ms until everything is still
 
-export const LOAD_FIRST_MS = 700; // the first ball reaches the stop this long after the lever goes
-export const LOAD_ROLL_MS = 450; // of that, the part spent in sight, rolling down the chute
-const GAP_FIRST_MS = 135; // the second ball knocks this long after the first...
-const GAP_LAST_MS = 80; // ...and the last pair are this close: the queue closes up
-const SETTLE_MS = 180; // the last knock rings out
+export const LOAD_FIRST_MS = 520; // the first ball reaches the stop this long after the lever goes
+export const LOAD_ROLL_MS = 380; // of that, the part spent in sight, rolling down the chute
+const GAP_FIRST_MS = 95; // the second ball knocks this long after the first...
+const GAP_LAST_MS = 50; // ...and the last pair are this close: the queue closes up
+const SETTLE_MS = 160; // the last knock rings out
 
 export function loadPlan(count) {
   const x = Math.floor(Number(count));
