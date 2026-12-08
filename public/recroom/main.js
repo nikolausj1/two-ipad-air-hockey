@@ -16,10 +16,12 @@
 // Everything that needs the screen is here; everything that decides the game is
 // in table.js, which has no DOM and is tested headless.
 //
-// The alley roller brings its own runner, games/alley/play.js (sim, rules,
-// flick, view and HUD). This file gives it the canvas, the frame loop, the
-// menu, the tuning panel and the way back to the lobby. See
-// docs/rec-room/CONTRACT-alley.md section 8.
+// The alley roller brings its own runner, games/alley/play.js (its table,
+// flick, view and HUD), on one iPad or two. This file gives it the canvas, the
+// frame loop, the link to the other iPad, the menu, the tuning panel, the seam
+// target and the way back to the lobby. A guest learns which game it has
+// joined from the host's `cfg` message. See docs/rec-room/CONTRACT-alley.md
+// sections 8 and 15.
 
 import { createLobby } from './lobby.js';
 import { createTable } from './table.js';
@@ -223,8 +225,7 @@ function start(s) {
     // keeps `hello`, `welcome` and `full` for its own handshake.)
     send({ t: 'sync' });
     if (lastCfgMsg) {
-      build({ W: lastCfgMsg.W, H: lastCfgMsg.H, G: lastCfgMsg.G }, sanitizeTuning(lastCfgMsg.tuning));
-      if (lastStateMsg) table.applyState(lastStateMsg);
+      buildGuest(lastCfgMsg);
     } else {
       toast('Waiting for the host iPad…', 0);
       show(el.btnMenu, true); // so there is a way out if the host never answers
@@ -243,13 +244,43 @@ function start(s) {
   }
 }
 
-/** The alley roller: one iPad for now, so there is no pairing and no table.js. */
-function startAlley(s) {
+/** A guest has the host's `cfg`: build the game it names (shuffleboard when it names none). */
+function buildGuest(msg) {
+  if (msg.game === 'alley') {
+    session.game = 'alley';
+    startAlley(session, msg);
+    if (play && lastStateMsg) play.applyState(lastStateMsg);
+    return;
+  }
+  build({ W: msg.W, H: msg.H, G: msg.G }, sanitizeTuning(msg.tuning));
+  if (lastStateMsg) table.applyState(lastStateMsg);
+}
+
+/**
+ * The alley roller, through games/alley/play.js. One iPad, or two: the host
+ * builds the world from its own screen, a guest from the host's `cfg` message.
+ */
+function startAlley(s, cfgMsg) {
   session = s;
   measure();
   hud.hide();
+  const guest = s.mode === 'guest';
   try {
-    play = createPlay({ canvas, ctx, cw, ch, dpr, onLeave: leave });
+    play = createPlay({
+      canvas,
+      ctx,
+      cw,
+      ch,
+      dpr,
+      onLeave: leave,
+      mode: s.mode,
+      cfg: guest ? { W: cfgMsg.W, H: cfgMsg.H, G: cfgMsg.G } : s.mode === 'host' ? ownCfg() : undefined,
+      tuning: guest ? cfgMsg.tuning : undefined,
+      send,
+      rtt: () => (session && session.transport ? session.transport.rtt : null),
+      peerPresent: () => !!(session && session.transport && session.transport.peerPresent),
+      onNotice: (text) => toast(text),
+    });
   } catch (err) {
     console.error(err);
     play = null;
@@ -260,16 +291,22 @@ function startAlley(s) {
   toast('');
   show(el.btnMenu, true);
   show(el.mClear, true);
-  show(el.mTune, true);
-  show(el.mGap, false);
+  show(el.mTune, isAuthority());
+  show(el.mGap, s.mode === 'host');
   if (el.mClear) el.mClear.textContent = 'New game';
-  if (el.mLeave) el.mLeave.textContent = 'Leave game';
-  if (el.mCode) el.mCode.textContent = 'One iPad';
+  if (el.mLeave) el.mLeave.textContent = isSolo() ? 'Leave game' : 'Leave table';
+  if (el.mCode) el.mCode.textContent = s.code ? `Table ${s.code}` : 'One iPad';
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(frameAlley);
   clearInterval(timer);
+  timer = setInterval(backgroundTick, 250);
   requestWakeLock();
-  window.__rr = { play, sim: play.sim, game: play.game, lane: play.lane, flick: play.flick, session };
+  window.__rr = { play, table: play.table, sim: play.sim, match: play.match, lane: play.lane, flick: play.flick, session, get game() { return play && play.game; } };
+  if (s.mode === 'host') {
+    play.sync();
+    // The first table on this iPad starts with the seam lined up.
+    if (!lobby.settings.calibrated) setCalib(true);
+  }
 }
 
 function frameAlley(now) {
@@ -451,11 +488,14 @@ function onPeer(ev) {
   if (ev === 'left') {
     // After a `bye` the drop is expected: keep the "left" notice on screen.
     if (!peerSaidBye) toast('The other iPad dropped off. Waiting for it to come back…', 0);
+    // The alley's host finishes a run the guest left in the air without waiting out the quiet timer.
+    if (play) play.onPeer(ev);
     return;
   }
   peerSaidBye = false;
   toast(ev === 'rejoined' ? 'The other iPad is back.' : '');
-  table.onPeer(ev);
+  if (play) play.onPeer(ev);
+  else table.onPeer(ev);
 }
 
 function onState(st) {
@@ -477,10 +517,7 @@ function onMessage(msg) {
     if (msg.t === 'bye' && session && session.mode === 'guest') return stop('The host closed the table.');
     if (msg.t === 'cfg') lastCfgMsg = msg;
     else if (msg.t === 'state') lastStateMsg = msg;
-    if (session && session.mode === 'guest' && msg.t === 'cfg') {
-      build({ W: msg.W, H: msg.H, G: msg.G }, sanitizeTuning(msg.tuning));
-      if (lastStateMsg) table.applyState(lastStateMsg);
-    }
+    if (session && session.mode === 'guest' && msg.t === 'cfg') buildGuest(msg);
     return;
   }
   if (msg.t === 'bye') {
@@ -491,7 +528,8 @@ function onMessage(msg) {
     }
     return;
   }
-  table.onMessage(msg);
+  if (play) play.onMessage(msg);
+  else table.onMessage(msg);
 }
 
 /** A new match on the same table. Either device may ask; the host does it. */
@@ -597,6 +635,10 @@ function frame(now) {
 function backgroundTick() {
   if (!running) return;
   const now = performance.now();
+  if (play) {
+    if (now - play.lastTick > 200) play.backgroundTick(now);
+    return;
+  }
   if (now - table.lastTick > 200) tick(now);
 }
 
@@ -738,7 +780,8 @@ el.mResume.addEventListener('click', closeMenu);
 el.mClear.addEventListener('click', () => {
   closeMenu();
   if (running && play) {
-    if (play.underWay) ask('Start a new game? The score goes back to 0.', 'New game', () => play && play.restart());
+    const q = isSolo() ? 'Start a new game? The score goes back to 0.' : 'Start a new game? Both scores go back to 0.';
+    if (play.underWay) ask(q, 'New game', () => play && play.restart());
     else play.restart();
     return;
   }
@@ -748,7 +791,7 @@ el.mSound.addEventListener('click', () => setSound(lobby.settings.sound === fals
 el.mLeave.addEventListener('click', () => {
   closeMenu();
   if (play) {
-    if (play.underWay) ask('Leave this game?', 'Leave', leave);
+    if (play.underWay) ask(isSolo() ? 'Leave this game?' : leaveQuestion(), 'Leave', leave);
     else leave();
     return;
   }
@@ -857,7 +900,8 @@ el.optStart.addEventListener('click', () => {
 
 function setCalib(on) {
   if (!running || session.mode !== 'host') return;
-  table.setCalib(on);
+  if (play) play.setCalib(on);
+  else table.setCalib(on);
   show(el.calib, on);
   el.calibValue.textContent = `${session.gapMm} mm`;
   if (el.calibText) el.calibText.textContent = 'Press − or + until the ring is round across both iPads.';
@@ -875,7 +919,8 @@ function adjustGap(delta) {
     lobby.settings.gap = session.gapMm;
     lobby.saveSettings();
   }
-  table.requestCfg(ownCfg(), tuning);
+  if (play) play.requestCfg(ownCfg());
+  else table.requestCfg(ownCfg(), tuning);
 }
 
 el.calibMinus.addEventListener('click', () => adjustGap(-1));
@@ -1003,7 +1048,7 @@ function onResize() {
     const h0 = ch;
     measure();
     if (!running || (cw === w0 && ch === h0)) return;
-    if (play) return play.resize(cw, ch, dpr);
+    if (play) return play.resize(cw, ch, dpr, session.mode === 'host' ? ownCfg() : null);
     table.setView(cw, ch);
     measureLane();
     if (isAuthority()) table.requestCfg(ownCfg(), tuning); // the world is the host's screen
@@ -1041,7 +1086,8 @@ function releaseWakeLock() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && running) {
     requestWakeLock();
-    if (table) table.resync();
+    if (play) play.resync();
+    else if (table) table.resync();
   }
 });
 

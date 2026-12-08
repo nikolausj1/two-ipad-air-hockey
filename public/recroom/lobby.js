@@ -325,7 +325,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       code,
       gapMm: settings.gap,
       target: settings.target,
-      game: game || 'shuffleboard', // the alley roller builds its own session in startAlley()
+      game: game || 'shuffleboard', // a guest stays shuffleboard; the host passes its chosen game
       bot: mode === 'solo' && way === 'bot' && hasBot ? settings.level : null,
     };
   }
@@ -354,8 +354,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     }
     announceKey = '';
     const code = active.code;
+    const game = active.game;
     active = null;
-    finish(makeSession('host', t, code));
+    finish(makeSession('host', t, code, game));
   }
 
   function syncAnnounce() {
@@ -402,7 +403,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     cancelPairing();
     setMessage('');
     const my = ++attempt;
-    active = { role: 'host', code: '', peer: false, connecting: true, started: false };
+    active = { role: 'host', code: '', peer: false, connecting: true, started: false, game: settings.game };
     showScreen('wait');
     renderQr('');
     renderWait();
@@ -504,14 +505,17 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       c.classList.toggle('selected', g === settings.game);
       c.setAttribute('aria-pressed', g === settings.game ? 'true' : 'false');
     }
-    $('way-duo').classList.toggle('hidden', alley);
+    $('way-duo').classList.remove('hidden'); // Two iPads is offered for both games
     $('way-pass').classList.toggle('hidden', alley);
     $('way-bot').classList.toggle('hidden', alley || !hasBot);
     $('way-solo').classList.toggle('hidden', !alley);
-    $('ways-note').classList.toggle('hidden', !alley);
+    // The alley has no match length and no computer: its setup is just Host / Join.
+    $('setup-target-label').classList.toggle('hidden', alley);
+    $('setup-target').classList.toggle('hidden', alley);
+    $('setup-duo-note').classList.toggle('hidden', alley);
     const t = $('setup-title');
     t.textContent = WAYS[way] || WAYS.duo;
-    $('setup-level-row').classList.toggle('hidden', way !== 'bot');
+    $('setup-level-row').classList.toggle('hidden', way !== 'bot' || alley);
     $('setup-duo').classList.toggle('hidden', way !== 'duo');
     $('setup-one').classList.toggle('hidden', way === 'duo');
   }

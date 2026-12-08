@@ -250,7 +250,6 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
 .way-title { font-size: 24px; font-weight: 700; }
 .way-desc { font-size: 16px; font-style: italic; font-weight: 400; color: #ecd9b0; }
 .btn.primary .way-desc { color: #3b2410; text-shadow: none; }
-#ways-note { margin-top: -2px; }
 .sound-toggle { align-self: center; }
 
 /* Setup */

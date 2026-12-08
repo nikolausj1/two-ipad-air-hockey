@@ -11,10 +11,11 @@ function check(name, ok, extra) {
 // ---- stub canvas
 
 const calls = { drawImage: 0, putImageData: 0, createImageData: 0, canvases: 0, setTransform: 0 };
+const allCanvases = []; // every canvas the view made, to check the size limits
 function makeCtx(canvas) {
   const target = {
     canvas,
-    getTransform: () => ({ a: canvas.__scale || 1, b: 0, c: 0, d: canvas.__scale || 1, e: 0, f: 0 }),
+    getTransform: () => canvas.__matrix || ({ a: canvas.__scale || 1, b: 0, c: 0, d: canvas.__scale || 1, e: 0, f: 0 }),
     createImageData: (w, h) => { calls.createImageData++; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
     getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
     putImageData: (img) => { calls.putImageData++; calls.lastPut = img; },
@@ -36,6 +37,7 @@ globalThis.document = {
   createElement(tag) {
     calls.canvases++;
     const cv = { tag, width: 300, height: 150, getContext() { return (this.__ctx ||= makeCtx(this)); } };
+    allCanvases.push(cv);
     return cv;
   },
 };
@@ -102,6 +104,109 @@ try {
 }
 check('createView / drawBackdrop / draw / dispose run without throwing', ok, msg);
 check('draw never reset the transform', calls.setTransform === 0);
+
+// ---- M2: toBeat, the seam target, rotation, and the canvas size limits
+
+const emptyFrame = (extra) => ({ balls: [], hand: null, waiting: 0, firstId: 1, score: 12, played: 3, lamps: { open: false, winner: false }, nowMs: 0, ...extra });
+function imagesFor(view, frame, cvOpts) {
+  const cv = { width: 1640, height: 2360, __scale: 2, getContext() { return (this.__ctx ||= makeCtx(this)); }, ...cvOpts };
+  const ctx = cv.getContext('2d');
+  view.draw(ctx, frame); // first draw bakes
+  const before = calls.drawImage;
+  view.draw(ctx, frame);
+  return calls.drawImage - before;
+}
+{
+  const geo = alleyGeometry({ W: 820, H: 1180, G: 83 }, TUNING);
+  const view = createView({ geo, tuning: TUNING });
+  const none = imagesFor(view, emptyFrame({}));
+  const nul = imagesFor(view, emptyFrame({ toBeat: null }));
+  const undef = imagesFor(view, emptyFrame({ toBeat: undefined }));
+  const nan = imagesFor(view, emptyFrame({ toBeat: Number.NaN }));
+  const t345 = imagesFor(view, emptyFrame({ toBeat: 345 }));
+  const t7 = imagesFor(view, emptyFrame({ toBeat: 7 }));
+  const t0 = imagesFor(view, emptyFrame({ toBeat: 0 }));
+  check('toBeat null / undefined / NaN draw nothing extra', none === nul && none === undef && none === nan, `${none} images`);
+  check('toBeat 345 draws the window and three digits', t345 - none === 4, `+${t345 - none}`);
+  check('toBeat 7 and 0 draw the window and one lit digit (leading zeros unlit)', t7 - none === 2 && t0 - none === 2, `+${t7 - none}, +${t0 - none}`);
+  view.dispose();
+}
+
+// The seam target has the shuffleboard's signature and draws the same ring and cross.
+function spy() {
+  const log = [];
+  const ctx = new Proxy({}, {
+    get: (t, k) => (k in t ? t[k] : (...a) => { log.push([k, ...a.map((v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v))]); }),
+    set: (t, k, v) => { log.push([`set ${String(k)}`, v]); t[k] = v; return true; },
+  });
+  return { ctx, log };
+}
+{
+  const geo = geos[1];
+  const view = createView({ geo, tuning: TUNING });
+  check('view.drawSeamTarget is a function of (ctx, cfg)', typeof view.drawSeamTarget === 'function' && view.drawSeamTarget.length === 2);
+  const cfg = { W: 820, H: 1180, G: 83 };
+  const a = spy();
+  view.drawSeamTarget(a.ctx, cfg);
+  const arc = a.log.find((e) => e[0] === 'arc');
+  check('seam target ring is centred on the seam, radius 0.32 W', !!arc && arc[1] === 410 && arc[2] === 1221.5 && Math.abs(arc[3] - 262.4) < 1e-6, JSON.stringify(arc));
+  check('seam target has a cross (four strokes of the diagonals) and balances save / restore', a.log.filter((e) => e[0] === 'lineTo').length === 4 && a.log.filter((e) => e[0] === 'save').length === a.log.filter((e) => e[0] === 'restore').length);
+  try {
+    const shuf = await import('../public/recroom/games/shuffleboard/view.js');
+    const sv = shuf.createView({ geo: {}, tuning: {} });
+    const b = spy();
+    sv.drawSeamTarget(b.ctx, cfg);
+    check('seam target draws exactly what the shuffleboard\'s does', JSON.stringify(a.log) === JSON.stringify(b.log));
+  } catch (e) {
+    console.log(`skip shuffleboard seam comparison: ${e && e.message}`);
+  }
+  view.dispose();
+}
+
+// Two iPads at device pixel ratio 2: the machine is about 1640 x 4800 px, so it has to come in bands.
+{
+  const geo = geos[1];
+  const view = createView({ geo, tuning: TUNING });
+  const before = allCanvases.length;
+  const cv = { width: 1640, height: 2360, __scale: 2, getContext() { return (this.__ctx ||= makeCtx(this)); } };
+  const ctx = cv.getContext('2d');
+  let msg2 = '';
+  try {
+    view.draw(ctx, emptyFrame({ toBeat: 120, balls: [{ id: 1, x: 410, y: 600, z: 0, st: ST.LANE, t: 0, air: 0, hole: null }] }));
+  } catch (e) { msg2 = String(e && e.stack); }
+  const made = allCanvases.slice(before);
+  let side = 0;
+  let area = 0;
+  for (const c of made) { side = Math.max(side, c.width, c.height); area = Math.max(area, c.width * c.height); }
+  const inf = view.info();
+  check('dpr 2 two-iPad draw does not throw', msg2 === '', msg2);
+  check('no canvas over 4096 px a side or 16 million px', side <= 4096 && area <= 16e6, `largest side ${side}, largest area ${area}`);
+  check('the machine came in two or more bands at full pixel scale', inf.tilesPx.length >= 2 && inf.machinePx[0] === 1640 && inf.machinePx[1] >= 4800, `bands ${JSON.stringify(inf.tilesPx)}, machine ${inf.machinePx}`);
+  const rows = inf.tilesPx.reduce((n, t) => n + t[1], 0);
+  check('bands overlap, so there is no join to show', rows > inf.machinePx[1] && inf.tilesPx.every((t) => t[0] === 1640), `${rows} rows for ${inf.machinePx[1]}`);
+  console.log(`     largest canvas at dpr 2 two-iPad size: ${side} px a side, ${(area / 1e6).toFixed(2)} Mpx; machine ${inf.machinePx.join(' x ')} px in ${inf.tilesPx.length} bands`);
+  view.dispose();
+}
+
+// A turning lane: any rotation draws, a flipped one too, and bands off screen are skipped.
+{
+  const geo = geos[1];
+  const view = createView({ geo, tuning: TUNING });
+  const mk = (m) => ({ width: 1640, height: 2360, __matrix: m, getContext() { return (this.__ctx ||= makeCtx(this)); } });
+  const rot = (deg, ty) => { const a = (deg * Math.PI) / 180; return { a: 2 * Math.cos(a), b: 2 * Math.sin(a), c: -2 * Math.sin(a), d: 2 * Math.cos(a), e: 820, f: ty }; };
+  let ok2 = true;
+  let msg3 = '';
+  try {
+    for (const deg of [0, 17, 90, 180, 233, 359]) view.draw(mk(rot(deg, 1000)).getContext('2d'), emptyFrame({ toBeat: 5 }));
+  } catch (e) { ok2 = false; msg3 = String(e && e.stack); }
+  check('lane drawn at 0, 17, 90, 180, 233 and 359 degrees', ok2, msg3);
+  // The far screen shows only the far half, so the other band need not be blitted; a screen over the join needs both.
+  const count = (m) => imagesFor(view, emptyFrame({}), { __matrix: m, __scale: undefined });
+  const far = count({ a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 });
+  const over = count({ a: 2, b: 0, c: 0, d: 2, e: 0, f: -1200 });
+  check('a band wholly off screen is not blitted, one on screen is', far + 1 === over, `${far} images vs ${over} over the join`);
+  view.dispose();
+}
 
 // ---- the real sim's balls, if package A's file is there
 

@@ -3,7 +3,7 @@
 //      node tools/recroom-alley-test.mjs --sweep    (also print the release-speed table)
 import { TUNING, sanitizeTuning, alleyGeometry, boardZ, laneZ } from '../public/recroom/games/alley/tuning.js';
 import { createSim, DT, DROP_S, SAFETY_S, ST } from '../public/recroom/games/alley/sim.js';
-import { createGame, BALLS } from '../public/recroom/games/alley/rules.js';
+import { createGame, createMatch, BALLS } from '../public/recroom/games/alley/rules.js';
 
 // ---- the tuned defaults under test ------------------------------------------
 // Merged over TUNING through sanitizeTuning. When the lead copies these into
@@ -654,6 +654,87 @@ function rapidPlan(cfg) {
   check(g.score === 0 && g.played === 0 && g.dropped === 0 && g.last === 0 && g.canRoll, 'rules: reset starts a new game');
   const small = createGame({ balls: 3 });
   check(small.balls === 3 && small.left === 3, 'rules: ball count option');
+}
+
+// ---- match (two players, tie-break) -----------------------------------------------------
+{
+  const J = (v) => JSON.stringify(v);
+  /** Roll and drop `balls` balls scoring `value` each for the current run. */
+  const runOut = (m, value, balls = m.game.balls) => {
+    for (let i = 0; i < balls; i++) m.onRoll();
+    for (let i = 0; i < balls; i++) m.onScore(value);
+  };
+
+  const m = createMatch({ players: 2, firstSeat: 1 });
+  check(m.players === 2 && m.first === 1 && m.turn === 1 && m.stage === 'main' && m.game.balls === 9 && J(m.scores) === '[0,0]' && m.winner === null, 'match: a new match starts at the first seat with nine balls');
+  check(m.canRoll && !m.inningDone && m.toBeat === null, 'match: first roller may roll and has nothing to beat');
+  m.onRoll();
+  m.onBack();
+  check(m.game.played === 0, 'match: onBack gives the ball back');
+  runOut(m, 20);
+  check(!m.canRoll && m.inningDone && m.scores[1] === 180 && m.scores[0] === 0, 'match: nine drops end the run and score for the roller');
+  let r = m.endInning();
+  check(r.next === 0 && !r.over && !r.tie && m.turn === 0 && m.game.balls === 9 && m.game.played === 0 && m.stage === 'main', 'match: the other seat gets a fresh nine');
+  check(m.toBeat === 180, 'match: toBeat is the other seat\'s total once it has finished its nine');
+  // A mid-run round trip of the state.
+  m.onRoll();
+  m.onRoll();
+  m.onScore(30);
+  const saved = J(m.getState());
+  const copy = createMatch({ players: 1 });
+  copy.setState(JSON.parse(saved));
+  check(J(copy.getState()) === saved && copy.turn === 0 && copy.players === 2 && copy.toBeat === 180 && copy.game.played === 2 && copy.scores[0] === 30, 'match: getState / setState round trip mid-run, inner game included');
+  copy.onScore(10);
+  m.onScore(10);
+  check(J(copy.getState()) === J(m.getState()), 'match: the copy goes on identically');
+  // Finish seat 0 on 180 as well (30 + 10 + 140, six more balls going in for nothing): a tie.
+  for (let i = 0; i < 7; i++) m.onRoll();
+  m.onScore(140);
+  check(m.scores[0] === 180, 'match: setup for a tie reaches 180 on seat 0');
+  while (!m.inningDone) m.onScore(0);
+  r = m.endInning();
+  check(r.tie && !r.over && r.next === 1 && m.stage === 'tie' && m.turn === 1 && m.game.balls === 1 && m.winner === null, 'match: equal totals start a tie-break with the first seat and one ball');
+  check(m.toBeat === null, 'match: nobody has rolled yet in the tie round');
+  // Tie ball 1: both score 10, level again.
+  runOut(m, 10);
+  check(m.inningDone && m.scores[1] === 190 && m.canRoll === false, 'match: a tie ball scores into the running total');
+  r = m.endInning();
+  check(!r.tie && !r.over && r.next === 0 && m.turn === 0 && m.toBeat === 190 && m.game.balls === 1, 'match: then the other seat rolls its tie ball, with the first seat\'s total to beat');
+  runOut(m, 10);
+  r = m.endInning();
+  check(r.tie && r.next === 1 && m.stage === 'tie' && m.turn === 1 && m.scores[0] === 190 && m.scores[1] === 190, 'match: a tied pair of tie balls tie again (first seat leads again)');
+  runOut(m, 10);
+  m.endInning();
+  runOut(m, 50);
+  const mid = createMatch();
+  mid.setState(JSON.parse(J(m.getState())));
+  check(m.inningDone && J(mid.getState()) === J(m.getState()), 'match: round trip in the second tie pair');
+  r = m.endInning();
+  check(r.over && r.next === null && !r.tie && m.stage === 'over' && m.winner === 0 && m.scores[0] === 240 && m.scores[1] === 200, 'match: the seat with more after a tie pair wins');
+  check(!m.canRoll && m.onRoll() === false && m.toBeat === null, 'match: nothing can be rolled once the match is over');
+  check(J(m.endInning()) === J({ next: null, over: true, tie: false }), 'match: endInning after the end changes nothing');
+  m.reset({ firstSeat: 0 });
+  check(m.first === 0 && m.turn === 0 && m.stage === 'main' && J(m.scores) === '[0,0]' && m.winner === null && m.game.balls === 9 && m.game.played === 0 && m.players === 2 && m.toBeat === null, 'match: reset starts afresh and keeps the player count');
+  // The match is decided by the second seat when it scores more.
+  runOut(m, 10);
+  m.endInning();
+  runOut(m, 20);
+  r = m.endInning();
+  check(r.over && m.winner === 1 && m.scores[0] === 90 && m.scores[1] === 180, 'match: the second seat can win outright');
+  const n1 = createMatch({ players: 1 });
+  check(n1.players === 1 && n1.turn === 0 && n1.toBeat === null, 'match: one player');
+  runOut(n1, 30);
+  r = n1.endInning();
+  check(r.over && r.next === null && !r.tie && n1.stage === 'over' && n1.winner === 0 && n1.scores[0] === 270 && n1.toBeat === null, 'match: one player is over after its only run, winner 0, no tie-break');
+  // onBack shifts the count only for the run in progress.
+  const b = createMatch();
+  b.onRoll();
+  b.onRoll();
+  b.onBack();
+  check(b.game.played === 1 && b.game.left === 8, 'match: onBack on the run in progress');
+  b.onBack();
+  b.onBack();
+  check(b.game.played === 0, 'match: onBack never goes below zero');
 }
 
 {

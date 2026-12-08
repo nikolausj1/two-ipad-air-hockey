@@ -18,7 +18,15 @@ const ST = { LANE: 1, AIR: 2, BOARD: 3, DROP: 4 };
 const DROP_S = 0.35;
 
 const TAU = Math.PI * 2;
-const MAX_PIXELS = 6e6; // cap for the offscreen machine
+const SEAM_INK = '#1a0f08'; // the shuffleboard's INK, so both games' seam targets match
+// Offscreen limits (iPad Safari): no canvas over 4096 px on a side or 16 million px in area. The machine is
+// baked as horizontal bands, each well inside both, with a little overlap so no join shows at any rotation.
+const MAX_SIDE = 4096;
+const MAX_TILE_PIXELS = 10e6; // area of one band
+const MAX_TOTAL_PIXELS = 24e6; // all bands together; the pixel scale drops before this is passed
+const TILE_PAD = 2; // rows shared by neighbouring bands
+const LEAN = 0.8; // how far up the screen a height rises: 0.8 px per px of height (the board is seen at a slant)
+const HOLE_DEPTH = 3.4; // a hole's depth, in lip heights
 const TEX = 80; // cube face size of a wood texture
 const MAX_BALL_PX = 44; // largest ball radius we rasterise, device px
 const LE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
@@ -657,12 +665,6 @@ function paintRamp(c, g, rng, sc) {
   c.lineTo(x1 - wd, ya);
   c.closePath();
   c.fill();
-  // Shadow of the rails on the flat lane.
-  const sh = 0.55 * r;
-  c.fillStyle = lin(c, x0, 0, x0 + sh, 0, [[0, 'rgba(0,0,0,0.45)'], [1, 'rgba(0,0,0,0)']]);
-  c.fillRect(x0, yb, sh, g.y1 - yb);
-  c.fillStyle = lin(c, x1 - sh, 0, x1, 0, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.30)']]);
-  c.fillRect(x1 - sh, yb, sh, g.y1 - yb);
   // The lip: a hard, bright aluminium edge with a white line on top.
   const t = 0.5 * r;
   c.fillStyle = lin(c, 0, ya, 0, ya + t, [[0, '#5d6165'], [0.2, '#ffffff'], [0.45, '#d2d6d9'], [1, '#7a7f83']]);
@@ -682,7 +684,7 @@ function paintRamp(c, g, rng, sc) {
   // Beyond the lip it is a drop: a dark cast shadow.
   const dl = 2.4 * r;
   c.fillStyle = lin(c, 0, ya, 0, ya - dl, [[0, 'rgba(0,0,0,1)'], [0.45, 'rgba(0,0,0,0.75)'], [1, 'rgba(0,0,0,0)']]);
-  c.fillRect(x0 - 0.5 * r, ya - dl, w + r, dl);
+  c.fillRect(g.bx0, ya - dl, g.bx1 - g.bx0, dl); // the whole width of the drop, so the board's near edge shades evenly
 }
 
 function paintFoulLine(c, g, rng) {
@@ -718,70 +720,175 @@ function paintNearEnd(c, g) {
   c.fillRect(g.x0, ya, g.x1 - g.x0, 1.4);
 }
 
-/** Yellow enamel rails with an aluminium strip, rivets, chips and scuffs. */
-function paintRails(c, g, Lo, rng, sc) {
-  const r = g.r;
-  const W = g.W;
-  const px = 1 / sc;
-  const top = g.glassY - Lo.nbB;
-  const segs = [];
-  if (Lo.sideW > 2) {
-    segs.push({ xa: 0, xb: Lo.sideW, ya: top, yb: g.lipY, dir: 1 });
-    segs.push({ xa: W - Lo.sideW, xb: W, ya: top, yb: g.lipY, dir: -1 });
+/**
+ * How a rail of width `w` is cut, from its outer edge in: enamel top, an aluminium strip, and the inner
+ * face that drops to the cork (seen from the middle of the lane, so a little of it shows; its foot is
+ * where the collider stands, the rail's top edge is that much further out).
+ */
+function railMetrics(r, w) {
+  const fw = Math.min(0.4 * r, 0.24 * w);
+  const sw = Math.min(0.46 * r, 0.34 * w);
+  return { fw, sw, en: Math.max(1, w - fw - sw) };
+}
+
+/** A chip knocked out of the enamel: bare wood (or dark primer) with a dark outline and a bright enamel rim. */
+function paintChip(c, ex, ey, sz, inX, rng, wood) {
+  const n = 7 + ((rng() * 3) | 0);
+  const ht = sz * (0.9 + rng() * 1.2);
+  const pts = [];
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    const bulge = Math.sin(t * Math.PI) * sz * (k === 0 || k === n ? 0 : 0.45 + rng() * 0.6);
+    pts.push([ex + inX * bulge, ey - ht / 2 + t * ht + (k === 0 || k === n ? 0 : (rng() - 0.5) * sz * 0.3)]);
   }
-  segs.push({ xa: 0, xb: g.x0, ya: g.lipY, yb: g.L, dir: 1 });
-  segs.push({ xa: g.x1, xb: W, ya: g.lipY, yb: g.L, dir: -1 });
-  for (const s of segs) {
-    const w = s.xb - s.xa;
-    const h = s.yb - s.ya;
-    const sw = Math.min(0.55 * r, 0.38 * w);
-    c.save();
+  const trace = () => {
     c.beginPath();
-    c.rect(s.xa, s.ya, w, h);
-    c.clip();
-    // Enamel body, lit from the left.
-    c.fillStyle = lin(c, s.xa, 0, s.xb, 0, [
-      [0, '#b88a12'], [0.05, '#f6d44e'], [0.32, '#e6b722'], [0.7, '#d9a91a'], [1, '#8a6208'],
-    ]);
-    c.fillRect(s.xa, s.ya, w, h);
-    // A long soft sheen.
-    const shx = s.xa + w * 0.3;
-    c.fillStyle = lin(c, shx - w * 0.09, 0, shx + w * 0.09, 0, [[0, 'rgba(255,255,230,0)'], [0.5, 'rgba(255,255,235,0.30)'], [1, 'rgba(255,255,230,0)']]);
-    c.fillRect(shx - w * 0.09, s.ya, w * 0.18, h);
-    // Slow tone drift along the rail: enamel is never even.
-    for (let i = 0; i < h / 130; i++) {
-      glow(c, s.xa + rng() * w, s.ya + rng() * h, w * 0.5, 40 + rng() * 90, rng() < 0.5 ? [120, 80, 0] : [255, 235, 140], 0.06 + rng() * 0.08);
+    c.moveTo(pts[0][0], pts[0][1]);
+    for (let k = 1; k < pts.length - 1; k++) {
+      const mx = (pts[k][0] + pts[k + 1][0]) / 2;
+      const my = (pts[k][1] + pts[k + 1][1]) / 2;
+      c.quadraticCurveTo(pts[k][0], pts[k][1], mx, my);
     }
-    // Grime in the corner where the strip meets the enamel and along the outer edge.
-    const inner = s.dir > 0 ? s.xb : s.xa;
-    const outer = s.dir > 0 ? s.xa : s.xb;
-    // Aluminium strip along the inner edge.
-    const sx = s.dir > 0 ? inner - sw : inner;
-    c.fillStyle = 'rgba(40,25,0,0.45)';
-    c.fillRect(s.dir > 0 ? sx - 1.6 : sx + sw, s.ya, 1.6, h);
-    c.fillStyle = lin(c, sx, 0, sx + sw, 0, [[0, '#868a8e'], [0.12, '#e9ebed'], [0.45, '#c3c7ca'], [0.85, '#9ea2a6'], [1, '#6c7074']]);
-    c.fillRect(sx, s.ya, sw, h);
-    // Brushed lines.
+    c.lineTo(pts[n][0], pts[n][1]);
+    c.closePath();
+  };
+  // A halo of dulled enamel around the chip.
+  glow(c, ex + inX * sz * 0.3, ey, sz * 1.9, ht * 0.95, [150, 104, 20], 0.38);
+  trace();
+  if (wood) {
+    c.fillStyle = lin(c, ex, ey - ht / 2, ex, ey + ht / 2, [[0, '#d6a96d'], [0.5, '#b58246'], [1, '#8a5a2c']]);
+  } else {
+    c.fillStyle = '#31281d';
+  }
+  c.fill();
+  c.save();
+  c.clip();
+  if (wood) {
+    c.strokeStyle = 'rgba(70,38,14,0.5)';
+    c.lineWidth = 0.5;
+    c.beginPath();
+    for (let k = 0; k < 4; k++) {
+      const gy = ey - ht * 0.4 + k * ht * 0.26;
+      c.moveTo(ex, gy);
+      c.lineTo(ex + inX * sz * 1.6, gy + (rng() - 0.5) * 1.4);
+    }
+    c.stroke();
+  }
+  // The chip is a little below the surface: its far edge is in shadow.
+  c.strokeStyle = 'rgba(30,14,2,0.55)';
+  c.lineWidth = 2;
+  trace();
+  c.stroke();
+  c.restore();
+  c.strokeStyle = 'rgba(38,20,6,0.7)';
+  c.lineWidth = 0.6;
+  trace();
+  c.stroke();
+  // The enamel's pale cut edge on the side the lamp reaches.
+  c.strokeStyle = 'rgba(255,240,170,0.45)';
+  c.lineWidth = 0.8;
+  c.beginPath();
+  for (let k = 1; k < Math.ceil(pts.length / 2); k++) c.lineTo(pts[k][0], pts[k][1] - 0.7);
+  c.stroke();
+  // A hairline crack running off it.
+  if (rng() < 0.45) {
+    c.strokeStyle = 'rgba(60,36,6,0.4)';
+    c.lineWidth = 0.5;
+    c.beginPath();
+    c.moveTo(ex + inX * sz * 0.7, ey + (rng() - 0.5) * ht);
+    c.lineTo(ex + inX * sz * (1.4 + rng() * 2.2), ey + (rng() - 0.5) * ht * 2 + 6 * (rng() - 0.5));
+    c.stroke();
+  }
+}
+
+/** One rail: enamel top, aluminium strip with rivets, the inner face, wear and grime. */
+function paintRail(c, g, s, rng, sc) {
+  const r = g.r;
+  const w = s.xb - s.xa;
+  const h = s.yb - s.ya;
+  const dir = s.dir;
+  const { fw, sw, en } = railMetrics(r, w);
+  const px = 1 / sc;
+  c.save();
+  c.beginPath();
+  c.rect(s.xa, s.ya, w, h);
+  c.clip();
+  // Local frame: x is the distance in from the rail's outer edge, so both rails are painted the same way.
+  c.translate(dir > 0 ? s.xa : s.xb, 0);
+  c.scale(dir, 1);
+  const top = w - fw; // where the top ends and the face begins
+  const lampOuter = dir > 0; // the left rail's outer edge faces the lamp
+  const stripEnd = s.stripEnd === undefined ? s.yb : s.stripEnd;
+
+  // Enamel top, with the outer edge rolled over: bright on the lamp side, dark away from it.
+  const bw = Math.min(0.14 * r, 0.3 * en) / top;
+  const body = lampOuter
+    ? [[0, '#b58b14'], [bw * 0.25, '#fff2a0'], [bw, '#f6d23c'], [0.4, '#e9ba25'], [0.85, '#dcac1b'], [1, '#c99d17']]
+    : [[0, '#6e4f05'], [bw * 0.3, '#a67c0c'], [bw, '#d4a418'], [0.4, '#dfb120'], [0.85, '#eac22c'], [1, '#f0cc38']];
+  c.fillStyle = lin(c, 0, 0, top, 0, body);
+  c.fillRect(0, s.ya, top, h);
+  // A long soft sheen and the enamel's uneven tone.
+  const sh = lampOuter ? en * 0.34 : en * 0.62;
+  c.fillStyle = lin(c, sh - en * 0.12, 0, sh + en * 0.12, 0, [[0, 'rgba(255,255,230,0)'], [0.5, 'rgba(255,255,235,0.22)'], [1, 'rgba(255,255,230,0)']]);
+  c.fillRect(sh - en * 0.12, s.ya, en * 0.24, h);
+  for (let i = 0; i < h / 110; i++) {
+    glow(c, rng() * top, s.ya + rng() * h, en * 0.5, 40 + rng() * 90, rng() < 0.55 ? [130, 88, 0] : [255, 235, 140], 0.05 + rng() * 0.07);
+  }
+  // Wear: the paint thins and goes dull along the outer edge, where hands and shoulders rub, and
+  // here and there goes through to the wood in a long scuff.
+  for (let i = 0; i < h / 60; i++) {
+    glow(c, rng() * bw * top * 1.4, s.ya + rng() * h, 3 + rng() * 6, 20 + rng() * 60, [176, 126, 52], 0.12 + rng() * 0.16);
+  }
+  for (let i = 0; i < h / 170; i++) {
+    const wy = s.ya + 10 + rng() * (h - 20);
+    const wx = 0.5 + rng() * 3;
+    const len = 14 + rng() * 40;
+    const wd = 1.4 + rng() * 2.4;
+    c.fillStyle = lin(c, wx, 0, wx + wd * 2, 0, [[0, 'rgba(176,128,70,0.85)'], [1, 'rgba(176,128,70,0)']]);
+    c.beginPath();
+    c.ellipse(wx + wd * 0.5, wy, wd * 1.6, len / 2, 0, 0, TAU);
+    c.fill();
+  }
+
+  // The aluminium strip along the inner edge of the top, interrupted where a slot is cut through it.
+  const sx = en;
+  if (stripEnd - s.ya > 2) {
+    const sy0 = s.ya;
+    const sy1 = Math.min(s.yb, stripEnd);
+    const sh0 = sy1 - sy0;
+    c.fillStyle = 'rgba(40,26,0,0.5)';
+    c.fillRect(sx - 1.8, sy0, 1.8, sh0);
+    c.fillStyle = 'rgba(40,26,0,0.55)';
+    c.fillRect(sx + sw, sy0, 1.4, sh0);
+    const metal = lampOuter
+      ? [[0, '#868a8e'], [0.12, '#eceef0'], [0.45, '#c5c9cc'], [0.85, '#a0a4a8'], [1, '#6c7074']]
+      : [[0, '#6c7074'], [0.15, '#a0a4a8'], [0.55, '#c5c9cc'], [0.88, '#eceef0'], [1, '#868a8e']];
+    c.fillStyle = lin(c, sx, 0, sx + sw, 0, metal);
+    c.fillRect(sx, sy0, sw, sh0);
     c.lineWidth = 0.45;
-    const nl = Math.round(sw / 0.5);
+    const nl = Math.max(4, Math.round(sw / 0.5));
     for (let i = 0; i < nl; i++) {
       const x = sx + (i + rng()) * (sw / nl);
       c.strokeStyle = `rgba(${rng() < 0.5 ? '0,0,0' : '255,255,255'},${0.05 + rng() * 0.13})`;
       c.beginPath();
-      c.moveTo(x, s.ya);
-      c.lineTo(x, s.yb);
+      c.moveTo(x, sy0);
+      c.lineTo(x, sy1);
       c.stroke();
     }
     // Rivets.
     const pitch = 2.6 * r;
     const rr = Math.min(0.15 * r, sw * 0.3);
     const rx = sx + sw / 2;
-    for (let y = s.ya + pitch * 0.5; y < s.yb - rr; y += pitch) {
+    for (let y = sy0 + pitch * 0.5; y < sy1 - rr * 2; y += pitch) {
+      c.fillStyle = 'rgba(30,18,0,0.35)';
+      c.beginPath();
+      c.arc(rx, y, rr * 1.6, 0, TAU);
+      c.fill();
       c.fillStyle = 'rgba(0,0,0,0.5)';
       c.beginPath();
-      c.ellipse(rx + rr * 0.35, y + rr * 0.45, rr * 1.1, rr * 1.1, 0, 0, TAU);
+      c.arc(rx + rr * 0.35 * dir, y + rr * 0.5, rr * 1.1, 0, TAU);
       c.fill();
-      const rg = c.createRadialGradient(rx - rr * 0.35, y - rr * 0.35, 0, rx, y, rr * 1.05);
+      const rg = c.createRadialGradient(rx - rr * 0.35 * dir, y - rr * 0.35, 0, rx, y, rr * 1.05);
       rg.addColorStop(0, '#ffffff');
       rg.addColorStop(0.4, '#b9bdc1');
       rg.addColorStop(1, '#5a5e62');
@@ -790,42 +897,108 @@ function paintRails(c, g, Lo, rng, sc) {
       c.arc(rx, y, rr, 0, TAU);
       c.fill();
     }
-    // Scuffs on the strip and enamel: light scratches and dark grime streaks.
-    for (let i = 0; i < h / 28; i++) {
-      const onStrip = rng() < 0.4;
-      const x = onStrip ? sx + rng() * sw : s.xa + rng() * (w - sw);
-      const y = s.ya + rng() * h;
-      const len = 6 + rng() * 60;
-      c.strokeStyle = rng() < 0.55 ? `rgba(255,248,215,${0.12 + rng() * 0.25})` : `rgba(55,35,0,${0.1 + rng() * 0.22})`;
-      c.lineWidth = 0.5 + rng() * 1.1;
+    // The strip's cut end: a dark seam and a bevel.
+    if (stripEnd < s.yb) {
+      c.fillStyle = 'rgba(30,18,0,0.6)';
+      c.fillRect(sx - 1.8, sy1 - 1.6, sw + 3.2, 1.8);
+      c.fillStyle = 'rgba(255,255,255,0.4)';
+      c.fillRect(sx, sy1 - 3.2, sw, 1.2);
+    }
+    // Scratches on the metal.
+    for (let i = 0; i < sh0 / 40; i++) {
+      c.strokeStyle = `rgba(${rng() < 0.6 ? '255,255,255' : '40,40,44'},${0.12 + rng() * 0.25})`;
+      c.lineWidth = 0.5 + rng() * 0.6;
+      const x = sx + rng() * sw;
+      const y = sy0 + rng() * sh0;
       c.beginPath();
       c.moveTo(x, y);
-      c.lineTo(x + (rng() - 0.5) * 3, y + len);
+      c.lineTo(x + (rng() - 0.5) * 3, y + 4 + rng() * 40);
       c.stroke();
     }
-    // Chips along the outer edge and the strip's edge: dark metal showing, a pale rim.
-    const nChip = Math.round(h / 55);
-    for (let i = 0; i < nChip; i++) {
-      const onOuter = rng() < 0.7;
-      const ex = onOuter ? outer : s.dir > 0 ? sx - 0.5 : sx + sw + 0.5;
-      const ey = s.ya + rng() * h;
-      const sz = (0.07 + rng() * 0.2) * r;
-      const dir = onOuter ? s.dir : -s.dir;
-      c.fillStyle = '#2a2114';
-      c.beginPath();
-      c.moveTo(ex, ey);
-      for (let k = 1; k <= 4; k++) {
-        c.lineTo(ex + dir * sz * (0.3 + rng() * 0.9) * (k % 2 ? 1 : 0.5), ey + (k - 2.2) * sz * (0.5 + rng() * 0.6));
-      }
-      c.closePath();
-      c.fill();
-      c.strokeStyle = 'rgba(255,235,170,0.35)';
-      c.lineWidth = px * 1.2;
-      c.stroke();
-    }
-    // Rail edge shadow where it meets the lane.
-    c.restore();
   }
+  // Where there is no strip the enamel runs on to the edge.
+  if (stripEnd < s.yb) {
+    c.fillStyle = lin(c, sx, 0, top, 0, [[0, '#e0b020'], [1, lampOuter ? '#c99d17' : '#f0cc38']]);
+    c.fillRect(sx - 1.8, stripEnd, top - sx + 1.8, s.yb - stripEnd);
+  }
+
+  // The inner face: a wall dropping to the cork. In shade on the left rail, lit on the right.
+  const face = lampOuter
+    ? [[0, '#7e5d0b'], [0.35, '#5a4108'], [1, '#2a1b03']]
+    : [[0, '#e6bd2c'], [0.5, '#c79d19'], [1, '#7e590a']];
+  c.fillStyle = lin(c, top, 0, w, 0, face);
+  c.fillRect(top, s.ya, fw, h);
+  // The rolled top edge of the face and the dark crease where it meets the cork.
+  c.fillStyle = lampOuter ? 'rgba(255,230,140,0.45)' : 'rgba(255,245,190,0.7)';
+  c.fillRect(top, s.ya, 1.1, h);
+  c.fillStyle = lin(c, w - fw * 0.5, 0, w, 0, [[0, 'rgba(10,4,0,0)'], [1, lampOuter ? 'rgba(10,4,0,0.6)' : 'rgba(10,4,0,0.4)']]);
+  c.fillRect(w - fw * 0.5, s.ya, fw * 0.5, h);
+  // Ball scuffs on the face: bare enamel gone to wood and pale streaks of rubbed paint.
+  for (let i = 0; i < h / 45; i++) {
+    const y = s.ya + rng() * h;
+    const len = 8 + rng() * 40;
+    if (rng() < 0.35) {
+      glow(c, top + fw * (0.4 + 0.4 * rng()), y, fw * 0.35, len * 0.35, lampOuter ? [150, 104, 48] : [190, 140, 66], 0.5 + rng() * 0.3);
+    } else {
+      c.strokeStyle = `rgba(255,230,150,${0.14 + rng() * 0.2})`;
+      c.lineWidth = 0.6;
+      c.beginPath();
+      c.moveTo(top + fw * rng(), y);
+      c.lineTo(top + fw * rng(), y + len);
+      c.stroke();
+    }
+  }
+
+  // Grime: soot in the groove along the strip, in the crease, at the ends and in the corners.
+  c.fillStyle = lin(c, sx - 5, 0, sx, 0, [[0, 'rgba(50,30,0,0)'], [1, 'rgba(50,30,0,0.32)']]);
+  c.fillRect(sx - 5, s.ya, 5, h);
+  c.fillStyle = lin(c, 0, s.ya, 0, s.ya + 0.55 * r, [[0, 'rgba(40,24,0,0.5)'], [1, 'rgba(40,24,0,0)']]);
+  c.fillRect(0, s.ya, w, 0.55 * r);
+  c.fillStyle = lin(c, 0, s.yb - 0.5 * r, 0, s.yb, [[0, 'rgba(40,24,0,0)'], [1, 'rgba(40,24,0,0.45)']]);
+  c.fillRect(0, s.yb - 0.5 * r, w, 0.5 * r);
+  for (let i = 0; i < h / 90; i++) {
+    glow(c, top + fw * rng(), s.ya + rng() * h, fw * 1.2, 20 + rng() * 50, [30, 16, 0], 0.18 + rng() * 0.18);
+  }
+  c.fillStyle = 'rgba(44,28,4,0.4)';
+  c.beginPath();
+  for (let i = 0; i < h * 0.9; i++) {
+    const near = rng() < 0.5;
+    const x = near ? rng() * bw * top * 1.6 : sx - 6 + rng() * 6;
+    c.rect(x, s.ya + rng() * h, 0.8 + rng() * 1.2, 0.8 + rng() * 1.2);
+  }
+  c.fill();
+  // The outer edge's dark line, where the cabinet ends.
+  c.fillStyle = 'rgba(30,18,0,0.55)';
+  c.fillRect(0, s.ya, Math.max(1, px * 1.4), h);
+
+  // Chips: along the outer edge mostly, the foot of the face, and the groove by the strip.
+  const nChip = Math.round(h / 40);
+  for (let i = 0; i < nChip; i++) {
+    const k = rng();
+    const sz = (0.06 + rng() * 0.17) * r;
+    const ey = s.ya + 8 + rng() * (h - 16);
+    const wood = rng() < 0.72;
+    if (k < 0.7) paintChip(c, 0, ey, sz, 1, rng, wood);
+    else if (k < 0.88) paintChip(c, w, ey, sz * 0.55, -1, rng, wood);
+    else paintChip(c, sx - 1.6, ey, sz * 0.7, -1, rng, wood);
+  }
+  c.restore();
+}
+
+/** Yellow enamel rails with an aluminium strip, rivets, chips and scuffs, and their shadows on the cork. */
+function paintRails(c, g, Lo, rng, sc) {
+  const r = g.r;
+  const W = g.W;
+  const top = g.glassY - Lo.nbB;
+  const segs = [];
+  if (Lo.sideW > 2) {
+    segs.push({ xa: 0, xb: Lo.sideW, ya: top, yb: g.lipY, dir: 1 });
+    segs.push({ xa: W - Lo.sideW, xb: W, ya: top, yb: g.lipY, dir: -1 });
+  }
+  segs.push({ xa: 0, xb: g.x0, ya: g.lipY, yb: g.L, dir: 1 });
+  // The ball return is cut through the right rail, so its strip stops short of the slot.
+  segs.push({ xa: g.x1, xb: W, ya: g.lipY, yb: g.L, dir: -1, stripEnd: g.chute.y0 - 0.9 * r });
+  for (const s of segs) paintRail(c, g, s, rng, sc);
   // The rails' ends where the wide rail stops short of the side panel.
   if (Lo.sideW > 2) {
     for (const s of [{ xa: Lo.sideW, xb: g.x0 }, { xa: g.x1, xb: W - Lo.sideW }]) {
@@ -833,16 +1006,26 @@ function paintRails(c, g, Lo, rng, sc) {
       c.fillRect(s.xa, g.lipY, s.xb - s.xa, 0.3 * r);
     }
   }
-  // Rails cast a shadow onto the lane edge: done in the lane. Inner rail shadows on the board are in the nets.
+  // The rails stand above the cork and the lamp is on the left: the left rail throws a soft shadow across
+  // the lane edge, the right one only darkens its foot. The near end of each rail is a dark edge.
+  const sh = 0.95 * r;
+  const ya = g.lipY;
+  c.fillStyle = lin(c, g.x0, 0, g.x0 + sh, 0, [[0, 'rgba(0,0,0,0.5)'], [0.35, 'rgba(0,0,0,0.26)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(g.x0, ya, sh, g.L - ya);
+  c.fillStyle = lin(c, g.x1 - 0.3 * r, 0, g.x1, 0, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.3)']]);
+  c.fillRect(g.x1 - 0.3 * r, ya, 0.3 * r, g.L - ya);
+  c.fillStyle = lin(c, 0, g.L - 0.35 * r, 0, g.L, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.6)']]);
+  c.fillRect(0, g.L - 0.35 * r, g.x0, 0.35 * r);
+  c.fillRect(g.x1, g.L - 0.35 * r, W - g.x1, 0.35 * r);
 }
 
-/** The small red arched plate on the left rail, with our own wording. */
+/** The small red arched plate on the left rail, set into the enamel, with our own wording. */
 function paintPlate(c, g, rng) {
   const r = g.r;
-  const rw = g.x0;
-  const pw = Math.min(0.74 * rw, 100);
+  const { fw, sw, en } = railMetrics(r, g.x0);
+  const pw = Math.min(0.8 * en, 100);
   const ph = pw * 1.32;
-  const cx = (rw - Math.min(0.55 * r, 0.38 * rw)) / 2;
+  const cx = en / 2;
   const cy = g.rampBaseY + 0.42 * (g.nearFoulY - g.rampBaseY);
   const x = cx - pw / 2;
   const y = cy - ph / 2;
@@ -856,35 +1039,48 @@ function paintPlate(c, g, rng) {
     c.closePath();
   };
   c.save();
-  // Shadow on the enamel.
-  c.fillStyle = 'rgba(40,25,0,0.45)';
-  c.translate(1.6, 2.2);
-  path(0);
+  // The recess: the enamel's cut edge catches the lamp along the bottom and right, and the opening is dark.
+  c.strokeStyle = 'rgba(255,240,170,0.65)';
+  c.lineWidth = 1.6;
+  c.save();
+  c.translate(0.9, 1.3);
+  path(-2.2);
+  c.stroke();
+  c.restore();
+  c.fillStyle = 'rgba(30,18,0,0.75)';
+  path(-2.2);
   c.fill();
-  c.translate(-1.6, -2.2);
   // Plate: dark red enamel, pale stripe, paint wear.
-  c.fillStyle = lin(c, x, y, x + pw, y + ph, [[0, '#9b2a20'], [0.5, '#7a1b16'], [1, '#5d130f']]);
+  c.fillStyle = lin(c, x, y, x + pw, y + ph, [[0, '#a02d22'], [0.5, '#7a1b16'], [1, '#5d130f']]);
   path(0);
   c.fill();
-  c.strokeStyle = 'rgba(255,225,190,0.55)';
-  c.lineWidth = 1.1;
-  path(0.05 * pw);
-  c.stroke();
-  c.strokeStyle = 'rgba(0,0,0,0.5)';
-  c.lineWidth = 1;
-  path(0);
-  c.stroke();
   c.save();
   path(0);
   c.clip();
   for (let i = 0; i < 18; i++) glow(c, x + rng() * pw, y + rng() * ph, 8 + rng() * 18, 8 + rng() * 14, rng() < 0.5 ? [20, 4, 2] : [220, 120, 90], 0.12 + rng() * 0.1);
+  // The wall of the recess shades the top and left edges of the plate.
+  c.strokeStyle = 'rgba(0,0,0,0.5)';
+  c.lineWidth = 3.4;
+  c.save();
+  c.translate(1.5, 2.1);
+  path(0);
+  c.stroke();
   c.restore();
+  c.restore();
+  c.strokeStyle = 'rgba(255,225,190,0.55)';
+  c.lineWidth = 1.1;
+  path(0.05 * pw);
+  c.stroke();
+  c.strokeStyle = 'rgba(0,0,0,0.55)';
+  c.lineWidth = 1;
+  path(0);
+  c.stroke();
   // Wording.
   const lines = ['NINE', 'BALLS', 'ROLL TO', 'THE HIGH', 'RINGS'];
   const sizes = [0.2, 0.26, 0.135, 0.135, 0.19];
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  let yy = y + ph * 0.25;
+  let yy = y + pw * 0.3;
   for (let i = 0; i < lines.length; i++) {
     const fs = pw * sizes[i];
     c.font = `bold ${fs}px ${FONT.plate}`;
@@ -892,10 +1088,14 @@ function paintPlate(c, g, rng) {
     c.fillText(lines[i], cx + 0.6, yy + 0.8);
     c.fillStyle = '#eadcc0';
     c.fillText(lines[i], cx, yy);
-    yy += fs * 1.28 + (i === 1 ? pw * 0.03 : 0);
+    if (i + 1 < lines.length) yy += ((fs + pw * sizes[i + 1]) / 2) * 1.24;
   }
   // Screws.
   for (const [sx, sy] of [[x + pw * 0.14, y + ph - pw * 0.1], [x + pw * 0.86, y + ph - pw * 0.1], [cx, y + pw * 0.1]]) {
+    c.fillStyle = 'rgba(0,0,0,0.4)';
+    c.beginPath();
+    c.arc(sx + 0.8, sy + 1, pw * 0.045, 0, TAU);
+    c.fill();
     const sg = c.createRadialGradient(sx - 0.8, sy - 0.8, 0, sx, sy, pw * 0.05);
     sg.addColorStop(0, '#f4f4f4');
     sg.addColorStop(1, '#6c7074');
@@ -922,23 +1122,29 @@ function paintChute(c, g, rng) {
   const w = ch.w;
   const h = ch.y1 - ch.y0;
   c.save();
-  // Bevel: the slot is cut into the enamel, aluminium lined.
-  c.fillStyle = 'rgba(40,25,0,0.5)';
-  roundRectPath(c, x - 5.5, y - 5.5, w + 11, h + 11, 0.5 * r);
+  // The slot is cut down into the rail and lined with aluminium. The lining's top edge catches the lamp
+  // on the right and along the bottom; on the left and along the top it is in its own shade.
+  c.fillStyle = lin(c, x - 6, y - 6, x + w + 6, y + h + 6, [[0, 'rgba(30,18,0,0.7)'], [0.5, 'rgba(40,25,0,0.4)'], [1, 'rgba(255,240,170,0.6)']]);
+  roundRectPath(c, x - 6, y - 6, w + 12, h + 12, 0.5 * r);
   c.fill();
-  c.fillStyle = lin(c, x - 4.5, 0, x + w + 4.5, 0, [[0, '#7c8084'], [0.2, '#dfe1e3'], [0.8, '#aeb2b6'], [1, '#6a6e72']]);
+  c.fillStyle = lin(c, x - 4.5, y, x + w + 4.5, y, [[0, '#6c7074'], [0.15, '#b9bdc1'], [0.8, '#e2e4e6'], [1, '#f4f5f6']]);
   roundRectPath(c, x - 4.5, y - 4.5, w + 9, h + 9, 0.45 * r);
   c.fill();
-  // Inside: dark stained wood channel.
+  // The lining dips: a thin dark line where it drops into the slot.
+  c.strokeStyle = 'rgba(20,12,4,0.8)';
+  c.lineWidth = 1.2;
+  roundRectPath(c, x - 0.6, y - 0.6, w + 1.2, h + 1.2, 0.39 * r);
+  c.stroke();
+  // Inside: dark stained wood, a long way down.
   c.save();
   roundRectPath(c, x, y, w, h, 0.38 * r);
   c.clip();
   c.fillStyle = '#160a05';
   c.fillRect(x, y, w, h);
-  c.fillStyle = lin(c, x, 0, x + w, 0, [[0, '#26130a'], [0.5, '#120804'], [1, '#1c0e07']]);
+  c.fillStyle = lin(c, x, 0, x + w, 0, [[0, '#1d0f08'], [0.5, '#2a160b'], [1, '#331b0e']]);
   c.fillRect(x, y, w, h);
   for (let i = 0; i < 36; i++) {
-    c.strokeStyle = `rgba(${rng() < 0.5 ? '70,38,20' : '4,1,0'},${0.15 + rng() * 0.3})`;
+    c.strokeStyle = `rgba(${rng() < 0.5 ? '90,50,26' : '4,1,0'},${0.15 + rng() * 0.3})`;
     c.lineWidth = 0.5 + rng() * 1.2;
     const gx = x + rng() * w;
     c.beginPath();
@@ -946,7 +1152,27 @@ function paintChute(c, g, rng) {
     c.lineTo(gx + (rng() - 0.5) * 4, y + h);
     c.stroke();
   }
+  // The right wall, the one that faces the lamp and the player, shows its lit face; the slot's far end
+  // drops away into shadow, and the lip on the left and top throws a shadow across the floor.
+  c.fillStyle = lin(c, x + w - 0.42 * r, 0, x + w, 0, [[0, 'rgba(190,120,60,0)'], [0.6, 'rgba(190,120,60,0.30)'], [1, 'rgba(230,160,90,0.5)']]);
+  c.fillRect(x + w - 0.42 * r, y, 0.42 * r, h);
+  c.fillStyle = lin(c, x, 0, x + 0.45 * r, 0, [[0, 'rgba(0,0,0,0.65)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(x, y, 0.45 * r, h);
+  c.fillStyle = lin(c, 0, y, 0, y + 1.1 * r, [[0, 'rgba(0,0,0,0.75)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(x, y, w, 1.1 * r);
   c.restore();
+  // Screws in the lining at the far end.
+  for (const sx of [x - 2.2, x + w + 2.2]) {
+    const sy = y + 0.5 * r;
+    c.fillStyle = 'rgba(0,0,0,0.4)';
+    c.beginPath();
+    c.arc(sx + 0.6, sy + 0.8, 0.07 * r, 0, TAU);
+    c.fill();
+    c.fillStyle = '#c4c7ca';
+    c.beginPath();
+    c.arc(sx, sy, 0.06 * r, 0, TAU);
+    c.fill();
+  }
   // The steel cover at the near end with a small lever.
   const cy0 = ch.y1 - 0.15 * r;
   const cy1 = g.L - 3;
@@ -1035,8 +1261,6 @@ function bakeSlotOverlay(g, sc) {
   // The left wall is lit from the lamp and shades the ball; the near and far ends are shadowed.
   c.fillStyle = lin(c, x, 0, x + 0.4 * r, 0, [[0, 'rgba(0,0,0,0.6)'], [1, 'rgba(0,0,0,0)']]);
   c.fillRect(x, y, 0.4 * r, h);
-  c.fillStyle = lin(c, x + w - 0.3 * r, 0, x + w, 0, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.45)']]);
-  c.fillRect(x + w - 0.3 * r, y, 0.3 * r, h);
   c.fillStyle = lin(c, 0, y, 0, y + 0.8 * r, [[0, 'rgba(0,0,0,0.55)'], [1, 'rgba(0,0,0,0)']]);
   c.fillRect(x, y, w, 0.8 * r);
   c.fillStyle = lin(c, 0, y + h - 0.5 * r, 0, y + h, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.55)']]);
@@ -1206,87 +1430,199 @@ function paintBoard(c, g, Lo, rng, sc) {
   c.fillRect(x0, g.boardY1 - 0.1 * r, w, 0.36 * r);
 }
 
-function paintHole(c, hole) {
-  const { x, y, R } = hole;
+// ---- rings, cups and holes: raised walls and deep cups seen at a slant.
+// The board rises away from the roller, so the roller looks at it from low and near. A point at height z
+// is drawn LEAN * z px up the screen (toward smaller y) from where it stands; a point at depth d below
+// the board is drawn LEAN * d px down the screen. Every ring, cup and hole uses these two rules, and the
+// base circle of a wall and the rim of a hole stay exactly on geo.rings[i] (the balls are placed there).
+// The lamp is up and to the left: tops of walls catch it, the faces you see (they look toward the
+// roller) are in shade, and shadows fall down and to the right.
+
+/** Drawn thickness of a wall's top: a little thicker than the physical lipT, as a rounded rim looks. */
+function wallWidth(g) {
+  return Math.max(1.5 * g.lipT, 0.17 * g.r);
+}
+
+function colorAt(stops, t) {
+  if (t <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    if (t <= stops[i][0]) {
+      const a = stops[i - 1];
+      const b = stops[i];
+      const k = (t - a[0]) / (b[0] - a[0] || 1);
+      return [a[1][0] + (b[1][0] - a[1][0]) * k, a[1][1] + (b[1][1] - a[1][1]) * k, a[1][2] + (b[1][2] - a[1][2]) * k];
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+// The inside of a cup, from the rim down: a little light near the top, then black.
+const HOLE_STOPS = [[0, [172, 178, 152]], [0.1, [138, 148, 126]], [0.3, [84, 98, 84]], [0.58, [30, 42, 37]], [0.85, [6, 10, 9]], [1, [0, 0, 0]]];
+
+/** How far down the screen the bottom of a hole is drawn. */
+function holeShift(g, hole) {
+  return Math.min(LEAN * HOLE_DEPTH * g.lipH, 0.8 * hole.R);
+}
+
+/** The soft shadow a wall casts on the board, and the dark crease at its foot. */
+function paintWallShadow(c, g, ring) {
+  const { cx, cy, R } = ring;
+  const tw = wallWidth(g);
+  const sx = 0.36 * g.lipH;
+  const sy = 0.66 * g.lipH;
   c.save();
-  // Rim: a darker ring on the board and a light edge on the lower right where the lamp catches it.
-  c.fillStyle = 'rgba(30,44,36,0.45)';
+  c.lineCap = 'butt';
+  const steps = 10;
+  for (let k = 0; k <= steps; k++) {
+    const t = k / steps;
+    c.strokeStyle = `rgba(14,28,22,${(0.075 * (1 - 0.65 * t)).toFixed(4)})`;
+    c.lineWidth = tw * (1.1 + 1.0 * t);
+    c.beginPath();
+    c.arc(cx + sx * t, cy + sy * t, R, 0, TAU);
+    c.stroke();
+  }
+  c.strokeStyle = 'rgba(10,22,16,0.14)';
+  c.lineWidth = tw + 3;
   c.beginPath();
-  c.arc(x, y, R * 1.12, 0, TAU);
-  c.fill();
-  c.strokeStyle = 'rgba(255,255,240,0.35)';
-  c.lineWidth = R * 0.07;
-  c.beginPath();
-  c.arc(x, y, R * 1.06, 0.1, Math.PI * 0.62);
+  c.arc(cx, cy, R, 0, TAU);
   c.stroke();
+  c.strokeStyle = 'rgba(10,22,16,0.07)';
+  c.lineWidth = tw + 9;
   c.beginPath();
-  c.arc(x, y, R, 0, TAU);
-  c.clip();
-  c.fillStyle = '#031010';
-  c.fillRect(x - R, y - R, 2 * R, 2 * R);
-  const g1 = c.createRadialGradient(x - R * 0.2, y - R * 0.3, R * 0.05, x - R * 0.05, y - R * 0.1, R * 1.15);
-  g1.addColorStop(0, '#000000');
-  g1.addColorStop(0.5, '#020b0b');
-  g1.addColorStop(0.82, '#0d2b2a');
-  g1.addColorStop(1, '#2a5a56');
-  c.fillStyle = g1;
-  c.fillRect(x - R, y - R, 2 * R, 2 * R);
-  // The wall nearest the lamp is in shadow.
-  c.strokeStyle = 'rgba(0,0,0,0.85)';
-  c.lineWidth = R * 0.34;
-  c.beginPath();
-  c.arc(x, y, R * 1.0, Math.PI * 0.95, Math.PI * 1.7);
+  c.arc(cx, cy, R, 0, TAU);
   c.stroke();
   c.restore();
 }
 
-/** A raised cream lip, drawn as a swept circle so the near wall and the far inside wall show. */
-function paintLip(c, g, ring) {
-  const { cx, cy, R } = ring;
-  const r = g.r;
-  const lw = 0.24 * r;
-  const e = 0.34 * g.lipH; // how far the top sits from the base on screen
-  const cream = hex(PALETTE.cream);
-  const dark = hex(PALETTE.creamDark);
+/** A hole in the board: a rim at board level and a cup going down, its far wall lit a little at the top. */
+function paintHole(c, g, hole) {
+  const { x, y, R } = hole;
+  const ed = holeShift(g, hole);
   c.save();
-  // Shadow cast down and to the right.
-  c.strokeStyle = 'rgba(15,30,22,0.22)';
-  c.lineWidth = lw * 2.4;
+  // The dark halo a hole puts on the paint around it.
+  const halo = c.createRadialGradient(x, y, R * 0.96, x, y, R * 1.3);
+  halo.addColorStop(0, 'rgba(22,36,28,0.42)');
+  halo.addColorStop(1, 'rgba(22,36,28,0)');
+  c.fillStyle = halo;
   c.beginPath();
-  c.arc(cx + 0.55 * g.lipH, cy + 0.7 * g.lipH, R, 0, TAU);
-  c.stroke();
-  c.strokeStyle = 'rgba(10,22,16,0.42)';
-  c.lineWidth = lw * 1.3;
+  c.arc(x, y, R * 1.3, 0, TAU);
+  c.fill();
+  // The inside: a stack of circles walking down the screen, each a shade darker. What shows is the
+  // far wall, a crescent under the far edge of the rim; the floor never does.
+  c.save();
   c.beginPath();
-  c.arc(cx + 0.28 * g.lipH, cy + 0.36 * g.lipH, R, 0, TAU);
-  c.stroke();
-  // The wall, swept from base to top.
-  const n = 7;
+  c.arc(x, y, R, 0, TAU);
+  c.clip();
+  const n = Math.max(8, Math.min(40, Math.ceil(ed / 1.1)));
   for (let k = 0; k <= n; k++) {
     const t = k / n;
-    const m = 0.25 + 0.5 * t;
-    c.strokeStyle = rgba([dark[0] + (cream[0] - dark[0]) * m, dark[1] + (cream[1] - dark[1]) * m, dark[2] + (cream[2] - dark[2]) * m], 1);
-    c.lineWidth = lw;
+    const col = colorAt(HOLE_STOPS, Math.pow(t, 0.8));
+    c.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
     c.beginPath();
-    c.arc(cx, cy - e * t, R, 0, TAU);
+    c.arc(x, y + ed * t, R, 0, TAU);
+    c.fill();
+  }
+  c.restore();
+  // The rim: the board's edge catches the lamp on the lower right.
+  c.lineCap = 'round';
+  c.strokeStyle = 'rgba(255,255,244,0.42)';
+  c.lineWidth = Math.max(1.2, R * 0.045);
+  c.beginPath();
+  c.arc(x, y, R + c.lineWidth * 0.3, Math.PI * 0.06, Math.PI * 0.5);
+  c.stroke();
+  c.restore();
+}
+
+/**
+ * A wall as a raised cream rim: the faces you can see (the inside of the far half, the outside of the near half)
+ * as strips from the base circle up to the top circle, which sits LEAN * lipH up the screen, then the lit top.
+ * part 'near' paints the near half only.
+ */
+function paintWall(c, g, ring, part) {
+  const { cx, cy, R } = ring;
+  const tw = wallWidth(g);
+  const e = LEAN * g.lipH;
+  const Ri = R - tw / 2;
+  const Ro = R + tw / 2;
+  const cream = hex(PALETTE.cream);
+  // Strips about a pixel wide: each has its own vertical gradient, and wider ones would show a step at every join.
+  const N = Math.max(96, Math.ceil((TAU * R) / 0.9));
+  c.save();
+  for (let i = 0; i < N; i++) {
+    const a0 = (i / N) * TAU;
+    const a1 = ((i + 1) / N) * TAU + 0.5 / R;
+    const am = (a0 + a1) / 2;
+    const s = Math.sin(am);
+    const co = Math.cos(am);
+    const near = s > 0;
+    if (part === 'near' && !near) continue;
+    const rad = near ? Ro : Ri;
+    const nx = near ? co : -co;
+    const ny = near ? s : -s;
+    const lam = Math.max(0, -0.36 * nx - 0.5 * ny);
+    const amb = 0.64 + 0.8 * lam;
+    const bx0 = cx + rad * Math.cos(a0);
+    const by0 = cy + rad * Math.sin(a0);
+    const bx1 = cx + rad * Math.cos(a1);
+    const by1 = cy + rad * Math.sin(a1);
+    const bxm = (bx0 + bx1) / 2;
+    const bym = (by0 + by1) / 2;
+    const gr = c.createLinearGradient(bxm, bym, bxm, bym - e);
+    // Clearly darker than the top, or the face and the top read as one thick line.
+    const lo = amb * 0.42;
+    const hi = amb * 0.8;
+    gr.addColorStop(0, `rgb(${(cream[0] * lo) | 0},${(cream[1] * lo * 0.96) | 0},${(cream[2] * lo * 0.88) | 0})`);
+    gr.addColorStop(0.85, `rgb(${Math.min(255, cream[0] * hi) | 0},${Math.min(255, cream[1] * hi * 0.98) | 0},${Math.min(255, cream[2] * hi * 0.92) | 0})`);
+    gr.addColorStop(1, `rgb(${Math.min(255, cream[0] * hi * 0.9) | 0},${Math.min(255, cream[1] * hi * 0.88) | 0},${Math.min(255, cream[2] * hi * 0.8) | 0})`);
+    c.fillStyle = gr;
+    c.beginPath();
+    c.moveTo(bx0, by0);
+    c.lineTo(bx1, by1);
+    c.lineTo(bx1, by1 - e);
+    c.lineTo(bx0, by0 - e);
+    c.closePath();
+    c.fill();
+  }
+  // The top, a rounded rim that catches the lamp on its upper left edge.
+  const a0 = part === 'near' ? -0.02 : 0;
+  const a1 = part === 'near' ? Math.PI + 0.02 : TAU;
+  c.lineCap = 'butt';
+  c.strokeStyle = PALETTE.cream;
+  c.lineWidth = tw;
+  c.beginPath();
+  c.arc(cx, cy - e, R, a0, a1);
+  c.stroke();
+  c.strokeStyle = 'rgba(150,132,92,0.5)';
+  c.lineWidth = tw * 0.3;
+  c.beginPath();
+  c.arc(cx, cy - e, R + tw * 0.34, Math.PI * 1.7, Math.PI * 2.75);
+  c.stroke();
+  if (part !== 'near') {
+    c.strokeStyle = 'rgba(255,255,250,0.95)';
+    c.lineWidth = tw * 0.3;
+    c.beginPath();
+    c.arc(cx - tw * 0.02, cy - e - tw * 0.02, R - tw * 0.32, Math.PI * 0.78, Math.PI * 1.72);
+    c.stroke();
+  } else {
+    c.strokeStyle = 'rgba(255,255,250,0.55)';
+    c.lineWidth = tw * 0.26;
+    c.beginPath();
+    c.arc(cx, cy - e, R - tw * 0.33, Math.PI * 0.78, Math.PI);
     c.stroke();
   }
-  // The top face: bright, with a lit upper left and a shaded lower right.
-  c.strokeStyle = PALETTE.cream;
-  c.lineWidth = lw * 0.82;
-  c.beginPath();
-  c.arc(cx, cy - e, R, 0, TAU);
-  c.stroke();
-  c.strokeStyle = 'rgba(255,255,248,0.85)';
-  c.lineWidth = lw * 0.36;
-  c.beginPath();
-  c.arc(cx - lw * 0.1, cy - e - lw * 0.1, R, Math.PI * 0.82, Math.PI * 1.62);
-  c.stroke();
-  c.strokeStyle = 'rgba(120,104,70,0.55)';
-  c.lineWidth = lw * 0.34;
-  c.beginPath();
-  c.arc(cx + lw * 0.1, cy - e + lw * 0.1, R, Math.PI * 1.9, Math.PI * 2.5);
-  c.stroke();
+  // Grime and wear on the top: a few dark specks and a rubbed patch or two.
+  if (part !== 'near') {
+    const rng = makeRng(Math.round(cx * 7 + cy * 13 + R * 3));
+    c.fillStyle = 'rgba(96,78,44,0.4)';
+    c.beginPath();
+    const cnt = Math.round(R * 0.35);
+    for (let i = 0; i < cnt; i++) {
+      const a = rng() * TAU;
+      const rr = R + (rng() - 0.5) * tw * 0.8;
+      c.rect(cx + Math.cos(a) * rr, cy - e + Math.sin(a) * rr, 0.8 + rng() * 1.1, 0.8 + rng() * 0.9);
+    }
+    c.fill();
+  }
   c.restore();
 }
 
@@ -1306,25 +1642,50 @@ function paintRingsAndNumerals(c, g) {
   const r = g.r;
   const byId = {};
   for (const ring of g.rings) byId[ring.id] = ring;
-  // Holes first, then lips from the outside in.
-  for (const ring of g.rings) paintHole(c, ring.hole);
+  // Shadows on the board, then the holes, then the walls from the outside in.
+  for (const ring of g.rings) paintWallShadow(c, g, ring);
+  for (const ring of g.rings) paintHole(c, g, ring.hole);
   const order = g.rings.slice().sort((a, b) => b.R - a.R);
-  for (const ring of order) paintLip(c, g, ring);
+  for (const ring of order) paintWall(c, g, ring, 'all');
   const size = 0.82 * r;
+  const e = LEAN * g.lipH;
+  const tw = wallWidth(g);
   const r10 = byId.r10;
   const r20 = byId.r20;
   const c30 = byId.c30;
   const c40 = byId.c40;
   const c50 = byId.c50;
-  if (r10 && r20) paintNumeral(c, g, '10', r10.cx, ((r10.cy - r10.R) + (r20.cy - r20.R)) / 2 - 0.15 * g.lipH, size);
-  if (r20 && c30) paintNumeral(c, g, '20', r20.cx, ((r20.cy - r20.R) + (c30.cy - c30.R)) / 2 - 0.1 * g.lipH, size);
+  // The far wall's face stands up the screen from its base, so the channel's free part ends under it.
+  const chan = (outer, inner) => (outer.cy - outer.R + (inner.cy - inner.R) - e - tw / 2) / 2;
+  if (r10 && r20) paintNumeral(c, g, '10', r10.cx, chan(r10, r20), size);
+  if (r20 && c30) paintNumeral(c, g, '20', r20.cx, chan(r20, c30), size);
   if (r20 && c30) paintNumeral(c, g, '30', c30.cx - (c30.R + r20.R) / 2 - 0.1 * r, c30.cy, size);
   if (c40) paintNumeral(c, g, '40', c40.cx - c40.R - 1.3 * r, c40.cy, size);
   if (c50) paintNumeral(c, g, '50', c50.cx - c50.R - 1.3 * r, c50.cy, size);
   for (const id of ['c100l', 'c100r']) {
     const ring = byId[id];
-    if (ring) paintNumeral(c, g, '100', ring.cx, ring.cy + ring.R + 0.9 * r, size * 0.92);
+    if (ring) paintNumeral(c, g, '100', ring.cx, ring.cy + ring.R + 0.9 * r + 0.5 * tw, size * 0.92);
   }
+}
+
+/**
+ * The outline of what one half of a wall covers on the screen: its top and the face that looks at the roller.
+ * The near half hides the foot of a ball inside the ring; the far half, the foot of a ball beyond the ring.
+ */
+function wallPath(c, g, ring, near) {
+  const tw = wallWidth(g);
+  const e = LEAN * g.lipH;
+  const Ri = ring.R - tw / 2;
+  const Ro = ring.R + tw / 2;
+  c.beginPath();
+  if (near) {
+    c.arc(ring.cx, ring.cy, Ro, 0, Math.PI, false);
+    c.arc(ring.cx, ring.cy - e, Ri, Math.PI, 0, true);
+  } else {
+    c.arc(ring.cx, ring.cy - e, Ro, Math.PI, TAU, false);
+    c.arc(ring.cx, ring.cy, Ri, 0, Math.PI, true);
+  }
+  c.closePath();
 }
 
 // ---------------------------------------------------------------- the machine: score glass
@@ -1370,22 +1731,24 @@ const DIGIT_MASK = [
 const SLANT = -0.13;
 
 /** Draw a digit's segments with its top left at (x, y). `mask` is an array of 7 flags or null for all unlit. */
-function paintSegments(c, x, y, w, h, mask, lit) {
+function paintSegments(c, x, y, w, h, mask, lit, dim) {
   const polys = segmentPolys(w, h);
   c.save();
   c.translate(x, y);
   c.transform(1, 0, SLANT, 1, -SLANT * (h / 2), 0);
   if (lit) {
-    // Bloom first, then the crisp tube, then the hot core.
-    c.shadowColor = 'rgba(255,40,160,0.95)';
-    c.shadowBlur = w * 0.55;
+    // Bloom first, then the crisp tube, then the hot core. `dim` (0..1) is a tube that is on but turned down.
+    const k = dim === undefined ? 1 : dim;
+    c.globalAlpha = k;
+    c.shadowColor = `rgba(255,40,160,${0.95 * k})`;
+    c.shadowBlur = w * 0.55 * k;
     c.fillStyle = PALETTE.segment;
     for (let i = 0; i < 7; i++) {
       if (!mask[i]) continue;
       seg(c, polys[i].p);
       c.fill();
     }
-    c.shadowBlur = w * 0.2;
+    c.shadowBlur = w * 0.2 * k;
     for (let i = 0; i < 7; i++) {
       if (!mask[i]) continue;
       seg(c, polys[i].p);
@@ -1585,6 +1948,27 @@ function lampSpecs(Lo) {
   };
 }
 
+/** A recessed black window with a cream bezel, for the digits. */
+function paintWindow(c, r, x, y, w, h) {
+  c.fillStyle = 'rgba(239,230,207,0.9)';
+  roundRectPath(c, x - 3.4, y - 3.4, w + 6.8, h + 6.8, 0.2 * r);
+  c.fill();
+  c.fillStyle = '#4a3c1c';
+  roundRectPath(c, x - 1.4, y - 1.4, w + 2.8, h + 2.8, 0.17 * r);
+  c.fill();
+  c.fillStyle = lin(c, 0, y, 0, y + h, [[0, '#020102'], [0.6, '#0b0408'], [1, '#14060d']]);
+  roundRectPath(c, x, y, w, h, 0.15 * r);
+  c.fill();
+  c.save();
+  roundRectPath(c, x, y, w, h, 0.15 * r);
+  c.clip();
+  c.fillStyle = lin(c, 0, y, 0, y + h * 0.3, [[0, 'rgba(0,0,0,0.7)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(x, y, w, h * 0.3);
+  c.fillStyle = lin(c, x, y, x + w * 0.5, y + h, [[0, 'rgba(255,255,255,0.0)'], [0.2, 'rgba(255,250,240,0.07)'], [0.4, 'rgba(255,255,255,0)']]);
+  c.fillRect(x, y, w, h);
+  c.restore();
+}
+
 function paintGlass(c, g, Lo, rng) {
   const W = g.W;
   const r = g.r;
@@ -1635,30 +2019,11 @@ function paintGlass(c, g, Lo, rng) {
   const S = Lo.score;
   const wx = S.cx - S.w / 2;
   const wy = S.cy - S.h / 2;
-  const windowPaint = (x, y, w, h) => {
-    c.fillStyle = 'rgba(239,230,207,0.9)';
-    roundRectPath(c, x - 3.4, y - 3.4, w + 6.8, h + 6.8, 0.2 * r);
-    c.fill();
-    c.fillStyle = '#4a3c1c';
-    roundRectPath(c, x - 1.4, y - 1.4, w + 2.8, h + 2.8, 0.17 * r);
-    c.fill();
-    c.fillStyle = lin(c, 0, y, 0, y + h, [[0, '#020102'], [0.6, '#0b0408'], [1, '#14060d']]);
-    roundRectPath(c, x, y, w, h, 0.15 * r);
-    c.fill();
-    c.save();
-    roundRectPath(c, x, y, w, h, 0.15 * r);
-    c.clip();
-    c.fillStyle = lin(c, 0, y, 0, y + h * 0.3, [[0, 'rgba(0,0,0,0.7)'], [1, 'rgba(0,0,0,0)']]);
-    c.fillRect(x, y, w, h * 0.3);
-    c.fillStyle = lin(c, x, y, x + w * 0.5, y + h, [[0, 'rgba(255,255,255,0.0)'], [0.2, 'rgba(255,250,240,0.07)'], [0.4, 'rgba(255,255,255,0)']]);
-    c.fillRect(x, y, w, h);
-    c.restore();
-  };
-  windowPaint(wx, wy, S.w, S.h);
+  paintWindow(c, r, wx, wy, S.w, S.h);
   for (const d of S.digits) paintSegments(c, d.x, d.y, S.dw, S.dh, null, false);
   // BALLS PLAYED.
   const P = Lo.played;
-  windowPaint(P.cx - P.w / 2, P.cy - P.h / 2, P.w, P.h);
+  paintWindow(c, r, P.cx - P.w / 2, P.cy - P.h / 2, P.w, P.h);
   paintSegments(c, P.x, P.y, P.dw, P.dh, null, false);
   c.font = `bold ${0.12 * ih}px ${FONT.plate}`;
   c.textBaseline = 'middle';
@@ -1731,7 +2096,7 @@ function bakeGlassSprites(g, Lo, sc) {
     ready: mk(specs.ready, specs.ready.rx * 1.4),
     winner: mk(specs.winner, specs.winner.ry * 3),
   };
-  const bakeDigits = (dw, dh) => {
+  const bakeDigits = (dw, dh, dim) => {
     const pad = dw * 0.6;
     const w = dw + 2 * pad + dh * 0.15;
     const h = dh + 2 * pad;
@@ -1740,26 +2105,68 @@ function bakeGlassSprites(g, Lo, sc) {
       const cv = makeCanvas(w * sc, h * sc);
       const c = cv.getContext('2d');
       c.scale(sc, sc);
-      paintSegments(c, pad, pad, dw, dh, DIGIT_MASK[d], true);
+      paintSegments(c, pad, pad, dw, dh, DIGIT_MASK[d], true, dim);
       out.push(cv);
     }
     return { cans: out, pad, w, h };
   };
   const big = bakeDigits(Lo.score.dw, Lo.score.dh);
   const small = bakeDigits(Lo.played.dw, Lo.played.dh);
-  return { lamps, big, small };
+  // The "TO BEAT" window: label, bezel and unlit tubes as one sprite, and a dimmer set of digits. Drawn
+  // only when there is a score to beat, so a one-iPad game has no empty box.
+  const P = Lo.played;
+  const probe = makeCanvas(4, 4).getContext('2d');
+  const fs0 = 0.12 * Lo.ih;
+  probe.font = `bold ${fs0}px ${FONT.plate}`;
+  const ballsLeft = P.cx - P.w / 2 - 0.045 * g.W - spacedWidth(probe, 'BALLS', fs0 * 0.18);
+  const pitch = P.dw * 1.3;
+  const winW = 2 * pitch + P.dw + P.dh * 0.5;
+  const winH = P.h;
+  const right = ballsLeft - 0.045 * g.W;
+  const gap = 0.03 * g.W;
+  let fs = fs0;
+  probe.font = `bold ${fs}px ${FONT.plate}`;
+  let lw = spacedWidth(probe, 'TO BEAT', fs * 0.18);
+  const avail = right - (Lo.ix0 + 0.06 * g.W) - winW - gap;
+  if (lw > avail) {
+    fs = fs0 * Math.max(0.6, avail / lw);
+    probe.font = `bold ${fs}px ${FONT.plate}`;
+    lw = spacedWidth(probe, 'TO BEAT', fs * 0.18);
+  }
+  const winX = right - winW;
+  const labelX = winX - gap - lw;
+  const pad = 8;
+  const fx = labelX - pad;
+  const fy = P.cy - winH / 2 - pad;
+  const fw = right - labelX + 2 * pad;
+  const fh = winH + 2 * pad;
+  const fcv = makeCanvas(fw * sc, fh * sc);
+  const fc = fcv.getContext('2d');
+  fc.scale(sc, sc);
+  fc.translate(-fx, -fy);
+  paintWindow(fc, g.r, winX, P.cy - winH / 2, winW, winH);
+  const slots = [];
+  for (let i = 0; i < 3; i++) {
+    const sx = winX + winW / 2 + (i - 1) * pitch - P.dw / 2;
+    slots.push({ x: sx, y: P.cy - P.dh / 2 });
+    paintSegments(fc, sx, P.cy - P.dh / 2, P.dw, P.dh, null, false);
+  }
+  fc.font = `bold ${fs}px ${FONT.plate}`;
+  fc.textBaseline = 'middle';
+  fc.textAlign = 'left';
+  fc.fillStyle = 'rgba(0,0,0,0.8)';
+  spaced(fc, 'TO BEAT', labelX + 1, P.cy + 0.004 * Lo.ih + 1.2, fs * 0.18, false);
+  fc.fillStyle = '#f0c030';
+  spaced(fc, 'TO BEAT', labelX, P.cy + 0.004 * Lo.ih, fs * 0.18, false);
+  const toBeat = { frame: { canvas: fcv, x: fx, y: fy, w: fw, h: fh }, digits: bakeDigits(P.dw, P.dh, 0.62), slots };
+  return { lamps, big, small, toBeat };
 }
 
 // ---------------------------------------------------------------- the machine: all of it
 
-function bakeMachine(g, want) {
-  const sc = Math.min(want, Math.sqrt(MAX_PIXELS / (g.W * g.L)));
-  const cv = makeCanvas(g.W * sc, g.L * sc);
-  const c = cv.getContext('2d');
-  c.scale(cv.width / g.W, cv.height / g.L);
+/** Paint the whole machine onto a context whose transform maps lane units to its pixels. */
+function paintMachine(c, g, Lo, sc) {
   const rng = makeRng(2468);
-  const Lo = layoutOf(g);
-
   paintCabinet(c, g, Lo);
   paintBoard(c, g, Lo, rng, sc);
   paintCork(c, g, rng, sc);
@@ -1776,7 +2183,6 @@ function bakeMachine(g, want) {
     paintNet(c, g, rng, g.bx1, g.boardY0, g.bx1 + Lo.nbS, g.lipY, 'left', sc);
   }
   paintNet(c, g, rng, g.bx0 - Lo.nbS, g.boardY0 - Lo.nbB, g.bx1 + Lo.nbS, g.boardY0, 'bottom', sc);
-  // Net shadow on the board and in the gap.
   paintGlass(c, g, Lo, rng);
 
   // Light falloff: the lane darkens toward the near end and the corners.
@@ -1785,10 +2191,48 @@ function bakeMachine(g, want) {
   vg.addColorStop(1, 'rgba(0,0,0,0.30)');
   c.fillStyle = vg;
   c.fillRect(0, g.glassY, g.W, g.L - g.glassY);
+}
 
-  const sprites = bakeGlassSprites(g, Lo, cv.width / g.W);
-  const slot = bakeSlotOverlay(g, cv.width / g.W);
-  return { canvas: cv, scale: cv.width / g.W, layout: Lo, sprites, slot };
+/**
+ * Where the machine's pixels go: one pixel scale (at most `want`), cut into horizontal bands that stay
+ * under the canvas limits. Neighbouring bands share TILE_PAD rows so no seam can show.
+ */
+function planTiles(wLane, hLane, want) {
+  let sc = Math.max(0.05, want);
+  sc = Math.min(sc, (MAX_SIDE - 2 * TILE_PAD - 8) / wLane);
+  sc = Math.min(sc, Math.sqrt(MAX_TOTAL_PIXELS / (wLane * hLane)));
+  const wPx = Math.max(1, Math.ceil(wLane * sc));
+  sc = wPx / wLane;
+  const hPx = Math.max(1, Math.ceil(hLane * sc));
+  const maxRows = Math.max(64, Math.floor(Math.min(MAX_SIDE, MAX_TILE_PIXELS / wPx)) - 2 * TILE_PAD - 8);
+  const n = Math.max(1, Math.ceil(hPx / maxRows));
+  const tiles = [];
+  for (let k = 0; k < n; k++) {
+    const r0 = Math.round((k * hPx) / n);
+    const r1 = Math.round(((k + 1) * hPx) / n);
+    const a = k > 0 ? r0 - TILE_PAD : 0;
+    const b = k < n - 1 ? r1 + TILE_PAD : hPx;
+    tiles.push({ row0: a, rows: b - a });
+  }
+  return { sc, wPx, hPx, tiles };
+}
+
+function bakeMachine(g, want) {
+  const plan = planTiles(g.W, g.L, want);
+  const sc = plan.sc;
+  const Lo = layoutOf(g);
+  const tiles = [];
+  for (const t of plan.tiles) {
+    const cv = makeCanvas(plan.wPx, t.rows);
+    const c = cv.getContext('2d');
+    c.translate(0, -t.row0);
+    c.scale(sc, sc);
+    paintMachine(c, g, Lo, sc);
+    tiles.push({ canvas: cv, y0: t.row0 / sc, h: t.rows / sc });
+  }
+  const sprites = bakeGlassSprites(g, Lo, sc);
+  const slot = bakeSlotOverlay(g, sc);
+  return { tiles, scale: sc, layout: Lo, sprites, slot };
 }
 
 // ---------------------------------------------------------------- the room behind the machine
@@ -1862,7 +2306,7 @@ export function createView({ geo, tuning }) {
   let g = geo;
   let tu = tuning;
 
-  let machine = null; // { canvas, scale, layout, sprites, slot, key, want }
+  let machine = null; // { tiles, scale, layout, sprites, slot, key, want }
   let backdrop = null;
   let woodTex = null; // [Uint32Array x 9]
   let ballGfx = null; // { key, rpx, sph, overlay, shadowSoft, shadowTight }
@@ -1895,8 +2339,12 @@ export function createView({ geo, tuning }) {
 
   function releaseMachine() {
     if (machine) {
-      drop(machine.canvas);
+      for (const t of machine.tiles) drop(t.canvas);
       drop(machine.slot.canvas);
+      if (machine.sprites.toBeat) {
+        drop(machine.sprites.toBeat.frame.canvas);
+        for (const cn of machine.sprites.toBeat.digits.cans) drop(cn);
+      }
       for (const k of Object.keys(machine.sprites.lamps)) drop(machine.sprites.lamps[k].canvas);
       for (const set of [machine.sprites.big, machine.sprites.small]) for (const cn of set.cans) drop(cn);
     }
@@ -2146,10 +2594,54 @@ export function createView({ geo, tuning }) {
     }
   }
 
-  function holeOf(b) {
+  function ringOf(b) {
     if (b.hole === 'trough') return null;
-    for (const ring of g.rings) if (ring.id === b.hole) return ring.hole;
+    for (const ring of g.rings) if (ring.id === b.hole) return ring;
     return null;
+  }
+
+  /** Paint the baked machine again inside one box of the lane (the current clip still applies). */
+  function redrawMachine(ctx, x0, y0, x1, y1) {
+    const sc = machine.scale;
+    for (let i = machine.tiles.length - 1; i >= 0; i--) {
+      const t = machine.tiles[i]; // the same order as drawMachine, so shared rows end up the same
+      const cv = t.canvas;
+      const sx = Math.max(0, Math.floor(x0 * sc));
+      const sy = Math.max(0, Math.floor((y0 - t.y0) * sc));
+      const sw = Math.min(cv.width, Math.ceil(x1 * sc)) - sx;
+      const sh = Math.min(cv.height, Math.ceil((y1 - t.y0) * sc)) - sy;
+      if (sw <= 0 || sh <= 0) continue;
+      ctx.drawImage(cv, sx, sy, sw, sh, sx / sc, t.y0 + sy / sc, sw / sc, sh / sc);
+    }
+  }
+
+  /** One half of a ring's wall, painted back over whatever was drawn inside the box around (x, y). */
+  function wallOver(ctx, ring, near, x, y, rad) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - rad, y - rad, 2 * rad, 2 * rad);
+    ctx.clip();
+    wallPath(ctx, g, ring, near);
+    ctx.clip();
+    redrawMachine(ctx, x - rad, y - rad, x + rad, y + rad);
+    ctx.restore();
+  }
+
+  /**
+   * The walls that stand between the roller and a ball on the board go back over it: the near half of every
+   * ring the ball is inside, and the far half of every ring it is beyond.
+   */
+  function wallsOver(ctx, x, y, rad) {
+    const e = LEAN * g.lipH;
+    for (const ring of g.rings) {
+      const dx = x - ring.cx;
+      const dy = y - ring.cy;
+      const reach = ring.R + rad + e + g.r;
+      if (dx * dx + dy * dy > reach * reach) continue;
+      const inside = dx * dx + dy * dy < ring.R * ring.R;
+      if (inside) wallOver(ctx, ring, true, x, y, rad);
+      else if (dy < 0) wallOver(ctx, ring, false, x, y, rad);
+    }
   }
 
   function drawBalls(ctx, fr) {
@@ -2172,9 +2664,12 @@ export function createView({ geo, tuning }) {
       const inGap = b.y > g.boardY1 && b.y < g.lipY;
       drawShadow(ctx, b.x, b.y, b.z - gz, inGap && b.st === ST.AIR ? 0.7 : 1);
     }
-    // Rolling and resting balls, then the dropping ones, then those in flight.
+    // Rolling and resting balls from the far end to the near one, then the dropping ones, then those in flight.
+    const order = [];
+    for (let i = 0; i < list.length; i++) order.push(i);
+    order.sort((a, b) => list[a].y - list[b].y || a - b);
     for (const pass of [0, 1, 2]) {
-      for (let i = 0; i < list.length; i++) {
+      for (const i of order) {
         const b = list[i];
         const isDrop = b.st === ST.DROP;
         const isAir = b.st === ST.AIR;
@@ -2184,17 +2679,23 @@ export function createView({ geo, tuning }) {
         const st = states[i];
         if (isDrop) {
           const u = Math.min(1, Math.max(0, b.t / DROP_S));
-          const hole = holeOf(b);
+          const ring = ringOf(b);
+          const hole = ring && ring.hole;
           ctx.save();
           ctx.beginPath();
           if (hole) ctx.arc(hole.x, hole.y, hole.R, 0, TAU);
           else ctx.rect(g.bx0, g.troughY, g.bx1 - g.bx0, g.boardY1 - g.troughY);
           ctx.clip();
-          drawBallBody(ctx, st, b.x, b.y, 1 - 0.5 * u, 0.2 + 0.7 * u);
+          // Going down a hole it also goes down the screen, so the near rim comes up over it.
+          const sink = hole ? 0.6 * holeShift(g, hole) * u : 0;
+          drawBallBody(ctx, st, b.x, b.y + sink, 1 - 0.5 * u, 0.2 + 0.7 * u);
           ctx.restore();
+          if (ring) wallOver(ctx, ring, true, hole.x, hole.y, hole.R + 1);
         } else {
           const h = b.z - groundZ(b.y);
-          drawBallBody(ctx, st, b.x, b.y, sizeFactor(h), 0);
+          const f = sizeFactor(h);
+          drawBallBody(ctx, st, b.x, b.y, f, 0);
+          if (b.st === ST.BOARD) wallsOver(ctx, b.x, b.y, g.r * f + 1);
         }
       }
     }
@@ -2209,6 +2710,37 @@ export function createView({ geo, tuning }) {
     const lift = 0.8 * g.r;
     drawShadow(ctx, h.x, h.y, lift, 1);
     drawBallBody(ctx, st, h.x, h.y, sizeFactor(lift) * 1.07, 0);
+  }
+
+  /** The lane-space rows the canvas can show under the current transform (any rotation), or null if unknown. */
+  function visibleRows(ctx) {
+    const cvn = ctx.canvas;
+    if (!cvn || typeof ctx.getTransform !== 'function') return null;
+    const m = ctx.getTransform();
+    const det = m.a * m.d - m.b * m.c;
+    const w = cvn.width;
+    const h = cvn.height;
+    if (!(Math.abs(det) > 1e-12) || !(w > 0) || !(h > 0)) return null;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const [X, Y] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+      const y = (-m.b * (X - m.e) + m.a * (Y - m.f)) / det;
+      if (y < lo) lo = y;
+      if (y > hi) hi = y;
+    }
+    if (!(lo <= hi)) return null;
+    return [lo, hi];
+  }
+
+  /** The baked bands, lowest first so each upper band's soft edge lies over the next one's matching rows. */
+  function drawMachine(ctx) {
+    const rows = visibleRows(ctx);
+    const tiles = machine.tiles;
+    for (let k = tiles.length - 1; k >= 0; k--) {
+      const t = tiles[k];
+      if (rows && (t.y0 + t.h < rows[0] - 1 || t.y0 > rows[1] + 1)) continue;
+      ctx.drawImage(t.canvas, 0, t.y0, g.W, t.h);
+    }
   }
 
   function drawGlass(ctx, fr) {
@@ -2239,6 +2771,22 @@ export function createView({ geo, tuning }) {
     if (played > 9) played = 9;
     const sm = sp.small;
     ctx.drawImage(sm.cans[played], Lo.played.x - sm.pad, Lo.played.y - sm.pad, sm.w, sm.h);
+    // The score to beat, in dimmer digits, in its own small window. No score, no window.
+    if (typeof fr.toBeat === 'number' && Number.isFinite(fr.toBeat)) {
+      const tb = sp.toBeat;
+      const f = tb.frame;
+      ctx.drawImage(f.canvas, f.x, f.y, f.w, f.h);
+      let v = Math.floor(fr.toBeat);
+      if (v < 0) v = 0;
+      if (v > 999) v = 999;
+      const td = [Math.floor(v / 100) % 10, Math.floor(v / 10) % 10, v % 10];
+      const tl = [v >= 100, v >= 10, true];
+      for (let i = 0; i < 3; i++) {
+        if (!tl[i]) continue;
+        const sl = tb.slots[i];
+        ctx.drawImage(tb.digits.cans[td[i]], sl.x - tb.digits.pad, sl.y - tb.digits.pad, tb.digits.w, tb.digits.h);
+      }
+    }
   }
 
   return {
@@ -2256,7 +2804,7 @@ export function createView({ geo, tuning }) {
       ensure(ctx);
       frameNo++;
       lastRasters = 0;
-      ctx.drawImage(machine.canvas, 0, 0, g.W, g.L);
+      drawMachine(ctx);
       drawGlass(ctx, fr);
       drawWaiting(ctx, fr);
       drawBalls(ctx, fr);
@@ -2290,6 +2838,40 @@ export function createView({ geo, tuning }) {
       ctx.drawImage(backdrop.canvas, 0, 0, w, h);
     },
 
+    /**
+     * The seam target, in room coordinates (the caller has applied the room transform): a ring and a cross
+     * centred on the seam. The same signature and geometry as the shuffleboard's, so a gap that lines
+     * one up lines the other up.
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {{W:number,H:number,G:number}} cfg
+     */
+    drawSeamTarget(ctx, cfg) {
+      const cx = cfg.W / 2;
+      const cy = (2 * cfg.H + cfg.G) / 2;
+      const r = cfg.W * 0.32;
+      const d = r * 1.3;
+      const lw = Math.max(3, cfg.W * 0.008);
+      const trace = () => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, TAU);
+        ctx.moveTo(cx - d, cy - d);
+        ctx.lineTo(cx + d, cy + d);
+        ctx.moveTo(cx + d, cy - d);
+        ctx.lineTo(cx - d, cy + d);
+      };
+      ctx.save();
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = SEAM_INK;
+      ctx.lineWidth = lw + 5;
+      trace();
+      ctx.stroke();
+      ctx.strokeStyle = '#fff6dc';
+      ctx.lineWidth = lw;
+      trace();
+      ctx.stroke();
+      ctx.restore();
+    },
+
     /** Numbers for the art page. */
     info() {
       return {
@@ -2297,7 +2879,8 @@ export function createView({ geo, tuning }) {
         lastBuildMs,
         lastRasters,
         balls: balls.size,
-        machinePx: machine ? [machine.canvas.width, machine.canvas.height] : null,
+        machinePx: machine ? [machine.tiles[0].canvas.width, Math.round(g.L * machine.scale)] : null,
+        tilesPx: machine ? machine.tiles.map((t) => [t.canvas.width, t.canvas.height]) : null,
         ballRadiusPx: ballGfx ? ballGfx.rpx : null,
       };
     },

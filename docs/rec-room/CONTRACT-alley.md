@@ -370,3 +370,289 @@ view fits and centres it, so a browser tab or a landscape window shows the same
 machine, smaller. On a resize everything in play is scaled by the change in
 `H` and carries on. If `createPlay` throws, `main.js` goes back to the lobby
 with a message.
+
+---
+
+# M2: two iPads
+
+PRD-alley-roll section 11, M2: the machine across the seam, stamped shots,
+nine balls each, the table turn, winner, tie-break, the watcher's readout,
+reconnect. Still no coin, lever, tickets, sound or saved best score (M3).
+
+## 9. M2 packages and who owns which file
+
+| Files | Owner |
+|---|---|
+| `games/alley/rules.js` (add `createMatch`), `games/alley/table.js` (new), `games/alley/sim.js` (only if a bug is found), `tools/recroom-alley-test.mjs` (match checks), `tools/recroom-alley-duo-test.mjs` (new) | package A |
+| `games/alley/view.js`, `games/alley/theme.js`, `dev/alley-art.html`, `tools/recroom-alley-view-check.mjs` | package B |
+| `lobby.js`, `index.html`, `style.css` | package C |
+| `games/alley/play.js`, `main.js`, `games/alley/tuning.js`, `games/alley/name.js`, this contract | lead |
+
+Nobody edits a file they do not own. Nobody edits shuffleboard's files
+(`table.js`, `turns.js`, `hud.js`, `tuning.js`, `games/shuffleboard/*`),
+`lane.js`, `flick.js`, `audio.js`, `transport.js` or anything of Air Hockey's.
+The game's name is only ever read from `name.js`; the words in PRD decision
+"Name" that we do not ship must not appear in any file.
+
+## 10. `rules.js`: `createMatch` (package A)
+
+`createGame` stays as it is (one player's run of balls). Add:
+
+```js
+export function createMatch({ players = 2, firstSeat = 0 } = {})
+```
+
+| Member | Meaning |
+|---|---|
+| `players` | 1 (one iPad) or 2 |
+| `first` | the seat that rolls first in this match |
+| `turn` | the seat rolling now |
+| `stage` | `'main'` (nine balls each), `'tie'` (one ball each, repeated), `'over'` |
+| `scores` | `[n, n]`, running totals, tie balls included |
+| `game` | the current run: `createGame({ balls: 9 })`, or `{ balls: 1 }` in a tie-break |
+| `canRoll` | `stage !== 'over' && game.canRoll` |
+| `onRoll()`, `onBack()`, `onScore(v)` | forwarded to `game`; `onScore` also adds to `scores[turn]` |
+| `inningDone` | `game.over`: every ball of this run has dropped |
+| `endInning()` | call once when `inningDone`. Returns `{ next, over, tie }`. Other seat has not rolled in this round: `turn` becomes that seat, a fresh `game`, `{ next: seat, over: false, tie: false }`. Both have: scores differ (or `players === 1`, after its only run) → `stage = 'over'`, `winner` set, `{ next: null, over: true, tie: false }`. Scores equal → `stage = 'tie'`, `turn = first`, a one-ball `game`, `{ next: first, over: false, tie: true }`, and again after every tied pair of tie balls. |
+| `winner` | seat or `null` (always 0 when `players === 1`) |
+| `toBeat` | the other seat's total once that seat has finished its nine, else `null` |
+| `reset({ firstSeat })` | new match |
+| `getState()`, `setState(s)` | plain JSON, round trips exactly, including the inner `game` |
+
+## 11. `games/alley/table.js`: one device's copy of the game (package A)
+
+No DOM. Tested headless by wiring two of them together, as
+`tools/recroom-table-test.mjs` does for shuffleboard. Read `public/recroom/table.js`
+first: this is the same idea with a different turn flow.
+
+```js
+export const HOLD_MS = 1400;   // the score holds after a run's last ball
+export const SPIN_MS = 1000;
+export function createAlleyTable({ mode, cfg, tuning, view, send, rtt, peerPresent, random, now, on })
+```
+
+`mode` is `'solo' | 'host' | 'guest'`. The host is seat 0, the guest seat 1,
+solo is seat 0 with `players: 1`. The host (or the only iPad) is the
+authority for whose turn it is, the scores and every change of phase.
+`cfg` is the world (`{W, H, G}`; a guest passes the host's). The table owns
+`lane` (`createLane(cfg)`, `setView(mode, view.w, view.h)`), `sim` and `match`.
+
+### Members
+
+| Member | Meaning |
+|---|---|
+| `mode`, `sim`, `match`, `lane` | |
+| `cfg`, `tuning`, `epoch` | getters. `epoch` counts matches on this table |
+| `phase` | `'roll'`, `'hold'` (the beat after a run), `'spin'`, `'over'` |
+| `facing` | the seat the table faces (the roller's end is on that seat's iPad) |
+| `spinning`, `calibOn`, `lastTick`, `waiting` | `waiting`: this device may not roll because the host is still resolving balls |
+| `localSeat()` | 0 for host and solo, 1 for guest |
+| `canRoll(seat = localSeat())` | `phase === 'roll'`, it is that seat's turn, `match.canRoll`, the seam target is off, not `waiting`, and (guest) the host is present |
+| `roll(shot)` | a flick from this device: `{x, y, vx, vy}`. Returns the ball, or `null` when `canRoll()` is false. **The ball is in this device's sim before `roll` returns** (T2) |
+| `tick(now)` | every frame, and from a timer while the tab is hidden |
+| `onMessage(msg)`, `onPeer(ev)`, `sync()`, `resync()`, `applyState(msg)`, `stateMsg()` | as in shuffleboard's table |
+| `again()` | a new match. Either device may ask; the authority does it. The seat that rolled second goes first (PRD 6.1 step 2) |
+| `requestCfg(cfg, tuning)` | authority: new world or tuning, applied and sent once no ball is moving and the table is not turning |
+| `setView(w, h)`, `setCalib(on)` | as in shuffleboard's table. While the seam target shows nobody can roll |
+
+### Events (`on(type, data)`)
+
+`cfg`, `cancelInput`, `notice {text}`, `calib {on}`, `restart`,
+`roll {seat, local, id}`, every sim event under its own type with `seat`
+added (`score`, `back`, `launch`, `land`, `lip`, `net`, `hit`, `rail`, `gone`),
+`inning {seat, score}` (a run ended), `tie`, `spin {durMs, delayMs}`,
+`turn {seat}` (the table now faces `seat` and they may roll),
+`over {winner, scores}`.
+
+### Driver and follower
+
+In each run one device is the **driver** (the roller's: `localSeat() ===
+match.turn`; solo is always the driver) and the other the **follower**.
+
+- The driver steps its sim in real time, only while a ball exists
+  (`sim.tick` does not advance on an empty table). A flick enters the sim at
+  once and is sent as `roll` stamped with the driver's `sim.tick` at that
+  moment.
+- The follower adds each ball when its own `sim.tick` equals the stamp, so
+  both sims see the same balls at the same ticks and end identical.
+- The follower never steps from tick `t` to `t + 1` until it knows every
+  roll stamped `t` has arrived. The driver tells it: every `roll` and every
+  `beat` carries a tick `k`, promising "nothing of mine enters before `k`".
+  The driver sends a `beat` at least every 6 ticks while a ball is moving and
+  one more at the tick its table empties. The follower steps only while
+  `sim.tick < safe`, where `safe` is the largest `k` seen.
+- The follower plays smoothly: when its table goes from empty to moving it
+  waits for a small buffer (about 10 ticks, or 200 ms, whichever first), then
+  steps at real time, a little faster while it is more than about 30 ticks
+  behind, and simply waits when it has caught up with `safe`. It never runs
+  up a debt of time while waiting.
+
+### Messages
+
+| Message | From | Meaning |
+|---|---|---|
+| `{t:'cfg', game:'alley', W, H, G, tuning}` | host | the world. A guest whose balls are moving keeps it until they stop |
+| `{t:'state', epoch, gen, phase, facing, match, sim, spin, calib, wait}` | host | everything. `spin` is `{from, to, elapsed, dur}` or `null`. `wait: true`: the host is still resolving moving balls; show them, do not roll, another `state` follows when the table is empty |
+| `{t:'sync'}` | guest | send me `cfg` and `state` |
+| `{t:'roll', e, g, k, x, y, vx, vy}` | driver | a ball entering at tick `k`. `e` is the epoch, `g` the generation (below) |
+| `{t:'beat', e, g, k}` | driver | see above |
+| `{t:'again', e}` | guest | please start a new match |
+| `{t:'calib', on}` | host | the seam target |
+
+A message with an old `e` or `g` is ignored, except that the host answers a
+stale `roll` with a `state` so the guest falls back into step.
+
+### Phase changes (authority only; the guest takes them from `state`)
+
+- **Start and `again()`:** the first seat is random (`random()`), the
+  rematch's is the other seat. If the table does not face it, `phase = 'spin'`
+  first. Solo never spins.
+- **End of a run:** `phase === 'roll'`, `match.inningDone` and the
+  authority's own sim is empty → `phase = 'hold'` for `HOLD_MS`, emit
+  `inning`. Then `match.endInning()`: over → `phase = 'over'`, emit `over`;
+  otherwise turn the table to `next` (`phase = 'spin'`, both tables start
+  together using half the round trip, as shuffleboard does, capped at 150 ms)
+  and then `phase = 'roll'`, emit `turn`. A `state` goes out at every change.
+- The guest adopts a `state` at once, unless its own balls are still moving
+  and the state's table is empty: then it waits for them to stop, at most
+  600 ms, so nothing visibly snaps.
+
+### When the link breaks (T5)
+
+- **Generation.** `gen` starts at 0 for each match and goes up each time the
+  host takes over a run.
+- **Host following a guest that goes quiet:** if balls are moving on the
+  host and it has had to wait at `safe` for 1000 ms, or the guest has left,
+  the host takes over: `gen += 1`, it free-runs its own sim until the table is
+  empty, and sends `state` (`wait: true` while balls move, then `wait: false`).
+  Rolls stamped with the old `gen` are refused and answered with `state`.
+  From the `wait: false` state the guest rolls on as the driver.
+- **Guest following a host that goes quiet:** waited at `safe` 1500 ms with
+  balls moving → send `sync`. The host's `state` carries the moving sim and
+  its tick; the guest sets `safe` to that tick and follows on.
+- **Rejoin or reload:** the guest sends `sync` and gets `cfg` and `state`.
+  Scores, balls played and whose run it is are in `match`. Balls the guest
+  rolled that never reached the host are not played.
+- A guest cannot roll while the host is absent (`notice`: "Not connected to
+  the other iPad yet.").
+- A hidden tab: `tick` is still called about four times a second and makes up
+  to 3 s of sim time in one call.
+
+## 12. `tools/recroom-alley-duo-test.mjs` (package A)
+
+Plain node, exit 1 on a failure, prints `N of N checks passed` last. Two
+tables joined by a fake link with a per-message delay (in order, as the real
+link is), driven by a fake clock in uneven frames.
+
+- **T1:** 100 complete two-player games with random rapid-fire timing and a
+  random delay of 20 to 250 ms. In every game both devices report the same
+  hole for every ball id, the same totals after each run and the same
+  winner. Print the seeds so a failure can be replayed.
+- The driver's ball is in its sim when `roll` returns; the follower never
+  steps past `safe`; the follower's lag stays bounded.
+- One table turn per run, both tables turning together; the rematch's first
+  roller is the other seat; a tie goes to one ball each until the scores differ.
+- Guest drops while its balls are moving → the host resolves them, the guest
+  comes back, gets `state`, and the game finishes with both in agreement.
+  Same for a host-rolling run with the guest dropping and returning, and for a
+  guest that "reloads" (a brand new table object built from `cfg` + `state`).
+- A stale `roll` (old `g` or `e`) is refused and answered with `state`.
+- Solo mode: nine balls, `over`, `again()` works, no message is ever sent.
+- `rules.createMatch` checks go in `recroom-alley-test.mjs`.
+
+## 13. `view.js` in M2 (package B)
+
+Justin's notes on M1 (2026-12-07), which this package applies:
+
+1. **Rings and holes need depth.** "Right now, they're too straight down.
+   They need to be angled a little bit so they look like they cup and catch
+   [the balls] ... because it's up, you'd kind of see the angles a little bit:
+   the sides of some of those cups and the rings." The board rises away from
+   the roller, so the roller sees it at a slant: the **inner face of each
+   ring's far wall**, the **outer face of its near wall**, and the **far inner
+   wall of each hole** going down into the dark. Draw the rings and cups as
+   raised walls with visible height and the holes as deep cups, not flat
+   outlines. Keep every collider where it is: a ring's base circle and a
+   hole's rim stay exactly on `geo.rings[i]` (R, cx, cy, hole), because the
+   balls are placed by the sim. Height shows as an offset of the wall's top
+   edge up the board and of a hole's floor down the board, by a small fixed
+   slant (about 0.35 of the height), consistent across every ring.
+2. **The sides either side of the alley need work.** He likes the balls and
+   the weathering of the lane; the yellow side rails are plain by comparison.
+   Give them form and the same care: a raised rail with a lit top edge and a
+   shadowed inner face down to the cork, worn enamel with wood showing at the
+   edges and chips, the riveted aluminium strip, the instruction plate set
+   into the surface, grime in the corners. Photos 2, 6 and 7 in PRD section 8.
+
+New for two iPads:
+
+- `frame.toBeat`: a number shows a small "TO BEAT" window with that score in
+  dimmer digits on the score glass (PRD 6.1 step 6); `null` or `undefined`
+  shows nothing and leaves no empty box.
+- `view.drawSeamTarget(ctx, cfg)`: the seam target, drawn in room
+  coordinates (the caller has applied `lane.applyRoomTransform`). Same
+  signature and geometry as shuffleboard's (read
+  `games/shuffleboard/view.js`): a ring and a cross centred on the seam.
+- The machine is drawn through `lane.applyLaneTransform`, which on two iPads
+  is 1 lane px = 1 CSS px, flipped 180 degrees on the guest, and **rotated
+  through every angle while the table turns**. Nothing may assume the
+  transform is upright or axis-aligned.
+- No canvas may be larger than 4096 px on a side or 16 million px in area
+  (iPad Safari). At 1640 px wide the whole machine is about 4800 px long, so
+  bake it as two canvases (board half, lane half) or more, with no visible
+  join.
+- Still 60 frames a second with nine balls moving at two-iPad size.
+
+## 14. `lobby.js` in M2 (package C)
+
+- With the alley card chosen the ways are **Two iPads** and **One iPad**
+  (`#way-solo`, as now). Pass and play and Play the computer stay hidden for
+  this game. The "Two iPads comes next" note goes.
+- Two iPads for the alley goes through the same host / join screens as
+  shuffleboard, but its setup screen has no "First to" choice and no level
+  (T6). The host's session is `{ mode: 'host', transport, code, gapMm, target,
+  game: 'alley', bot: null }`.
+- A guest's session still says `game: 'shuffleboard'`: a guest learns the
+  game from the host's `cfg` message (`game: 'alley'`, absent for
+  shuffleboard), and `main.js` handles that.
+- Shuffleboard's flow does not change.
+
+## 15. `play.js` and `main.js` in M2 (lead)
+
+`createPlay` runs every mode on `createAlleyTable`. `main.js` passes the
+session, `send`, `rtt` and `peerPresent`, routes `onMessage` and `onPeer` to
+`play`, builds a guest's runner when the host's `cfg` says `game: 'alley'`,
+and gives the host the seam target and the tuning panel. A small readout on
+each iPad, the right way up for its own player, shows both scores and the
+ball number (T3).
+
+## 16. Changes after the M2 review
+
+These replace what sections 11, 13 and 15 say where they differ.
+
+- **`cfg` carries the tick it was made at** (`k`, the host's `sim.tick`; its
+  table was empty then). A guest keeps `cfg` messages in order and applies
+  each one only when its own table is empty and no queued roll is stamped
+  before that `k`. So a guest that lags never plays a ball on the wrong lane.
+- **A change of lane or tuning during the guest's innings starts a new
+  generation.** One of the guest's rolls may be in the link, made on the old
+  lane; the host cannot know. It bumps `gen`, sends `cfg` and then `state`,
+  and refuses the old roll as it refuses any roll of an old generation. The
+  guest gets that ball back.
+- **A guest does not ask for a `sync` in the middle of its own live run**
+  when its tab comes back to the front: the host is following that run, and
+  asking would make it take the run over. It still asks after a reconnect.
+- **A long gap between two ticks (over 400 ms) is a pause, not silence.**
+  The quiet timers start again after one, so a suspended host tab does not
+  take over a run whose news is waiting to be read.
+- **`main.js` passes `'left'` on to the alley's table**, so the host finishes
+  a run the guest left in the air without waiting out the quiet timer.
+- **The walls stand taller on screen** (`LEAN` 0.8) with darker faces, and a
+  ball on the board is drawn behind any wall that stands between it and the
+  roller: the near half of a ring it is inside, the far half of a ring it is
+  beyond. That is done by painting the baked machine again inside the wall's
+  outline (`wallPath`); there are no rim sprites.
+- **The watcher's readout** is one row in the dark band of the ball return
+  along the seam edge. The roller's stays on the left rail.
+- A guest that presses Play again with the link down is told
+  "Waiting for the other iPad…".

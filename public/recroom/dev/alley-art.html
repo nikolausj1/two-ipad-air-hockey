@@ -28,6 +28,11 @@
   <label>Score <input type="range" id="score" min="0" max="999" value="270"> <output id="scoreOut">270</output></label>
   <label>Played <input type="range" id="played" min="0" max="9" value="4"> <output id="playedOut">4</output></label>
   <label>Waiting <input type="range" id="waiting" min="0" max="8" value="5"> <output id="waitingOut">5</output></label>
+  <label><input type="checkbox" id="tbOn" checked> To beat</label>
+  <label><input type="range" id="tb" min="0" max="999" value="345"> <output id="tbOut">345</output></label>
+  <label>Rotate <input type="range" id="rot" min="0" max="360" value="0"> <output id="rotOut">0</output>&deg;</label>
+  <label><input type="checkbox" id="spin"> Spin</label>
+  <label><input type="checkbox" id="seam"> Seam target</label>
   <label><input type="checkbox" id="open" checked> Alley open lamp</label>
   <label><input type="checkbox" id="winner"> Winner lamp</label>
   <label><input type="checkbox" id="hand" checked> Hand ball</label>
@@ -49,7 +54,7 @@ const ST = { LANE: 1, AIR: 2, BOARD: 3, DROP: 4 };
 const $ = (id) => document.getElementById(id);
 const CW = 820;
 const CH = 1180;
-const state = { mode: 'solo', dpr: 2, score: 270, played: 4, waiting: 5, open: true, winner: false, hand: true, samples: true, backdrop: true, loop: false };
+const state = { mode: 'solo', dpr: 2, score: 270, played: 4, waiting: 5, tbOn: true, tb: 345, rot: 0, spin: false, seam: false, open: true, winner: false, hand: true, samples: true, backdrop: true, loop: false };
 let view = null;
 let geo = null;
 let cfg = null;
@@ -148,18 +153,39 @@ function frame(now) {
     firstId: state.hand ? 11 : 10,
     score: state.score,
     played: state.played,
+    toBeat: state.tbOn ? state.tb : null,
     lamps: { open: state.open, winner: state.winner },
     nowMs: now,
   };
   const dpr = state.dpr;
+  if (state.spin) {
+    state.rot = (now / 40) % 360;
+    $('rot').value = Math.round(state.rot);
+    $('rotOut').textContent = Math.round(state.rot);
+  }
+  const rot = (state.rot * Math.PI) / 180;
+  // The lane turns about its own centre, as the table does while it spins; the room (seam target) does not.
+  const turn = (ctx) => {
+    ctx.translate(g.W / 2, g.L / 2);
+    ctx.rotate(rot);
+    ctx.translate(-g.W / 2, -g.L / 2);
+  };
   if (state.mode === 'solo') {
     const ctx = cvs[0].getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (state.backdrop) view.drawBackdrop(ctx, cvs[0].width, cvs[0].height);
     else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cvs[0].width, cvs[0].height); }
     const k = Math.min(CW / g.W, CH / g.L);
-    ctx.setTransform(k * dpr, 0, 0, k * dpr, ((CW - g.W * k) / 2) * dpr, ((CH - g.L * k) / 2) * dpr);
+    const room = () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.translate((CW / 2) * dpr, (CH / 2) * dpr);
+      ctx.scale(k * dpr, k * dpr);
+      ctx.translate(-g.W / 2, -g.L / 2);
+    };
+    room();
+    turn(ctx);
     view.draw(ctx, fr);
+    if (state.seam) { room(); view.drawSeamTarget(ctx, cfg); }
   } else {
     const offs = [0, g.H + g.G];
     for (let i = 0; i < 2; i++) {
@@ -168,7 +194,12 @@ function frame(now) {
       if (state.backdrop) view.drawBackdrop(ctx, cvs[i].width, cvs[i].height);
       else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cvs[i].width, cvs[i].height); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, -offs[i] * dpr);
+      turn(ctx);
       view.draw(ctx, fr);
+      if (state.seam) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, -offs[i] * dpr);
+        view.drawSeamTarget(ctx, cfg);
+      }
     }
   }
 }
@@ -180,10 +211,10 @@ function tick(t) {
 
 $('mode').addEventListener('change', () => { state.mode = $('mode').value; build(); });
 $('dpr').addEventListener('change', () => { state.dpr = Number($('dpr').value); build(); });
-for (const id of ['score', 'played', 'waiting']) {
+for (const id of ['score', 'played', 'waiting', 'tb', 'rot']) {
   $(id).addEventListener('input', () => { state[id] = Number($(id).value); $(`${id}Out`).textContent = $(id).value; });
 }
-for (const id of ['open', 'winner', 'hand', 'samples', 'backdrop', 'loop']) {
+for (const id of ['tbOn', 'spin', 'seam', 'open', 'winner', 'hand', 'samples', 'backdrop', 'loop']) {
   $(id).addEventListener('change', () => { state[id] = $(id).checked; });
 }
 $('roll').addEventListener('click', () => roll(performance.now()));
@@ -207,10 +238,11 @@ window.art = {
   info: () => view.info(),
   bench() {
     const ctx = cvs[0].getContext('2d');
-    const k = Math.min(CW / geo.W, CH / geo.L);
-    ctx.setTransform(k * state.dpr, 0, 0, k * state.dpr, 0, 0);
+    // At the two-iPad scale (1 lane px = 1 CSS px) when that mode is on, else the one-iPad fit.
+    const k = state.mode === 'two' ? 1 : Math.min(CW / geo.W, CH / geo.L);
+    ctx.setTransform(k * state.dpr, 0, 0, k * state.dpr, 0, state.mode === 'two' ? -(geo.H + geo.G) * state.dpr : 0);
     const balls = sampleBalls(0);
-    const fr = { balls, hand: { id: 10, x: geo.homeX, y: geo.homeY }, waiting: 8, firstId: 11, score: 888, played: 8, lamps: { open: true, winner: true }, nowMs: 0 };
+    const fr = { balls, hand: { id: 10, x: geo.homeX, y: geo.homeY }, waiting: 8, firstId: 11, score: 888, played: 8, toBeat: 345, lamps: { open: true, winner: true }, nowMs: 0 };
     view.draw(ctx, fr);
     const t0 = performance.now();
     for (let i = 0; i < 200; i++) { fr.nowMs = i * 16; fr.balls = sampleBalls(i * 16); view.draw(ctx, fr); }
