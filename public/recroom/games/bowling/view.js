@@ -20,6 +20,8 @@ import { createScorer as createRealScorer } from './scorer.js';
 const PIN = { GONE: 0, UP: 1, DOWN: 2 };
 const BALL = { LANE: 1, GUTTER: 2, PIT: 3 };
 const DROP_S = 0.3;
+// the table's cross bars: pin ids 2-3, 4-6, 7-10 (indices), and a spine from the head pin to the back middle
+const ROW_BARS = [[1, 2], [3, 5], [6, 9]];
 
 const TAU = Math.PI * 2;
 const SEAM_INK = '#1a0f08'; // the shuffleboard's ink, so every game's seam target matches
@@ -1141,39 +1143,39 @@ export function createView(opts) {
     }
   }
 
-  /** One gutter between xa and xb: the lane lip on the side facing the lane (dir 1: lane to the right). */
+  /** One gutter between xa and xb (dir 1: lane to the right): a concave trough sunk below the lane. */
   function paintGutterShape(c, xa, xb, y0, y1, dir, neighbour) {
     if (xb <= xa || y1 <= y0) return;
     const w = xb - xa;
-    // a half-round trough: a dark outer wall, the floor catching the light on the side that faces it, and
-    // deep shade under the lane's lip. Light comes from the left, so the right half of each trough is lit.
     const L = th;
-    const lite = mixHex(L.gutterFloor, '#ffffff', L.dark ? 0.2 : 0.3);
-    const mid = mixHex(L.gutterFloor, '#ffffff', 0.08);
-    const stops = dir === 1
-      ? [[0, L.gutterFloor], [0.05, L.gutterDeep], [0.2, L.gutterFloor], [0.45, mid], [0.64, lite], [0.84, L.gutterFloor], [0.95, L.gutterDeep], [1, L.gutterDeep]]
-      : [[0, L.gutterDeep], [0.05, L.gutterDeep], [0.16, L.gutterFloor], [0.4, mid], [0.6, lite], [0.84, L.gutterFloor], [0.96, L.gutterDeep], [1, L.gutterDeep]];
-    c.fillStyle = lin(c, xa, 0, xb, 0, stops);
+    const laneSide = dir === 1 ? xb : xa;
+    const outSide = dir === 1 ? xa : xb;
+    const sgn = dir === 1 ? -1 : 1; // from the lane edge toward the outer wall
+    // the floor: darker than the lane, nearly flat, a little lighter toward the outer wall
+    const floor = mixHex(L.gutterFloor, L.gutterDeep, L.dark ? 0.25 : 0.18);
+    const flo2 = mixHex(L.gutterFloor, '#ffffff', L.dark ? 0.04 : 0.1);
+    c.fillStyle = lin(c, laneSide, 0, outSide, 0, [[0, floor], [0.5, floor], [1, flo2]]);
     c.fillRect(xa, y0, w, y1 - y0);
-    // a long, soft reflection of the lamps down the trough
-    const gx = dir === 1 ? xa + w * 0.62 : xa + w * 0.55;
-    c.fillStyle = lin(c, gx - w * 0.07, 0, gx + w * 0.07, 0, [[0, 'rgba(255,255,255,0)'], [0.5, L.gutterGlint], [1, 'rgba(255,255,255,0)']]);
-    c.fillRect(gx - w * 0.07, y0, w * 0.14, y1 - y0);
-    // the lane's lip: bright where it catches the light
-    const lipX = dir === 1 ? xb - 1 : xa;
-    c.fillStyle = L.gutterLip;
-    c.globalAlpha = L.dark ? 0.0 : 0.7;
-    c.fillRect(dir === 1 ? xb - 2.2 : xa + 0.2, y0, 2, y1 - y0);
+    // the lane's edge stands above it and shades the trough beside it: a hard contact line, then a soft fall-off
+    const sh = Math.min(w * 0.55, 20);
+    c.fillStyle = lin(c, laneSide, 0, laneSide + sgn * sh, 0, [[0, 'rgba(0,0,0,0.8)'], [0.25, 'rgba(0,0,0,0.45)'], [1, 'rgba(0,0,0,0)']]);
+    c.fillRect(Math.min(laneSide, laneSide + sgn * sh), y0, sh, y1 - y0);
+    // the outer wall rises to the capping: a shade just inside it, then a thin lit lip on the capping side
+    const ow = Math.min(w * 0.18, 8);
+    c.fillStyle = lin(c, outSide, 0, outSide - sgn * ow, 0, [[0, 'rgba(0,0,0,0.5)'], [1, 'rgba(0,0,0,0)']]);
+    c.fillRect(Math.min(outSide, outSide - sgn * ow), y0, ow, y1 - y0);
+    c.fillStyle = L.dark ? 'rgba(154,92,255,0.65)' : L.gutterLip;
+    c.globalAlpha = L.dark ? 1 : 0.8;
+    c.fillRect(dir === 1 ? xa : xb - 2.4, y0, 2.4, y1 - y0);
     c.globalAlpha = 1;
-    c.fillStyle = 'rgba(0,0,0,0.5)';
-    c.fillRect(dir === 1 ? xb - 4.5 : xa + 2.2, y0, 2.3, y1 - y0);
-    // the outer wall's lip
-    c.fillStyle = L.dark ? 'rgba(154,92,255,0.5)' : 'rgba(255,240,210,0.25)';
-    c.fillRect(dir === 1 ? xa : xb - 1.4, y0, 1.4, y1 - y0);
-    if (L.dark && !neighbour) {
-      glowLine(c, dir === 1 ? xb - 1 : xa + 1, y0, dir === 1 ? xb - 1 : xa + 1, y1, dir === 1 ? '#38f0ff' : '#ff3fd0', 1.3, 0.95);
+    // the lane's own lip: a faint highlight on the lane side of the contact line
+    if (!L.dark) {
+      c.fillStyle = 'rgba(255,240,210,0.22)';
+      c.fillRect(dir === 1 ? xb : xa - 1.2, y0, 1.2, y1 - y0);
     }
-    void lipX;
+    if (L.dark && !neighbour) {
+      glowLine(c, dir === 1 ? xb + 0.8 : xa - 0.8, y0, dir === 1 ? xb + 0.8 : xa - 0.8, y1, dir === 1 ? '#38f0ff' : '#ff3fd0', 1.3, 0.95);
+    }
   }
 
   function mixHex(a, b, t) {
@@ -1615,8 +1617,17 @@ export function createView(opts) {
     c.fillRect(ix, iy, 10 * u, ih);
     c.restore();
     // the shadow of the whole unit on the pit
-    c.fillStyle = lin(c, 0, g.maskY + lip, 0, g.maskY + lip + 22, [[0, 'rgba(0,0,0,0.55)'], [1, 'rgba(0,0,0,0)']]);
-    c.fillRect(0, g.maskY + lip, w, 22);
+    // (it starts right at the lower edge so the unit reads as hanging over the pit, and it falls on
+    // whatever stands there: pins, ball and sweep are painted before the frame)
+    const sh = 34 * u;
+    c.fillStyle = lin(c, 0, g.maskY, 0, g.maskY + sh, [[0, 'rgba(0,0,0,0.7)'], [0.35, 'rgba(0,0,0,0.38)'], [1, 'rgba(0,0,0,0)']]);
+    c.fillRect(0, g.maskY, w, sh);
+    // the lower edge itself: a thin bright arris and a dark line under it
+    c.fillStyle = look === 2 ? 'rgba(154,92,255,0.8)' : 'rgba(255,244,214,0.55)';
+    c.fillRect(0, g.maskY - 1.6 * u, w, 1.2 * u);
+    c.fillStyle = 'rgba(0,0,0,0.6)';
+    c.fillRect(0, g.maskY, w, 1.5 * u);
+    void lip;
     return { cv, scale: bs };
   }
 
@@ -2106,6 +2117,21 @@ export function createView(opts) {
     e.by = e.y - e.z * 1.1 * g.ph * tilt;
   }
 
+  /** The masking unit, scorer and frame, over the pit's far end (pins that rise past maskY go behind it). */
+  function drawMaskUnit(c, model) {
+    c.save();
+    // an opaque back first, so nothing shows through when there is no scorer
+    c.fillStyle = th.mask.body;
+    c.fillRect(0, 0, g.W, g.maskY);
+    if (scorer && model.scorer) {
+      c.save();
+      scorer.draw(c, g.scorer, model.scorer);
+      c.restore();
+    }
+    if (maskFrame) c.drawImage(maskFrame.cv, 0, 0, maskFrame.cv.width, maskFrame.cv.height, 0, 0, g.W, maskFrame.cv.height / maskFrame.scale);
+    c.restore();
+  }
+
   function drawSweepBar(c, alphaScale) {
     const x0 = g.gx0 + 2;
     const x1 = g.gx1 - 2;
@@ -2148,80 +2174,181 @@ export function createView(opts) {
     c.restore();
   }
 
-  function drawTable(c, model) {
-    if (!cs.on || cs.tableA <= 0.01) return;
-    const T = th.table;
+  // The pinsetter's table: a plate shaped like the pin triangle, mostly open, with ten round cells over the
+  // pin spots. Its geometry at the current height (cs.z) is shared by the shadow and the body.
+  const tcell = []; // ten cells: ring centre
+  for (let i = 0; i < 10; i++) tcell.push({ x: 0, y: 0, bx: 0, by: 0 });
+  const tcorner = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+  const tbase = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+
+  function tableLayout() {
     const z = cs.z;
     const kk = 1 + 0.24 * z;
     const lift = z * 1.1 * g.ph * tilt;
     const neckU = 0.667;
-    const cx = g.cx;
-    const rows = [];
-    for (let row = 0; row < 4; row++) {
-      const pins = g.pins.filter((p) => Math.abs(p.y - (g.headY - row * g.rowGap)) < 1);
-      rows.push(pins);
+    for (let i = 0; i < 10; i++) {
+      const p = g.pins[i];
+      const t = tcell[i];
+      t.x = p.x;
+      t.y = p.y - neckU * g.ph * tilt * kk - lift;
+      t.bx = p.x;
+      t.by = p.y;
     }
-    const ringY = (p) => {
-      const sc = kk;
-      return p.y - neckU * g.ph * tilt * sc - lift;
+    // the plate's three corners: out from the head pin, the 7 pin and the 10 pin
+    const corner = (dst, ids, key, mArg) => {
+      const cx0 = (tcell[0][key[0]] + tcell[6][key[0]] + tcell[9][key[0]]) / 3;
+      const cy0 = (tcell[0][key[1]] + tcell[6][key[1]] + tcell[9][key[1]]) / 3;
+      const v = tcell[ids];
+      let dx = v[key[0]] - cx0;
+      let dy = v[key[1]] - cy0;
+      const d = Math.hypot(dx, dy) || 1;
+      dx /= d;
+      dy /= d;
+      dst.x = v[key[0]] + dx * mArg;
+      dst.y = v[key[1]] + dy * mArg;
     };
-    const a = cs.tableA;
+    const m = 1.25 * g.pr * kk;
+    corner(tcorner[0], 0, ['x', 'y'], m);
+    corner(tcorner[1], 6, ['x', 'y'], m);
+    corner(tcorner[2], 9, ['x', 'y'], m);
+    const mb = 1.45 * g.pr + z * 0.9 * g.pr;
+    corner(tbase[0], 0, ['bx', 'by'], mb);
+    corner(tbase[1], 6, ['bx', 'by'], mb);
+    corner(tbase[2], 9, ['bx', 'by'], mb);
+  }
+
+  /** The table's shadow on the deck: soft, wide and faint while it is up, tight and dark as it comes down. */
+  function drawTableShadow(c) {
+    if (!cs.on || cs.tableA <= 0.01) return;
+    tableLayout();
+    const z = cs.z;
+    const a = cs.tableA * (0.14 + 0.3 * (1 - z));
+    const spread = 1 + z * 1.3;
+    const w = 0.6 * g.pr;
     c.save();
-    c.beginPath();
-    c.rect(0, g.maskY + 4, g.W, g.L);
-    c.clip();
-    c.globalAlpha = a * 0.95;
-    // the frame: rails along each row at neck height, posts at the ends, joined by side rails
-    const xs0 = cx - 2.05 * g.sp * kk;
-    const xs1 = cx + 2.05 * g.sp * kk;
-    const yTop = ringY(g.pins[9]) - 0.8 * g.pr;
-    const yBot = ringY(g.pins[0]) + 0.8 * g.pr;
-    const rail = (x0, y0, x1, y1, w) => {
-      c.strokeStyle = 'rgba(0,0,0,0.35)';
-      c.lineWidth = w + 2;
-      c.beginPath();
-      c.moveTo(x0, y0 + 2);
-      c.lineTo(x1, y1 + 2);
-      c.stroke();
-      c.strokeStyle = T.dark;
-      c.lineWidth = w;
-      c.beginPath();
-      c.moveTo(x0, y0);
-      c.lineTo(x1, y1);
-      c.stroke();
-      c.strokeStyle = T.rail;
-      c.lineWidth = w * 0.45;
-      c.beginPath();
-      c.moveTo(x0, y0 - w * 0.12);
-      c.lineTo(x1, y1 - w * 0.12);
-      c.stroke();
-    };
+    c.lineJoin = 'round';
     c.lineCap = 'round';
-    rail(xs0, yTop, xs1, yTop, 7);
-    rail(xs0, yBot, xs1, yBot, 7);
-    rail(xs0, yTop, xs0, yBot, 7);
-    rail(xs1, yTop, xs1, yBot, 7);
-    for (const row of rows) {
-      if (!row.length) continue;
-      const ry = ringY(row[0]);
-      rail(cx + (row[0].x - cx) * kk - g.pr * 1.5, ry, cx + (row[row.length - 1].x - cx) * kk + g.pr * 1.5, ry, 4);
-    }
-    // grippers: a rubber collar at each pin's neck
-    for (const p of held) {
-      const px = cx + (p.x - cx) * kk;
-      const py = ringY(p);
-      c.fillStyle = T.grip;
+    for (const [k, al] of [[2.4, 0.35], [1.6, 0.55], [1, 1]]) {
+      c.strokeStyle = `rgba(0,0,0,${(a * al * 0.7).toFixed(3)})`;
+      c.lineWidth = w * k * spread;
       c.beginPath();
-      c.ellipse(px, py, 0.62 * g.pr, 0.5 * g.pr, 0, 0, TAU);
-      c.fill();
-      c.strokeStyle = T.rail;
-      c.lineWidth = 1.4;
+      c.moveTo(tbase[0].x, tbase[0].y);
+      c.lineTo(tbase[1].x, tbase[1].y);
+      c.lineTo(tbase[2].x, tbase[2].y);
+      c.closePath();
       c.stroke();
     }
-    if (th.dark) {
+    // the cells' rings
+    for (let i = 0; i < 10; i++) {
+      const t = tcell[i];
+      for (const [k, al] of [[1.5, 0.4], [1, 1]]) {
+        c.strokeStyle = `rgba(0,0,0,${(a * al * 0.8).toFixed(3)})`;
+        c.lineWidth = 0.34 * g.pr * k * spread;
+        c.beginPath();
+        c.ellipse(t.bx, t.by, 0.78 * g.pr * (1 + z * 0.25), 0.5 * g.pr * (1 + z * 0.25), 0, 0, TAU);
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  function drawTable(c, model) {
+    if (!cs.on || cs.tableA <= 0.01) return;
+    const T = th.table;
+    const pr = g.pr;
+    const dep = Math.max(2.5, pr * 0.2); // the plate's thickness, seen on its front edge
+    tableLayout();
+    const w = 0.38 * pr;
+    c.save();
+    c.globalAlpha = cs.tableA;
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    const outline = (dy) => {
+      c.beginPath();
+      c.moveTo(tcorner[0].x, tcorner[0].y + dy);
+      c.lineTo(tcorner[1].x, tcorner[1].y + dy);
+      c.lineTo(tcorner[2].x, tcorner[2].y + dy);
+      c.closePath();
+    };
+    const bars = (dy) => {
+      c.beginPath();
+      for (const [a0, b0] of ROW_BARS) {
+        c.moveTo(tcell[a0].x, tcell[a0].y + dy);
+        c.lineTo(tcell[b0].x, tcell[b0].y + dy);
+      }
+    };
+    // the front edge (thickness), then the top face, then a lit edge
+    c.strokeStyle = T.lo;
+    c.lineWidth = w;
+    outline(dep);
+    c.stroke();
+    c.lineWidth = w * 0.55;
+    bars(dep);
+    c.stroke();
+    c.strokeStyle = T.body;
+    c.lineWidth = w;
+    outline(0);
+    c.stroke();
+    c.lineWidth = w * 0.55;
+    bars(0);
+    c.stroke();
+    c.strokeStyle = T.hi;
+    c.globalAlpha = cs.tableA * 0.75;
+    c.lineWidth = w * 0.22;
+    outline(-w * 0.22);
+    c.stroke();
+    c.lineWidth = w * 0.14;
+    bars(-w * 0.14);
+    c.stroke();
+    c.globalAlpha = cs.tableA;
+    // the ten cells
+    for (let i = 0; i < 10; i++) {
+      const t = tcell[i];
+      const R = 0.96 * pr;
+      const ry = R * 0.66;
+      const ir = 0.56 * pr;
+      const iry = ir * 0.66;
+      c.fillStyle = T.lo;
+      c.beginPath();
+      c.ellipse(t.x, t.y + dep, R, ry, 0, 0, TAU);
+      c.fill();
+      c.beginPath();
+      c.ellipse(t.x, t.y, R, ry, 0, 0, TAU);
+      c.ellipse(t.x, t.y, ir, iry, 0, 0, TAU);
+      c.fillStyle = lin(c, 0, t.y - ry, 0, t.y + ry, [[0, T.hi], [0.35, T.body], [1, T.lo]]);
+      c.fill('evenodd');
+      c.strokeStyle = 'rgba(0,0,0,0.5)';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.ellipse(t.x, t.y, ir, iry, 0, 0, TAU);
+      c.stroke();
+    }
+    // the grippers: a rubber collar closing on each standing pin's neck
+    for (const p of held) {
+      const i = p.id - 1;
+      const t = i >= 0 && i < 10 ? tcell[i] : null;
+      if (!t) continue;
+      c.strokeStyle = T.grip;
+      c.lineWidth = Math.max(2.4, 0.2 * pr);
+      c.beginPath();
+      c.ellipse(t.x, t.y, 0.5 * pr, 0.5 * pr * 0.66, 0, 0, TAU);
+      c.stroke();
+    }
+    if (T.neon) {
       c.globalCompositeOperation = 'lighter';
-      glowLine(c, xs0, yTop, xs1, yTop, '#9a5cff', 1.2, 0.9);
-      glowLine(c, xs0, yBot, xs1, yBot, '#9a5cff', 1.2, 0.9);
+      for (let i = 0; i < 3; i++) {
+        const a = tcorner[i];
+        const b = tcorner[(i + 1) % 3];
+        glowLine(c, a.x, a.y - w * 0.3, b.x, b.y - w * 0.3, T.neon, 1.1, 0.9 * cs.tableA);
+      }
+      for (let i = 0; i < 10; i++) {
+        const t = tcell[i];
+        c.strokeStyle = `rgba(56,240,255,${(0.7 * cs.tableA).toFixed(2)})`;
+        c.lineWidth = 1.1;
+        c.beginPath();
+        c.ellipse(t.x, t.y, 0.96 * pr, 0.96 * pr * 0.66, 0, 0, TAU);
+        c.stroke();
+      }
     }
     c.restore();
     void model;
@@ -2420,7 +2547,8 @@ export function createView(opts) {
     const ball = model.ball;
     let ballKey = 0;
     if (ball) {
-      const e = addEnt(1, ball.y + (ball.st === BALL.PIT ? -50 : 0));
+      // a ball in the pit has left the deck: it is behind everything standing or lying on it
+      const e = addEnt(1, ball.st === BALL.PIT ? ball.y - 30000 : ball.y);
       ballKey = e.key;
       e.p = ball;
     } else ballSt = null;
@@ -2441,6 +2569,7 @@ export function createView(opts) {
       ents[j + 1] = e;
     }
     // shadows first, so no body is ever under another's shadow
+    drawTableShadow(c);
     for (let i = 0; i < entN; i++) {
       const e = ents[i];
       if (e.kind === 0 && e.alpha > 0.05 && e.shadowA > 0) pinShadow(c, e);
@@ -2496,10 +2625,11 @@ export function createView(opts) {
       dim = 0.38;
       k = 0.96;
     } else if (b.st === BALL.PIT) {
+      // fallen off the back of the deck into the pit: lower, smaller, darker, and going under
       const pr = clamp(b.t / DROP_S, 0, 1);
-      cy = b.y - r * tilt * (1 - 0.8 * pr);
-      k = 1 - 0.4 * pr;
-      dim = 0.35 + 0.6 * pr;
+      cy = b.y - r * tilt * (0.5 - 0.4 * pr) + 0.35 * r;
+      k = 0.86 - 0.3 * pr;
+      dim = 0.5 + 0.45 * pr;
       alpha = 1 - pr * pr;
     }
     c.save();
@@ -2685,18 +2815,14 @@ export function createView(opts) {
       ballColorOf = model.ballColor || 0;
       ctx.save();
       drawStatic(ctx);
-      if (scorer && model.scorer) {
-        ctx.save();
-        scorer.draw(ctx, g.scorer, model.scorer);
-        ctx.restore();
-      }
-      if (maskFrame) ctx.drawImage(maskFrame.cv, 0, 0, maskFrame.cv.width, maskFrame.cv.height, 0, 0, g.W, maskFrame.cv.height / maskFrame.scale);
       drawGutterLights(ctx, now);
       drawLamps(ctx, model, now);
       drawRack(ctx, model, now);
       drawReturning(ctx, model, now);
       drawEntities(ctx, model, now);
       drawTable(ctx, model);
+      // the masking unit overhangs the pit: it is painted after everything that stands or rolls in it
+      drawMaskUnit(ctx, model);
       drawHint(ctx, model, now);
       if (scorer && model.call && typeof scorer.drawCall === 'function') {
         const rect = { x: g.W * 0.05, y: g.H * 0.68 - g.H * 0.15, w: g.W * 0.9, h: g.H * 0.3 };

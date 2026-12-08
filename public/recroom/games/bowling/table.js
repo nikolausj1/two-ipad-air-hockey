@@ -709,9 +709,12 @@ export function createBowlingTable(o) {
       else if (mode === 'guest') send({ t: 'sync' });
     },
 
-    /** Authority: new world or tuning, applied (and sent) once the table is idle (in 'roll' or 'over'). */
+    /**
+     * Authority: new world or tuning, applied (and sent) once the table is idle (in 'roll' or 'over').
+     * A null world keeps the one last asked for (a tuning change must not undo a waiting resize).
+     */
     requestCfg(newCfg, newTuning) {
-      if (authority) wantCfg = { cfg: newCfg, tuning: newTuning };
+      if (authority) wantCfg = { cfg: newCfg || (wantCfg ? wantCfg.cfg : cfg), tuning: newTuning };
     },
 
     /** This screen changed size. */

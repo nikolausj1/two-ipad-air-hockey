@@ -487,6 +487,19 @@ export function createSim(cfg, tuning) {
       p.vy *= f;
       p.x += p.vx * h;
       p.y += p.vy * h;
+      // The kickbacks run on to the back of the pit: neither end of the pin goes through them.
+      {
+        const bx = p.x + p.lx * ph;
+        const lo = (p.x < bx ? p.x : bx) - geo.pr;
+        const hi = (p.x > bx ? p.x : bx) + geo.pr;
+        if (lo < geo.gx0) {
+          p.x += geo.gx0 - lo;
+          if (p.vx < 0) p.vx = -p.vx * tune.wallRest;
+        } else if (hi > geo.gx1) {
+          p.x -= hi - geo.gx1;
+          if (p.vx > 0) p.vx = -p.vx * tune.wallRest;
+        }
+      }
       const lim = geo.maskY + geo.pbr;
       if (p.y < lim) {
         p.y = lim;

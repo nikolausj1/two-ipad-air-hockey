@@ -193,7 +193,7 @@ function makeModel(rig, now) {
       break;
     }
     case 'pit':
-      m.ball = { x: g.cx + 10, y: g.deckY0 + 6, vx: 0, vy: -1200, spin: 0, st: BALL.PIT, t: Math.min(0.3, t / 3000 * 0.3), side: 0 };
+      m.ball = { x: g.cx + 10, y: g.deckY0 - 26, vx: 0, vy: -1200, spin: 0, st: BALL.PIT, t: Math.min(0.3, t / 3000 * 0.3), side: 0 };
       m.rack.away = 1;
       break;
     case 'foul':

@@ -24,7 +24,7 @@ export const TUNING = {
   pinSpaceK: 0.289, // distance between neighbouring pin spots / lane width
   pinHK: 0.361, // pin height / lane width
   maskFrac: 0.12, // depth of the masking unit (the scorer) at the far end / H
-  deckFrac: 0.175, // back edge of the pin deck, from the far end / H. The pit is between the mask and this.
+  deckFrac: 0.19, // back edge of the pin deck, from the far end / H. The pit is between the mask and this.
   deckTailK: 0.075, // back edge of the deck to the back row of pins / lane width
   nearFoulFrac: 0.42, // foul line: this fraction of H from the seam, on the bowler's screen
   viewTilt: 0.55, // how far up the screen a unit of height is drawn (pins lean away from the bowler)

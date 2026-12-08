@@ -406,6 +406,8 @@ other device; a guest sets its own copy, raises `ball` and sends `ball` to the
 host.
 
 New geometry or tuning (`requestCfg`) is applied only in `'roll'` or `'over'`.
+A null world in `requestCfg(null, tuning)` keeps the world last asked for, so a tuning
+change never undoes a resize that is still waiting for an idle table.
 
 Test (`tools/recroom-bowling-duo-test.mjs`, in the style of
 `recroom-alley-duo-test.mjs`): two tables joined by a queue with a fake clock
@@ -628,3 +630,16 @@ in the repo.
 `tuningMeta`, `lastTick`, `dispose`) plus `cycleLook()` and `lookName`.
 `main.js` starts the runner the session's game names and gives it `frames`,
 `bot` and `pass`.
+
+## 15. After the first build (2026-12-08)
+
+- The masking unit is painted after the pins, ball, sweep and table: anything in the pit goes
+  under its lower edge. Only the call panel is above it.
+- The ball rack is a queue. `model.rack.colors` is the order along the rack, slot 0 nearest the
+  bowler; the runner moves a thrown ball's colour to the last place (by the hood) and the view
+  eases each ball to its place. The order is cosmetic and is not sent between the iPads.
+- The scorer reads for the bowler: with two iPads its "You" is the seat the table faces,
+  whichever device draws it. The small totals board is worded for its own screen.
+- With two iPads a guest whose saved ball colour is the host's takes the next one along.
+- Pins in the pit stay between the kickbacks (both ends).
+

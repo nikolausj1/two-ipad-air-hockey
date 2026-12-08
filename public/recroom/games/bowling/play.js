@@ -130,6 +130,7 @@ export function createPlay(o) {
   let disposed = false;
   let boardKey = '';
   let helpKey = '';
+  const rolled = [false, false]; // by seat: has thrown a ball this match
   let rackTold = false; // the line about choosing a ball has been shown
   let myColor = loadColor();
   let colorSent = authority; // a guest sends its colour once it has the host's state
@@ -191,7 +192,10 @@ export function createPlay(o) {
     },
     onShot: (shot) => {
       hand = null;
-      if (table.roll(shot, fingerSeat())) setHint('');
+      // The help goes before the throw, not after: a foul puts its own line up during `roll`.
+      const was = hint.textContent;
+      setHint('');
+      if (!table.roll(shot, fingerSeat())) setHint(was);
     },
     onCancel: () => {
       hand = null;
@@ -404,7 +408,7 @@ export function createPlay(o) {
     row.style.cssText = 'display:flex;align-items:stretch;gap:3px;width:100%;';
     const who = document.createElement('div');
     who.textContent = name;
-    who.style.cssText = 'flex:0 0 4.2em;align-self:center;text-align:left;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    who.style.cssText = 'flex:0 0 5.4em;align-self:center;text-align:left;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
     row.append(who);
     for (const f of sheet) {
       const box = document.createElement('div');
@@ -434,6 +438,8 @@ export function createPlay(o) {
 
   function showOver() {
     overShown = true;
+    // Pass and play: the card faces the bowler who finished, as the help and the totals do.
+    card.style.transform = pass && table.facing === 1 ? 'rotate(180deg)' : '';
     const nm = names();
     const s = match.scores;
     if (alone) {
@@ -479,7 +485,7 @@ export function createPlay(o) {
     if (overShown || table.phase !== 'roll' || !showsLane()) return '';
     if (bot && match.turn === BOT_SEAT) return 'bot';
     if (!fingerCanRoll()) return '';
-    const mine = solo && !pass ? match.count === 0 : match.count < 2; // each person's first ball
+    const mine = !rolled[fingerSeat()]; // each person's first ball
     if (mine) return pass ? `first${match.turn}` : 'first';
     if (!rackTold && match.ball === 1) return 'rack';
     return pass && match.ball === 1 ? `turn${match.turn}` : '';
@@ -550,6 +556,8 @@ export function createPlay(o) {
       case 'restart':
         hideOver();
         helpKey = '';
+        rolled[0] = rolled[1] = false;
+        for (let i = 0; i < BALL_COLORS; i++) rackModel.colors[i] = i;
         call = null;
         ret = null;
         botPlan = null;
@@ -562,6 +570,7 @@ export function createPlay(o) {
         break;
       case 'roll':
         thrownColor = match.colors[data.seat] | 0;
+        rolled[data.seat] = true;
         // The rack is a queue: the balls behind the thrown one roll down a place toward the
         // bowler, and the thrown one comes home to the place by the hood.
         {
@@ -889,7 +898,7 @@ export function createPlay(o) {
       saveJson(TUNING_KEY, saved);
       clearTimeout(tuneTimer);
       tuneTimer = setTimeout(() => {
-        if (!disposed) table.requestCfg(table.cfg, saved);
+        if (!disposed) table.requestCfg(null, saved);
       }, TUNE_REST_MS);
     },
 
@@ -904,7 +913,7 @@ export function createPlay(o) {
       saved = sanitizeTuning({ ...saved, look: (saved.look + 1) % LOOKS.length });
       saveJson(TUNING_KEY, saved);
       clearTimeout(tuneTimer);
-      table.requestCfg(table.cfg, saved);
+      table.requestCfg(null, saved);
       return LOOKS[saved.look];
     },
 
@@ -946,8 +955,10 @@ export function createPlay(o) {
     roll(shot) {
       const g = sim.geo;
       const s = { x: g.cx, y: g.foulY, vx: 0, vy: -0.6 * table.tuning.maxSpeed * g.s, spin: 0, foul: false, ...shot };
+      const was = hint.textContent;
+      setHint('');
       const b = table.roll(s, solo ? match.turn : me);
-      if (b) setHint('');
+      if (!b) setHint(was);
       return b;
     },
 
