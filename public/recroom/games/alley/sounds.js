@@ -370,9 +370,16 @@ export function createAlleySounds(audio) {
   }
 
   // Hard, woody, short: a ball against a ring lip. Partials of a wood block, not a bell.
-  function clack(level) {
+  // With `size` (0 a cup .. 1 the big ring) a hollow hoop tone rings on top of the click: it
+  // falls in pitch with size and grows in loudness and length with level; over level 0.6 the
+  // ball also chatters on the rim. Without `size` it is the plain click, as it always was.
+  function clack(level, size) {
     const L = level01(level, 0.5);
-    const t = begin('clack', 0.14);
+    const ring = typeof size === 'number' && Number.isFinite(size);
+    const S = ring ? clamp(size, 0, 1) : 0;
+    const ringLen = ring ? 0.04 + 0.6 * L * L : 0; // ring-out (s): about 60 ms at 0.2, 640 ms at 1 (the envelope falls fast, so about half of that is heard)
+    const rattle = ring && L > 0.6 ? 3 + Math.round(((L - 0.6) / 0.4) * 2) : 0; // 3 to 5 ticks
+    const t = begin('clack', Math.max(0.14, ringLen + 0.05, rattle ? 0.22 : 0));
     if (t < 0) return;
     const f = (1050 + 500 * L) * rand(0.96, 1.04);
     const gn = 0.1 + 0.3 * L;
@@ -380,6 +387,28 @@ export function createAlleySounds(audio) {
     tone(t, 'sine', f * 2.43, 0.03, gn * 0.4, { attack: 0.0015 });
     tone(t, 'sine', 410 + 60 * L, 0.05, gn * 0.5, { endFreq: 300, attack: 0.002 });
     noise(t, 0.012, 'highpass', 2600, 0.05 + 0.14 * L);
+    if (!ring) return;
+    // The hoop: 1000 Hz for a cup down to 420 Hz for the big ring, a few percent off each hit.
+    const f0 = (1000 - 580 * S) * rand(0.97, 1.03);
+    // Loud enough to be heard as a note under the click; it swells a few ms after it so the two peaks do not stack.
+    const rg = 0.03 + 0.19 * Math.pow(L, 1.3);
+    tone(t, 'sine', f0, ringLen, rg, { attack: 0.007, endFreq: f0 * 0.985 });
+    tone(t, 'sine', f0 * 2.32 * rand(0.99, 1.01), ringLen * 0.55, rg * 0.5, { attack: 0.006 });
+    if (L >= 0.45) tone(t, 'sine', f0 * 3.9 * rand(0.99, 1.01), ringLen * 0.3, rg * 0.28, { attack: 0.005 });
+    if (rattle) {
+      // Chatter on the rim: gaps shrink as the ball settles, each tick softer than the last.
+      const times = [];
+      const gains = [];
+      let at = 0.035;
+      let gap = rand(0.04, 0.05);
+      for (let i = 0; i < rattle; i++) {
+        times.push(at);
+        gains.push((0.05 + 0.1 * L) * Math.pow(0.75, i));
+        at += gap;
+        gap *= 0.78;
+      }
+      noiseTrain(t, times, 0.014, 'bandpass', 2800 + 1200 * (1 - S), 1.4, gains);
+    }
   }
 
   // Ball against ball: brighter and glassier than a lip, almost no body.

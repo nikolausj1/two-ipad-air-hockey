@@ -960,3 +960,52 @@ Settled in the lead's review and the QA pass:
 - Left as is: a `prep` message that arrives before the state that starts its
   innings is dropped, and the next `prep` or `state` puts the watcher right;
   after a long pause with the lever held the remaining balls arrive at once.
+
+## 26. After the first iPad try: a steeper board, and ring hits with some drama
+
+Justin's notes with a photo of an old machine: the target board should look
+more tilted, and a ball hitting a ring should sometimes be a bigger moment.
+
+**The board (lead, `view.js`, done).** Ring and cup walls are drawn
+`WALL_LOOK` (2.4) lip heights tall through `wallRise(g)`, so cups read as
+standing cylinders and rings as tall bands. Walls are painted far to near in
+halves. The board's light falls off more toward the near end. Physics is
+untouched: `geo.lipH` is still the real lip.
+
+**Ring hits.** The sim is not changed (a sweep of 729 rolls showed the bounce
+values barely change how lively a ball is, and they move the scores). The
+drama is in what is seen and heard.
+
+- `play.js` (lead) turns each `lip` event into a hit and passes the live ones
+  in the frame: `frame.hits = [{ ring, x, y, power, t0 }]`. `ring` is the ring
+  id, `(x, y)` the ball's centre at the hit in lane px, `power` 0 to 1 from
+  the hit speed (`speed / (1200 * geo.s)`, clamped), `t0` the `nowMs` it
+  happened. Hits under power 0.12 are not passed. At most 8, each for 700 ms.
+- `view.js` (worker V) draws them over the balls, on the board only, with age
+  `nowMs - t0`. Nothing is baked or cached per hit; a frame with no `hits` is
+  drawn exactly as before. Scaled by `power`:
+  - a bright flash along the ring's top rim around the contact angle, fading
+    over about 260 ms;
+  - for power over 0.35, the rim shivers: two thin ghost outlines of the rim
+    either side of it, swinging and dying over about 300 ms;
+  - chips of paint and dust thrown from the contact point (4 to 12), falling
+    down the screen and fading over 350 to 500 ms, their paths fixed by the
+    hit's own numbers so both iPads would draw the same;
+  - for power over 0.6, a soft shock circle opening at the contact point.
+  The contact point is on the ring at the angle from the ring's centre to
+  `(x, y)`, at rim height (`wallRise(g)` up the screen).
+- `sounds.js` (worker S): `clack(level, size)`. `size` 0 (a cup) to 1 (the
+  big ring) sets the pitch of a hollow band tone that grows with `level`; over
+  level 0.6 a short rattle follows. A call without `size` sounds as it did.
+- `play.js` passes `size` from the ring's radius: `(R - cupR) / (bigR - cupR)`.
+
+**As built, after the lead's review.** The flash is a gold arc with a white
+core, plus a short glow round the whole rim over power 0.5. Chips are 5 to 14
+squares of 3 to 6 px at the reference size, living 400 to 600 ms (the smaller
+ones first tried could not be seen at the one-iPad half size). A ball going
+down a hole is darkened later, because the taller near wall already hides its
+foot. The band tone runs from 1000 Hz (a cup) to 420 Hz (the big ring) with
+two inharmonic partials; the lead raised its level and length after measuring
+it under the click. The view check allows 700 calls for 8 hard hits. Bounce
+values were left alone; `Lip bounce` and `Ring wall bounce` in the Tuning
+panel are there to try on an iPad.

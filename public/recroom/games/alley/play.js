@@ -445,6 +445,37 @@ export function createPlay(o) {
   };
   const loud = (speed, full) => Math.max(0.12, Math.min(1, speed / (full * sim.geo.s)));
 
+  // Ring hits, for the view and the sound (CONTRACT section 26): the live ones, oldest first.
+  const hits = [];
+  const HIT_MS = 700;
+  const MAX_HITS = 8;
+  let clockMs = 0; // the time of the frame being stepped
+
+  function ringHit(data) {
+    const g = sim.geo;
+    let ring = null;
+    let lo = Infinity;
+    let hi = 0;
+    for (let i = 0; i < g.rings.length; i++) {
+      const k = g.rings[i];
+      if (k.id === data.ring) ring = k;
+      if (k.R < lo) lo = k.R;
+      if (k.R > hi) hi = k.R;
+    }
+    // A cup rings high and the big ring low.
+    if (here(g.boardY1)) sfx.clack(loud(data.speed, 900), ring && hi > lo ? (ring.R - lo) / (hi - lo) : undefined);
+    const power = Math.min(1, data.speed / (1200 * g.s));
+    if (!ring || !(power >= 0.12)) return;
+    const list = sim.balls;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if (b.id !== data.id) continue;
+      if (hits.length >= MAX_HITS) hits.shift();
+      hits.push({ ring: ring.id, x: b.x, y: b.y, power, t0: clockMs });
+      return;
+    }
+  }
+
   function rumbles() {
     const list = sim.balls;
     const top = table.tuning.maxSpeed * sim.geo.s;
@@ -475,6 +506,7 @@ export function createPlay(o) {
         view.setGeo(sim.geo, table.tuning);
         flick.setGeo(sim.geo, flickTuning());
         if (arcade) arcade.setGeo(sim.geo);
+        hits.length = 0;
         placeHint();
         boardKey = '';
         break;
@@ -495,6 +527,7 @@ export function createPlay(o) {
         hideOver();
         shownSeat = -1;
         helpKey = ''; // so the first line of help shows again
+        hits.length = 0;
         sfx.quiet();
         break;
       // What the roller did with the coin and the lever, here or on the other iPad.
@@ -512,7 +545,7 @@ export function createPlay(o) {
         if (here(data.y)) sfx.land(loud(data.speed, 900));
         break;
       case 'lip':
-        if (here(sim.geo.boardY1)) sfx.clack(loud(data.speed, 900));
+        ringHit(data);
         break;
       case 'net':
         if (here(sim.geo.boardY0)) sfx.net(loud(data.speed, 900));
@@ -565,7 +598,7 @@ export function createPlay(o) {
 
   const frameModel = {
     balls: null, hand: null, waiting: 0, firstId: 1, score: 0, played: 0, toBeat: null, best: null,
-    coin: null, lever: 0, lamps: { open: false, ready: false, winner: false }, nowMs: 0,
+    coin: null, lever: 0, lamps: { open: false, ready: false, winner: false }, hits, nowMs: 0,
   };
 
   function draw(now, seat) {
@@ -588,6 +621,7 @@ export function createPlay(o) {
     m.lamps.open = match.stage !== 'over' && match.prep.coin && !match.inningDone;
     m.lamps.ready = table.phase === 'roll' && match.canRoll;
     m.lamps.winner = overShown && (solo ? newBest : true);
+    while (hits.length && !(now - hits[0].t0 <= HIT_MS)) hits.shift();
     m.nowMs = now;
     view.draw(ctx, m);
     if (table.calibOn) {
@@ -598,6 +632,7 @@ export function createPlay(o) {
   }
 
   function step(now) {
+    clockMs = now;
     table.tick(now);
     const seat = countUp(now);
     if (table.phase === 'over') {

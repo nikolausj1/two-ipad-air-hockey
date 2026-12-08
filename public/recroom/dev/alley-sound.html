@@ -36,6 +36,14 @@
   <h2>Hits (level 1)</h2>
   <div class="row" id="hitsLoud"></div>
 
+  <h2>Ring hit (clack with a size)</h2>
+  <div class="row">
+    <label>Level <input type="range" id="ringLvl" min="0.1" max="1" step="0.01" value="0.8"> <output id="ringLvlOut">0.80</output></label>
+    <label>Size (0 cup, 1 big ring) <input type="range" id="ringSize" min="0" max="1" step="0.01" value="1"> <output id="ringSizeOut">1.00</output></label>
+    <button id="ringHit">Hit</button>
+    <button id="ringRun">Hit run</button>
+  </div>
+
   <h2>Holes and gutters</h2>
   <div class="row" id="drops"></div>
 
@@ -90,6 +98,15 @@ function add(parent, label, fn) {
 for (const [box, lv] of [['hits', 0.5], ['hitsLoud', 1]]) {
   for (const n of ['thump', 'land', 'clack', 'knock', 'rail', 'net']) add(box, n, () => sounds[n](lv));
 }
+$('ringLvl').addEventListener('input', () => { $('ringLvlOut').textContent = Number($('ringLvl').value).toFixed(2); });
+$('ringSize').addEventListener('input', () => { $('ringSizeOut').textContent = Number($('ringSize').value).toFixed(2); });
+$('ringHit').addEventListener('pointerdown', press(() => sounds.clack(Number($('ringLvl').value), Number($('ringSize').value))));
+// A ball rattling round one ring: six hits, 120 ms apart, each softer than the last.
+$('ringRun').addEventListener('pointerdown', press(() => {
+  const top = Number($('ringLvl').value);
+  const size = Number($('ringSize').value);
+  for (let i = 0; i < 6; i++) setTimeout(() => sounds.clack(Math.max(0.1, top * (1 - i * 0.15)), size), i * 120);
+}));
 for (const v of [10, 30, 50, 100]) add('drops', 'drop(' + v + ')', () => sounds.drop(v));
 add('drops', 'gutter', () => sounds.gutter());
 add('drops', 'back', () => sounds.back());

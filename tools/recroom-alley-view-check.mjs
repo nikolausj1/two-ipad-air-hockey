@@ -414,6 +414,66 @@ for (let i = 0; i < 90; i++) { m = rot(m, 0.3, 0.9, 0.1, 0.05); rasterBall(sph, 
 const per = (performance.now() - t0) / 90;
 check('raster cost of one 40px ball', per < 1.5, `${per.toFixed(3)} ms; nine balls about ${(per * 9).toFixed(2)} ms`);
 
+// ---- ring hits (CONTRACT-alley 26)
+
+{
+  const geo = alleyGeometry({ W: 820, H: 1180, G: 83 }, TUNING);
+  const view = createView({ geo, tuning: TUNING });
+  const cv = { width: 1640, height: 2360, __scale: 2, getContext() { return (this.__ctx ||= makeCtx(this)); } };
+  const ctx = cv.getContext('2d');
+  // A logging context: every method call and property set the view makes, as text.
+  let log = null;
+  const spy = new Proxy(ctx, {
+    get(t, k) {
+      const v = t[k];
+      if (typeof v !== 'function') return v;
+      return (...a) => { if (log) log.push(`${String(k)}(${a.map((x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : typeof x)).join(',')})`); return v.apply(t, a); };
+    },
+    set(t, k, v) { if (log) log.push(`${String(k)}=${typeof v === 'object' ? 'o' : v}`); t[k] = v; return true; },
+  });
+  const base = (extra) => emptyFrame({ nowMs: 5000, lamps: { open: true, ready: true, winner: false }, ...extra });
+  const run = (extra) => { log = []; view.draw(spy, base(extra)); const out = log; log = null; return out; };
+  run({}); // bakes
+  const plain = run({});
+  const hitAt = (ring, age, power = 1) => {
+    const r = ring;
+    return { ring: r.id, x: r.cx + (r.R + geo.r) * Math.cos(1), y: r.cy + (r.R + geo.r) * Math.sin(1), power, t0: 5000 - age };
+  };
+  let okA = true;
+  let msgA = '';
+  try {
+    for (const r of geo.rings) for (const age of [0, 100, 300, 699]) run({ hits: [hitAt(r, age)] });
+  } catch (e) { okA = false; msgA = e.message; }
+  check('a frame with hits draws for every ring at ages 0, 100, 300, 699', okA, msgA);
+  check('a hit draws something', run({ hits: [hitAt(geo.rings[0], 50)] }).length > plain.length);
+  const same = (name, h) => check(`hits ${name} draw as no hits`, JSON.stringify(run({ hits: h })) === JSON.stringify(plain));
+  const r0 = geo.rings[0];
+  same('missing (undefined)', undefined);
+  same('null', null);
+  same('[]', []);
+  same('with junk entries', [
+    null, 5, {},
+    { ring: r0.id, x: NaN, y: 1, power: 1, t0: 5000 },
+    { ring: r0.id, x: 1, y: Infinity, power: 1, t0: 5000 },
+    { ring: r0.id, x: 1, y: 1, power: NaN, t0: 5000 },
+    { ring: r0.id, x: 1, y: 1, power: 1, t0: NaN },
+    { ring: 'nope', x: r0.cx, y: r0.cy, power: 1, t0: 5000 },
+    { ...hitAt(r0, -10) },
+    { ...hitAt(r0, 701) },
+    { ...hitAt(r0, 10, 0.05) },
+    { ...hitAt(r0, 10, 0.119) },
+  ]);
+  const eight = [];
+  for (let i = 0; i < 8; i++) eight.push(hitAt(geo.rings[i % geo.rings.length], 10 + 5 * i, 1));
+  const n8 = run({ hits: eight }).length - plain.length;
+  const BOUND = 700; // 8 hits at full power: about 14 chips each, three calls a chip, plus a dozen arcs
+  check('8 hard hits add few draw calls', n8 > 0 && n8 < BOUND, `${n8} calls, bound ${BOUND}`);
+  const nine = [...eight, hitAt(geo.rings[0], 20)];
+  check('only 8 hits are drawn', run({ hits: nine }).length === run({ hits: eight }).length);
+  check('the hit draws the same twice (a pure function of the numbers)', JSON.stringify(run({ hits: eight })) === JSON.stringify(run({ hits: eight })));
+  view.dispose();
+}
+
 // ---- banned words
 
 import { readFileSync } from 'node:fs';

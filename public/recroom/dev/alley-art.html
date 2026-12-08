@@ -54,6 +54,12 @@
   <label><input type="checkbox" id="hand" checked> Hand ball</label>
   <label><input type="checkbox" id="samples" checked> Sample balls</label>
   <label><input type="checkbox" id="backdrop" checked> Backdrop</label>
+  <label>Ring hit <select id="hitRing"></select></label>
+  <label>Power <input type="range" id="hitPow" min="0.1" max="1" step="0.05" value="1"> <output id="hitPowOut">1</output></label>
+  <label>Angle <input type="range" id="hitAng" min="0" max="360" value="270"> <output id="hitAngOut">270</output>&deg;</label>
+  <label><input type="checkbox" id="hitIn"> Ball inside the ring</label>
+  <button id="hitBtn">Hit</button>
+  <label><input type="checkbox" id="hitLoop"> Loop hits</label>
   <button id="roll">Roll through the real sim</button>
   <label><input type="checkbox" id="loop"> Loop</label>
   <button id="bench">Time 200 draws</button>
@@ -70,7 +76,7 @@ const ST = { LANE: 1, AIR: 2, BOARD: 3, DROP: 4 };
 const $ = (id) => document.getElementById(id);
 const CW = 820;
 const CH = 1180;
-const state = { mode: 'solo', dpr: 2, score: 270, played: 4, waiting: 5, tbOn: true, tb: 345, ready: true, bestOn: false, best: 640, coin: 'none', dragX: 20, dragY: -60, drop: 30, lever: 0, leverAuto: false, rot: 0, spin: false, seam: false, open: true, winner: false, hand: true, samples: true, backdrop: true, loop: false };
+const state = { mode: 'solo', dpr: 2, score: 270, played: 4, waiting: 5, tbOn: true, tb: 345, ready: true, bestOn: false, best: 640, coin: 'none', dragX: 20, dragY: -60, drop: 30, lever: 0, leverAuto: false, rot: 0, spin: false, seam: false, open: true, winner: false, hand: true, samples: true, backdrop: true, loop: false, hitPow: 1, hitAng: 270, hitIn: false, hitLoop: false };
 let view = null;
 let geo = null;
 let cfg = null;
@@ -80,6 +86,10 @@ let rolling = false;
 let rollStart = 0;
 let simAcc = 0;
 let lastNow = 0;
+let hits = [];
+let lastFrameNow = 0;
+let hitCycle = 0;
+let lastHitMs = -1e9;
 
 // package A's sim may not exist yet: try it, fall back to the stubbed sample balls
 try {
@@ -102,6 +112,8 @@ function build() {
     cv.style.width = `${CW}px`;
     cv.style.height = `${CH}px`;
   }
+  const sel = $('hitRing');
+  if (sel.options.length !== geo.rings.length) { sel.innerHTML = ''; for (const r of geo.rings) sel.add(new Option(r.id, r.id)); }
   $('stage2').hidden = state.mode === 'solo';
   if (simMod) { sim = simMod.createSim(cfg, TUNING); rolling = false; }
 }
@@ -185,7 +197,12 @@ function frame(now) {
     coin: coinFrame(now),
     lever: state.leverAuto ? 0.5 - 0.5 * Math.cos(now / 700) : state.lever / 100,
     nowMs: now,
+    hits: (hits = hits.filter((h) => now - h.t0 <= 700)),
   };
+  if (state.hitLoop && now - lastHitMs >= 900) {
+    const ids = geo.rings.map((r) => r.id);
+    addHit(ids[hitCycle++ % ids.length], state.hitPow, state.hitAng, now);
+  }
   const dpr = state.dpr;
   if (state.spin) {
     state.rot = (now / 40) % 360;
@@ -233,7 +250,20 @@ function frame(now) {
   }
 }
 
+
+// A hit at a ring: the ball's centre one ball radius outside (or inside) the ring at the angle.
+function addHit(id, power, angDeg, now) {
+  const r = geo.rings.find((q) => q.id === id);
+  if (!r) return;
+  const a = (angDeg * Math.PI) / 180;
+  const d = r.R + (state.hitIn ? -1 : 1) * geo.r;
+  hits.push({ ring: id, x: r.cx + d * Math.cos(a), y: r.cy + d * Math.sin(a), power, t0: now });
+  hits = hits.slice(-8);
+  lastHitMs = now;
+}
+
 function tick(t) {
+  lastFrameNow = t;
   frame(t);
   requestAnimationFrame(tick);
 }
@@ -246,12 +276,13 @@ $('oneMore').addEventListener('click', () => {
 });
 $('mode').addEventListener('change', () => { state.mode = $('mode').value; build(); });
 $('dpr').addEventListener('change', () => { state.dpr = Number($('dpr').value); build(); });
-for (const id of ['score', 'played', 'waiting', 'tb', 'best', 'dragX', 'dragY', 'drop', 'lever', 'rot']) {
+for (const id of ['hitPow', 'hitAng', 'score', 'played', 'waiting', 'tb', 'best', 'dragX', 'dragY', 'drop', 'lever', 'rot']) {
   $(id).addEventListener('input', () => { state[id] = Number($(id).value); $(`${id}Out`).textContent = $(id).value; });
 }
-for (const id of ['tbOn', 'ready', 'bestOn', 'leverAuto', 'spin', 'seam', 'open', 'winner', 'hand', 'samples', 'backdrop', 'loop']) {
+for (const id of ['hitIn', 'hitLoop', 'tbOn', 'ready', 'bestOn', 'leverAuto', 'spin', 'seam', 'open', 'winner', 'hand', 'samples', 'backdrop', 'loop']) {
   $(id).addEventListener('change', () => { state[id] = $(id).checked; });
 }
+$('hitBtn').addEventListener('click', () => addHit($('hitRing').value, state.hitPow, state.hitAng, lastFrameNow));
 $('roll').addEventListener('click', () => roll(performance.now()));
 $('bench').addEventListener('click', () => $('out').textContent = JSON.stringify(window.art.bench()));
 

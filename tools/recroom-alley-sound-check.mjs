@@ -268,6 +268,50 @@ check(typeof tickets.createTicketStrip === 'function' && typeof document === 'un
   check(rumbleSrc.length > 0 && rumbleSrc.every((x) => x.disc), 'rumble voices disconnect when they end');
 }
 
+// ---- clack(level, size): the ring hit ------------------------------------------------
+{
+  const count = (call) => {
+    const ctx = makeCtx();
+    const s = createAlleySounds(audioWith(ctx));
+    ctx.advance(1);
+    let threw = false;
+    try {
+      call(s);
+    } catch {
+      threw = true;
+    }
+    return { n: ctx.nodes, threw };
+  };
+  const BASE_NODES = 9; // clack(level) with no size: three tones (2 each) plus one noise burst (3)
+  const MAX_NODES = 18; // the hardest ring hit: the base plus three partials (6) and a rattle (3)
+  check(count((s) => s.clack(0.7)).n === BASE_NODES && count((s) => s.clack(1)).n === BASE_NODES, 'clack(level) without size builds exactly ' + BASE_NODES + ' nodes, as before');
+  for (const [l, z] of [[0.2, 1], [1, 1], [1, 0], [0.7, 0.5]]) {
+    const r = count((s) => s.clack(l, z));
+    check(!r.threw && r.n > BASE_NODES && r.n <= MAX_NODES, 'clack(' + l + ', ' + z + ') builds ' + r.n + ' nodes (more than ' + BASE_NODES + ', at most ' + MAX_NODES + ')');
+  }
+  let prev = 0;
+  let mono = true;
+  for (let l = 0; l <= 1.0001; l += 0.05) {
+    const n = count((s) => s.clack(l, 0.5)).n;
+    if (n < prev) mono = false;
+    prev = n;
+  }
+  check(mono, 'a higher level builds at least as many nodes as a lower one');
+  let junkThrew = false;
+  for (const a of [NaN, -1, 5, 'x', Infinity, null, undefined, {}]) {
+    for (const [l, z] of [[a, 0.5], [0.8, a], [a, a]]) if (count((s) => s.clack(l, z)).threw) junkThrew = true;
+  }
+  check(!junkThrew, 'clack with junk level or size (NaN, -1, 5, "x") never throws');
+  const none = createAlleySounds(audioWith(null));
+  let t0 = false;
+  try {
+    none.clack(1, 1);
+  } catch {
+    t0 = true;
+  }
+  check(!t0, 'clack(1, 1) with output null is a silent no-op');
+}
+
 // ---- tickets: the pure parts ------------------------------------------------------------
 {
   const { printPlan, countWording, ticketText, PRINT_BUDGET_MS } = tickets;

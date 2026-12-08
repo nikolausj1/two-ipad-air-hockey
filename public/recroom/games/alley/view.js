@@ -29,6 +29,12 @@ const MAX_TOTAL_PIXELS = 24e6; // all bands together; the pixel scale drops befo
 const TILE_PAD = 2; // rows shared by neighbouring bands
 const LEAN = 0.8; // how far up the screen a height rises: 0.8 px per px of height (the board is seen at a slant)
 const HOLE_DEPTH = 3.4; // a hole's depth, in lip heights
+const WALL_LOOK = 2.4; // a ring wall is drawn this many lip heights tall: the board is seen from low down, so walls stand well up the screen
+
+/** How far up the screen the top of a ring wall is drawn from its foot. */
+function wallRise(g) {
+  return LEAN * WALL_LOOK * g.lipH;
+}
 const TEX = 80; // cube face size of a wood texture
 const MAX_BALL_PX = 44; // largest ball radius we rasterise, device px
 const LE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
@@ -1943,7 +1949,7 @@ function paintBoard(c, g, Lo, rng, sc) {
   c.rect(x0, ya, w, g.boardY1 - ya);
   c.clip();
   // Pale grey green, lighter at the far end, a little darker near the player.
-  c.fillStyle = lin(c, 0, ya, 0, yb, [[0, '#c7d0bd'], [0.5, PALETTE.board], [1, '#a9b4a3']]);
+  c.fillStyle = lin(c, 0, ya, 0, yb, [[0, '#d3dbc8'], [0.45, PALETTE.board], [1, '#93a08f']]);
   c.fillRect(x0, ya, w, h);
   c.fillStyle = lin(c, x0, 0, x1, 0, [[0, 'rgba(255,255,230,0.07)'], [0.5, 'rgba(0,0,0,0)'], [1, 'rgba(0,20,10,0.10)']]);
   c.fillRect(x0, ya, w, h);
@@ -2032,15 +2038,15 @@ const HOLE_STOPS = [[0, [172, 178, 152]], [0.1, [138, 148, 126]], [0.3, [84, 98,
 
 /** How far down the screen the bottom of a hole is drawn. */
 function holeShift(g, hole) {
-  return Math.min(LEAN * HOLE_DEPTH * g.lipH, 0.8 * hole.R);
+  return Math.min(LEAN * HOLE_DEPTH * g.lipH, 0.9 * hole.R);
 }
 
 /** The soft shadow a wall casts on the board, and the dark crease at its foot. */
 function paintWallShadow(c, g, ring) {
   const { cx, cy, R } = ring;
   const tw = wallWidth(g);
-  const sx = 0.36 * g.lipH;
-  const sy = 0.66 * g.lipH;
+  const sx = 0.36 * 1.7 * g.lipH;
+  const sy = 0.66 * 1.7 * g.lipH;
   c.save();
   c.lineCap = 'butt';
   const steps = 10;
@@ -2106,13 +2112,13 @@ function paintHole(c, g, hole) {
 
 /**
  * A wall as a raised cream rim: the faces you can see (the inside of the far half, the outside of the near half)
- * as strips from the base circle up to the top circle, which sits LEAN * lipH up the screen, then the lit top.
- * part 'near' paints the near half only.
+ * as strips from the base circle up to the top circle, which sits wallRise(g) up the screen, then the lit top.
+ * part 'near' paints the near half only, 'far' the far half only.
  */
 function paintWall(c, g, ring, part) {
   const { cx, cy, R } = ring;
   const tw = wallWidth(g);
-  const e = LEAN * g.lipH;
+  const e = wallRise(g);
   const Ri = R - tw / 2;
   const Ro = R + tw / 2;
   const cream = hex(PALETTE.cream);
@@ -2127,6 +2133,7 @@ function paintWall(c, g, ring, part) {
     const co = Math.cos(am);
     const near = s > 0;
     if (part === 'near' && !near) continue;
+    if (part === 'far' && near) continue;
     const rad = near ? Ro : Ri;
     const nx = near ? co : -co;
     const ny = near ? s : -s;
@@ -2155,8 +2162,8 @@ function paintWall(c, g, ring, part) {
     c.fill();
   }
   // The top, a rounded rim that catches the lamp on its upper left edge.
-  const a0 = part === 'near' ? -0.02 : 0;
-  const a1 = part === 'near' ? Math.PI + 0.02 : TAU;
+  const a0 = part === 'near' ? -0.02 : part === 'far' ? Math.PI - 0.02 : 0;
+  const a1 = part === 'near' ? Math.PI + 0.02 : part === 'far' ? TAU + 0.02 : TAU;
   c.lineCap = 'butt';
   c.strokeStyle = PALETTE.cream;
   c.lineWidth = tw;
@@ -2166,13 +2173,15 @@ function paintWall(c, g, ring, part) {
   c.strokeStyle = 'rgba(150,132,92,0.5)';
   c.lineWidth = tw * 0.3;
   c.beginPath();
-  c.arc(cx, cy - e, R + tw * 0.34, Math.PI * 1.7, Math.PI * 2.75);
+  if (part === 'far') c.arc(cx, cy - e, R + tw * 0.34, Math.PI * 1.7, TAU);
+  else if (part === 'near') c.arc(cx, cy - e, R + tw * 0.34, 0, Math.PI * 0.75);
+  else c.arc(cx, cy - e, R + tw * 0.34, Math.PI * 1.7, Math.PI * 2.75);
   c.stroke();
   if (part !== 'near') {
     c.strokeStyle = 'rgba(255,255,250,0.95)';
     c.lineWidth = tw * 0.3;
     c.beginPath();
-    c.arc(cx - tw * 0.02, cy - e - tw * 0.02, R - tw * 0.32, Math.PI * 0.78, Math.PI * 1.72);
+    c.arc(cx - tw * 0.02, cy - e - tw * 0.02, R - tw * 0.32, Math.PI * (part === 'far' ? 1 : 0.78), Math.PI * 1.72);
     c.stroke();
   } else {
     c.strokeStyle = 'rgba(255,255,250,0.55)';
@@ -2216,10 +2225,18 @@ function paintRingsAndNumerals(c, g) {
   // Shadows on the board, then the holes, then the walls from the outside in.
   for (const ring of g.rings) paintWallShadow(c, g, ring);
   for (const ring of g.rings) paintHole(c, g, ring.hole);
-  const order = g.rings.slice().sort((a, b) => b.R - a.R);
-  for (const ring of order) paintWall(c, g, ring, 'all');
+  // Walls from the far end to the near one, each ring as two halves, so a wall that stands nearer the
+  // roller always goes over one that stands farther (the big ring's far side over the 40 cup's foot).
+  const halves = [];
+  for (const ring of g.rings) {
+    halves.push({ ring, part: 'far', key: ring.cy - ring.R });
+    halves.push({ ring, part: 'near', key: ring.cy + ring.R });
+  }
+  halves.sort((a, b) => a.key - b.key || b.ring.R - a.ring.R);
+  for (const hf of halves) paintWall(c, g, hf.ring, hf.part);
   const size = 0.82 * r;
-  const e = LEAN * g.lipH;
+  const small = 0.72 * r; // the channels are narrower now that the walls stand taller
+  const e = wallRise(g);
   const tw = wallWidth(g);
   const r10 = byId.r10;
   const r20 = byId.r20;
@@ -2228,8 +2245,8 @@ function paintRingsAndNumerals(c, g) {
   const c50 = byId.c50;
   // The far wall's face stands up the screen from its base, so the channel's free part ends under it.
   const chan = (outer, inner) => (outer.cy - outer.R + (inner.cy - inner.R) - e - tw / 2) / 2;
-  if (r10 && r20) paintNumeral(c, g, '10', r10.cx, chan(r10, r20), size);
-  if (r20 && c30) paintNumeral(c, g, '20', r20.cx, chan(r20, c30), size);
+  if (r10 && r20) paintNumeral(c, g, '10', r10.cx, chan(r10, r20), small);
+  if (r20 && c30) paintNumeral(c, g, '20', r20.cx, chan(r20, c30), small);
   if (r20 && c30) paintNumeral(c, g, '30', c30.cx - (c30.R + r20.R) / 2 - 0.1 * r, c30.cy, size);
   if (c40) paintNumeral(c, g, '40', c40.cx - c40.R - 1.3 * r, c40.cy, size);
   if (c50) paintNumeral(c, g, '50', c50.cx - c50.R - 1.3 * r, c50.cy, size);
@@ -2245,7 +2262,7 @@ function paintRingsAndNumerals(c, g) {
  */
 function wallPath(c, g, ring, near) {
   const tw = wallWidth(g);
-  const e = LEAN * g.lipH;
+  const e = wallRise(g);
   const Ri = ring.R - tw / 2;
   const Ro = ring.R + tw / 2;
   c.beginPath();
@@ -3260,7 +3277,7 @@ export function createView({ geo, tuning }) {
    * ring the ball is inside, and the far half of every ring it is beyond.
    */
   function wallsOver(ctx, x, y, rad) {
-    const e = LEAN * g.lipH;
+    const e = wallRise(g);
     for (const ring of g.rings) {
       const dx = x - ring.cx;
       const dy = y - ring.cy;
@@ -3316,7 +3333,7 @@ export function createView({ geo, tuning }) {
           ctx.clip();
           // Going down a hole it also goes down the screen, so the near rim comes up over it.
           const sink = hole ? 0.6 * holeShift(g, hole) * u : 0;
-          drawBallBody(ctx, st, b.x, b.y + sink, 1 - 0.5 * u, 0.2 + 0.7 * u);
+          drawBallBody(ctx, st, b.x, b.y + sink, 1 - 0.45 * u, 0.05 + 0.8 * u * u);
           ctx.restore();
           if (ring) wallOver(ctx, ring, true, hole.x, hole.y, hole.R + 1);
         } else {
@@ -3326,6 +3343,139 @@ export function createView({ geo, tuning }) {
           if (b.st === ST.BOARD) wallsOver(ctx, b.x, b.y, g.r * f + 1);
         }
       }
+    }
+  }
+
+  // ---- ring hits (CONTRACT-alley 26): drawn live from the hit's numbers and age, nothing cached
+  const HIT_LIFE = 700;
+  const HIT_MIN_POWER = 0.12;
+  const HIT_MAX = 8;
+
+  /** A small seeded generator (mulberry32) so a hit looks the same wherever it is drawn. */
+  function hitSeed(h) {
+    return ((Math.imul(Math.round(h.t0) | 0, 73856093) ^ Math.imul(Math.round(h.x * 8) | 0, 19349663) ^ Math.imul(Math.round(h.y * 8) | 0, 83492791)) >>> 0) || 1;
+  }
+
+  function drawHits(ctx, fr) {
+    const list = fr.hits;
+    if (!list || !list.length || !Number.isFinite(fr.nowMs)) return;
+    const rings = g.rings;
+    const rise = wallRise(g);
+    const s = g.r / 39;
+    const rimW = wallWidth(g);
+    let clipped = false;
+    let n = 0;
+    for (let i = 0; i < list.length && n < HIT_MAX; i++) {
+      const h = list[i];
+      if (!h || !(h.power >= HIT_MIN_POWER) || !Number.isFinite(h.x) || !Number.isFinite(h.y) || !Number.isFinite(h.t0)) continue;
+      const age = fr.nowMs - h.t0;
+      if (!(age >= 0 && age <= HIT_LIFE)) continue;
+      let ring = null;
+      for (let k = 0; k < rings.length; k++) if (rings[k].id === h.ring) { ring = rings[k]; break; }
+      if (!ring) continue;
+      n++;
+      if (!clipped) {
+        clipped = true;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(g.bx0, g.boardY0 - rise, g.bx1 - g.bx0, g.boardY1 - g.boardY0 + rise);
+        ctx.clip();
+        ctx.lineCap = 'round';
+      }
+      const p = h.power > 1 ? 1 : h.power;
+      const R = ring.R;
+      const cx = ring.cx;
+      const cy = ring.cy - rise;
+      const a = Math.atan2(h.y - ring.cy, h.x - ring.cx);
+      const px = cx + R * Math.cos(a);
+      const py = cy + R * Math.sin(a);
+
+      // Rim flash: a bright arc around the contact angle, fading over 260 ms, with a short whole-rim glow behind it.
+      if (age < 260) {
+        const k = 1 - age / 260;
+        const k2 = k * k;
+        if (p > 0.5 && age < 140) {
+          ctx.globalAlpha = 0.3 * p * (1 - age / 140);
+          ctx.strokeStyle = '#fff6dc';
+          ctx.lineWidth = rimW * 1.1;
+          ctx.beginPath();
+          ctx.arc(cx, cy, R, 0, TAU);
+          ctx.stroke();
+        }
+        const half = (0.3 + 0.55 * p) * (1 + 0.5 * (1 - k));
+        ctx.strokeStyle = '#ffd88a';
+        ctx.globalAlpha = 0.62 * k * (0.45 + 0.55 * p);
+        ctx.lineWidth = rimW * (2.2 + 2.4 * p);
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, a - half, a + half);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = Math.min(1, 1.2 * k2) * (0.5 + 0.5 * p);
+        ctx.lineWidth = rimW * 1.15;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, a - half * 0.7, a + half * 0.7);
+        ctx.stroke();
+      }
+
+      // Rim shiver: two ghost outlines swinging either side of the rim.
+      if (p > 0.35 && age < 300) {
+        const u = age / 300;
+        const dx = (2.5 + 4.5 * p) * s * (1 - u) * (1 - u) * Math.sin(age * 0.07);
+        ctx.strokeStyle = '#efe6cf';
+        ctx.globalAlpha = 0.5 * (1 - u);
+        ctx.lineWidth = Math.max(1, 1.6 * s);
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy, R, 0, TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx - dx, cy, R, 0, TAU);
+        ctx.stroke();
+      }
+
+      // Shock circle: a soft ring opening at the contact point.
+      if (p > 0.6 && age < 340) {
+        const u = age / 340;
+        const e = 1 - (1 - u) * (1 - u);
+        ctx.strokeStyle = '#fff1cc';
+        ctx.globalAlpha = 0.7 * (1 - u) * (1 - u) * ((p - 0.4) / 0.6);
+        ctx.lineWidth = (1.2 + 4.5 * (1 - u)) * s;
+        ctx.beginPath();
+        ctx.arc(px, py, (8 + 95 * e * (0.6 + 0.4 * p)) * s, 0, TAU);
+        ctx.stroke();
+      }
+
+      // Chips: 4 to 12 small squares thrown outward and a little up the screen, then falling.
+      const chips = 5 + Math.round(9 * p);
+      let rs = hitSeed(h);
+      for (let c = 0; c < chips; c++) {
+        rs = (rs + 0x6d2b79f5) | 0;
+        let t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        const r1 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        rs = (rs + 0x6d2b79f5) | 0;
+        t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        const r2 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        rs = (rs + 0x6d2b79f5) | 0;
+        t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        const r3 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        const life = 400 + 200 * r3;
+        if (age >= life) continue;
+        const ang = a + (r1 - 0.5) * 2.2;
+        const v = (110 + 280 * r2) * (0.45 + 0.75 * p) * s;
+        const ts = age / 1000;
+        const x = px + Math.cos(ang) * v * ts;
+        const y = py + Math.sin(ang) * v * ts - 70 * s * ts + 760 * s * ts * ts;
+        const sz = (3 + 3 * r3) * s; // big enough to see at the one-iPad half size
+        ctx.globalAlpha = age < life * 0.6 ? 1 : (life - age) / (life * 0.4);
+        ctx.fillStyle = c % 3 === 0 ? '#fff8e4' : c & 1 ? '#efe6cf' : '#c5cfbd';
+        ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+      }
+    }
+    if (clipped) {
+      ctx.restore();
+      ctx.globalAlpha = 1;
     }
   }
 
@@ -3501,6 +3651,7 @@ export function createView({ geo, tuning }) {
       drawLever(ctx, fr);
       drawWaiting(ctx, fr, trackWaiting(fr));
       drawBalls(ctx, fr);
+      drawHits(ctx, fr);
       drawHand(ctx, fr);
       drawCoin(ctx, fr);
       ctx.globalAlpha = 1;
