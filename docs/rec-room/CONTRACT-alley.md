@@ -1200,3 +1200,140 @@ lettering `#6e1f22`; a slit across the top and landscape tickets 150 by 42
 px feeding down out of it, three in view, perforations with notches
 between them, the count under the strip. The timing plan and the exports
 are unchanged.
+
+## 31. Plastic rings, paper prize tickets, one pull of the lever
+
+Justin, 2026-12-07: the ball on a cup "sounds like glass - it should be
+plastic"; the tickets redone after an old paper ticket he attached;
+tickets "print below the Play again button" and dangle outside the card;
+"just pulling should bring all the balls down", with the nostalgic sound
+of them rolling down and slamming into each other (he chose synthesis,
+no audio files); defaults ball size 0.05 and cup size 2.0.
+
+### 31.1 Defaults (lead)
+
+`ballRFrac` 0.05 and `cupRatio` 2.0. The keys are not renamed: a value
+saved on an iPad is kept (they are his own picks from the panel).
+
+### 31.2 `load.js` (lead): the balls coming down, one timing plan
+
+`loadPlan(n)` gives `{ roll, arrive[], total }` in ms from the pull:
+ball k (0 is the first, at the stop) knocks home at `arrive[k]`; for
+nine: 700, 835, 962, 1081, 1193, 1296, 1392, 1480, 1560, still at 1740.
+`roll` (450) is how long a ball is in sight coming down the chute before
+its knock. The sound and the picture both read this plan.
+
+### 31.3 `arcade.js` (worker L): one pull
+
+No holding. The finger takes the knob as before and the ratchet clicks
+as it passes each notch. The pull is made, once, when either
+- the knob is dragged to `PULL_AT` (0.6 of its travel) or beyond, or
+- the finger lifts with the knob at `FLICK_AT` (0.25) or beyond.
+A pull: `on('rack', { n: balls })` exactly once (all the balls, one
+event), the finger goes dead until it lifts, the knob runs on to the
+bottom by itself in `RUN_MS` (90; the notches it passes still click),
+rests there `REST_MS` (140), then springs home as now (`leverBack`,
+once). A finger lifted short of `FLICK_AT` springs home and nothing
+comes down. `FIRST_RACK_MS`, `RACK_EVERY_MS`, `PULLED` and the
+one-ball-at-a-time loop are gone. If the table refuses the rack, `sync`
+still shows `racked < balls` and the lever can be pulled again. `sync`
+taking the lever away mid-pull (not active, coin gone) still drops the
+finger and springs home with no rack. The public API is unchanged.
+`rules.js` and `table.js` are untouched: `rack(n)` already takes the
+whole count, and the `prep` message carries it.
+
+### 31.4 `sounds.js` (worker S)
+
+**`clack(level, size)`: plastic, not glass.** A ball on a hollow moulded
+plastic ring: a dull, dry knock. No ringing partials: the present band
+tone (partials at 2.32 and 3.9 times, ringing up to 0.64 s) goes. In its
+place a short body thump (a damped resonance, about 260 Hz for the
+biggest ring to 620 Hz for the smallest cup, gone in 40 to 90 ms), a
+click of low-passed noise at the front (under about 2.5 kHz, 10 to 25
+ms), and for a hard hit a brief hollow second knock (the wall flexing
+back). Louder hits are a little brighter and longer, never ringing.
+Measured over `clack(1, 0.5)` rendered offline: nine tenths of the
+energy within 120 ms, and the spectrum's centre of gravity below 1.5
+kHz. Same arguments, same name.
+
+**`ballsLoad(n)`, new.** The balls let go: a low wooden rumble of balls
+rolling on a board that starts at once and swells to the first knock;
+the first ball hits the stop (a heavier, lower knock), then each ball
+knocks into the one ahead at `loadPlan(n).arrive[k]` (hard wooden ball
+on ball: a bright, short clack, each a little different in pitch and
+loudness, none ringing), the rumble thinning as fewer are still rolling
+and ending with the last knock; a small settling tick or two after.
+About 1.7 s for nine. It is the one "long" sound besides the bells.
+`ballDown()` stays (one ball coming back to the rack).
+
+### 31.5 `tickets.js` (worker K)
+
+Drawn after the old ticket, not traced from it: buff paper, black
+letterpress type and rules, a red serial. Laid out as the reference
+(landscape): a stub on the left with ONE POINT set sideways; the body
+with a big heavy top line (`TICKET_TITLE` from `name.js`: the only
+place it is spelled), two lines NIKOLAUS AMUSEMENT PARK and SEATTLE,
+WA, a ruled band reading 1 — ONE POINT — 1, and under it, centred,
+THIS TICKET WORTH / ONE POINT IN MERCHANDISE; a stub on the right with
+a red six-figure serial set sideways. No year overprint, no signature,
+no ticket maker's line.
+
+A ticket comes out of the machine short side first, turned a quarter
+turn so that the ONE POINT stub is its top edge and reads left to right
+(the body's lettering then runs down the ticket). Portrait, about 84 by
+200 px.
+
+`createTicketStrip()` gives `{ el, label, print(count, { onTicket }),
+clear(), dispose() }`:
+- `el` is the printer: a slot and, hanging from it, the strip. The lead
+  appends it as the last child of the result card. It places itself on
+  the card's bottom edge, centred, and the strip hangs down from it
+  outside the card, over the game, as far as the bottom of the screen
+  and past it. It needs the card to be `position: relative; overflow:
+  visible` (class `alley-over-card`, styled by this module's CSS).
+- `label` is a `<p>` with the count wording, for the lead to place inside
+  the card.
+- `print`: tickets feed down out of the slot one at a time by the
+  existing `printPlan`, the newest at the slot, the first printed at the
+  bottom of the strip; `onTicket` per ticket as now. When printing ends
+  the strip hangs and sways a little from the slot (not with
+  `prefers-reduced-motion`). Nothing of the strip shows above the slot.
+- Serials run on from ticket to ticket.
+
+Pure exports: `printPlan`, `countWording`, `PRINT_BUDGET_MS` unchanged;
+`ticketText(n)` now gives `{ title, place: [line1, line2], band, worth:
+[line1, line2], stub, serial }` with `title === TICKET_TITLE`, `stub`
+and `band` `'ONE POINT'`, and `serial` six digits, `ticketText(1).serial
+=== '104201'`, running up by one.
+
+### 31.6 Lead
+
+`play.js`: the card gets `alley-over-card`, order title, text, label,
+Play again, Leave, printer; the overlay sits the card in the upper part
+of the screen so the strip has room. A local `rack` plays
+`sfx.ballsLoad(count)`; the lever's help line loses "hold". `view.js`:
+when the chute's count goes up by more than one, the new balls roll in
+by `loadPlan`, each knocking home at its time.
+
+### 31.7 As built
+
+- Lever plate now reads PULL FOR / NINE BALLS; the help line "Pull the
+  lever. Nine balls come down."
+- Tickets: the strip is drawn at 84 by 200 and shown 1.25 times larger
+  (105 by 250 px a ticket) so the small type can be read; the serial
+  reads left to right across the bottom edge. The card's
+  `overflow-y: auto` (shared `style.css`) is overridden by
+  `.overlay .card.alley-over-card`. The overlay puts the card 13vh from
+  the top. With 13 tickets on an 820 by 1180 screen three hang in sight
+  and the rest run off the bottom; the page does not scroll and both
+  buttons still take a tap.
+- Sounds, measured from an offline render at 44.1 kHz: `clack(1, 0.5)`
+  has nine tenths of its energy in the first 19 ms, is silent by 57 ms,
+  centre of gravity 490 Hz (290 Hz for the biggest ring, 680 Hz for the
+  smallest cup). `ballsLoad(9)`: the nine knocks fall within 3 ms of the
+  plan; the roll is heard from the start (RMS 0.035 at 50 ms, 0.11 just
+  before the first knock, 0.05 half way through the knocks), all over by
+  1.7 s. The first build's roll was all but silent until the first knock
+  (an exponential fade-in from nothing); it now comes in over 60 ms. The
+  roll's bands are 230 Hz and 760 Hz: an iPad's speaker gives little
+  below 200 Hz. Nobody has heard any of it yet.

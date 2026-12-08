@@ -16,7 +16,7 @@
   button:active, button.on { background: var(--brass-dark); color: #000; }
   input[type=range] { width: 220px; }
   input[type=number] { width: 4em; font: inherit; }
-  #strip { margin-top: 8px; }
+  #stand { position: relative; width: 260px; box-sizing: border-box; margin: 8px 0 700px; padding: 14px; background: #121a17; border: 2px solid var(--brass-dark); border-radius: 12px; text-align: center; }
 </style>
 </head>
 <body>
@@ -63,7 +63,7 @@
     <button id="printNoSound">Print, no sound</button>
     <button id="clear">Clear</button>
   </div>
-  <div id="strip"></div>
+  <div id="stand" class="alley-over-card"><div id="standLabelHere"></div><button type="button">Play again</button></div>
 </main>
 <script type="module">
 import { createAudio } from '../audio.js';
@@ -117,6 +117,7 @@ for (const k of ['hundred', 'winner', 'best']) add('bells', "bell('" + k + "')",
 add('bells', 'lose', () => sounds.lose());
 
 for (const n of ['coin', 'coinPick', 'ratchet', 'leverBack', 'ballDown', 'ticket']) add('arcade', n, () => sounds[n]());
+add('arcade', 'ballsLoad(9)', () => { if (typeof sounds.ballsLoad === 'function') sounds.ballsLoad(9); });
 add('arcade', 'ratchet x5', () => { for (let i = 0; i < 5; i++) setTimeout(() => sounds.ratchet(), i * 90); });
 add('arcade', 'ballDown x9', () => { for (let i = 0; i < 9; i++) setTimeout(() => sounds.ballDown(), i * 110); });
 
@@ -159,7 +160,8 @@ $('nine').addEventListener('pointerdown', press(() => {
 }));
 
 const strip = createTicketStrip();
-$('strip').append(strip.el);
+$('standLabelHere').append(strip.label);
+$('stand').append(strip.el);
 $('print').addEventListener('pointerdown', press(() => strip.print(Number($('count').value), { onTicket: () => sounds.ticket() })));
 $('printNoSound').addEventListener('pointerdown', press(() => strip.print(Number($('count').value))));
 $('clear').addEventListener('click', () => strip.clear());

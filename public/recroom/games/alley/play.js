@@ -368,7 +368,12 @@ export function createPlay(o) {
   leaveBtn.className = 'btn quiet';
   leaveBtn.textContent = 'Leave';
   const strip = createTicketStrip();
-  card.append(overTitle, overText, strip.el, againBtn, leaveBtn);
+  // The printer hangs its strip from the card's bottom edge, out over the game (CONTRACT-alley 31.5).
+  card.classList.add('alley-over-card');
+  // The card sits in the upper part of the screen so the strip has room to hang.
+  over.style.alignItems = 'flex-start';
+  over.style.paddingTop = '13vh';
+  card.append(overTitle, overText, strip.label, againBtn, leaveBtn, strip.el);
   over.append(card);
   document.body.append(over);
   againBtn.addEventListener('click', () => restart());
@@ -422,7 +427,7 @@ export function createPlay(o) {
 
   const HELP = {
     coin: 'Drop the dime in the slot.',
-    lever: 'Pull the lever down and hold it until nine balls show.',
+    lever: 'Pull the lever. Nine balls come down.',
     tie: 'A tie. One ball each.',
     roll: solo ? 'Touch the lane and flick a ball toward the rings.' : 'Your nine balls. Touch the lane and flick.',
   };
@@ -535,7 +540,8 @@ export function createPlay(o) {
         if (data.local) sfx.coin();
         break;
       case 'rack':
-        if (data.local) sfx.ballDown();
+        // One pull lets them all down (CONTRACT-alley 31): the roll and the knocks are one sound.
+        if (data.local) sfx.ballsLoad(data.n);
         break;
       // What the balls did. Each is heard where it is seen.
       case 'launch':

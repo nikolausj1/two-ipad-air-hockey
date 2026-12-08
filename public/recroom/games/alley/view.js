@@ -11,12 +11,14 @@
 
 import { boardZ, laneZ, insideRing } from './tuning.js';
 import { NAME } from './name.js';
+import { loadPlan } from './load.js';
 import { PALETTE, FONT, WOODS } from './theme.js';
 
 /** The ball states of sim.js, duplicated so the view never imports the sim. */
 const ST = { LANE: 1, AIR: 2, BOARD: 3, DROP: 4 };
 const DROP_S = 0.35;
 const ARRIVE_MS = 260; // a new ball rolls down the chute to its place in this long, the last fifth of it a knock
+const KNOCK_MS = 70; // a ball let down by the lever gives this long a nudge back as it knocks home
 const ARRIVE_GAP_MS = 500; // a frame this long after the last is not a ball coming, whatever the count
 
 const TAU = Math.PI * 2;
@@ -1578,8 +1580,8 @@ function paintLeverPlate(c, g, rng) {
   glow(c, lv.x - 0.3 * r, lv.y0 + 0.4 * (lv.y1 - lv.y0), 0.8 * r, 1.4 * r, [60, 40, 16], 0.14);
   // The words, under the pulled end of the track, where the knob never covers them.
   const wy = lv.y1 + lv.r + 0.6 * r;
-  stampText(c, 'PULL & HOLD', lv.x, wy, 0.27 * r, 1.55 * r, 'rgba(120,28,20,0.95)', 0.1);
-  stampText(c, 'TILL 9 SHOW', lv.x, wy + 0.36 * r, 0.27 * r, 1.55 * r, 'rgba(120,28,20,0.95)', 0.1);
+  stampText(c, 'PULL FOR', lv.x, wy, 0.27 * r, 1.55 * r, 'rgba(120,28,20,0.95)', 0.1);
+  stampText(c, 'NINE BALLS', lv.x, wy + 0.36 * r, 0.27 * r, 1.55 * r, 'rgba(120,28,20,0.95)', 0.1);
 }
 
 /** Chips in the enamel along the rail's outer edge by the two plates (the plates cover only the middle). */
@@ -3138,6 +3140,7 @@ export function createView({ geo, tuning }) {
   let lastWait = null; // the chute's count and clock at the last draw, and the ball now rolling in (or null)
   let lastWaitMs = 0;
   let arrival = null; // { i, n, t0 }
+  let load = null; // the lever's balls coming down together: { from, n, t0, plan } (load.js)
 
   function geoKey() {
     const parts = [g.W, g.H, g.G, g.L, g.r, g.x0, g.x1, g.y1, g.lipY, g.rampBaseY, g.rampH, g.nearFoulY, g.bx0, g.bx1, g.boardY0, g.boardY1,
@@ -3441,9 +3444,25 @@ export function createView({ geo, tuning }) {
     const n = Math.max(0, Math.min(12, Math.floor(fr.waiting || 0)));
     const now = Number.isFinite(fr.nowMs) ? fr.nowMs : (typeof performance !== 'undefined' ? performance.now() : 0);
     const gap = now - lastWaitMs;
-    if (lastWait !== null && n === lastWait + 1 && gap >= 0 && gap < ARRIVE_GAP_MS) arrival = { i: n - 1, n, t0: now };
-    else if (n !== lastWait) arrival = null;
+    const fresh = lastWait !== null && gap >= 0 && gap < ARRIVE_GAP_MS;
+    if (fresh && n === lastWait + 1) {
+      arrival = { i: n - 1, n, t0: now };
+      load = null;
+    } else if (fresh && n > lastWait + 1) {
+      // The lever: all the new balls roll down together and knock home one after another.
+      load = { from: lastWait, n, t0: now, plan: loadPlan(n - lastWait) };
+      arrival = null;
+    } else if (fresh && load && n === lastWait - 1) {
+      // The first ball was picked up while the others are still coming: they keep coming, one place down.
+      load.from -= 1;
+      load.n = n;
+      arrival = null;
+    } else if (n !== lastWait) {
+      arrival = null;
+      load = null;
+    }
     if (arrival && (now < arrival.t0 || now - arrival.t0 >= ARRIVE_MS)) arrival = null;
+    if (load && (now < load.t0 || now - load.t0 >= load.plan.total)) load = null;
     lastWait = n;
     lastWaitMs = now;
     return now;
@@ -3472,6 +3491,19 @@ export function createView({ geo, tuning }) {
         // It turns as it comes: the grain follows its travel down the chute.
         y = arrivalY(arrival, now, y);
         spin(st, ch.x, y, 'roll', fr.nowMs || 0);
+      } else if (load && i >= load.from && i < load.n) {
+        // One of the lever's balls: it comes down the chute at a steady roll and stops dead on the ball
+        // ahead (or the stop) at its time in the plan, with a small nudge back.
+        const dt = now - load.t0 - load.plan.arrive[i - load.from];
+        if (dt < 0) {
+          const yy = y + (dt * (ch.y1 - ch.y0)) / load.plan.roll;
+          if (yy < Math.min(y, ch.y0 + g.r)) continue; // not in sight yet
+          y = yy;
+          spin(st, ch.x, y, 'roll', fr.nowMs || 0);
+        } else {
+          if (dt < KNOCK_MS) y -= 0.14 * g.r * Math.sin((dt / KNOCK_MS) * Math.PI);
+          st.px = NaN;
+        }
       } else {
         st.px = NaN;
       }
@@ -3910,6 +3942,7 @@ export function createView({ geo, tuning }) {
     dispose() {
       lastWait = null;
       arrival = null;
+      load = null;
       releaseMachine();
       releaseBalls();
       woodTex = null;

@@ -1,5 +1,6 @@
 // Alley roller: the coin and the lever under a finger. Pure logic: no DOM, no clock of its own
 // and nothing random, so tools/recroom-alley-test.mjs can drive it with made-up times.
+// One pull of the lever (dragged to 0.6, or flicked past 0.25) sends every ball down at once: nothing is held.
 // The caller feeds it pointer positions already in lane coordinates and calls `sync` every frame
 // with what the match says. See docs/rec-room/CONTRACT-alley.md section 20.
 //
@@ -11,10 +12,11 @@ const GLIDE_MS = 220; // the dime goes to the slot
 const DROP_MS = 180; // and into it
 const BACK_MS = 180; // a dime let go elsewhere slides home
 const REFUSED_MS = 500; // the table did not take the coin: the dime goes home
-const FIRST_RACK_MS = 120; // the lever held down: the first ball goes after this...
-const RACK_EVERY_MS = 230; // ...then one every this long
-const SPRING_MS = 160; // the knob runs back
-const PULLED = 0.9; // balls go while the lever is at least this far down
+const PULL_AT = 0.6; // dragged this far down (0 to 1) the pull is made at once...
+const FLICK_AT = 0.25; // ...or lifted at least this far down: a quick flick counts too
+const RUN_MS = 90; // after a pull the knob runs on to the bottom by itself
+const REST_MS = 140; // rests there
+const SPRING_MS = 160; // and then runs back
 const NOTCHES = 6; // clicks over the travel
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -44,9 +46,7 @@ export function createArcade(o) {
   // The lever: the knob's offset along its travel, 0 to 1.
   let lev = 0;
   let spring = null; // { t0, from }
-  let armedAt = null; // when the knob reached the balls-go zone (or a rack last went)
-  let nextRackAt = 0;
-  let reported = 0; // the highest ball this lever has let go since it was taken
+  let pull = null; // after a pull until the knob is home: { t0, from } (run, rest, then the spring)
   let lastNotch = 0;
   // The finger: null, or { kind: 'coin' | 'lever' | 'dead', ... }. 'dead' is a finger that took the lever
   // and was told to let go; it is ignored until it lifts.
@@ -78,8 +78,21 @@ export function createArcade(o) {
     } else if (lev <= 0.001) {
       lev = 0;
     }
-    armedAt = null;
     lastNotch = 0;
+  }
+
+  /** Clicks for every notch the knob has passed since the last one told. */
+  function clickTo(notch) {
+    for (let s = lastNotch + 1; s <= notch; s++) on('ratchet', { step: s });
+    if (notch > lastNotch) lastNotch = notch;
+  }
+
+  /** The pull is made: all the balls at once, the finger is spent, the knob runs on by itself. */
+  function makePull() {
+    if (pull) return;
+    on('rack', { n: balls });
+    pull = { t0: now, from: lev };
+    if (finger) finger = { kind: 'dead' };
   }
 
   function dropFinger() {
@@ -127,27 +140,25 @@ export function createArcade(o) {
       } else break;
     }
 
+    // A pull runs on, rests, then springs home: in order, however long the gap.
+    if (pull && !spring) {
+      const k = clamp((now - pull.t0) / RUN_MS, 0, 1);
+      lev = pull.from + (1 - pull.from) * k;
+      clickTo(Math.floor(lev * NOTCHES + 1e-9));
+      if (now - pull.t0 >= RUN_MS + REST_MS) {
+        spring = { t0: pull.t0 + RUN_MS + REST_MS, from: 1 };
+        lastNotch = 0;
+        on('leverBack');
+      }
+    }
+
     if (spring) {
       const k = clamp((now - spring.t0) / SPRING_MS, 0, 1);
       lev = spring.from * (1 - k);
       if (k >= 1) {
         lev = 0;
         spring = null;
-      }
-    }
-
-    // Balls go while the knob is held in the zone.
-    if (finger && finger.kind === 'lever' && armedAt !== null) {
-      while (finger && finger.kind === 'lever' && lev >= PULLED && now >= nextRackAt) {
-        const n = Math.max(racked, reported) + 1;
-        if (n > balls) break;
-        reported = n;
-        on('rack', { n });
-        nextRackAt += RACK_EVERY_MS;
-        if (n >= balls) {
-          finger = { kind: 'dead' }; // all balls are out: it lets go by itself
-          springBack();
-        }
+        pull = null;
       }
     }
   }
@@ -183,13 +194,11 @@ export function createArcade(o) {
       on('coinPick');
       return true;
     }
-    if (!leverOn() || !takesLever(x, y)) return false;
+    if (pull || !leverOn() || !takesLever(x, y)) return false;
     // The knob keeps its offset from the finger, within a hand's reach so it never leaps across the rail.
     const reach = 1.5 * geo.lever.r;
     spring = null;
     finger = { kind: 'lever', off: clamp(leverY(lev) - y, -reach, reach) };
-    reported = 0;
-    armedAt = null;
     lastNotch = Math.floor(lev * NOTCHES);
     return true;
   }
@@ -203,16 +212,8 @@ export function createArcade(o) {
       dy = y;
     } else if (finger.kind === 'lever') {
       lev = leverFrac(y + finger.off);
-      const notch = Math.floor(lev * NOTCHES + 1e-9);
-      for (let s = lastNotch + 1; s <= notch; s++) on('ratchet', { step: s });
-      lastNotch = notch;
-      if (lev >= PULLED) {
-        if (armedAt === null) {
-          armedAt = now;
-          nextRackAt = now + FIRST_RACK_MS;
-        }
-      } else armedAt = null;
-      advance(now); // a ball may be due already
+      clickTo(Math.floor(lev * NOTCHES + 1e-9));
+      if (lev >= PULL_AT) makePull();
     }
   }
 
@@ -231,6 +232,7 @@ export function createArcade(o) {
       } else startBack();
       return;
     }
+    if (finger.kind === 'lever' && lev >= FLICK_AT && leverOn()) makePull();
     dropFinger();
   }
 

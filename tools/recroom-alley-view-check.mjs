@@ -302,8 +302,26 @@ function drawLog(view, ctx, frame) {
   jump.draw(ctx, aframe(2, 1000));
   const j1 = ballYs(drawLog(jump, ctx, aframe(3, 2000))); // a long gap: not an arrival
   jump.draw(ctx, aframe(3, 2016));
-  const j2 = ballYs(drawLog(jump, ctx, aframe(5, 2033))); // two at once: drawn at once
-  check('a change of more than one ball, or after a long gap, is drawn at once', Math.abs(j1[0] - place(2)) < 0.1 && Math.abs(j2[0] - place(4)) < 0.1);
+  check('a ball added after a long gap is drawn at once', Math.abs(j1[0] - place(2)) < 0.1);
+  // The lever (CONTRACT-alley 31): nine at once roll down and knock home by load.js's plan.
+  const pull = createView({ geo, tuning: TUNING });
+  const plan = loadPlan(9);
+  pull.draw(ctx, aframe(0, 1000));
+  pull.draw(ctx, aframe(0, 1016));
+  const pull_l0 = ballYs(drawLog(pull, ctx, aframe(9, 1033)));
+  const pull_lRoll = ballYs(drawLog(pull, ctx, aframe(9, 1033 + plan.arrive[0] - 150)));
+  const pull_lFirst = ballYs(drawLog(pull, ctx, aframe(9, 1033 + plan.arrive[0] + 100)));
+  const pull_lMid = ballYs(drawLog(pull, ctx, aframe(9, 1033 + plan.arrive[4] + 100)));
+  const pull_lEnd = ballYs(drawLog(pull, ctx, aframe(9, 1033 + plan.total + 20)));
+  const atPlace = (ys, i) => ys.some((y) => Math.abs(y - place(i)) < 0.1);
+  check('nine balls let down at once are not in the chute yet', pull_l0.length === 0, `${pull_l0.length} drawn`);
+  check('they roll into sight before the first knock', pull_lRoll.length >= 1 && pull_lRoll.every((y) => y < place(0) - 5), `${pull_lRoll.length} in sight`);
+  check('the first is home just after its time, the rest still coming', atPlace(pull_lFirst, 0) && !atPlace(pull_lFirst, 1) && pull_lFirst.length >= 2);
+  check('half way, five are home and the sixth is not', [0, 1, 2, 3, 4].every((i) => atPlace(pull_lMid, i)) && !atPlace(pull_lMid, 5));
+  check('at the end of the plan all nine are in their places', pull_lEnd.length === 9 && [0, 1, 2, 3, 4, 5, 6, 7, 8].every((i) => atPlace(pull_lEnd, i)));
+  const pull_lPick = ballYs(drawLog(pull, ctx, aframe(8, 1033 + plan.total + 40)));
+  check('one picked up afterwards: eight, in their places', pull_lPick.length === 8 && atPlace(pull_lPick, 0) && atPlace(pull_lPick, 7));
+  pull.dispose();
   const turned = createView({ geo, tuning: TUNING });
   turned.draw(ctx, aframe(2, 1000));
   turned.draw(ctx, aframe(2, 1016));
@@ -537,6 +555,7 @@ check('raster cost of one 40px ball', per < 1.5, `${per.toFixed(3)} ms; nine bal
 // ---- banned words
 
 import { readFileSync } from 'node:fs';
+import { loadPlan } from '../public/recroom/games/alley/load.js';
 const banned = new RegExp(['sk', 'ee'].join(''), 'i');
 const bad = ['view.js', 'theme.js'].some((f) => banned.test(readFileSync(new URL(`../public/recroom/games/alley/${f}`, import.meta.url), 'utf8')))
   || banned.test(readFileSync(new URL('../public/recroom/dev/alley-art.html', import.meta.url), 'utf8'));

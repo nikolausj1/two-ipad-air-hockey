@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { createAlleySounds } from '../public/recroom/games/alley/sounds.js';
 import * as tickets from '../public/recroom/games/alley/tickets.js';
-import { NAME } from '../public/recroom/games/alley/name.js';
+import { TICKET_TITLE } from '../public/recroom/games/alley/name.js';
 
 let failures = 0;
 function check(cond, msg) {
@@ -110,6 +110,7 @@ const CALLS = [
   ['ratchet', []],
   ['leverBack', []],
   ['ballDown', []],
+  ['ballsLoad', [9]],
   ['ticket', []],
   ['lose', []],
 ];
@@ -183,6 +184,13 @@ check(typeof tickets.createTicketStrip === 'function' && typeof document === 'un
     threw = e;
   }
   check(threw === null, 'odd arguments (NaN, undefined, strings) never throw');
+  try {
+    s.ballsLoad(0);
+    s.ballsLoad();
+  } catch (e) {
+    threw = e;
+  }
+  check(threw === null, 'ballsLoad(0) and ballsLoad() do not throw');
   s.quiet();
   ctx.advance(10000);
   const ended = ctx.sources.filter((x) => x.ended);
@@ -282,13 +290,10 @@ check(typeof tickets.createTicketStrip === 'function' && typeof document === 'un
     }
     return { n: ctx.nodes, threw };
   };
-  const BASE_NODES = 9; // clack(level) with no size: three tones (2 each) plus one noise burst (3)
-  const MAX_NODES = 18; // the hardest ring hit: the base plus three partials (6) and a rattle (3)
-  check(count((s) => s.clack(0.7)).n === BASE_NODES && count((s) => s.clack(1)).n === BASE_NODES, 'clack(level) without size builds exactly ' + BASE_NODES + ' nodes, as before');
-  for (const [l, z] of [[0.2, 1], [1, 1], [1, 0], [0.7, 0.5]]) {
-    const r = count((s) => s.clack(l, z));
-    check(!r.threw && r.n > BASE_NODES && r.n <= MAX_NODES, 'clack(' + l + ', ' + z + ') builds ' + r.n + ' nodes (more than ' + BASE_NODES + ', at most ' + MAX_NODES + ')');
-  }
+  const SOFT_NODES = 7; // a soft hit: body thump (2), flat overtone (2), noise click (3)
+  const HARD_NODES = 12; // a hard hit (level above 0.6) adds the hollow second knock: a tone (2) and a noise tick (3)
+  check(count((s) => s.clack(0.5)).n === SOFT_NODES && count((s) => s.clack(0.3, 1)).n === SOFT_NODES, 'a soft clack builds exactly ' + SOFT_NODES + ' nodes');
+  check(count((s) => s.clack(0.7)).n === HARD_NODES && count((s) => s.clack(1, 0)).n === HARD_NODES, 'a hard clack builds exactly ' + HARD_NODES + ' nodes (one more knock)');
   let prev = 0;
   let mono = true;
   for (let l = 0; l <= 1.0001; l += 0.05) {
@@ -331,8 +336,12 @@ check(typeof tickets.createTicketStrip === 'function' && typeof document === 'un
   check(countWording(0) === 'No tickets this time' && countWording(1) === '1 ticket' && countWording(7) === '7 tickets' && countWording(30) === '30 tickets', 'wording for 0, 1, 7, 30');
   const a = ticketText(1);
   const b = ticketText(2);
-  check(a.title === NAME.toUpperCase() && a.serial === 'No. 0001' && b.serial === 'No. 0002' && a.line !== b.line, 'ticket lettering: title, running number, a changing line');
-  check(ticketText(0).serial === 'No. 0001', 'ticket 0 is read as ticket 1');
+  check(a.title === TICKET_TITLE, 'ticket title is TICKET_TITLE');
+  check(Array.isArray(a.place) && a.place.length === 2 && a.place[0] === 'NIKOLAUS AMUSEMENT PARK' && a.place[1] === 'SEATTLE, WA', 'ticket place lines');
+  check(a.stub === 'ONE POINT' && a.band === 'ONE POINT', 'ticket stub and band say ONE POINT');
+  check(Array.isArray(a.worth) && a.worth.length === 2 && a.worth.join(' ') === 'THIS TICKET WORTH ONE POINT IN MERCHANDISE', 'ticket worth lines read THIS TICKET WORTH ONE POINT IN MERCHANDISE');
+  check(a.serial === '104201' && b.serial === '104202', 'ticket serials run 104201, 104202');
+  check(ticketText(0).serial === '104201', 'ticket 0 is read as ticket 1');
 }
 
 console.log(failures === 0 ? 'all sound checks passed' : failures + ' sound check(s) FAILED');

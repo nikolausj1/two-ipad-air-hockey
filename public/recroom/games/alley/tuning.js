@@ -10,7 +10,7 @@ export const REF_W = 820;
 /** Default tuning values. Speeds and accelerations are in reference px (H = REF_H). */
 export const TUNING = {
   // --- sizes ---------------------------------------------------------------
-  ballRFrac: 0.048, // ball radius / W
+  ballRFrac: 0.05, // ball radius / W
   railFrac: 0.16, // width of each side rail / W; the lane is what is left
   nearEndFrac: 0.03, // gap between the lane's near end and the lane rectangle / H
   nearFoulFrac: 0.55, // near foul line: this fraction of H from the seam, on the shooter's screen
@@ -23,7 +23,7 @@ export const TUNING = {
   troughFrac: 0.025, // depth of the open trough along the board's near edge / H
   boardSlope: 0.19, // board rise per px toward the far end
   boardZ0Frac: 0, // height of the board's near edge / ramp height
-  cupRatio: 2.3, // cup (30, 40, 50) ring radius / ball radius: a cup is a quarter of the board's width, as on the pictured machine. (It was cupK, 1.47: a new key, so an old saved value is not kept.)
+  cupRatio: 2.0, // cup (30, 40, 50) ring radius / ball radius (the user's pick with ball size 0.05, 2026-12-07; it was 2.3)
   wallK: 1.7, // ring wall height / ball radius. The wall is drawn at this height and is solid to that height. (It was lipHK, 0.44, a low lip drawn taller than it was: a new key, so an old saved value is not kept.)
   // --- physics -------------------------------------------------------------
   gravity: 5600, // px/s^2

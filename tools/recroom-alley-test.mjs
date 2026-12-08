@@ -1259,68 +1259,113 @@ function rapidPlan(cfg) {
     check(q.a.down(1, lev.y0 - 1.4 * lev.r, q.t.now) === true && q.a.held, 'arcade: anywhere across the rail takes it');
     q.a.cancel();
     q.run(300);
-    // Pulled all the way and held for nine balls.
-    pull(q);
-    check(Math.abs(q.a.lever - 1) < 1e-9 && q.count('ratchet') === 6 && q.log.filter((e) => e.type === 'ratchet').every((e, i) => e.step === i + 1), 'arcade: the lever clicks six times on the way down, steps 1 to 6');
-    const t0 = q.t.now;
-    // The match follows rack events a frame later, as play.js will.
-    let guard = 0;
-    while (q.count('rack') < 9 && guard++ < 400) {
-      q.run(16);
-      const last = q.log.filter((e) => e.type === 'rack').pop();
-      q.st.racked = last ? last.n : 0;
+    // One pull: a drag to 0.6 racks all nine in one event at that moment, without lifting.
+    q.a.down(lev.x, lev.y0, q.t.now);
+    let tp = -1;
+    for (let i = 1; i <= 10 && q.count('rack') === 0; i++) {
+      q.t.now += 16;
+      q.a.move(lev.x, lev.y0 + (lev.y1 - lev.y0) * (i / 10), q.t.now);
+      tp = q.t.now;
     }
-    const racks = q.log.filter((e) => e.type === 'rack');
-    check(racks.length === 9 && racks.every((e, i) => e.n === i + 1), 'arcade: held down, the lever lets balls go one at a time, 1 to 9');
-    check(racks[0].at - t0 >= 100 && racks[0].at - t0 <= 160 + 30, `arcade: the first ball goes about 120 ms in (${racks[0].at - t0} ms from the end of the pull)`);
-    const gaps = racks.slice(1).map((e, i) => e.at - racks[i].at);
-    check(gaps.every((g) => g >= 230 - 17 && g <= 230 + 17), `arcade: then one every 230 ms (${Math.min(...gaps)} to ${Math.max(...gaps)} ms)`);
-    check(q.count('leverBack') === 1 && q.a.held, 'arcade: with the last ball out the lever lets go by itself, once, and the finger is still down');
-    q.run(300);
-    check(q.a.lever === 0 && q.count('rack') === 9, 'arcade: the knob is back at rest and no tenth ball goes');
+    const rk = q.log.filter((e) => e.type === 'rack');
+    check(rk.length === 1 && rk[0].n === 9 && rk[0].at === tp && q.a.held, 'arcade: dragged to 0.6 the pull is made at once: one rack event for all nine balls, the finger still down');
+    check(q.a.lever >= 0.6 && q.a.lever < 0.7, `arcade: the pull is made as the knob reaches 0.6 (${q.a.lever.toFixed(2)})`);
+    // The finger keeps moving, down and back up, and stays down a long while: nothing more.
+    q.a.move(lev.x, lev.y1, q.t.now + 5);
+    q.a.move(lev.x, lev.y0, q.t.now + 10);
+    q.run(60);
+    q.a.move(lev.x, lev.y1, q.t.now);
+    q.run(400);
+    check(q.count('rack') === 1 && q.count('leverBack') === 1 && q.a.held, 'arcade: however the finger moves or stays, one rack and one leverBack');
+    q.run(400);
+    check(q.a.lever === 0 && q.count('rack') === 1 && q.count('leverBack') === 1, 'arcade: the knob is home and nothing more comes');
+    const steps = q.log.filter((e) => e.type === 'ratchet').map((e) => e.step);
+    check(J(steps) === '[1,2,3,4,5,6]', `arcade: the ratchet clicked every notch from the start to the bottom, once each (${J(steps)})`);
     q.a.up(q.t.now);
-    check(!q.a.held && q.count('leverBack') === 1 && q.count('rack') === 9, 'arcade: lifting the finger changes nothing');
+    check(!q.a.held && q.count('leverBack') === 1 && q.count('rack') === 1, 'arcade: lifting the finger changes nothing');
   }
   {
-    // Let go at four, pull again for the rest.
-    const q = rig({ coin: true });
-    pull(q);
-    let guard = 0;
-    while (q.count('rack') < 4 && guard++ < 400) {
-      q.run(16);
-      const last = q.log.filter((e) => e.type === 'rack').pop();
-      q.st.racked = last ? last.n : 0;
-    }
-    q.a.up(q.t.now);
-    check(q.count('rack') === 4 && q.count('leverBack') === 1 && !q.a.held, 'arcade: let go at four: four balls out, the lever springs back (leverBack once)');
-    q.run(166);
-    check(q.a.lever === 0, 'arcade: the knob is home within 160 ms');
-    q.run(1000);
-    check(q.count('rack') === 4, 'arcade: and no more balls go');
-    pull(q);
-    guard = 0;
-    while (q.count('rack') < 9 && guard++ < 400) {
-      q.run(16);
-      const last = q.log.filter((e) => e.type === 'rack').pop();
-      q.st.racked = last ? last.n : 0;
-    }
-    const racks = q.log.filter((e) => e.type === 'rack').map((e) => e.n);
-    check(J(racks) === '[1,2,3,4,5,6,7,8,9]' && q.count('leverBack') === 2, 'arcade: pulled again it carries on from five to nine');
-  }
-  {
-    // A lever that is not pulled far enough lets nothing go; a fast sync that is ahead is respected.
+    // The timing of the run, the rest and the spring, from the moment of the pull.
     const q = rig({ coin: true });
     q.a.down(lev.x, lev.y0, q.t.now);
     q.t.now += 16;
-    q.a.move(lev.x, lev.y0 + 0.85 * (lev.y1 - lev.y0), q.t.now);
-    q.run(1000);
-    check(q.count('rack') === 0 && q.a.lever > 0.8 && q.a.lever < 0.9, 'arcade: not pulled to 0.9, no ball goes');
+    q.a.move(lev.x, lev.y0 + 0.65 * (lev.y1 - lev.y0), q.t.now);
+    const t0 = q.t.now;
+    check(q.count('rack') === 1 && q.count('leverBack') === 0, 'arcade: timing: the pull is made');
+    q.st.racked = 9; // the match follows a frame later: the lever is off from now on
+    q.run(48);
+    check(q.a.lever > 0.65 && q.a.lever < 1 && q.count('leverBack') === 0, 'arcade: timing: the knob runs on by itself');
+    q.run(48);
+    check(q.a.lever === 1 && q.count('leverBack') === 0, 'arcade: timing: the knob reaches the bottom within 90 ms');
+    q.run(96);
+    check(q.a.lever === 1 && q.count('leverBack') === 0, 'arcade: timing: and rests there');
+    q.run(48);
+    check(q.count('leverBack') === 1 && q.a.lever < 1, 'arcade: timing: after about 90 + 140 ms it springs home (leverBack once)');
+    q.run(90 + 140 + 160 - (q.t.now - t0) + 16);
+    check(q.a.lever === 0 && q.count('leverBack') === 1 && q.count('rack') === 1, 'arcade: timing: back at 0 by run + rest + spring after the pull');
+    q.a.up(q.t.now);
+    check(q.a.down(lev.x, lev.y0, q.t.now) === false, 'arcade: with every ball racked the lever is off');
+  }
+  {
+    // A quick flick: down, to 0.3, up.
+    const q = rig({ coin: true });
+    q.a.down(lev.x, lev.y0, q.t.now);
     q.t.now += 16;
-    q.a.move(lev.x, lev.y1 + 100, q.t.now);
-    check(q.a.lever === 1, 'arcade: the knob stops at the end of its travel');
-    q.st.racked = 5;
-    q.run(160);
-    check(q.log.filter((e) => e.type === 'rack')[0].n === 6, 'arcade: the next ball is one more than the higher of what the match says and what was reported');
+    q.a.move(lev.x, lev.y0 + 0.3 * (lev.y1 - lev.y0), q.t.now);
+    check(q.count('rack') === 0, 'arcade: flick: not pulled yet at 0.3');
+    q.t.now += 16;
+    q.a.up(q.t.now);
+    check(q.count('rack') === 1 && q.log.find((e) => e.type === 'rack').n === 9 && !q.a.held, 'arcade: flick: lifted at 0.3 all nine balls are racked in one event');
+    q.run(600);
+    check(q.a.lever === 0 && q.count('rack') === 1 && q.count('leverBack') === 1 && J(q.log.filter((e) => e.type === 'ratchet').map((e) => e.step)) === '[1,2,3,4,5,6]', 'arcade: flick: the knob ran down, rested, sprang home; one rack, one leverBack, six clicks once each');
+  }
+  {
+    // Lifted at 0.2: it springs home and nothing comes down.
+    const q = rig({ coin: true });
+    q.a.down(lev.x, lev.y0, q.t.now);
+    q.t.now += 16;
+    q.a.move(lev.x, lev.y0 + 0.2 * (lev.y1 - lev.y0), q.t.now);
+    q.t.now += 16;
+    q.a.up(q.t.now);
+    q.run(400);
+    check(q.count('rack') === 0 && q.count('leverBack') === 1 && q.a.lever === 0 && !q.a.held, 'arcade: lifted at 0.2: it springs home, nothing comes down');
+    q.a.down(lev.x, lev.y0, q.t.now);
+    q.t.now += 16;
+    q.a.move(lev.x, lev.y0 + 0.59 * (lev.y1 - lev.y0), q.t.now);
+    check(q.count('rack') === 0, 'arcade: dragged to 0.59 and held, no pull yet');
+    q.a.cancel();
+  }
+  {
+    // One single late tick far in the future ends in the same state, in order.
+    const q = rig({ coin: true });
+    q.a.down(lev.x, lev.y0, q.t.now);
+    q.t.now += 16;
+    q.a.move(lev.x, lev.y0 + 0.7 * (lev.y1 - lev.y0), q.t.now);
+    q.a.tick(q.t.now + 60000);
+    q.t.now += 60000;
+    check(q.a.lever === 0 && q.count('rack') === 1 && q.count('leverBack') === 1 && J(q.log.filter((e) => e.type === 'ratchet').map((e) => e.step)) === '[1,2,3,4,5,6]', 'arcade: one late tick runs the run, the rest and the spring: same end state');
+    const order = q.log.map((e) => e.type).filter((x) => x !== 'ratchet');
+    check(J(order) === '["rack","leverBack"]', 'arcade: and in order');
+  }
+  {
+    // A new finger during the run, rest and spring does not rack again; a refused rack can be pulled again.
+    const q = rig({ coin: true });
+    pull(q);
+    check(q.count('rack') === 1, 'arcade: pulled once');
+    q.run(30);
+    q.a.up(q.t.now);
+    for (const ms of [20, 100, 100]) {
+      q.run(ms);
+      check(q.a.down(lev.x, lev.y0, q.t.now) === false, 'arcade: during the run, rest and spring a new finger takes nothing');
+    }
+    q.run(1000);
+    check(q.count('rack') === 1 && q.count('leverBack') === 1 && q.a.lever === 0, 'arcade: no second rack for the same pull');
+    // The table refused: racked is still 0, and the lever works again.
+    check(q.a.down(lev.x, lev.y0, q.t.now) === true, 'arcade: after a refused rack the knob is home and the lever can be taken again');
+    q.t.now += 16;
+    q.a.move(lev.x, lev.y1, q.t.now);
+    q.run(1000);
+    check(q.count('rack') === 2 && q.count('leverBack') === 2, 'arcade: and pulled again it racks again');
     q.a.up(q.t.now);
   }
   {
@@ -1352,15 +1397,13 @@ function rapidPlan(cfg) {
     check(q.a.lever === 0 && q.count('leverBack') === 1 && q.count('rack') === 0, `arcade: and the same finger is ignored afterwards (${label})`);
   }
   {
-    // Active goes false while balls are going: they stop.
+    // Active goes false after the pull: the pull finishes its run, rest and spring.
     const q = rig({ coin: true });
     pull(q);
-    q.run(300);
-    const n = q.count('rack');
     q.st.active = false;
     q.run(16);
     q.run(1000);
-    check(n >= 1 && q.count('rack') === n && q.a.lever === 0 && q.count('leverBack') === 1, 'arcade: not active while balls are going: no more go, the knob is home');
+    check(q.count('rack') === 1 && q.a.lever === 0 && q.count('leverBack') === 1, 'arcade: not active after a pull: the pull still finishes, the knob is home');
     check(q.a.held, 'arcade: the finger that was told to let go stays down, ignored');
     q.a.up(q.t.now);
     q.st.active = true;
