@@ -1,7 +1,7 @@
 // Headless test for the alley roller: geometry, sim, rules, tuning targets.
 // Run: node tools/recroom-alley-test.mjs            (all checks, exit 1 on a failure)
 //      node tools/recroom-alley-test.mjs --sweep    (also print the release-speed table)
-import { TUNING, sanitizeTuning, alleyGeometry, boardZ, laneZ } from '../public/recroom/games/alley/tuning.js';
+import { TUNING, sanitizeTuning, alleyGeometry, boardZ, laneZ, insideRing } from '../public/recroom/games/alley/tuning.js';
 import { createSim, DT, DROP_S, SAFETY_S, ST } from '../public/recroom/games/alley/sim.js';
 import { createGame, createMatch, ticketsFor, BALLS } from '../public/recroom/games/alley/rules.js';
 import { createArcade } from '../public/recroom/games/alley/arcade.js';
@@ -99,6 +99,50 @@ function longest(runs, key) {
   return best;
 }
 
+// ---- the layout rules (CONTRACT-alley 28) ---------------------------------------
+// Named rules, each true or false, for one geometry. Used for the reference configs and the screen shapes.
+function layoutRules(g) {
+  const R = {};
+  for (const q of g.rings) R[q.id] = q;
+  const shoe = R.r10;
+  const tol = 1e-3;
+  const inBoard = (q, top = q.cy - q.R) => q.cx - q.R >= g.bx0 - tol && q.cx + q.R <= g.bx1 + tol && top >= g.boardY0 - tol && q.cy + q.R <= g.troughY + tol;
+  const inside = (a, b) => Math.sqrt((a.cx - b.cx) ** 2 + (a.cy - b.cy) ** 2) + a.R < b.R;
+  const disc = (q) => ({ id: q.id, x: q.cx, y: q.cy, R: q.R });
+  const holeDisc = (id, h) => ({ id, x: h.x, y: h.y, R: h.R });
+  const holeIn = (q) => Math.sqrt((q.hole.x - q.cx) ** 2 + (q.hole.y - q.cy) ** 2) + q.hole.R <= q.R - g.lipT / 2 + 1e-9;
+  const dist = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+  const rules = {};
+  rules['the horseshoe is flagged, its radius is half the board and its ends meet the board sides'] = shoe.shoe === true && near(shoe.R, (g.bx1 - g.bx0) / 2, 1e-3) && near(shoe.cx - shoe.R, g.bx0, 1e-3) && near(shoe.cx + shoe.R, g.bx1, 1e-3);
+  rules['the horseshoe centre is on the board and its lowest point is above the trough'] = shoe.cy >= g.boardY0 - tol && shoe.cy + shoe.R < g.troughY;
+  rules['r20 and the 50 and 100 cups lie inside the board and above the trough'] = inBoard(R.r20) && inBoard(R.c50) && inBoard(R.c100l) && inBoard(R.c100r);
+  rules['the 30 and 40 cups and the 20 hole lie inside r20'] = inside(R.c30, R.r20) && inside(R.c40, R.r20) && Math.sqrt((R.r20.hole.x - R.r20.cx) ** 2 + (R.r20.hole.y - R.r20.cy) ** 2) + R.r20.hole.R < R.r20.R;
+  rules['the 50 cup is outside r20 and inside the horseshoe'] = dist({ x: R.c50.cx, y: R.c50.cy }, { x: R.r20.cx, y: R.r20.cy }) >= R.c50.R + R.r20.R && circleInShoe(shoe, R.c50);
+  rules['r20 is inside the horseshoe'] = circleInShoe(shoe, R.r20);
+  rules['the 10 hole is inside the horseshoe and outside r20'] = shoe.hole.y > shoe.cy && Math.sqrt((shoe.hole.x - shoe.cx) ** 2 + (shoe.hole.y - shoe.cy) ** 2) + shoe.hole.R <= shoe.R - g.lipT / 2 + 1e-9 && dist(shoe.hole, { x: R.r20.cx, y: R.r20.cy }) >= shoe.hole.R + R.r20.R;
+  rules['every hole lies inside its ring'] = g.rings.every(holeIn);
+  const items = [holeDisc('hole10', shoe.hole), holeDisc('hole20', R.r20.hole), disc(R.c30), disc(R.c40), disc(R.c50), disc(R.c100l), disc(R.c100r)];
+  let overlap = '';
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (dist(items[i], items[j]) < items[i].R + items[j].R - 1e-9) overlap += ` ${items[i].id}/${items[j].id}`;
+  rules[`no cup or hole overlaps another${overlap}`] = overlap === '';
+  // insideRing: above the arc, inside the circle below cy, not in the lower corners.
+  rules['insideRing is true above the arc and inside the circle, false in the lower corners'] =
+    insideRing(shoe, shoe.cx, shoe.cy - 50) && insideRing(shoe, g.bx0 + 1, shoe.cy - 1) && insideRing(shoe, g.bx1 - 1, g.boardY0 + 1) &&
+    insideRing(shoe, shoe.cx, shoe.cy + 0.9 * shoe.R) && insideRing(shoe, shoe.cx - 0.7 * shoe.R, shoe.cy + 0.5 * shoe.R) &&
+    !insideRing(shoe, g.bx0 + 2, shoe.cy + 0.95 * shoe.R) && !insideRing(shoe, g.bx1 - 2, shoe.cy + 0.95 * shoe.R) &&
+    !insideRing(R.r20, R.r20.cx, R.r20.cy - R.r20.R - 1) && insideRing(R.r20, R.r20.cx, R.r20.cy);
+  return rules;
+}
+
+/** True when every point of circle q lies inside the horseshoe. */
+function circleInShoe(shoe, q) {
+  for (let k = 0; k < 72; k++) {
+    const a = (k / 72) * 2 * Math.PI;
+    if (!insideRing(shoe, q.cx + q.R * Math.cos(a), q.cy + q.R * Math.sin(a))) return false;
+  }
+  return true;
+}
+
 // ---- geometry -----------------------------------------------------------------
 for (const cfg of CFGS) {
   const tag = `W${cfg.W} H${cfg.H} G${cfg.G}`;
@@ -115,25 +159,16 @@ for (const cfg of CFGS) {
   const rings = g.rings;
   const byId = {};
   for (const q of rings) byId[q.id] = q;
-  let okIn = true;
-  let okHole = true;
-  for (const q of rings) {
-    if (q.cx - q.R < g.bx0 || q.cx + q.R > g.bx1 || q.cy - q.R < g.boardY0 || q.cy + q.R > g.troughY) okIn = false;
-    const dh = Math.sqrt((q.hole.x - q.cx) ** 2 + (q.hole.y - q.cy) ** 2);
-    if (dh + q.hole.R > q.R - t2 + 1e-9) okHole = false;
-  }
-  check(okIn, `geometry ${tag}: every ring lies inside the board and above the trough`);
-  check(okHole, `geometry ${tag}: every hole lies inside its ring`);
-  const dist = (a, b) => Math.sqrt((a.cx - b.cx) ** 2 + (a.cy - b.cy) ** 2);
-  check(dist(byId.r10, byId.r20) + byId.r20.R < byId.r10.R && dist(byId.r20, byId.c30) + byId.c30.R < byId.r20.R, `geometry ${tag}: r20 inside r10, c30 inside r20`);
-  // Where a ball must pass, two walls are at least a ball apart: the bottom of each ring-in-ring channel,
-  // and between the big ring and the board sides.
+  const rules = layoutRules(g);
+  for (const [name, ok] of Object.entries(rules)) check(ok, `geometry ${tag}: ${name}`);
+  // Where a ball must pass, two walls are at least a ball apart: the bottom of the channel between the
+  // horseshoe and r20. Inside r20 the cups stand 0.15 r apart on purpose, so no ball fits between them.
   const need = 2 * r + 2 * t2;
   const bottomGap = (outer, inner) => (outer.cy + outer.R) - (inner.cy + inner.R);
-  check(bottomGap(byId.r10, byId.r20) >= need, `geometry ${tag}: bottom channel between r10 and r20 fits a ball (${bottomGap(byId.r10, byId.r20).toFixed(1)} >= ${need.toFixed(1)})`);
-  check(bottomGap(byId.r20, byId.c30) >= need, `geometry ${tag}: bottom channel between r20 and c30 fits a ball (${bottomGap(byId.r20, byId.c30).toFixed(1)} >= ${need.toFixed(1)})`);
-  check(byId.r10.cx - byId.r10.R - g.bx0 >= need && g.bx1 - (byId.r10.cx + byId.r10.R) >= need, `geometry ${tag}: a ball fits between the big ring and each board side`);
-  check(g.troughY - (byId.r10.cy + byId.r10.R) >= 0 && g.bx0 + r < g.bx1 - r, `geometry ${tag}: the trough lies below the big ring`);
+  check(bottomGap(byId.r10, byId.r20) >= need, `geometry ${tag}: bottom channel between the horseshoe and r20 fits a ball (${bottomGap(byId.r10, byId.r20).toFixed(1)} >= ${need.toFixed(1)})`);
+  const wallGap = (a, b) => Math.sqrt((a.cx - b.cx) ** 2 + (a.cy - b.cy) ** 2) - a.R - b.R;
+  check(wallGap(byId.c30, byId.c40) < 2 * r && byId.r20.R - Math.sqrt((byId.c40.cx - byId.r20.cx) ** 2 + (byId.c40.cy - byId.r20.cy) ** 2) - byId.c40.R < 2 * r, `geometry ${tag}: no ball passes between the 30 and 40 cups, or behind the 40`);
+  check(wallGap(byId.c50, byId.r20) >= 0, `geometry ${tag}: the 50 cup stands clear of r20 (${wallGap(byId.c50, byId.r20).toFixed(1)} px)`);
   // Hole centres: a ball whose centre reaches 0.8 R of a hole can be inside it.
   const c = byId.c30;
   check(c.R - r - t2 < 0.8 * c.hole.R, `geometry ${tag}: a ball inside a cup is inside the drop radius`);
@@ -162,13 +197,43 @@ for (const cfg of CFGS) {
   check(firstNon > 0 && out.slice(0, firstNon).every((o) => o.res === 'back'), `T1 ${tag}: slow balls do not clear the ramp (back below ${firstNon > 0 ? out[firstNon].v : '?'} px/s)`);
   check(out.slice(firstNon).every((o) => o.res !== 'back'), `T1 ${tag}: a ball that has cleared the ramp never comes back to the roller, up to top speed`);
   check(!!(b[20] && b[30] && b[40] && b[50]), `T2 ${tag}: 20, 30, 40 and 50 each have a band`);
+  // Going up in speed the straight centre shots give back, 0, 10, 20, 30, 40, 50 in that order. A 10 or a 0 may
+  // flicker at an edge between two bands (a mix of up to 3 steps is allowed); a result must never fall back by more than that.
+  const rank = (res) => (res === 'back' ? 0 : res === 0 ? 1 : res === 10 ? 2 : res === 20 ? 3 : res === 30 ? 4 : res === 40 ? 5 : res === 50 ? 6 : 99);
+  const rising = out.filter((o) => b[50] && o.v <= b[50].v1);
+  let worstDrop = 0;
+  let top = 0;
+  let run = 0;
+  for (const o of rising) {
+    const q = rank(o.res);
+    if (q === 99) worstDrop = 99;
+    if (q < top) {
+      run++;
+      if (run > worstDrop) worstDrop = run;
+    } else run = 0;
+    if (q > top) top = q;
+  }
+  check(worstDrop <= 3 && top === 6, `T2 ${tag}: results rise in order back, 0, 10, 20, 30, 40, 50 with at most ${worstDrop} flickering step(s) (limit 3)`);
+  const zeroRun = longest(runs, 0);
+  const tenRuns = runs.filter((r) => r.key === 10);
+  const backRun = runs[0];
+  check(!!zeroRun && !!tenRuns.length && backRun.key === 'back' && zeroRun.v0 > backRun.v1 && tenRuns[0].v0 >= zeroRun.v0 && (b[20] ? tenRuns[0].v0 < b[20].v0 : true), `T2 ${tag}: back, then a 0 band (${zeroRun ? zeroRun.v0 + '-' + zeroRun.v1 : '-'}), then 10 (${tenRuns[0] ? tenRuns[0].v0 : '-'}) before the 20 band`);
+  const before = direct.filter((o) => b[20] && o.v < b[20].v0);
+  check(before.every((o) => o.res === 'back' || o.res === 0 || o.res === 10 || o.res === 20) && before.some((o) => o.res === 0) && before.some((o) => o.res === 10), `T2 ${tag}: below the 20 band the result is back, 0, 10 or 20, and the 0 and the 10 both show`);
+  // Faster than the 50 band the ball overshoots, hits the back and rolls down the horseshoe: 10, never 0.
+  const over = out.filter((o) => b[50] && o.v > b[50].v1 + 3 * STEP);
+  // The 50 cup stands close under the back net, so the hardest shots come off the net and drop into it from
+  // above (from about 2800 px/s, as the hardest shots always have on this machine), and on the one-iPad lane the
+  // very hardest carry on into the 40. Those are real cup entries; a 0 or a return is not allowed, and some
+  // overshoots must still fall to the 10.
+  const tens = over.filter((o) => o.res === 10).length;
+  const cups = over.filter((o) => o.res === 50 || o.res === 40).length;
+  check(over.length > 20 && tens + cups === over.length && tens >= 10, `T2 ${tag}: shots faster than the 50 band score 10 or come off the back into the 50 or 40, never 0 or back (${over.length} shots, ${tens} tens, ${cups} off the back)`);
   if (b[20] && b[30] && b[40] && b[50]) {
     const ordered = b[20].v0 < b[30].v0 && b[30].v0 < b[40].v0 && b[40].v0 < b[50].v0;
     check(ordered, `T2 ${tag}: bands come in order 20 ${b[20].v0}-${b[20].v1}, 30 ${b[30].v0}-${b[30].v1}, 40 ${b[40].v0}-${b[40].v1}, 50 ${b[50].v0}-${b[50].v1}`);
     check(b[20].w >= 120 && b[30].w >= 120 && b[40].w >= 120 && b[50].w >= 120, `T2 ${tag}: each band is at least 120 px/s wide (${b[20].w}, ${b[30].w}, ${b[40].w}, ${b[50].w})`);
-    const before = direct.filter((o) => o.v < b[20].v0);
-    check(before.every((o) => o.res === 'back' || o.res === 10 || o.res === 20) && before.some((o) => o.res === 10), `T2 ${tag}: below the 20 band the result is back, 10 or 20, and the 10 shows`);
-    check(b[30].v0 >= 1400 && b[30].v1 <= 2000, `T3 ${tag}: the 30 band lies inside 1400-2000 px/s (${b[30].v0}-${b[30].v1})`);
+    check(b[30].v0 >= 1400 && b[30].v1 <= 2150, `T3 ${tag}: the 30 band lies inside 1400-2150 px/s (${b[30].v0}-${b[30].v1})`);
     const mid = Math.round((b[30].v0 + b[30].v1) / 2 / STEP) * STEP;
     const m = shoot1(cfg, tune, cfg.W / 2, 0, mid);
     check(m.res === 30, `T3 ${tag}: a mid-band shot (${mid}) scores 30`);
@@ -184,85 +249,241 @@ for (const cfg of CFGS) {
   check(out.every((o) => !o.safety && o.res !== 'none'), `T7 ${tag}: no straight shot ends by the safety net or stays alive`);
 }
 
-// T5: a ball on the floor of r10 (not in a hole) drops within 2 s.
+// Helpers for balls set down on the board. One ball, alone, in the BOARD state (or AIR with a height).
+function setDown(cfg, x, y, o = {}) {
+  const sim = createSim(cfg, tune);
+  const geo = sim.geo;
+  const b = sim.shoot({ x, y, vx: o.vx || 0, vy: o.vy || 0 });
+  b.st = o.air ? ST.AIR : ST.BOARD;
+  b.z = boardZ(geo, y) + (o.air || 0);
+  b.vz = o.vz || 0;
+  b.air = o.air ? 0.3 : 0.5;
+  let t = 0;
+  let score = null;
+  while (sim.moving && t < 1200) {
+    const evs = sim.step();
+    t++;
+    for (let k = 0; k < evs.length; k++) if (evs[k].type === 'score' && score === null) score = { ...evs[k], t };
+  }
+  return { score, sec: t * DT, moving: sim.moving, geo };
+}
+
+/** A spot of the board clear of r20, every cup, every hole and the walls (margin m beyond a ball's radius). */
+function clearSpot(geo, x, y, m, skip) {
+  const R = {};
+  for (const q of geo.rings) R[q.id] = q;
+  const rr = geo.r + m;
+  if (x < geo.bx0 + rr || x > geo.bx1 - rr || y < geo.boardY0 + rr || y > geo.troughY - rr) return false;
+  const shoe = R.r10;
+  if (y >= shoe.cy && (x - shoe.cx) ** 2 + (y - shoe.cy) ** 2 > (shoe.R - rr) ** 2) return false;
+  for (const k of ['r20', 'c30', 'c40', 'c50', 'c100l', 'c100r']) if (k !== skip && (x - R[k].cx) ** 2 + (y - R[k].cy) ** 2 < (R[k].R + rr) ** 2) return false;
+  for (const q of geo.rings) if ((x - q.hole.x) ** 2 + (y - q.hole.y) ** 2 < (q.hole.R + rr) ** 2) return false;
+  return true;
+}
+
+// T5: a ball set down on the floor of the horseshoe, outside r20 and clear of the cups, drops within 5 s.
+// The limit was 2 s on the old round ring; the horseshoe is a longer way round (the lead measured 3.5 s at most).
 {
   const cfg = CFGS[0];
   const geo = alleyGeometry(cfg, tune);
-  const r10 = geo.rings[0];
   const rnd = lcg(5);
   let worst = 0;
   let worstAt = '';
   let n = 0;
   let missed = 0;
-  for (let i = 0; i < 4000 && n < 200; i++) {
-    const x = r10.cx + (rnd() * 2 - 1) * (r10.R - geo.r - 3);
-    const y = r10.cy + (rnd() * 2 - 1) * (r10.R - geo.r - 3);
+  let notTen = 0;
+  for (let i = 0; i < 6000 && n < 200; i++) {
+    const x = geo.bx0 + rnd() * (geo.bx1 - geo.bx0);
+    const y = geo.boardY0 + rnd() * (geo.troughY - geo.boardY0);
     const vx = (rnd() * 2 - 1) * 400;
     const vy = (rnd() * 2 - 1) * 400;
-    if ((x - r10.cx) ** 2 + (y - r10.cy) ** 2 > (r10.R - geo.r - 3) ** 2) continue;
-    // Plain floor of r10: not on or inside another ring, not over a hole.
-    let free = true;
-    for (let k = 0; k < geo.rings.length; k++) {
-      const q = geo.rings[k];
-      if (k > 0 && (x - q.cx) ** 2 + (y - q.cy) ** 2 < (q.R + geo.r + 6) ** 2) free = false;
-      if ((x - q.hole.x) ** 2 + (y - q.hole.y) ** 2 < q.hole.R ** 2) free = false;
-    }
-    if (!free) continue;
-    const sim = createSim(cfg, tune);
-    const b = sim.shoot({ x, y, vx, vy });
-    b.st = ST.BOARD;
-    b.z = boardZ(geo, y);
-    b.air = 0.5;
-    let t = 0;
-    let scored = null;
-    while (sim.moving && t < 1200) {
-      const evs = sim.step();
-      t++;
-      for (let k = 0; k < evs.length; k++) if (evs[k].type === 'score' && scored === null) scored = t;
-    }
+    if (!clearSpot(geo, x, y, 3)) continue;
+    const o = setDown(cfg, x, y, { vx, vy });
     n++;
-    if (scored === null) missed++;
-    else if (scored * DT > worst) {
-      worst = scored * DT;
-      worstAt = `(${x.toFixed(0)}, ${y.toFixed(0)})`;
+    if (o.score === null) missed++;
+    else {
+      if (o.score.value !== 10 || o.score.hole !== 'r10' || o.score.safety) notTen++;
+      if (o.sec > worst) {
+        worst = o.sec;
+        worstAt = `(${x.toFixed(0)}, ${y.toFixed(0)})`;
+      }
     }
   }
-  check(n >= 150 && missed === 0 && worst <= 2, `T5: balls set down anywhere free on the floor of r10 all drop, slowest ${worst.toFixed(2)} s at ${worstAt} (${n} tried, limit 2 s)`);
+  check(n >= 150 && missed === 0 && worst <= 5, `T5: balls set down anywhere free on the floor of the horseshoe all drop, slowest ${worst.toFixed(2)} s at ${worstAt} (${n} tried, limit 5 s)`);
+  check(notTen === 0, `T5: and each of them scores 10 in the 10 hole, none by the safety net (${notTen} did not)`);
 }
 
-// T5b: balls that land from the air inside r10 (a drop onto the floor of the ring).
+// T5b: balls that land from the air on the floor of the horseshoe, clear of r20 and the cups.
 {
   const cfg = CFGS[0];
   const geo = alleyGeometry(cfg, tune);
-  const r10 = geo.rings[0];
   const rnd = lcg(11);
   let worst = 0;
   let n = 0;
   let bad = 0;
-  for (let i = 0; i < 300; i++) {
-    const x = r10.cx + (rnd() * 2 - 1) * (r10.R - geo.r - 5);
-    const y = r10.cy + (rnd() * 2 - 1) * (r10.R - geo.r - 5);
-    if ((x - r10.cx) ** 2 + (y - r10.cy) ** 2 > (r10.R - geo.r - 5) ** 2) continue;
-    const sim = createSim(cfg, tune);
-    const b = sim.shoot({ x, y, vx: (rnd() * 2 - 1) * 300, vy: (rnd() * 2 - 1) * 300 });
-    b.st = ST.AIR;
-    b.z = boardZ(geo, y) + 3 * geo.r;
-    b.vz = -300;
-    b.air = 0.3;
-    let t = 0;
-    let at = null;
-    while (sim.moving && t < 600) {
-      const evs = sim.step();
-      t++;
-      for (let k = 0; k < evs.length; k++) if (evs[k].type === 'score' && at === null) at = t;
-    }
+  for (let i = 0; i < 3000 && n < 300; i++) {
+    const x = geo.bx0 + rnd() * (geo.bx1 - geo.bx0);
+    const y = geo.boardY0 + rnd() * (geo.troughY - geo.boardY0);
+    const vx = (rnd() * 2 - 1) * 300;
+    const vy = (rnd() * 2 - 1) * 300;
+    if (!clearSpot(geo, x, y, 5)) continue;
+    const o = setDown(cfg, x, y, { vx, vy, air: 3 * geo.r, vz: -300 });
     n++;
-    if (at === null) bad++;
-    else if (at * DT > worst) worst = at * DT;
+    if (o.score === null || o.score.safety) bad++;
+    else if (o.sec > worst) worst = o.sec;
   }
-  // 2.5 s, not 2: since the channels were widened a ball can come down at the very top of the
-  // r10 channel, which is the longest way round and starts with almost no slope under it.
-  check(bad === 0 && worst <= 2.5, `T5: balls dropped from just above onto r10: all score, slowest ${worst.toFixed(2)} s (${n} tried, limit 2.5 s)`);
+  check(n >= 250 && bad === 0 && worst <= 5, `T5: balls dropped from just above onto the horseshoe: all score, slowest ${worst.toFixed(2)} s (${n} tried, limit 5 s)`);
+}
+
+// T8: where a set-down ball ends, by the ring that holds it (CONTRACT-alley 28).
+for (const cfg of CFGS) {
+  const tag = `G${cfg.G}`;
+  const geo = alleyGeometry(cfg, tune);
+  const R = {};
+  for (const q of geo.rings) R[q.id] = q;
+  const r = geo.r;
+  const shoe = R.r10;
+  const end = (x, y, o) => setDown(cfg, x, y, o);
+  // The trough, and the gap before the board: 0 with hole 'trough'.
+  let o = end(geo.W / 2, geo.troughY - 3, { vy: 200 });
+  check(o.score && o.score.value === 0 && o.score.hole === 'trough' && !o.score.safety, `T8 ${tag}: a ball that rolls into the trough scores 0 (hole 'trough')`);
+  o = end(geo.W / 2, (geo.boardY1 + geo.lipY) / 2, { air: 1, vz: -20, vy: -50 });
+  check(o.score && o.score.value === 0 && o.score.hole === 'trough' && !o.score.safety, `T8 ${tag}: a ball that falls into the gap before the board scores 0 (hole 'trough')`);
+  let shot = null;
+  for (let v = 1060; v <= 1140 && !shot; v += 10) {
+    const q = shoot1(cfg, tune, cfg.W / 2, 0, v);
+    if (q.res === 0) shot = q;
+  }
+  check(!!shot && shot.hole === 'trough' && !shot.safety, `T8 ${tag}: a straight shot that falls short of the board scores 0 from the trough`);
+  // Inside the horseshoe, outside r20, clear of the cups: the 10 hole. Spots below the arc's centre and up the arms.
+  const tens = [
+    // the middle of the channel between r20 and the horseshoe, either side
+    [R.r20.cx - (R.r20.R + shoe.R) / 2, R.r20.cy],
+    [R.r20.cx + (R.r20.R + shoe.R) / 2, R.r20.cy],
+    [geo.bx0 + r + 10, shoe.cy - 100],
+    [geo.bx1 - r - 10, shoe.cy - 100],
+    [shoe.cx - 0.5 * shoe.R, R.c50.cy - 40],
+    [shoe.cx + 0.5 * shoe.R, R.c50.cy - 40],
+    [shoe.cx, geo.boardY0 + r + 4],
+  ];
+  let tenOk = 0;
+  let tenBad = '';
+  for (const [x, y] of tens) {
+    if (!clearSpot(geo, x, y, 3)) {
+      tenBad += ` unclear(${x.toFixed(0)},${y.toFixed(0)})`;
+      continue;
+    }
+    o = end(x, y);
+    if (o.score && o.score.value === 10 && o.score.hole === 'r10' && !o.score.safety) tenOk++;
+    else tenBad += ` (${x.toFixed(0)},${y.toFixed(0)}):${o.score ? o.score.value + '/' + o.score.hole : 'none'}`;
+  }
+  check(tenOk === tens.length, `T8 ${tag}: balls set inside the horseshoe, outside r20 and clear of the cups end in the 10 hole (${tenOk} of ${tens.length}${tenBad})`);
+  // Inside r20 clear of the cups: the 20 hole.
+  const twenties = [
+    [R.r20.cx - 0.6 * R.r20.R, R.r20.cy],
+    [R.r20.cx + 0.6 * R.r20.R, R.r20.cy],
+    [R.r20.cx + 0.6 * R.r20.R, R.c40.cy],
+    [R.r20.cx - 0.6 * R.r20.R, R.c30.cy],
+  ];
+  let twOk = 0;
+  let twBad = '';
+  for (const [x, y] of twenties) {
+    if (!clearSpot(geo, x, y, 3, 'r20')) {
+      twBad += ` unclear(${x.toFixed(0)},${y.toFixed(0)})`;
+      continue;
+    }
+    o = end(x, y);
+    if (o.score && o.score.value === 20 && o.score.hole === 'r20' && !o.score.safety) twOk++;
+    else twBad += ` (${x.toFixed(0)},${y.toFixed(0)}):${o.score ? o.score.value + '/' + o.score.hole : 'none'}`;
+  }
+  check(twOk === twenties.length, `T8 ${tag}: balls set inside r20 and clear of the cups end in the 20 hole (${twOk} of ${twenties.length}${twBad})`);
+  // Lower corners outside the horseshoe: 0 in the trough, either side.
+  let cornerOk = 0;
+  for (const sx of [-1, 1]) {
+    const x = sx < 0 ? geo.bx0 + r + 2 : geo.bx1 - r - 2;
+    const y = shoe.cy + 0.9 * shoe.R;
+    const out = !insideRing(shoe, x, y) && Math.sqrt((x - shoe.cx) ** 2 + (y - shoe.cy) ** 2) > shoe.R + r;
+    o = end(x, y);
+    if (out && o.score && o.score.value === 0 && o.score.hole === 'trough' && !o.score.safety) cornerOk++;
+  }
+  check(cornerOk === 2, `T8 ${tag}: a ball set in either lower corner, outside the horseshoe, scores 0`);
+  // Missing the 50 cup to either side, or a 100 cup, still scores 10.
+  let missOk = 0;
+  const misses = [];
+  for (const sx of [-1, 1]) {
+    misses.push([R.c50.cx + sx * (R.c50.R + r + 6), R.c50.cy - 20, 'the 50 cup']);
+    misses.push([R.c50.cx + sx * (R.c50.R + r + 6), R.c50.cy - 20, 'the 50 cup', 120 * sx]);
+  }
+  for (const c of [R.c100l, R.c100r]) {
+    const sx = c.cx < shoe.cx ? 1 : -1;
+    misses.push([c.cx + sx * (c.R + r + 6), c.cy - 10, 'a 100 cup']);
+    // (a ball cannot sit above a 100 cup: the cup is within a ball's width of the back)
+    misses.push([c.cx + sx * (c.R + r + 6), c.cy - c.R, 'a 100 cup', sx * 150]);
+  }
+  let missBad = '';
+  for (const [x, y, what, vx] of misses) {
+    o = end(x, y, { vx: vx || 0 });
+    if (o.score && o.score.value === 10 && !o.score.safety) missOk++;
+    else missBad += ` ${what} (${x.toFixed(0)},${y.toFixed(0)}):${o.score ? o.score.value : 'none'}`;
+  }
+  check(missOk === misses.length, `T8 ${tag}: balls that miss the 50 cup to either side, or miss a 100 cup, score 10 (${missOk} of ${misses.length}${missBad})`);
+}
+
+// T9: a broad sweep across the lane: release speeds, start x and side speeds, on both configs. Every roll ends in a
+// return or a score, none by the safety net, none stays on the board longer than 8 s, and only the ladder scores appear.
+{
+  const LADDER = [0, 10, 20, 30, 40, 50, 100];
+  for (const cfg of CFGS) {
+    const geo = alleyGeometry(cfg, tune);
+    let total = 0;
+    let backs = 0;
+    let unended = 0;
+    let safeties = 0;
+    let slow = 0;
+    let worstBoard = 0;
+    let offLadder = '';
+    const seen = {};
+    for (let xi = 0; xi < 7; xi++) {
+      const x = geo.holdMinX + ((geo.holdMaxX - geo.holdMinX) * xi) / 6;
+      for (let vi = -3; vi <= 3; vi++) {
+        const vx = vi * 300;
+        for (let v = 900; v <= tune.maxSpeed; v += 100) {
+          const sim = createSim(cfg, tune);
+          sim.shoot({ x, y: geo.nearFoulY, vx, vy: -v });
+          let n = 0;
+          let boardAt = 0;
+          let res = null;
+          while (sim.moving && n < 30 / DT) {
+            const evs = sim.step();
+            n++;
+            if (!boardAt && sim.balls.length && sim.balls[0].st === ST.BOARD) boardAt = n;
+            for (let k = 0; k < evs.length; k++) {
+              const e = evs[k];
+              if (e.type === 'back' && res === null) res = 'back';
+              else if (e.type === 'score' && res === null) {
+                res = e.value;
+                if (e.safety) safeties++;
+                if (!LADDER.includes(e.value)) offLadder += ` ${e.value}`;
+                if (boardAt) {
+                  const sec = (n - boardAt) * DT;
+                  if (sec > worstBoard) worstBoard = sec;
+                  if (sec > 8) slow++;
+                }
+              }
+            }
+          }
+          total++;
+          if (res === null || sim.moving) unended++;
+          else if (res === 'back') backs++;
+          seen[res] = (seen[res] || 0) + 1;
+        }
+      }
+    }
+    const spread = Object.keys(seen).sort((a, b) => a - b).map((k) => k + ' ' + seen[k]).join(', ');
+    check(unended === 0 && safeties === 0, `T9 G${cfg.G}: ${total} rolls over speeds, x and side speeds all end (${backs} back), ${safeties} by the safety net, ${unended} unended`);
+    check(slow === 0, `T9 G${cfg.G}: none stays on the board over 8 s (longest ${worstBoard.toFixed(2)} s)`);
+    check(offLadder === '', `T9 G${cfg.G}: only 0, 10, 20, 30, 40, 50 and 100 are scored (${spread})${offLadder}`);
+  }
 }
 
 // T6: 100s are possible with an angled shot and rare. The grid: 7 start x across the lane, 9 sideways speeds
@@ -1206,8 +1427,10 @@ if (SWEEP) {
     console.log('  longest bands:');
     const back = runs.find((r) => r.key === 'back');
     console.log(`    back  below ${back ? back.v1 + STEP : '?'}`);
-    const ten = runs.find((r) => r.key === 10);
-    console.log(`    10    ${ten ? ten.v0 + ' - ' + ten.v1 : '-'}`);
+    const zero = runs.find((r) => r.key === 0);
+    const tens = runs.filter((r) => r.key === 10);
+    console.log(`    0     ${zero ? zero.v0 + ' - ' + zero.v1 : '-'}`);
+    console.log(`    10    ${tens.length ? tens[0].v0 + ' - ' + tens[0].v1 : '-'}   and again above the 50 band: ${tens.length > 1 ? tens[tens.length - 1].v0 + ' - ' + tens[tens.length - 1].v1 : '-'}`);
     for (const k of [20, 30, 40, 50]) console.log(`    ${k}    ${b[k] ? b[k].v0 + ' - ' + b[k].v1 + '  (' + b[k].w + ' wide)' : '-'}`);
     console.log(`    back net from ${bn ? bn.v : '-'} px/s`);
     if (b[30]) {
@@ -1219,20 +1442,15 @@ if (SWEEP) {
 }
 
 // ---- screen shapes (QA round) --------------------------------------------------
-// The ring stack must stay on the board whatever shape the window is, and a game
+// The layout rules must hold whatever shape the window is, and a game
 // played there must still finish.
 {
   const SHAPES = [[820, 1180], [820, 1000], [768, 900], [1180, 820], [1024, 768], [390, 844], [834, 1194], [1024, 1366]];
   for (const [W, H] of SHAPES) {
     for (const G of [0, 83]) {
       const g = alleyGeometry({ W, H, G }, tune);
-      let bad = '';
-      for (const ring of g.rings) {
-        if (ring.cy - ring.R < g.boardY0 - 1e-6) bad += ` ${ring.id} past the far end`;
-        if (ring.cy + ring.R > g.troughY + 1e-6) bad += ` ${ring.id} over the trough`;
-        if (ring.cx - ring.R < g.bx0 - 1e-6 || ring.cx + ring.R > g.bx1 + 1e-6) bad += ` ${ring.id} off the side`;
-      }
-      check(bad === '', `screen ${W}x${H} gap ${G}: every ring is on the board${bad}`);
+      const failed = Object.entries(layoutRules(g)).filter(([, ok]) => !ok).map(([name]) => name);
+      check(failed.length === 0, `screen ${W}x${H} gap ${G}: the layout rules hold${failed.length ? ' except: ' + failed.join('; ') : ''}`);
     }
     const rnd = lcg(W * 31 + H);
     const sim = createSim({ W, H, G: 0 }, tune);

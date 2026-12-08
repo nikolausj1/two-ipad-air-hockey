@@ -1,7 +1,7 @@
 // Alley roller sim: pure, deterministic, lane frame. Knows nothing about the seam.
 // Only + - * / and Math.sqrt/ceil, in a fixed order, balls in array order, so two iPads stay identical.
 // See docs/rec-room/CONTRACT-alley.md section 3.
-import { alleyGeometry, boardZ, laneZ, sanitizeTuning } from './tuning.js';
+import { alleyGeometry, boardZ, laneZ, sanitizeTuning, insideRing } from './tuning.js';
 
 export const DT = 1 / 120; // fixed step, seconds
 export const DROP_S = 0.35; // how long a ball is shown falling through a hole
@@ -135,21 +135,20 @@ export function createSim(cfg, tuning) {
     events.push({ type: 'score', id: b.id, value, hole: holeId, safety });
   }
 
-  // The ring a ball is awarded when the safety net fires: innermost ring holding its centre.
+  // The ring a ball is awarded when the safety net fires: innermost ring holding its centre, the horseshoe
+  // included; a ball outside the horseshoe gets nothing.
   function safetyAward(b) {
     const rings = sim.geo.rings;
     // Cups and small rings first (indices 2..6), then r20, then r10.
     const order = [2, 3, 4, 5, 6, 1, 0];
     for (let k = 0; k < order.length; k++) {
       const g = rings[order[k]];
-      const dx = b.x - g.cx;
-      const dy = b.y - g.cy;
-      if (dx * dx + dy * dy < g.R * g.R) {
+      if (insideRing(g, b.x, b.y)) {
         drop(b, g.id, g.value, true);
         return;
       }
     }
-    drop(b, 'trough', 10, true);
+    drop(b, 'trough', 0, true);
   }
 
   // Which way a wedged ball leaves: toward the middle when it is by a board side, otherwise away from the
@@ -167,6 +166,7 @@ export function createSim(cfg, tuning) {
       const g = rings[k];
       const dx = b.x - g.cx;
       const dy = b.y - g.cy;
+      if (g.shoe && dy < 0) continue; // above its arc the horseshoe is the board's sides, handled above
       let e = Math.sqrt(dx * dx + dy * dy) - g.R;
       if (e < 0) e = -e;
       if (e < best) {
@@ -198,6 +198,7 @@ export function createSim(cfg, tuning) {
       const g = rings[k];
       const dx = b.x - g.cx;
       const dy = b.y - g.cy;
+      if (g.shoe && dy < 0) continue;
       const d = Math.sqrt(dx * dx + dy * dy);
       if (d < g.R) {
         if (d > g.R - r - half + tol) return false;
@@ -481,7 +482,7 @@ export function createSim(cfg, tuning) {
       if (b.z <= bz) {
         // Over a hole, or in the trough strip: it goes in.
         if (b.y >= geo.troughY) {
-          drop(b, 'trough', 10, false);
+          drop(b, 'trough', 0, false);
           return;
         }
         const rings = geo.rings;
@@ -524,7 +525,7 @@ export function createSim(cfg, tuning) {
       }
     } else if (b.y > geo.boardY1 && b.y < geo.lipY) {
       if (b.z <= geo.boardZ0) {
-        drop(b, 'trough', 10, false);
+        drop(b, 'trough', 0, false);
         return;
       }
     } else if (b.y > geo.lipY) {
@@ -559,6 +560,7 @@ export function createSim(cfg, tuning) {
       const g = rings[k];
       const dx = b.x - g.cx;
       const dy = b.y - g.cy;
+      if (g.shoe && dy < 0) continue; // the horseshoe's lip is its arc only
       const d = Math.sqrt(dx * dx + dy * dy);
       let ux = 0;
       let uy = 1;
@@ -640,11 +642,10 @@ export function createSim(cfg, tuning) {
       // Ring walls: inside stays inside, outside stays outside.
       for (let k = 0; k < rings.length; k++) {
         const g = rings[k];
-        const qx = ppx - g.cx;
-        const qy = ppy - g.cy;
-        const inside = qx * qx + qy * qy < g.R * g.R;
+        const inside = insideRing(g, ppx, ppy);
         const dx = b.x - g.cx;
         const dy = b.y - g.cy;
+        if (g.shoe && dy < 0) continue; // above its arc the board's sides hold the ball
         const d2 = dx * dx + dy * dy;
         const lim = inside ? g.R - r - half : g.R + r + half;
         if (inside ? d2 <= lim * lim : d2 >= lim * lim) continue;
@@ -682,6 +683,7 @@ export function createSim(cfg, tuning) {
       const g = rings[k];
       const dx = b.x - g.cx;
       const dy = b.y - g.cy;
+      if (g.shoe && dy < 0) continue;
       const d = Math.sqrt(dx * dx + dy * dy);
       const v = d < g.R ? d - (g.R - r - half) : g.R + r + half - d;
       if (v > pinch) pinch = v;
@@ -700,7 +702,7 @@ export function createSim(cfg, tuning) {
       }
     }
     if (b.y >= geo.troughY) {
-      drop(b, 'trough', 10, false);
+      drop(b, 'trough', 0, false);
       return;
     }
     b.z = boardZ(geo, b.y);

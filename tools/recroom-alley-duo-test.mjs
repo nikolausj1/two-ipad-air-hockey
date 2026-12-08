@@ -341,7 +341,7 @@ function scenarioLag() {
 // ---------------------------------------------------------------------------
 // Turns, spin, tie, rematch
 
-/** Lone straight shots on a fresh sim: the value each release speed scores (0 = came back). */
+/** Lone straight shots on a fresh sim: the value each release speed scores (0 = came back, or fell short into the trough, which scores 0). */
 function shotLibrary() {
   const geo = createSim(CFG, TUNE).geo;
   const valueAt = (v) => {
@@ -351,16 +351,25 @@ function shotLibrary() {
     for (let i = 0; i < 20 / DT && sim.moving; i++) for (const e of sim.step()) if (e.type === 'score') value = e.value;
     return value;
   };
+  const troughAt = (v) => {
+    const sim = createSim(CFG, TUNE);
+    sim.shoot({ x: geo.W / 2, y: geo.nearFoulY, vx: 0, vy: -v });
+    let hit = false;
+    for (let i = 0; i < 20 / DT && sim.moving; i++) for (const e of sim.step()) if (e.type === 'score' && e.hole === 'trough' && e.value === 0) hit = true;
+    return hit;
+  };
+  let zero = null;
   let low = null;
   let high = null;
   let mid = null;
   for (let v = 600; v <= 3200; v += 25) {
     const val = valueAt(v);
+    if (zero === null && troughAt(v)) zero = v;
     if (val === 10 && low === null) low = v;
     if (val >= 20 && mid === null) mid = v;
     if (val >= 50 && high === null) high = v;
   }
-  return { geo, low, mid, high };
+  return { geo, zero, low, mid, high };
 }
 
 /** A lone ball at a time, `v` chosen by `pick(seat, k)`; used where two players must score alike. */
@@ -380,7 +389,7 @@ function sequentialPlayer(w, pick, counters) {
 
 function scenarioTieBreak() {
   const lib = shotLibrary();
-  check('library: a straight shot scores 10, another 50 or more', lib.low !== null && lib.high !== null, J(lib));
+  check('library: a straight shot scores 10, another 50 or more, a short one falls in the trough for 0', lib.low !== null && lib.high !== null && lib.zero !== null && lib.zero < lib.low, J(lib));
   const w = makeWorld({ seed: 21, latHG: 60, latGH: 60 });
   const first = w.host.match.first;
   const counters = {};

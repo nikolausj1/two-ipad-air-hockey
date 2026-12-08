@@ -45,6 +45,7 @@ globalThis.performance ||= { now: () => Date.now() };
 
 const { alleyGeometry, TUNING } = await import('../public/recroom/games/alley/tuning.js');
 const { createView, __test } = await import('../public/recroom/games/alley/view.js');
+const { boardZ } = await import('../public/recroom/games/alley/tuning.js');
 const { PALETTE, FONT, WOODS } = await import('../public/recroom/games/alley/theme.js');
 
 // ---- theme
@@ -466,11 +467,68 @@ check('raster cost of one 40px ball', per < 1.5, `${per.toFixed(3)} ms; nine bal
   const eight = [];
   for (let i = 0; i < 8; i++) eight.push(hitAt(geo.rings[i % geo.rings.length], 10 + 5 * i, 1));
   const n8 = run({ hits: eight }).length - plain.length;
-  const BOUND = 700; // 8 hits at full power: about 14 chips each, three calls a chip, plus a dozen arcs
+  const BOUND = 520; // 8 hits at full power: about a dozen arcs and a shock circle each, nothing thrown
   check('8 hard hits add few draw calls', n8 > 0 && n8 < BOUND, `${n8} calls, bound ${BOUND}`);
+  // No chips: a hard hit adds no filled squares at all.
+  const fills = (l) => l.filter((x) => x.startsWith('fillRect(')).length;
+  check('no chips are drawn for a hard hit (no fillRect added)', fills(run({ hits: eight })) === fills(plain) && fills(run({ hits: [hitAt(geo.rings[0], 50)] })) === fills(plain));
+  // A hit on the horseshoe follows the arc: no stroke of it, and no shock circle, is a whole ellipse.
+  const fullArcs = (l) => l.filter((x) => /^arc\(0,0,[\d.]+,(-?[\d.]+),(-?[\d.]+)\)$/.test(x) && Math.abs(Number(x.split(',')[4].replace(')', '')) - Number(x.split(',')[3])) > 6.2).length;
+  const shoeHit = run({ hits: [hitAt(geo.rings[0], 50), hitAt(geo.rings[0], 150), hitAt(geo.rings[0], 250)] });
+  check('a hit on r10 draws no full ellipse', shoeHit.length > plain.length && fullArcs(shoeHit) === fullArcs(plain), `${fullArcs(shoeHit)} vs ${fullArcs(plain)}`);
+  check('a hit on a closed ring still draws its whole rim', fullArcs(run({ hits: [hitAt(geo.rings[1], 50)] })) > fullArcs(plain));
   const nine = [...eight, hitAt(geo.rings[0], 20)];
   check('only 8 hits are drawn', run({ hits: nine }).length === run({ hits: eight }).length);
   check('the hit draws the same twice (a pure function of the numbers)', JSON.stringify(run({ hits: eight })) === JSON.stringify(run({ hits: eight })));
+  view.dispose();
+}
+
+// ---- CONTRACT-alley 27: the projection, balls behind walls
+
+{
+  const { boardScreenY, TILT, AIR_LIFT } = __test;
+  for (const geo of geos) {
+    const t = geo.troughY;
+    check('boardScreenY is continuous at the trough and fixed below it',
+      Math.abs(boardScreenY(geo, t - 1e-9) - t) < 1e-6 && boardScreenY(geo, t) === t && boardScreenY(geo, t + 50) === t + 50 && boardScreenY(geo, geo.boardY1) === geo.boardY1);
+    check('boardScreenY foreshortens above the trough by TILT, in order',
+      Math.abs(boardScreenY(geo, t - 100) - (t - TILT * 100)) < 1e-9 && boardScreenY(geo, geo.boardY0) > geo.boardY0 && boardScreenY(geo, 300) < boardScreenY(geo, 400));
+  }
+  const geo = geos[1];
+  const view = createView({ geo, tuning: TUNING });
+  const cv = { width: 1640, height: 2360, __scale: 2, getContext() { return (this.__ctx ||= makeCtx(this)); } };
+  const ctx = cv.getContext('2d');
+  const fr = (balls) => emptyFrame({ balls, nowMs: 100, lamps: { open: true, ready: true, winner: false } });
+  view.draw(ctx, fr([])); // bakes
+  // Machine redraws (the nine-argument drawImage) and the ball bodies, by what one frame draws.
+  const redraws = (balls) => drawLog(view, ctx, fr(balls)).filter((a) => a.length === 9).length;
+  const ball = (x, y, h, st = ST.AIR) => ({ id: 3, x, y, z: boardZ(geo, y) + h, vx: 0, vy: 0, vz: 0, st, t: 0, air: 0.2, hole: null });
+  const c40 = geo.rings.find((r) => r.id === 'c40');
+  const none = redraws([]);
+  const free = redraws([ball(62, 600, 50)]);
+  const behind = redraws([ball(c40.cx, c40.cy + 20, 50)]); // flying, its ground inside the 40 cup: the near wall stands in front
+  const beyond = redraws([ball(c40.cx, c40.cy - c40.R - 30, 50)]); // flying, its ground beyond the 40 cup: the far wall stands in front
+  const lane = redraws([ball(geo.W / 2, geo.lipY + 60, 50)]);
+  // The horseshoe (section 28): its arc covers a ball inside it, not one in the lower corners; the arms cover nothing.
+  const shoe = geo.rings.find((r) => r.id === 'r10');
+  const arcY = (dx) => shoe.cy + Math.sqrt(shoe.R * shoe.R - dx * dx);
+  const behindArc = redraws([ball(shoe.cx + 100, arcY(100) - 1.5 * geo.r, 0, ST.BOARD)]);
+  const corner = redraws([ball(geo.bx0 + geo.r + 2, geo.boardY1 - 3 * geo.r, 0, ST.BOARD)]);
+  const byArm = redraws([ball(geo.bx0 + geo.r, shoe.cy - 60, 0, ST.BOARD)]);
+  check('a ball inside the horseshoe just behind its arc gets the arc repainted over it', behindArc > none, `${behindArc} vs ${none}`);
+  check('a ball in a lower corner outside the horseshoe is not covered by it', corner === none, `${corner} vs ${none}`);
+  check('a ball beside an arm (above the arc) is not covered by the horseshoe', byArm === none, `${byArm} vs ${none}`);
+  check('a flying ball over open board has no wall repainted over it', free === none && lane === none, `${free} / ${lane} vs ${none}`);
+  check('a flying ball whose ground is inside a ring gets that wall repainted over it', behind > none, `${behind} vs ${none}`);
+  check('a flying ball whose ground is beyond a ring gets the far wall repainted over it', beyond > none, `${beyond} vs ${none}`);
+  // A ball in the air is drawn up the screen by AIR_LIFT per px of height, and round.
+  const hh = 80;
+  const bx = 300;
+  const by = 520;
+  const log = drawLog(view, ctx, fr([ball(bx, by, hh)]));
+  const want = boardScreenY(geo, by) - AIR_LIFT * hh;
+  const body = log.filter((a) => Math.abs(a[1] + a[3] / 2 - bx) < 0.01 && a[3] > 1.5 * geo.r && a[3] < 2.8 * geo.r && Math.abs(a[3] - a[4]) < 1e-6).map((a) => a[2] + a[4] / 2);
+  check('a flying ball is drawn at its projected ground point lifted by AIR_LIFT x height', body.some((y) => Math.abs(y - want) < 0.01), `want ${want.toFixed(2)}, drew ${body.map((y) => y.toFixed(1)).join(' ')}`);
   view.dispose();
 }
 

@@ -72,12 +72,12 @@ export function laneZ(geo, y)  -> height of the lane or ramp surface at y (0 on 
 | `rampBaseY, lipY, rampH, rampSlope` | the ramp rises from `z = 0` at `rampBaseY` to `z = rampH` at `lipY` (`lipY < rampBaseY`) |
 | `chute` | `{ x, y0, y1, w, step }`: the ball return slot in the right rail. Waiting ball `i` (0 = next) has its centre at `(chute.x, chute.y1 - r - i * chute.step)`. Drawing only. |
 | `bx0, bx1, boardY0, boardY1` | the board. Its surface height is `boardZ(geo, y)`: `boardZ0` at `boardY1`, rising by `boardSlope` per px toward `y = 0`. Downhill is `+y`. |
-| `troughY` | the strip `troughY <= y <= boardY1` is an open trough worth 10 |
+| `troughY` | the strip `troughY <= y <= boardY1` is an open trough worth 0 (it was worth 10 until section 28) |
 | `glassY` | the score glass is drawn over `0 <= y <= glassY` (`= boardY0`); the back net stands at `y = boardY0` |
 | `lipH, lipT` | height of a ring lip above the board, and its thickness |
 | `rings` | seven of `{ id, value, cx, cy, R, hole: { x, y, R } }` in this order: `r10`, `r20`, `c30`, `c40`, `c50`, `c100l`, `c100r` |
 
-Ring layout: `r10` is the big ring, `r20` sits inside it, `c30` inside
+Ring layout (superseded by section 28, the horseshoe; kept here as the record of M1): `r10` is the big ring, `r20` sits inside it, `c30` inside
 `r20`. `c40` sits just above `r10`, `c50` above that, the two `c100` cups in
 the top corners. A ring is a thin circular wall of radius `R` and height
 `lipH`. `r10` and `r20` each have a hole at the downhill end of their inside;
@@ -1009,3 +1009,150 @@ two inharmonic partials; the lead raised its level and length after measuring
 it under the click. The view check allows 700 calls for 8 hard hits. Bounce
 values were left alone; `Lip bounce` and `Ring wall bounce` in the Tuning
 panel are there to try on an iPad.
+
+## 27. The board at the photo's angle
+
+Justin, after trying section 26 on the iPads: the pictured machine's angle
+looks better than ours; the point labels belong on the rings as pictured;
+no sparks on a ring hit; and a ball behind a ring must not show through it.
+
+All of it is drawing (`view.js`, worker V2). The sim, the geometry, the
+table, touch input and `play.js` do not change, and nothing off the board
+moves.
+
+**Projection.** The board is seen from lower down, so it is foreshortened
+up the screen. `TILT = 0.62`. For lane `y` above the trough,
+`boardScreenY(g, y) = g.troughY - TILT * (g.troughY - y)`; for
+`y >= g.troughY` it is `y`. Everything on the board plane is drawn through
+it: the board's surface and texture, hole rims, wall feet, shadows, the
+side nets. A circle of radius `R` on the board is an ellipse `R` wide and
+`TILT * R` high. Balls stay round and the same size, drawn at
+`(x, boardScreenY(y))`.
+
+**Walls.** `WALL_LOOK = 3.9`, so `wallRise(g)` is about 1.38 ball radii: a
+wall's rim is its foot ellipse moved `wallRise(g)` up the screen. The
+flat top of a rim is foreshortened too.
+
+**Labels**, as on the pictured machine, lettered on the walls (not
+foreshortened, they stand up): 100, 50, 40 and 30 on the inside of each
+cup's far wall; 20 on the outside of the 30 cup's near wall; 10 on the
+outside of the 20 ring's near wall, bottom centre. Black on the cream,
+about half the wall's rise tall, in our own lettering. No labels on the board's surface.
+
+**The back.** Foreshortening frees about 340 px (reference size) between
+the glass and the board's far edge. As on the pictured machine, the back
+is a standing back panel in the board's own cloth, a shade darker, with a
+soft crease where the board meets it and a rail along its top under the
+glass. The back net hangs in front of it (the sim still catches long balls
+in a net) and the side nets run up to the rail. The glass keeps its size
+and place.
+
+**Balls in the air.** A ball's height above the ground lifts it up the
+screen by `AIR_LIFT = 0.6` px per px (its shadow stays on the ground), so a
+flight reads as an arc. Every ball over the board, rolling or flying, is
+drawn in one far-to-near pass ordered by its ground position, and each is
+covered by the walls that stand in front of its ground position. A ball
+high in the air shows above a wall's rim only because it is drawn higher
+up the screen, never because it is drawn over the wall. This is the fix
+for the ball seen through a ring.
+
+**Ring hits.** No chips. The rim flash, glow, shiver and shock circle stay,
+on the foreshortened rim.
+
+**As built.** A ball inside a ring is covered by that ring's near half; a
+ball beyond a ring is covered by both its halves. `AIR_LIFT` also applies
+to a ball flying over the lane, so it does not jump as it crosses onto the
+board. The back net is its old strip under the rail, in front of the
+panel. A ball's shadow is still drawn round. The holes are mostly hidden
+behind the near walls, as on the pictured machine: a ball that drops goes
+out of sight behind the wall. The view check allows 520 draw calls for 8
+hard hits (471 used).
+
+## 28. The board laid out as on the pictured machine: a horseshoe
+
+Justin, on the section 27 board: "the cups are wrong". The 40 belongs
+inside a ring as the 30 does, and the first ring must run to the left and
+right edges, so a ball that misses the 50 still scores 10. Only a ball that
+does not get past the first ring scores 0. The two 100 cups stay.
+
+This replaces the ring layout of section 2 and changes the sim (lead:
+`tuning.js`, `sim.js`), the drawing (worker V3: `view.js`) and the tests
+(worker T: `tools/recroom-alley-test.mjs`).
+
+**Geometry.** `rings` keeps its seven entries, ids, values and order. What
+changes:
+
+- `r10` is the **horseshoe**: `{ id: 'r10', value: 10, shoe: true, cx, cy,
+  R, hole }`. Its wall is the lower half (`y >= cy`) of the circle of
+  radius `R = (bx1 - bx0) / 2` about `(cx, cy)`, so its two ends meet the
+  board's sides, and above `cy` the board's own sides are its arms. Its
+  lowest point is `0.5 r` above the trough, with the 10 hole just inside it.
+  A point on the board is inside the horseshoe when `y < cy` or it is
+  inside that circle. Everything on the board is inside it except the two
+  lower corners between the arc and the trough.
+- `r20` is a closed ring inside the horseshoe, its lowest point just above
+  the 10 hole. In a column up its middle it holds the 20 hole, the 30 cup
+  and the 40 cup, each `0.15 r` from the next, and the 40 cup `0.15 r` from
+  the ring's far wall: `R20 = (gapHole + 2 hole20R + 3 * 0.15 r + 4 cupR) / 2`.
+  No ball passes between the two cups or behind the 40.
+- `c50` stands `0.15 r` above `r20`, inside the horseshoe.
+- `c100l`, `c100r` as before, in the top corners, now inside the horseshoe.
+
+**Scores.** Into a cup: its value. Inside `r20` and not in a cup: the 20
+hole. Anywhere else inside the horseshoe: the 10 hole. The trough, and the
+floorless gap before the board, now score **0** (they scored 10): the
+`score` event still fires, with `hole: 'trough', value: 0`. The safety net
+awards the innermost ring holding the ball's centre, the horseshoe
+included, and 0 for a ball outside the horseshoe.
+
+**Sim.** Every test that asked "inside ring g" asks `insideRing(g, x, y)`,
+which knows the horseshoe. The horseshoe's wall and lip act only where the
+nearest point of its circle is on the arc (`y >= cy`); above that the board
+sides and nets already hold the ball. Nothing else in the sim changes, and
+no tuning value changes.
+
+**Drawing.** The horseshoe is drawn as one band: the arc, and two arms up
+the board's sides to the back panel, standing in front of the side nets. It
+carries no label. A ball inside the horseshoe is covered by the arc's near
+wall as with any ring; the arms cover nothing (no ball can be behind them).
+Labels as in section 27: 10 on the front of `r20`, 20 on the front of the
+30 cup, 30, 40, 50 and 100 inside their cups.
+
+**As built.** Each arm is drawn as a narrow strip of its inner face leaning
+out over the side net (0.45 r wide, growing from nothing at the arc's end
+over 4 r), and ends a wall's height above the board's far edge, not at the
+back rail. The arc is painted after the nets. Straight centre shots on the
+two-iPad lane: back below about 1040 px/s, 0 to 1310, 10 to 1550, 20 to
+1740, 30 to 1940, 40 to 2150, 50 to 2330, then 10; a very hard shot (about
+3200) can come off the back into the 50. `tools/recroom-alley-test.mjs`
+checks the layout rules on every screen shape, the ladder's order, the
+zero for the trough and the lower corners, and a sweep in which no ball
+needs the safety net.
+
+## 29. The rings at the pictured machine's size
+
+Justin: the layout is right, the scale of the rings and cups to the play
+area is not; compare a cup to the overall width in the photo. Measured
+there, a cup is about a quarter of the horseshoe's width and the second
+ring about 0.7 of it; ours were 0.16 and 0.48.
+
+- The tuning key `cupK` (1.47) is replaced by `cupRatio`, default 2.3,
+  range 1.3 to 2.6: the 30, 40 and 50 cups' ring radius over the ball
+  radius. A new key, so an old saved cup size on an iPad is not kept; every
+  other saved tuning value is. At the reference size a cup is 181 px wide
+  (0.25 of the board) and `r20`, which follows from the cups by the section
+  28 formula, 476 px (0.66).
+- The two 100 cups do not grow: `CUP100_K = 1.47` in `tuning.js`, not
+  tunable. At the new cup size they would not fit beside the 50.
+- `WALL_LOOK` goes from 3.9 to 4.7 (a wall's rise is about 1.65 ball
+  radii, a third of a cup's width), so the wider cups still read as tubes.
+- The ball, the holes for 10 and 20, and every other tuning value are
+  unchanged.
+
+Straight centre shots, two-iPad lane: 20 from 1560, 30 from 1750, 40 from
+2070, 50 from 2350 to 2600, then 10. From about 2870 px/s to the 3200 cap a
+ball comes off the back net and drops into the 50, which now stands close
+under it (on one iPad from about 2770, and at the cap into the 40). The
+hardest shots did this before the horseshoe too (2900 and up). Left as it
+is in this round; a softer back net would stop it but drops hard corner
+shots into the 100 cups unless those move down from the back.

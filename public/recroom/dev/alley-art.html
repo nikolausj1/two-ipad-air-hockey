@@ -134,9 +134,13 @@ function sampleBalls(now) {
   const ay = g.lipY - ph * (g.lipY - g.boardY1 + 500);
   out.push({ id: 4, x: g.W * 0.6, y: ay, z: g.rampH + 260 * 4 * ph * (1 - ph), vx: 0, vy: 0, vz: 0, st: ST.AIR, t: ph, air: ph, hole: null });
   // On the board.
+  // Inside the horseshoe just behind the bottom of its arc, and inside the 20 ring beside the cups.
   const r10 = g.rings[0];
-  out.push({ id: 5, x: g.W * 0.5 + 70 * Math.sin(t), y: r10.cy - 60 + 40 * Math.cos(t * 0.8), z: 0, vx: 0, vy: 0, vz: 0, st: ST.BOARD, t: 1, air: 1, hole: null });
-  out.push({ id: 6, x: g.rings[2].cx - g.rings[2].R * 2.2, y: g.rings[2].cy, z: 0, vx: 0, vy: 0, vz: 0, st: ST.BOARD, t: 1, air: 1, hole: null });
+  const r20 = g.rings.find((q) => q.id === 'r20');
+  const sx = 140 * Math.sin(t);
+  const arcY = r10.cy + Math.sqrt(r10.R * r10.R - sx * sx);
+  out.push({ id: 5, x: r10.cx + sx, y: arcY - 1.5 * g.r, z: 0, vx: 0, vy: 0, vz: 0, st: ST.BOARD, t: 1, air: 1, hole: null });
+  out.push({ id: 6, x: r20.cx - 0.64 * r20.R, y: r20.cy - 20 + 25 * Math.cos(t * 0.8), z: 0, vx: 0, vy: 0, vz: 0, st: ST.BOARD, t: 1, air: 1, hole: null });
   // Dropping through two holes and the trough, on a loop.
   const dt = (t * 0.5) % 1;
   out.push({ id: 7, x: g.rings[5].hole.x, y: g.rings[5].hole.y, z: 0, vx: 0, vy: 0, vz: 0, st: ST.DROP, t: dt * 0.35, air: 1, hole: g.rings[5].id });

@@ -9,7 +9,7 @@
 // rasterised into a small ImageData (a table lookup per pixel, no trig) and
 // shaded. Resting balls are not rasterised again.
 
-import { boardZ, laneZ } from './tuning.js';
+import { boardZ, laneZ, insideRing } from './tuning.js';
 import { NAME } from './name.js';
 import { PALETTE, FONT, WOODS } from './theme.js';
 
@@ -29,11 +29,24 @@ const MAX_TOTAL_PIXELS = 24e6; // all bands together; the pixel scale drops befo
 const TILE_PAD = 2; // rows shared by neighbouring bands
 const LEAN = 0.8; // how far up the screen a height rises: 0.8 px per px of height (the board is seen at a slant)
 const HOLE_DEPTH = 3.4; // a hole's depth, in lip heights
-const WALL_LOOK = 2.4; // a ring wall is drawn this many lip heights tall: the board is seen from low down, so walls stand well up the screen
+const WALL_LOOK = 4.7; // a ring wall is drawn this many lip heights tall: about a third of a cup's width, so a cup reads as a tube and a ball close behind a wall is just hidden
+const TILT = 0.62; // the board is foreshortened up the screen: a lane distance above the trough is drawn this fraction as long
+const AIR_LIFT = 0.6; // a ball in the air is drawn this many px up the screen per px of height
 
 /** How far up the screen the top of a ring wall is drawn from its foot. */
 function wallRise(g) {
   return LEAN * WALL_LOOK * g.lipH;
+}
+
+/** Where a lane y on the board plane is drawn. Nothing at or below the trough moves. */
+function boardScreenY(g, y) {
+  return y >= g.troughY ? y : g.troughY - TILT * (g.troughY - y);
+}
+
+/** Make a context draw lane coordinates of the board plane (above the trough) where boardScreenY puts them. */
+function toBoardPlane(c, g) {
+  c.translate(0, g.troughY * (1 - TILT));
+  c.scale(1, TILT);
 }
 const TEX = 80; // cube face size of a wood texture
 const MAX_BALL_PX = 44; // largest ball radius we rasterise, device px
@@ -1936,6 +1949,67 @@ function paintNet(c, g, rng, xa, ya, xb, yb, ropeSide, sc) {
   c.restore();
 }
 
+/**
+ * The standing back panel between the rail under the glass and the board's far edge: the board's own cloth
+ * a shade darker, with a soft crease where the board meets it.
+ */
+function paintBackPanel(c, g, Lo) {
+  const r = g.r;
+  const x0 = g.bx0;
+  const x1 = g.bx1;
+  const top = g.glassY - Lo.nbB;
+  const edge = boardScreenY(g, g.boardY0);
+  const yb = edge + 2;
+  const w = x1 - x0;
+  const h = yb - top;
+  if (h <= 2) return;
+  const rng = makeRng(31337);
+  c.save();
+  c.beginPath();
+  c.rect(x0, top, w, h);
+  c.clip();
+  c.fillStyle = lin(c, 0, top, 0, edge, [[0, '#59665a'], [0.5, '#76836f'], [1, '#8d9a89']]);
+  c.fillRect(x0, top, w, h);
+  c.fillStyle = lin(c, x0, 0, x1, 0, [[0, 'rgba(255,255,230,0.05)'], [0.5, 'rgba(0,0,0,0)'], [1, 'rgba(0,20,10,0.10)']]);
+  c.fillRect(x0, top, w, h);
+  // The same painted cloth, speckled and rubbed.
+  const area = w * h;
+  c.fillStyle = 'rgba(40,56,42,0.22)';
+  c.beginPath();
+  for (let i = 0; i < area * 0.016; i++) c.rect(x0 + rng() * w, top + rng() * h, 0.7 + rng() * 1.1, 0.7 + rng());
+  c.fill();
+  c.fillStyle = 'rgba(240,244,226,0.14)';
+  c.beginPath();
+  for (let i = 0; i < area * 0.008; i++) c.rect(x0 + rng() * w, top + rng() * h, 0.7 + rng() * 1.1, 0.7 + rng());
+  c.fill();
+  for (let i = 0; i < 30; i++) {
+    glow(c, x0 + rng() * w, top + rng() * h, 14 + rng() * 60, 10 + rng() * 40, rng() < 0.6 ? [50, 64, 52] : [220, 228, 206], 0.05 + rng() * 0.08);
+  }
+  // The corners where the panel meets the sides, and the crease along the board.
+  c.fillStyle = lin(c, x0, 0, x0 + 1.1 * r, 0, [[0, 'rgba(0,0,0,0.4)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(x0, top, 1.1 * r, h);
+  c.fillStyle = lin(c, x1 - 1.1 * r, 0, x1, 0, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.34)']]);
+  c.fillRect(x1 - 1.1 * r, top, 1.1 * r, h);
+  c.fillStyle = lin(c, 0, edge - 1.3 * r, 0, edge, [[0, 'rgba(10,20,14,0)'], [0.7, 'rgba(10,20,14,0.22)'], [1, 'rgba(10,20,14,0.5)']]);
+  c.fillRect(x0, edge - 1.3 * r, w, 1.3 * r + 2);
+  c.restore();
+}
+
+/** The rail along the top of the back panel, under the glass; the back net hangs from it. */
+function paintBackRail(c, g, Lo) {
+  const r = g.r;
+  const x0 = g.bx0 - Lo.nbS;
+  const x1 = g.bx1 + Lo.nbS;
+  const y = g.glassY - Lo.nbB;
+  const h = 0.36 * r;
+  c.fillStyle = lin(c, 0, y + h, 0, y + h + 0.9 * r, [[0, 'rgba(0,0,0,0.45)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(x0, y + h, x1 - x0, 0.9 * r);
+  c.fillStyle = lin(c, 0, y, 0, y + h, [[0, '#eef0f1'], [0.3, PALETTE.aluminium], [1, '#6c7176']]);
+  c.fillRect(x0, y, x1 - x0, h);
+  c.fillStyle = 'rgba(0,0,0,0.45)';
+  c.fillRect(x0, y + h - 1, x1 - x0, 1);
+}
+
 function paintBoard(c, g, Lo, rng, sc) {
   const r = g.r;
   const x0 = g.bx0;
@@ -1944,13 +2018,16 @@ function paintBoard(c, g, Lo, rng, sc) {
   const yb = g.troughY;
   const w = x1 - x0;
   const h = yb - ya;
+  paintBackPanel(c, g, Lo);
+  // The board's surface is drawn in the plane's own lane units, foreshortened up the screen.
   c.save();
+  toBoardPlane(c, g);
   c.beginPath();
-  c.rect(x0, ya, w, g.boardY1 - ya);
+  c.rect(x0, ya, w, h + 1.5 / TILT);
   c.clip();
   // Pale grey green, lighter at the far end, a little darker near the player.
   c.fillStyle = lin(c, 0, ya, 0, yb, [[0, '#d3dbc8'], [0.45, PALETTE.board], [1, '#93a08f']]);
-  c.fillRect(x0, ya, w, h);
+  c.fillRect(x0, ya, w, h + 2);
   c.fillStyle = lin(c, x0, 0, x1, 0, [[0, 'rgba(255,255,230,0.07)'], [0.5, 'rgba(0,0,0,0)'], [1, 'rgba(0,20,10,0.10)']]);
   c.fillRect(x0, ya, w, h);
   // Painted-hardboard speckle.
@@ -1979,27 +2056,40 @@ function paintBoard(c, g, Lo, rng, sc) {
     c.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
     c.stroke();
   }
-  // The glass overhangs the far end: shadow there. A softer shadow down each side.
-  c.fillStyle = lin(c, 0, ya, 0, ya + 1.8 * r, [[0, 'rgba(0,0,0,0.5)'], [1, 'rgba(0,0,0,0)']]);
+  // The back panel throws a soft shadow along the far end. A softer shadow down each side.
+  c.fillStyle = lin(c, 0, ya, 0, ya + 1.8 * r, [[0, 'rgba(0,0,0,0.26)'], [1, 'rgba(0,0,0,0)']]);
   c.fillRect(x0, ya, w, 1.8 * r);
   c.fillStyle = lin(c, x0, 0, x0 + 0.9 * r, 0, [[0, 'rgba(0,0,0,0.38)'], [1, 'rgba(0,0,0,0)']]);
   c.fillRect(x0, ya, 0.9 * r, h);
   c.fillStyle = lin(c, x1 - 0.9 * r, 0, x1, 0, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.30)']]);
   c.fillRect(x1 - 0.9 * r, ya, 0.9 * r, h);
+  c.restore();
 
-  // The trough along the near edge: an open slot.
+  // The trough along the near edge: an open slot. Nothing from here down is foreshortened.
+  c.save();
+  c.beginPath();
+  c.rect(x0, yb, w, g.boardY1 - yb);
+  c.clip();
   const ty = g.troughY;
   c.fillStyle = lin(c, 0, ty, 0, g.boardY1, [[0, '#050a09'], [0.5, '#0a1413'], [1, '#04100f']]);
   c.fillRect(x0, ty, w, g.boardY1 - ty);
-  // The board's near edge catches light; the trough's far wall is shadowed.
-  c.fillStyle = lin(c, 0, ty - 0.1 * r, 0, ty + 0.35 * r, [[0, 'rgba(210,220,200,0.9)'], [0.3, 'rgba(120,134,120,0.9)'], [1, 'rgba(0,0,0,0)']]);
-  c.fillRect(x0, ty - 0.1 * r, w, 0.45 * r);
+  // The trough's far wall is shadowed.
+  c.fillStyle = lin(c, 0, ty, 0, ty + 0.35 * r, [[0, 'rgba(0,0,0,0.55)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(x0, ty, w, 0.35 * r);
   c.fillStyle = lin(c, 0, g.boardY1 - 0.7 * r, 0, g.boardY1, [[0, 'rgba(0,0,0,0)'], [1, 'rgba(0,0,0,0.6)']]);
   c.fillRect(x0, g.boardY1 - 0.7 * r, w, 0.7 * r);
   // Faint rub marks in the trough.
   for (let i = 0; i < 14; i++) {
     glow(c, x0 + rng() * w, ty + rng() * (g.boardY1 - ty), 40 + rng() * 80, 4, [60, 90, 84], 0.06);
   }
+  c.restore();
+  // The board's near edge catches the light, drawn over the join so no seam shows.
+  c.save();
+  c.beginPath();
+  c.rect(x0, ty - 0.12 * r, w, 0.5 * r);
+  c.clip();
+  c.fillStyle = lin(c, 0, ty - 0.12 * r, 0, ty + 0.38 * r, [[0, 'rgba(210,220,200,0)'], [0.2, 'rgba(210,220,200,0.85)'], [0.28, 'rgba(120,134,120,0.9)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(x0, ty - 0.12 * r, w, 0.5 * r);
   c.restore();
 
   // A metal angle along the board's near edge.
@@ -2041,13 +2131,21 @@ function holeShift(g, hole) {
   return Math.min(LEAN * HOLE_DEPTH * g.lipH, 0.9 * hole.R);
 }
 
-/** The soft shadow a wall casts on the board, and the dark crease at its foot. */
+/** The soft shadow a wall casts on the board, and the dark crease at its foot. Drawn on the board plane. */
 function paintWallShadow(c, g, ring) {
   const { cx, cy, R } = ring;
   const tw = wallWidth(g);
   const sx = 0.36 * 1.7 * g.lipH;
   const sy = 0.66 * 1.7 * g.lipH;
+  // The horseshoe is only its lower half; its shadow stays between the board's sides.
+  const a1 = ring.shoe ? Math.PI : TAU;
   c.save();
+  toBoardPlane(c, g);
+  if (ring.shoe) {
+    c.beginPath();
+    c.rect(g.bx0, g.boardY0, g.bx1 - g.bx0, g.boardY1 - g.boardY0);
+    c.clip();
+  }
   c.lineCap = 'butt';
   const steps = 10;
   for (let k = 0; k <= steps; k++) {
@@ -2055,40 +2153,46 @@ function paintWallShadow(c, g, ring) {
     c.strokeStyle = `rgba(14,28,22,${(0.075 * (1 - 0.65 * t)).toFixed(4)})`;
     c.lineWidth = tw * (1.1 + 1.0 * t);
     c.beginPath();
-    c.arc(cx + sx * t, cy + sy * t, R, 0, TAU);
+    c.arc(cx + sx * t, cy + sy * t, R, 0, a1);
     c.stroke();
   }
   c.strokeStyle = 'rgba(10,22,16,0.14)';
   c.lineWidth = tw + 3;
   c.beginPath();
-  c.arc(cx, cy, R, 0, TAU);
+  c.arc(cx, cy, R, 0, a1);
   c.stroke();
   c.strokeStyle = 'rgba(10,22,16,0.07)';
   c.lineWidth = tw + 9;
   c.beginPath();
-  c.arc(cx, cy, R, 0, TAU);
+  c.arc(cx, cy, R, 0, a1);
   c.stroke();
   c.restore();
 }
 
-/** A hole in the board: a rim at board level and a cup going down, its far wall lit a little at the top. */
+/** A hole in the board: an elliptical rim at board level and a cup going down, its far wall lit a little at the top. */
 function paintHole(c, g, hole) {
-  const { x, y, R } = hole;
+  const { x, R } = hole;
+  const y = boardScreenY(g, hole.y);
+  const ry = TILT * R;
   const ed = holeShift(g, hole);
   c.save();
   // The dark halo a hole puts on the paint around it.
-  const halo = c.createRadialGradient(x, y, R * 0.96, x, y, R * 1.3);
+  c.save();
+  c.translate(x, y);
+  c.scale(1, TILT);
+  const halo = c.createRadialGradient(0, 0, R * 0.96, 0, 0, R * 1.3);
   halo.addColorStop(0, 'rgba(22,36,28,0.42)');
   halo.addColorStop(1, 'rgba(22,36,28,0)');
   c.fillStyle = halo;
   c.beginPath();
-  c.arc(x, y, R * 1.3, 0, TAU);
+  c.arc(0, 0, R * 1.3, 0, TAU);
   c.fill();
-  // The inside: a stack of circles walking down the screen, each a shade darker. What shows is the
+  c.restore();
+  // The inside: a stack of ellipses walking down the screen, each a shade darker. What shows is the
   // far wall, a crescent under the far edge of the rim; the floor never does.
   c.save();
   c.beginPath();
-  c.arc(x, y, R, 0, TAU);
+  c.ellipse(x, y, R, ry, 0, 0, TAU);
   c.clip();
   const n = Math.max(8, Math.min(40, Math.ceil(ed / 1.1)));
   for (let k = 0; k <= n; k++) {
@@ -2096,7 +2200,7 @@ function paintHole(c, g, hole) {
     const col = colorAt(HOLE_STOPS, Math.pow(t, 0.8));
     c.fillStyle = `rgb(${col[0] | 0},${col[1] | 0},${col[2] | 0})`;
     c.beginPath();
-    c.arc(x, y + ed * t, R, 0, TAU);
+    c.ellipse(x, y + ed * t, R, ry, 0, 0, TAU);
     c.fill();
   }
   c.restore();
@@ -2105,18 +2209,19 @@ function paintHole(c, g, hole) {
   c.strokeStyle = 'rgba(255,255,244,0.42)';
   c.lineWidth = Math.max(1.2, R * 0.045);
   c.beginPath();
-  c.arc(x, y, R + c.lineWidth * 0.3, Math.PI * 0.06, Math.PI * 0.5);
+  c.ellipse(x, y, R + c.lineWidth * 0.3, ry + c.lineWidth * 0.3, 0, Math.PI * 0.06, Math.PI * 0.5);
   c.stroke();
   c.restore();
 }
 
 /**
- * A wall as a raised cream rim: the faces you can see (the inside of the far half, the outside of the near half)
- * as strips from the base circle up to the top circle, which sits wallRise(g) up the screen, then the lit top.
+ * A wall as a raised cream band: the faces you can see (the outside of the near half, the inside of the far half)
+ * as strips from the foot ellipse up to the rim, which sits wallRise(g) up the screen, then the foreshortened top.
  * part 'near' paints the near half only, 'far' the far half only.
  */
 function paintWall(c, g, ring, part) {
-  const { cx, cy, R } = ring;
+  const { cx, R } = ring;
+  const cy = boardScreenY(g, ring.cy);
   const tw = wallWidth(g);
   const e = wallRise(g);
   const Ri = R - tw / 2;
@@ -2140,9 +2245,9 @@ function paintWall(c, g, ring, part) {
     const lam = Math.max(0, -0.36 * nx - 0.5 * ny);
     const amb = 0.64 + 0.8 * lam;
     const bx0 = cx + rad * Math.cos(a0);
-    const by0 = cy + rad * Math.sin(a0);
+    const by0 = cy + TILT * rad * Math.sin(a0);
     const bx1 = cx + rad * Math.cos(a1);
-    const by1 = cy + rad * Math.sin(a1);
+    const by1 = cy + TILT * rad * Math.sin(a1);
     const bxm = (bx0 + bx1) / 2;
     const bym = (by0 + by1) / 2;
     const gr = c.createLinearGradient(bxm, bym, bxm, bym - e);
@@ -2161,99 +2266,198 @@ function paintWall(c, g, ring, part) {
     c.closePath();
     c.fill();
   }
-  // The top, a rounded rim that catches the lamp on its upper left edge.
+  // The top, a rounded rim that catches the lamp on its upper left edge. Drawn squashed by TILT, so its
+  // thickness is tw at the sides and TILT * tw at the near and far points.
   const a0 = part === 'near' ? -0.02 : part === 'far' ? Math.PI - 0.02 : 0;
   const a1 = part === 'near' ? Math.PI + 0.02 : part === 'far' ? TAU + 0.02 : TAU;
+  c.save();
+  c.translate(cx, cy - e);
+  c.scale(1, TILT);
   c.lineCap = 'butt';
   c.strokeStyle = PALETTE.cream;
   c.lineWidth = tw;
   c.beginPath();
-  c.arc(cx, cy - e, R, a0, a1);
+  c.arc(0, 0, R, a0, a1);
   c.stroke();
   c.strokeStyle = 'rgba(150,132,92,0.5)';
   c.lineWidth = tw * 0.3;
   c.beginPath();
-  if (part === 'far') c.arc(cx, cy - e, R + tw * 0.34, Math.PI * 1.7, TAU);
-  else if (part === 'near') c.arc(cx, cy - e, R + tw * 0.34, 0, Math.PI * 0.75);
-  else c.arc(cx, cy - e, R + tw * 0.34, Math.PI * 1.7, Math.PI * 2.75);
+  if (part === 'far') c.arc(0, 0, R + tw * 0.34, Math.PI * 1.7, TAU);
+  else if (part === 'near') c.arc(0, 0, R + tw * 0.34, 0, Math.PI * 0.75);
+  else c.arc(0, 0, R + tw * 0.34, Math.PI * 1.7, Math.PI * 2.75);
   c.stroke();
   if (part !== 'near') {
     c.strokeStyle = 'rgba(255,255,250,0.95)';
     c.lineWidth = tw * 0.3;
     c.beginPath();
-    c.arc(cx - tw * 0.02, cy - e - tw * 0.02, R - tw * 0.32, Math.PI * (part === 'far' ? 1 : 0.78), Math.PI * 1.72);
+    c.arc(-tw * 0.02, -tw * 0.02, R - tw * 0.32, Math.PI * (part === 'far' ? 1 : 0.78), Math.PI * 1.72);
     c.stroke();
   } else {
     c.strokeStyle = 'rgba(255,255,250,0.55)';
     c.lineWidth = tw * 0.26;
     c.beginPath();
-    c.arc(cx, cy - e, R - tw * 0.33, Math.PI * 0.78, Math.PI);
+    c.arc(0, 0, R - tw * 0.33, Math.PI * 0.78, Math.PI);
     c.stroke();
   }
+  c.restore();
   // Grime and wear on the top: a few dark specks and a rubbed patch or two.
   if (part !== 'near') {
-    const rng = makeRng(Math.round(cx * 7 + cy * 13 + R * 3));
+    const rng = makeRng(Math.round(cx * 7 + ring.cy * 13 + R * 3));
     c.fillStyle = 'rgba(96,78,44,0.4)';
     c.beginPath();
     const cnt = Math.round(R * 0.35);
     for (let i = 0; i < cnt; i++) {
       const a = rng() * TAU;
       const rr = R + (rng() - 0.5) * tw * 0.8;
-      c.rect(cx + Math.cos(a) * rr, cy - e + Math.sin(a) * rr, 0.8 + rng() * 1.1, 0.8 + rng() * 0.9);
+      c.rect(cx + Math.cos(a) * rr, cy - e + TILT * Math.sin(a) * rr, 0.8 + rng() * 1.1, 0.8 + rng() * 0.9);
     }
     c.fill();
   }
   c.restore();
 }
 
-function paintNumeral(c, g, text, x, y, size) {
+/** A number lettered on a wall: upright, dark ink on the cream with a faint light edge below. Fitted to `maxW`. */
+function paintNumeral(c, g, text, x, y, size, maxW) {
   c.save();
   c.font = `bold ${size}px ${FONT.numeral}`;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  c.fillStyle = 'rgba(255,255,244,0.5)';
-  c.fillText(text, x + 0.7, y + 0.9);
+  if (maxW > 0 && typeof c.measureText === 'function') {
+    const tw = c.measureText(text).width;
+    if (tw > maxW) c.font = `bold ${(size * maxW) / tw}px ${FONT.numeral}`;
+  }
+  c.fillStyle = 'rgba(255,255,244,0.45)';
+  c.fillText(text, x + 0.5, y + 0.8);
   c.fillStyle = PALETTE.ink;
   c.fillText(text, x, y);
   c.restore();
 }
 
+// Where the labels go. `far`: lettered on the inside of the ring's far wall; `near`: on the outside of its near wall.
+const WALL_LABELS = [
+  { id: 'c100l', part: 'far', text: '100' },
+  { id: 'c100r', part: 'far', text: '100' },
+  { id: 'c50', part: 'far', text: '50' },
+  { id: 'c40', part: 'far', text: '40' },
+  { id: 'c30', part: 'far', text: '30' },
+  { id: 'c30', part: 'near', text: '20' },
+  { id: 'r20', part: 'near', text: '10' },
+];
+
+/** Letter the labels that belong to one half of one ring, centred on the visible face of its wall. */
+function paintWallLabels(c, g, ring, part) {
+  const tw = wallWidth(g);
+  const e = wallRise(g);
+  const cy = boardScreenY(g, ring.cy);
+  for (const L of WALL_LABELS) {
+    if (L.id !== ring.id || L.part !== part) continue;
+    // The face runs from its foot on the ellipse up e px; its middle is where the letters sit.
+    const foot = part === 'far' ? cy - TILT * (ring.R - tw / 2) : cy + TILT * (ring.R + tw / 2);
+    paintNumeral(c, g, L.text, ring.cx, foot - e * 0.5, e * 0.69, 1.35 * (ring.R - tw / 2));
+  }
+}
+
 function paintRingsAndNumerals(c, g) {
-  const r = g.r;
-  const byId = {};
-  for (const ring of g.rings) byId[ring.id] = ring;
   // Shadows on the board, then the holes, then the walls from the outside in.
   for (const ring of g.rings) paintWallShadow(c, g, ring);
   for (const ring of g.rings) paintHole(c, g, ring.hole);
   // Walls from the far end to the near one, each ring as two halves, so a wall that stands nearer the
   // roller always goes over one that stands farther (the big ring's far side over the 40 cup's foot).
+  // Each half's labels go on straight after it, so only a nearer wall can cover them.
+  // The horseshoe is painted later (paintShoeBand), after the nets it stands in front of; it is the nearest wall anyway.
   const halves = [];
   for (const ring of g.rings) {
+    if (ring.shoe) continue;
     halves.push({ ring, part: 'far', key: ring.cy - ring.R });
     halves.push({ ring, part: 'near', key: ring.cy + ring.R });
   }
   halves.sort((a, b) => a.key - b.key || b.ring.R - a.ring.R);
-  for (const hf of halves) paintWall(c, g, hf.ring, hf.part);
-  const size = 0.82 * r;
-  const small = 0.72 * r; // the channels are narrower now that the walls stand taller
-  const e = wallRise(g);
-  const tw = wallWidth(g);
-  const r10 = byId.r10;
-  const r20 = byId.r20;
-  const c30 = byId.c30;
-  const c40 = byId.c40;
-  const c50 = byId.c50;
-  // The far wall's face stands up the screen from its base, so the channel's free part ends under it.
-  const chan = (outer, inner) => (outer.cy - outer.R + (inner.cy - inner.R) - e - tw / 2) / 2;
-  if (r10 && r20) paintNumeral(c, g, '10', r10.cx, chan(r10, r20), small);
-  if (r20 && c30) paintNumeral(c, g, '20', r20.cx, chan(r20, c30), small);
-  if (r20 && c30) paintNumeral(c, g, '30', c30.cx - (c30.R + r20.R) / 2 - 0.1 * r, c30.cy, size);
-  if (c40) paintNumeral(c, g, '40', c40.cx - c40.R - 1.3 * r, c40.cy, size);
-  if (c50) paintNumeral(c, g, '50', c50.cx - c50.R - 1.3 * r, c50.cy, size);
-  for (const id of ['c100l', 'c100r']) {
-    const ring = byId[id];
-    if (ring) paintNumeral(c, g, '100', ring.cx, ring.cy + ring.R + 0.9 * r + 0.5 * tw, size * 0.92);
+  for (const hf of halves) {
+    paintWall(c, g, hf.ring, hf.part);
+    paintWallLabels(c, g, hf.ring, hf.part);
   }
+}
+
+/**
+ * One arm of the horseshoe. A wall running straight up the screen would be seen edge on, so, as the photo's
+ * perspective does, its inner face is shown as a narrow strip leaning outward over the side net: each foot point
+ * (on the board's side) is joined to a rim point wallRise up the screen and `w` out. `w` grows from nothing at
+ * the arc's end (so the band is one piece with the arc) to its full width, and the arm stops at the board's far edge.
+ * side -1 is the left arm, 1 the right.
+ */
+function paintShoeArm(c, g, ring, side) {
+  const tw = wallWidth(g);
+  const e = wallRise(g);
+  const xf = side < 0 ? g.bx0 : g.bx1;
+  const yS = boardScreenY(g, ring.cy);
+  const yE = boardScreenY(g, g.boardY0);
+  if (!(yS > yE)) return;
+  const W = Math.max(0, Math.min(0.45 * g.r, g.bx0 * 0.8));
+  const L = Math.min(4 * g.r, yS - yE);
+  const grow = (y) => {
+    const t = Math.min(1, Math.max(0, (yS - y) / L));
+    return W * t * t * (3 - 2 * t);
+  };
+  const cream = hex(PALETTE.cream);
+  // The face looks toward the board's middle: the right arm's face toward the lamp is lit, the left one is not.
+  const lam = Math.max(0, -0.36 * -side);
+  const amb = 0.64 + 0.8 * lam;
+  const lo = amb * 0.42;
+  const hi = amb * 0.8;
+  const cLo = `rgb(${(cream[0] * lo) | 0},${(cream[1] * lo * 0.96) | 0},${(cream[2] * lo * 0.88) | 0})`;
+  const cMid = `rgb(${Math.min(255, cream[0] * hi) | 0},${Math.min(255, cream[1] * hi * 0.98) | 0},${Math.min(255, cream[2] * hi * 0.92) | 0})`;
+  const cHi = `rgb(${Math.min(255, cream[0] * hi * 0.9) | 0},${Math.min(255, cream[1] * hi * 0.88) | 0},${Math.min(255, cream[2] * hi * 0.8) | 0})`;
+  c.save();
+  // From the far end toward the near one, in slices about a pixel tall.
+  const step = 1;
+  for (let ya = yE; ya < yS; ya += step) {
+    const yb = Math.min(yS, ya + step);
+    const wa = grow(ya);
+    const wb = grow(yb);
+    const gr = c.createLinearGradient(xf, yb, xf + side * wb, yb - e);
+    gr.addColorStop(0, cLo);
+    gr.addColorStop(0.85, cMid);
+    gr.addColorStop(1, cHi);
+    c.fillStyle = gr;
+    c.beginPath();
+    c.moveTo(xf, ya);
+    c.lineTo(xf, yb + 0.6);
+    c.lineTo(xf + side * wb, yb + 0.6 - e);
+    c.lineTo(xf + side * wa, ya - e);
+    c.closePath();
+    c.fill();
+  }
+  // The rim along the top: cream, a soft dark line on the board side, a bright line on the outer edge.
+  const line = (dx, lw, style) => {
+    c.strokeStyle = style;
+    c.lineWidth = lw;
+    c.beginPath();
+    for (let y = yE; y <= yS + step; y += 2) {
+      const yy = Math.min(yS, y);
+      const x = xf + side * grow(yy) + dx;
+      if (y === yE) c.moveTo(x, yy - e);
+      else c.lineTo(x, yy - e);
+    }
+    c.stroke();
+  };
+  c.lineCap = 'butt';
+  c.lineJoin = 'round';
+  line(0, tw, PALETTE.cream);
+  line(-side * tw * 0.34, tw * 0.3, 'rgba(150,132,92,0.5)');
+  line(side * tw * 0.3, tw * 0.3, 'rgba(255,255,250,0.9)');
+  c.restore();
+}
+
+/**
+ * The horseshoe as one band: its two arms, then its arc (the nearest wall on the board). Painted after the
+ * side nets, which the arms stand in front of.
+ */
+function paintShoeBand(c, g) {
+  const ring = g.rings.find((r) => r.shoe);
+  if (!ring) return;
+  paintShoeArm(c, g, ring, -1);
+  paintShoeArm(c, g, ring, 1);
+  paintWall(c, g, ring, 'near');
 }
 
 /**
@@ -2263,17 +2467,29 @@ function paintRingsAndNumerals(c, g) {
 function wallPath(c, g, ring, near) {
   const tw = wallWidth(g);
   const e = wallRise(g);
+  const cy = boardScreenY(g, ring.cy);
   const Ri = ring.R - tw / 2;
   const Ro = ring.R + tw / 2;
   c.beginPath();
   if (near) {
-    c.arc(ring.cx, ring.cy, Ro, 0, Math.PI, false);
-    c.arc(ring.cx, ring.cy - e, Ri, Math.PI, 0, true);
+    c.ellipse(ring.cx, cy, Ro, TILT * Ro, 0, 0, Math.PI, false);
+    c.ellipse(ring.cx, cy - e, Ri, TILT * Ri, 0, Math.PI, 0, true);
   } else {
-    c.arc(ring.cx, ring.cy - e, Ro, Math.PI, TAU, false);
-    c.arc(ring.cx, ring.cy, Ri, 0, Math.PI, true);
+    c.ellipse(ring.cx, cy - e, Ro, TILT * Ro, 0, Math.PI, TAU, false);
+    c.ellipse(ring.cx, cy, Ri, TILT * Ri, 0, 0, Math.PI, true);
   }
   c.closePath();
+}
+
+/** The screen box a half wall can cover: [x0, y0, x1, y1]. */
+function wallBox(g, ring, near) {
+  const tw = wallWidth(g);
+  const e = wallRise(g);
+  const cy = boardScreenY(g, ring.cy);
+  const Ro = ring.R + tw / 2;
+  return near
+    ? [ring.cx - Ro, cy - e, ring.cx + Ro, cy + TILT * Ro + 1]
+    : [ring.cx - Ro, cy - e - TILT * Ro - 1, ring.cx + Ro, cy + 1];
 }
 
 // ---------------------------------------------------------------- the machine: score glass
@@ -2776,12 +2992,16 @@ function paintMachine(c, g, Lo, sc) {
   paintPlateChips(c, g, prng);
   paintCoinPlate(c, g, prng);
   paintLeverPlate(c, g, prng);
-  // Nets stand over the board's sides and back.
+  // Nets stand over the board's sides and back: the sides run up to the rail under the glass, the back hangs from it
+  // in front of the back panel.
+  const railY = g.glassY - Lo.nbB;
   if (Lo.nbS > 1) {
-    paintNet(c, g, rng, g.bx0 - Lo.nbS, g.boardY0, g.bx0, g.lipY, 'right', sc);
-    paintNet(c, g, rng, g.bx1, g.boardY0, g.bx1 + Lo.nbS, g.lipY, 'left', sc);
+    paintNet(c, g, rng, g.bx0 - Lo.nbS, railY, g.bx0, g.lipY, 'right', sc);
+    paintNet(c, g, rng, g.bx1, railY, g.bx1 + Lo.nbS, g.lipY, 'left', sc);
   }
-  paintNet(c, g, rng, g.bx0 - Lo.nbS, g.boardY0 - Lo.nbB, g.bx1 + Lo.nbS, g.boardY0, 'bottom', sc);
+  paintNet(c, g, rng, g.bx0 - Lo.nbS, railY, g.bx1 + Lo.nbS, g.boardY0, 'bottom', sc);
+  paintShoeBand(c, g);
+  paintBackRail(c, g, Lo);
   paintGlass(c, g, Lo, rng);
 
   // Light falloff: the lane darkens toward the near end and the corners.
@@ -2923,7 +3143,7 @@ export function createView({ geo, tuning }) {
     const parts = [g.W, g.H, g.G, g.L, g.r, g.x0, g.x1, g.y1, g.lipY, g.rampBaseY, g.rampH, g.nearFoulY, g.bx0, g.bx1, g.boardY0, g.boardY1,
       g.troughY, g.glassY, g.lipH, g.lipT, g.chute.x, g.chute.y0, g.chute.y1, g.chute.w, g.chute.step,
       g.slot.x, g.slot.y, g.slot.w, g.slot.h, g.coin.x, g.coin.y, g.coin.r, g.lever.x, g.lever.y0, g.lever.y1, g.lever.r];
-    for (const ring of g.rings) parts.push(ring.cx, ring.cy, ring.R, ring.hole.x, ring.hole.y, ring.hole.R);
+    for (const ring of g.rings) parts.push(ring.cx, ring.cy, ring.R, ring.hole.x, ring.hole.y, ring.hole.R, ring.shoe ? 1 : 0);
     return parts.map((v) => Math.round(v * 100)).join(',');
   }
 
@@ -3151,6 +3371,7 @@ export function createView({ geo, tuning }) {
   }
 
   // The lamp is up and to the left, so every shadow falls down and to the right, by 0.35 x height.
+  // (x, y) is the ground point as drawn; the box it covers is returned.
   function drawShadow(ctx, x, y, h, fade) {
     const r = g.r;
     const up = Math.max(0, h);
@@ -3162,6 +3383,7 @@ export function createView({ geo, tuning }) {
     const a = Math.max(0.34, 0.78 - 0.09 * hr) * fade;
     ctx.globalAlpha = a;
     ctx.drawImage(ballGfx.shadows[lvl], sx - rad, sy - rad, 2 * rad, 2 * rad);
+    const box = [sx - rad, sy - rad, sx + rad, sy + rad];
     // A tight dark contact patch under a ball that is on the surface.
     const ta = Math.max(0, 1 - hr / 1.2) * fade;
     if (ta > 0.02) {
@@ -3170,6 +3392,7 @@ export function createView({ geo, tuning }) {
       ctx.drawImage(ballGfx.shadows[0], x + 0.06 * r - tr, y + 0.1 * r - tr, 2 * tr, 2 * tr);
     }
     ctx.globalAlpha = 1;
+    return box;
   }
 
   function drawBallBody(ctx, st, x, y, f, dark) {
@@ -3260,32 +3483,93 @@ export function createView({ geo, tuning }) {
     }
   }
 
-  /** One half of a ring's wall, painted back over whatever was drawn inside the box around (x, y). */
-  function wallOver(ctx, ring, near, x, y, rad) {
+  /** One half of a ring's wall, painted back over whatever was drawn inside the box [x0, y0, x1, y1]. */
+  function wallOver(ctx, ring, near, box) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(x - rad, y - rad, 2 * rad, 2 * rad);
+    ctx.rect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
     ctx.clip();
     wallPath(ctx, g, ring, near);
     ctx.clip();
-    redrawMachine(ctx, x - rad, y - rad, x + rad, y + rad);
+    redrawMachine(ctx, box[0], box[1], box[2], box[3]);
     ctx.restore();
   }
 
   /**
-   * The walls that stand between the roller and a ball on the board go back over it: the near half of every
-   * ring the ball is inside, and the far half of every ring it is beyond.
+   * The walls that stand between the roller and a ball's GROUND position go back over what was drawn in `box`
+   * (the ball's drawn disc, and its shadow): the near half of every ring the ground point is inside, and the far
+   * half of every ring it is beyond. A ball high in the air is drawn higher up the screen, never over a wall.
    */
-  function wallsOver(ctx, x, y, rad) {
-    const e = wallRise(g);
+  function wallsOver(ctx, gx, gy, box) {
     for (const ring of g.rings) {
-      const dx = x - ring.cx;
-      const dy = y - ring.cy;
-      const reach = ring.R + rad + e + g.r;
-      if (dx * dx + dy * dy > reach * reach) continue;
+      const dx = gx - ring.cx;
+      const dy = gy - ring.cy;
+      // The horseshoe has only a near wall (its arc), and the arms cover nothing: a ball in its lower corners is in front of it.
+      if (ring.shoe) {
+        if (dy < 0 || !insideRing(ring, gx, gy)) continue;
+        const wb = wallBox(g, ring, true);
+        if (wb[0] > box[2] || wb[2] < box[0] || wb[1] > box[3] || wb[3] < box[1]) continue;
+        wallOver(ctx, ring, true, [Math.max(box[0], wb[0]), Math.max(box[1], wb[1]), Math.min(box[2], wb[2]), Math.min(box[3], wb[3])]);
+        continue;
+      }
       const inside = dx * dx + dy * dy < ring.R * ring.R;
-      if (inside) wallOver(ctx, ring, true, x, y, rad);
-      else if (dy < 0) wallOver(ctx, ring, false, x, y, rad);
+      if (!inside && dy >= 0) continue;
+      // Inside a ring only its near half is in front; beyond a ring both halves are (far first, as they were painted).
+      for (const near of inside ? [true] : [false, true]) {
+        const wb = wallBox(g, ring, near);
+        if (wb[0] > box[2] || wb[2] < box[0] || wb[1] > box[3] || wb[3] < box[1]) continue;
+        wallOver(ctx, ring, near, [Math.max(box[0], wb[0]), Math.max(box[1], wb[1]), Math.min(box[2], wb[2]), Math.min(box[3], wb[3])]);
+      }
+    }
+  }
+
+  function unionBox(a, b) {
+    return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+  }
+
+  /**
+   * One ball: its shadow on the ground, then the ball (lifted up the screen by AIR_LIFT per px of height), then,
+   * over the board, the walls in front of its ground position. A dropping ball sinks into its hole.
+   */
+  function drawOneBall(ctx, b, st) {
+    const gy = boardScreenY(g, b.y);
+    if (b.st === ST.DROP) {
+      const u = Math.min(1, Math.max(0, b.t / DROP_S));
+      const ring = ringOf(b);
+      const hole = ring && ring.hole;
+      ctx.save();
+      ctx.beginPath();
+      if (hole) {
+        // The hole's ellipse, and the open air above it: a ball in a cup shows over the far wall, the near wall covers its foot.
+        const hy = boardScreenY(g, hole.y);
+        ctx.ellipse(hole.x, hy, hole.R, TILT * hole.R, 0, 0, TAU);
+        ctx.rect(hole.x - hole.R, hy - 4 * g.r, 2 * hole.R, 4 * g.r);
+      } else {
+        ctx.rect(g.bx0, g.troughY, g.bx1 - g.bx0, g.boardY1 - g.troughY);
+      }
+      ctx.clip();
+      // Going down a hole it also goes down the screen, so the near rim comes up over it.
+      const sink = hole ? 0.6 * holeShift(g, hole) * u : 0;
+      const f = 1 - 0.45 * u;
+      const cyd = gy + sink;
+      drawBallBody(ctx, st, b.x, cyd, f, 0.05 + 0.8 * u * u);
+      ctx.restore();
+      if (ring) {
+        const rr = g.r * f + 1;
+        wallsOver(ctx, hole.x, hole.y, [b.x - rr, cyd - rr, b.x + rr, cyd + rr]);
+      }
+      return;
+    }
+    const h = b.z - groundZ(b.y);
+    const up = Math.max(0, h);
+    const inGap = b.y > g.boardY1 && b.y < g.lipY;
+    const sb = drawShadow(ctx, b.x, gy, h, inGap && b.st === ST.AIR ? 0.7 : 1);
+    const f = sizeFactor(h);
+    const dy = gy - AIR_LIFT * up;
+    drawBallBody(ctx, st, b.x, dy, f, 0);
+    if (b.y < g.boardY1) {
+      const rr = g.r * f + 1;
+      wallsOver(ctx, b.x, b.y, unionBox(sb, [b.x - rr, dy - rr, b.x + rr, dy + rr]));
     }
   }
 
@@ -3301,47 +3585,20 @@ export function createView({ geo, tuning }) {
       raster(st);
       states[i] = st;
     }
-    // Shadows.
-    for (let i = 0; i < list.length; i++) {
-      const b = list[i];
-      if (b.st === ST.DROP) continue;
-      const gz = groundZ(b.y);
-      const inGap = b.y > g.boardY1 && b.y < g.lipY;
-      drawShadow(ctx, b.x, b.y, b.z - gz, inGap && b.st === ST.AIR ? 0.7 : 1);
-    }
-    // Rolling and resting balls from the far end to the near one, then the dropping ones, then those in flight.
+    // Far to near by ground position. First what rolls or rests off the board; then every ball over the board,
+    // rolling, flying or dropping, in one pass so a wall covers any ball behind it; then balls in flight
+    // over the lane (nothing stands in front of those).
     const order = [];
     for (let i = 0; i < list.length; i++) order.push(i);
     order.sort((a, b) => list[a].y - list[b].y || a - b);
     for (const pass of [0, 1, 2]) {
       for (const i of order) {
         const b = list[i];
-        const isDrop = b.st === ST.DROP;
-        const isAir = b.st === ST.AIR;
-        if (pass === 0 && (isDrop || isAir)) continue;
-        if (pass === 1 && !isDrop) continue;
-        if (pass === 2 && !isAir) continue;
-        const st = states[i];
-        if (isDrop) {
-          const u = Math.min(1, Math.max(0, b.t / DROP_S));
-          const ring = ringOf(b);
-          const hole = ring && ring.hole;
-          ctx.save();
-          ctx.beginPath();
-          if (hole) ctx.arc(hole.x, hole.y, hole.R, 0, TAU);
-          else ctx.rect(g.bx0, g.troughY, g.bx1 - g.bx0, g.boardY1 - g.troughY);
-          ctx.clip();
-          // Going down a hole it also goes down the screen, so the near rim comes up over it.
-          const sink = hole ? 0.6 * holeShift(g, hole) * u : 0;
-          drawBallBody(ctx, st, b.x, b.y + sink, 1 - 0.45 * u, 0.05 + 0.8 * u * u);
-          ctx.restore();
-          if (ring) wallOver(ctx, ring, true, hole.x, hole.y, hole.R + 1);
-        } else {
-          const h = b.z - groundZ(b.y);
-          const f = sizeFactor(h);
-          drawBallBody(ctx, st, b.x, b.y, f, 0);
-          if (b.st === ST.BOARD) wallsOver(ctx, b.x, b.y, g.r * f + 1);
-        }
+        const over = b.y < g.boardY1;
+        if (pass === 0 && (over || b.st === ST.AIR || b.st === ST.DROP)) continue;
+        if (pass === 1 && !over) continue;
+        if (pass === 2 && (over || (b.st !== ST.AIR && b.st !== ST.DROP))) continue;
+        drawOneBall(ctx, b, states[i]);
       }
     }
   }
@@ -3350,11 +3607,6 @@ export function createView({ geo, tuning }) {
   const HIT_LIFE = 700;
   const HIT_MIN_POWER = 0.12;
   const HIT_MAX = 8;
-
-  /** A small seeded generator (mulberry32) so a hit looks the same wherever it is drawn. */
-  function hitSeed(h) {
-    return ((Math.imul(Math.round(h.t0) | 0, 73856093) ^ Math.imul(Math.round(h.x * 8) | 0, 19349663) ^ Math.imul(Math.round(h.y * 8) | 0, 83492791)) >>> 0) || 1;
-  }
 
   function drawHits(ctx, fr) {
     const list = fr.hits;
@@ -3378,17 +3630,35 @@ export function createView({ geo, tuning }) {
         clipped = true;
         ctx.save();
         ctx.beginPath();
-        ctx.rect(g.bx0, g.boardY0 - rise, g.bx1 - g.bx0, g.boardY1 - g.boardY0 + rise);
+        ctx.rect(g.bx0, g.glassY, g.bx1 - g.bx0, g.boardY1 - g.glassY);
         ctx.clip();
         ctx.lineCap = 'round';
       }
       const p = h.power > 1 ? 1 : h.power;
       const R = ring.R;
       const cx = ring.cx;
-      const cy = ring.cy - rise;
+      const cy = boardScreenY(g, ring.cy) - rise; // the rim's centre on the screen
       const a = Math.atan2(h.y - ring.cy, h.x - ring.cx);
       const px = cx + R * Math.cos(a);
-      const py = cy + R * Math.sin(a);
+      const py = cy + TILT * R * Math.sin(a);
+      // The rim is a circle on the board plane, drawn squashed by TILT: strokes are thinner up and down.
+      // The horseshoe is only its lower half: its rim strokes are cut to the arc (angles 0 to PI).
+      const shoe = !!ring.shoe;
+      const rim = (x, y, rad, a0, a1, lw, free) => {
+        if (shoe && !free) {
+          a0 = Math.max(0, a0);
+          a1 = Math.min(Math.PI, a1);
+          if (!(a1 > a0)) return;
+        }
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(1, TILT);
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.arc(0, 0, rad, a0, a1);
+        ctx.stroke();
+        ctx.restore();
+      };
 
       // Rim flash: a bright arc around the contact angle, fading over 260 ms, with a short whole-rim glow behind it.
       if (age < 260) {
@@ -3397,24 +3667,15 @@ export function createView({ geo, tuning }) {
         if (p > 0.5 && age < 140) {
           ctx.globalAlpha = 0.3 * p * (1 - age / 140);
           ctx.strokeStyle = '#fff6dc';
-          ctx.lineWidth = rimW * 1.1;
-          ctx.beginPath();
-          ctx.arc(cx, cy, R, 0, TAU);
-          ctx.stroke();
+          rim(cx, cy, R, 0, TAU, rimW * 1.1);
         }
         const half = (0.3 + 0.55 * p) * (1 + 0.5 * (1 - k));
         ctx.strokeStyle = '#ffd88a';
         ctx.globalAlpha = 0.62 * k * (0.45 + 0.55 * p);
-        ctx.lineWidth = rimW * (2.2 + 2.4 * p);
-        ctx.beginPath();
-        ctx.arc(cx, cy, R, a - half, a + half);
-        ctx.stroke();
+        rim(cx, cy, R, a - half, a + half, rimW * (2.2 + 2.4 * p));
         ctx.strokeStyle = '#ffffff';
         ctx.globalAlpha = Math.min(1, 1.2 * k2) * (0.5 + 0.5 * p);
-        ctx.lineWidth = rimW * 1.15;
-        ctx.beginPath();
-        ctx.arc(cx, cy, R, a - half * 0.7, a + half * 0.7);
-        ctx.stroke();
+        rim(cx, cy, R, a - half * 0.7, a + half * 0.7, rimW * 1.15);
       }
 
       // Rim shiver: two ghost outlines swinging either side of the rim.
@@ -3423,54 +3684,18 @@ export function createView({ geo, tuning }) {
         const dx = (2.5 + 4.5 * p) * s * (1 - u) * (1 - u) * Math.sin(age * 0.07);
         ctx.strokeStyle = '#efe6cf';
         ctx.globalAlpha = 0.5 * (1 - u);
-        ctx.lineWidth = Math.max(1, 1.6 * s);
-        ctx.beginPath();
-        ctx.arc(cx + dx, cy, R, 0, TAU);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(cx - dx, cy, R, 0, TAU);
-        ctx.stroke();
+        rim(cx + dx, cy, R, 0, TAU, Math.max(1, 1.6 * s));
+        rim(cx - dx, cy, R, 0, TAU, Math.max(1, 1.6 * s));
       }
 
-      // Shock circle: a soft ring opening at the contact point.
+      // Shock circle: a soft ring opening at the contact point, flat on the board's plane.
       if (p > 0.6 && age < 340) {
         const u = age / 340;
         const e = 1 - (1 - u) * (1 - u);
         ctx.strokeStyle = '#fff1cc';
         ctx.globalAlpha = 0.7 * (1 - u) * (1 - u) * ((p - 0.4) / 0.6);
-        ctx.lineWidth = (1.2 + 4.5 * (1 - u)) * s;
-        ctx.beginPath();
-        ctx.arc(px, py, (8 + 95 * e * (0.6 + 0.4 * p)) * s, 0, TAU);
-        ctx.stroke();
-      }
-
-      // Chips: 4 to 12 small squares thrown outward and a little up the screen, then falling.
-      const chips = 5 + Math.round(9 * p);
-      let rs = hitSeed(h);
-      for (let c = 0; c < chips; c++) {
-        rs = (rs + 0x6d2b79f5) | 0;
-        let t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        const r1 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        rs = (rs + 0x6d2b79f5) | 0;
-        t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        const r2 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        rs = (rs + 0x6d2b79f5) | 0;
-        t = Math.imul(rs ^ (rs >>> 15), 1 | rs);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        const r3 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        const life = 400 + 200 * r3;
-        if (age >= life) continue;
-        const ang = a + (r1 - 0.5) * 2.2;
-        const v = (110 + 280 * r2) * (0.45 + 0.75 * p) * s;
-        const ts = age / 1000;
-        const x = px + Math.cos(ang) * v * ts;
-        const y = py + Math.sin(ang) * v * ts - 70 * s * ts + 760 * s * ts * ts;
-        const sz = (3 + 3 * r3) * s; // big enough to see at the one-iPad half size
-        ctx.globalAlpha = age < life * 0.6 ? 1 : (life - age) / (life * 0.4);
-        ctx.fillStyle = c % 3 === 0 ? '#fff8e4' : c & 1 ? '#efe6cf' : '#c5cfbd';
-        ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+        // On the horseshoe it opens as a half circle facing the board's middle, never a whole ellipse.
+        rim(px, py, (8 + 95 * e * (0.6 + 0.4 * p)) * s, shoe ? a + Math.PI / 2 : 0, shoe ? a + 1.5 * Math.PI : TAU, (1.2 + 4.5 * (1 - u)) * s, true);
       }
     }
     if (clipped) {
@@ -3735,4 +3960,4 @@ export function createView({ geo, tuning }) {
 }
 
 /** Internals the node checks and the art page use; not part of the contract. */
-export const __test = { bakeWood, bakeSphere, rasterBall, bakeBallOverlay, TEX, DIGIT_MASK };
+export const __test = { bakeWood, bakeSphere, rasterBall, bakeBallOverlay, TEX, DIGIT_MASK, boardScreenY, TILT, AIR_LIFT, wallRise };
