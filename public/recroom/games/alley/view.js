@@ -16,6 +16,8 @@ import { PALETTE, FONT, WOODS } from './theme.js';
 /** The ball states of sim.js, duplicated so the view never imports the sim. */
 const ST = { LANE: 1, AIR: 2, BOARD: 3, DROP: 4 };
 const DROP_S = 0.35;
+const ARRIVE_MS = 260; // a new ball rolls down the chute to its place in this long, the last fifth of it a knock
+const ARRIVE_GAP_MS = 500; // a frame this long after the last is not a ball coming, whatever the count
 
 const TAU = Math.PI * 2;
 const SEAM_INK = '#1a0f08'; // the shuffleboard's INK, so both games' seam targets match
@@ -1243,6 +1245,575 @@ function paintChute(c, g, rng) {
   c.restore();
 }
 
+// ---------------------------------------------------------------- the coin plate, the lever, the dime
+
+/** Lane-unit boxes of the two plates on the left rail. They sit over the strip, which runs on under them. */
+function railPartsOf(g) {
+  const r = g.r;
+  const hw = 1.25 * r; // the enamel top is 2.93 r wide; this leaves a hair before the rolled edge of the face
+  const dishR = g.coin.r * 1.14;
+  const coin = { x: g.slot.x - hw, w: 2 * hw, y: g.slot.y - 2.0 * r, dishR };
+  coin.h = g.coin.y + dishR + 0.2 * r - coin.y;
+  const lever = { x: coin.x, w: coin.w, y: g.lever.y0 - g.lever.r - 0.2 * r };
+  lever.h = Math.max(1, g.L - 0.2 * r - lever.y);
+  return { coin, lever };
+}
+
+/** A slotted screw head: dark seat, domed head with a lit upper left, a slot at a chance angle, a little grime. */
+function paintScrew(c, x, y, rad, rng) {
+  c.fillStyle = 'rgba(20,16,10,0.4)';
+  c.beginPath();
+  c.arc(x, y, rad * 1.45, 0, TAU);
+  c.fill();
+  c.fillStyle = 'rgba(0,0,0,0.5)';
+  c.beginPath();
+  c.arc(x + rad * 0.2, y + rad * 0.28, rad * 1.1, 0, TAU);
+  c.fill();
+  const sg = c.createRadialGradient(x - rad * 0.35, y - rad * 0.4, 0, x, y, rad * 1.05);
+  sg.addColorStop(0, '#ffffff');
+  sg.addColorStop(0.45, '#bcc0c4');
+  sg.addColorStop(1, '#5a5e62');
+  c.fillStyle = sg;
+  c.beginPath();
+  c.arc(x, y, rad, 0, TAU);
+  c.fill();
+  const a = rng() * Math.PI;
+  const dx = Math.cos(a) * rad * 0.85;
+  const dy = Math.sin(a) * rad * 0.85;
+  c.strokeStyle = 'rgba(10,8,6,0.8)';
+  c.lineWidth = Math.max(0.7, rad * 0.26);
+  c.beginPath();
+  c.moveTo(x - dx, y - dy);
+  c.lineTo(x + dx, y + dy);
+  c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.45)';
+  c.lineWidth = Math.max(0.4, rad * 0.1);
+  c.beginPath();
+  c.moveTo(x - dx + 0.5, y - dy + 0.7);
+  c.lineTo(x + dx + 0.5, y + dy + 0.7);
+  c.stroke();
+}
+
+/** Stamped lettering: a dark ink with a pale lip along the bottom and right where the die pressed it in. */
+function stampText(c, text, cx, cy, size, maxW, ink, track) {
+  c.textAlign = 'left';
+  c.textBaseline = 'middle';
+  c.font = `bold ${size}px ${FONT.plate}`;
+  let w = spacedWidth(c, text, size * track);
+  if (w > maxW) {
+    size *= maxW / w;
+    c.font = `bold ${size}px ${FONT.plate}`;
+    w = spacedWidth(c, text, size * track);
+  }
+  const x = cx - w / 2;
+  c.fillStyle = 'rgba(255,255,255,0.8)';
+  spaced(c, text, x + 0.7, cy + 0.9, size * track, false);
+  c.fillStyle = ink;
+  spaced(c, text, x, cy, size * track, false);
+}
+
+/** A stamped aluminium plate, bolted on: shadow on the enamel, bevelled edge, brushed face, scratches, grime. */
+function paintAlloyPlate(c, g, x, y, w, h, rng) {
+  const r = g.r;
+  const rad = 0.22 * r;
+  // Dirt packed into the gap round the plate, then the shadow it throws down and to the right.
+  for (let i = 0; i < 3; i++) {
+    c.strokeStyle = 'rgba(40,24,0,0.17)';
+    c.lineWidth = 1 + i * 1.6;
+    roundRectPath(c, x - i * 0.8, y - i * 0.8, w + i * 1.6, h + i * 1.6, rad + i);
+    c.stroke();
+  }
+  c.fillStyle = 'rgba(20,10,0,0.28)';
+  roundRectPath(c, x + 3.4, y + 4.2, w, h, rad);
+  c.fill();
+  c.fillStyle = 'rgba(20,10,0,0.45)';
+  roundRectPath(c, x + 1.8, y + 2.4, w, h, rad);
+  c.fill();
+  // The rolled border.
+  c.fillStyle = lin(c, x, y, x + w, y + h, [[0, '#f4f5f6'], [0.3, '#cdd1d4'], [0.7, '#a1a6aa'], [1, '#6f7479']]);
+  roundRectPath(c, x, y, w, h, rad);
+  c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.55)';
+  c.lineWidth = 0.9;
+  roundRectPath(c, x, y, w, h, rad);
+  c.stroke();
+  // The pressed-in field: a dark line on its top and left, a light one along its bottom and right.
+  const b = 0.1 * r;
+  c.fillStyle = lin(c, x, y, x + w * 0.8, y + h, [[0, '#bec3c7'], [0.5, '#d2d6d9'], [1, '#a6abaf']]);
+  roundRectPath(c, x + b, y + b, w - 2 * b, h - 2 * b, rad * 0.6);
+  c.fill();
+  c.save();
+  roundRectPath(c, x + b, y + b, w - 2 * b, h - 2 * b, rad * 0.6);
+  c.clip();
+  // Brushed grain and the long soft sheen of the lamp.
+  c.lineWidth = 0.5;
+  for (let i = 0; i < h / 1.6; i++) {
+    c.strokeStyle = `rgba(${rng() < 0.5 ? '0,0,0' : '255,255,255'},${0.03 + rng() * 0.08})`;
+    const yy = y + rng() * h;
+    c.beginPath();
+    c.moveTo(x + b, yy);
+    c.lineTo(x + w - b, yy + (rng() - 0.5) * 1.2);
+    c.stroke();
+  }
+  c.fillStyle = lin(c, x, y, x + w * 0.9, y + h * 0.5, [[0, 'rgba(255,255,255,0.0)'], [0.25, 'rgba(255,255,255,0.3)'], [0.5, 'rgba(255,255,255,0)']]);
+  c.fillRect(x, y, w, h);
+  // Wear: dull patches, the odd bright scratch and dark pit, soot gathered in the corners.
+  for (let i = 0; i < 9; i++) glow(c, x + rng() * w, y + rng() * h, 6 + rng() * 14, 5 + rng() * 12, rng() < 0.6 ? [70, 66, 58] : [255, 255, 250], 0.1 + rng() * 0.1);
+  for (let i = 0; i < h / 7; i++) {
+    c.strokeStyle = `rgba(${rng() < 0.55 ? '255,255,255' : '40,40,44'},${0.2 + rng() * 0.35})`;
+    c.lineWidth = 0.4 + rng() * 0.5;
+    const sx = x + rng() * w;
+    const sy = y + rng() * h;
+    c.beginPath();
+    c.moveTo(sx, sy);
+    c.lineTo(sx + (rng() - 0.5) * 16, sy + (rng() - 0.5) * 6);
+    c.stroke();
+  }
+  c.fillStyle = 'rgba(30,26,22,0.35)';
+  c.beginPath();
+  for (let i = 0; i < w * h / 90; i++) c.rect(x + rng() * w, y + rng() * h, 0.5 + rng() * 0.8, 0.5 + rng() * 0.8);
+  c.fill();
+  for (const [gx, gy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) glow(c, gx, gy, 0.7 * r, 0.7 * r, [30, 22, 10], 0.32);
+  c.restore();
+  c.save();
+  c.strokeStyle = 'rgba(255,255,255,0.7)';
+  c.lineWidth = 1.2;
+  c.translate(0.9, 1.1);
+  roundRectPath(c, x + b, y + b, w - 2 * b, h - 2 * b, rad * 0.6);
+  c.stroke();
+  c.restore();
+  c.strokeStyle = 'rgba(0,0,0,0.5)';
+  c.lineWidth = 1.2;
+  roundRectPath(c, x + b, y + b, w - 2 * b, h - 2 * b, rad * 0.6);
+  c.stroke();
+  // Four screws, slots at any angle.
+  const inset = 0.32 * r;
+  for (const [sx, sy] of [[x + inset, y + inset], [x + w - inset, y + inset], [x + inset, y + h - inset], [x + w - inset, y + h - inset]]) {
+    paintScrew(c, sx, sy, 0.1 * r, rng);
+  }
+}
+
+/** The coin plate: lettering, a slit in a lipped surround, grime round it, and a dish where the dime waits. */
+function paintCoinPlate(c, g, rng) {
+  const r = g.r;
+  const s = g.slot;
+  const co = g.coin;
+  const P = railPartsOf(g).coin;
+  paintAlloyPlate(c, g, P.x, P.y, P.w, P.h, rng);
+  c.save();
+  roundRectPath(c, P.x, P.y, P.w, P.h, 0.22 * r);
+  c.clip();
+  stampText(c, '10¢', s.x, P.y + 0.8 * r, 0.64 * r, 1.9 * r, 'rgba(34,26,18,0.92)', 0.04);
+  // Soot and thumb grease round the slit, and a brown stain run down from it.
+  glow(c, s.x, s.y, 0.95 * r, 1.45 * r, [34, 24, 14], 0.42);
+  glow(c, s.x + 0.1 * r, s.y + 1.4 * r, 0.3 * r, 0.9 * r, [120, 70, 30], 0.16);
+  c.restore();
+  // The surround: a raised lip, lit on its upper left, with the slit cut through its middle.
+  const ew = s.w + 0.56 * r;
+  const eh = s.h + 0.56 * r;
+  const ex = s.x - ew / 2;
+  const ey = s.y - eh / 2;
+  c.fillStyle = 'rgba(10,8,4,0.5)';
+  roundRectPath(c, ex + 1.6, ey + 2.2, ew, eh, ew * 0.5);
+  c.fill();
+  c.fillStyle = lin(c, ex, ey, ex + ew, ey + eh, [[0, '#f6f7f8'], [0.4, '#b4b9bd'], [1, '#5f6469']]);
+  roundRectPath(c, ex, ey, ew, eh, ew * 0.5);
+  c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.55)';
+  c.lineWidth = 0.9;
+  roundRectPath(c, ex, ey, ew, eh, ew * 0.5);
+  c.stroke();
+  // The throat, sloping into the dark: its lower right wall faces the lamp and shows a thin lit edge.
+  const tw = s.w + 0.28 * r;
+  const th = s.h + 0.28 * r;
+  c.fillStyle = lin(c, s.x - tw / 2, 0, s.x + tw / 2, 0, [[0, '#2a2c2f'], [0.5, '#6e7378'], [1, '#aeb3b7']]);
+  roundRectPath(c, s.x - tw / 2, s.y - th / 2, tw, th, tw / 2);
+  c.fill();
+  c.fillStyle = '#020202';
+  roundRectPath(c, s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, s.w / 2);
+  c.fill();
+  c.save();
+  roundRectPath(c, s.x - s.w / 2, s.y - s.h / 2, s.w, s.h, s.w / 2);
+  c.clip();
+  c.fillStyle = lin(c, s.x - s.w / 2, 0, s.x + s.w / 2, 0, [[0, 'rgba(0,0,0,0)'], [0.75, 'rgba(0,0,0,0)'], [1, 'rgba(150,120,90,0.55)']]);
+  c.fillRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
+  c.fillStyle = lin(c, 0, s.y - s.h / 2, 0, s.y - s.h / 2 + 0.5 * r, [[0, 'rgba(0,0,0,0.9)'], [1, 'rgba(0,0,0,0)']]);
+  c.fillRect(s.x - s.w / 2, s.y - s.h / 2, s.w, 0.5 * r);
+  c.restore();
+  // Nicks in the lip where a thousand dimes missed.
+  c.strokeStyle = 'rgba(255,255,255,0.7)';
+  c.lineWidth = 0.5;
+  for (let i = 0; i < 6; i++) {
+    const a = rng() * TAU;
+    const px = s.x + Math.cos(a) * ew * 0.4;
+    const py = s.y + Math.sin(a) * eh * 0.42;
+    c.beginPath();
+    c.moveTo(px, py);
+    c.lineTo(px + (rng() - 0.5) * 3, py + (rng() - 0.5) * 3);
+    c.stroke();
+  }
+  // The word under the slit.
+  const dishTop = co.y - P.dishR;
+  stampText(c, 'COIN', s.x, (s.y + eh / 2 + dishTop - 0.12 * r) / 2, 0.26 * r, 1.6 * r, 'rgba(34,26,18,0.9)', 0.18);
+  // The dish: a rim standing up, a floor that curves down, shaded on its upper left wall and lit on the lower right.
+  const R = P.dishR;
+  c.fillStyle = 'rgba(10,8,4,0.45)';
+  c.beginPath();
+  c.arc(co.x + 1.7, co.y + 2.3, R + 0.13 * r, 0, TAU);
+  c.fill();
+  c.fillStyle = lin(c, co.x - R, co.y - R, co.x + R, co.y + R, [[0, '#f6f7f8'], [0.45, '#b9bec2'], [1, '#6b7075']]);
+  c.beginPath();
+  c.arc(co.x, co.y, R + 0.12 * r, 0, TAU);
+  c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.5)';
+  c.lineWidth = 0.8;
+  c.stroke();
+  c.fillStyle = lin(c, co.x - R, co.y - R, co.x + R, co.y + R, [[0, '#3e4246'], [0.5, '#80858a'], [1, '#d0d4d7']]);
+  c.beginPath();
+  c.arc(co.x, co.y, R, 0, TAU);
+  c.fill();
+  c.save();
+  c.beginPath();
+  c.arc(co.x, co.y, R, 0, TAU);
+  c.clip();
+  glow(c, co.x - 0.3 * R, co.y - 0.35 * R, R, R, [0, 0, 0], 0.4);
+  // A ring where the dime has polished the floor, and its scratches.
+  c.strokeStyle = 'rgba(255,255,255,0.3)';
+  c.lineWidth = 1.2;
+  c.beginPath();
+  c.arc(co.x, co.y, co.r * 1.04, 0, TAU);
+  c.stroke();
+  for (let i = 0; i < 16; i++) {
+    c.strokeStyle = `rgba(${rng() < 0.6 ? '255,255,255' : '20,20,24'},${0.15 + rng() * 0.3})`;
+    c.lineWidth = 0.4 + rng() * 0.4;
+    const a = rng() * TAU;
+    const d = rng() * R * 0.9;
+    const px = co.x + Math.cos(a) * d;
+    const py = co.y + Math.sin(a) * d;
+    c.beginPath();
+    c.moveTo(px, py);
+    c.lineTo(px + (rng() - 0.5) * 12, py + (rng() - 0.5) * 12);
+    c.stroke();
+  }
+  glow(c, co.x - 0.6 * R, co.y + 0.5 * R, 0.5 * R, 0.4 * R, [20, 14, 8], 0.4);
+  c.restore();
+  c.strokeStyle = 'rgba(0,0,0,0.6)';
+  c.lineWidth = 1.1;
+  c.beginPath();
+  c.arc(co.x, co.y, R, Math.PI * 0.75, Math.PI * 1.75);
+  c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.65)';
+  c.beginPath();
+  c.arc(co.x, co.y, R, -Math.PI * 0.25, Math.PI * 0.75);
+  c.stroke();
+}
+
+/** The lever's plate: a slotted track from rest to the pulled end, tick marks and our own few words. */
+function paintLeverPlate(c, g, rng) {
+  const r = g.r;
+  const lv = g.lever;
+  const P = railPartsOf(g).lever;
+  paintAlloyPlate(c, g, P.x, P.y, P.w, P.h, rng);
+  // The track: a long slot with a lipped edge. The carriage runs in it, 0.5 r below the knob.
+  const tw = 0.42 * r;
+  const ty0 = lv.y0 - 0.3 * r;
+  const ty1 = lv.y1 + 0.6 * r;
+  const tx = lv.x - tw / 2;
+  c.fillStyle = 'rgba(10,8,4,0.4)';
+  roundRectPath(c, tx - 0.1 * r + 1.4, ty0 - 0.1 * r + 1.8, tw + 0.2 * r, ty1 - ty0 + 0.2 * r, tw * 0.7);
+  c.fill();
+  c.fillStyle = lin(c, tx - 0.1 * r, ty0, tx + tw + 0.1 * r, ty1, [[0, '#f6f7f8'], [0.4, '#b4b9bd'], [1, '#5f6469']]);
+  roundRectPath(c, tx - 0.1 * r, ty0 - 0.1 * r, tw + 0.2 * r, ty1 - ty0 + 0.2 * r, tw * 0.7);
+  c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.55)';
+  c.lineWidth = 0.8;
+  c.stroke();
+  c.fillStyle = '#030303';
+  roundRectPath(c, tx, ty0, tw, ty1 - ty0, tw * 0.5);
+  c.fill();
+  c.save();
+  roundRectPath(c, tx, ty0, tw, ty1 - ty0, tw * 0.5);
+  c.clip();
+  c.fillStyle = lin(c, tx, 0, tx + tw, 0, [[0, 'rgba(0,0,0,0)'], [0.7, 'rgba(0,0,0,0)'], [1, 'rgba(160,130,100,0.5)']]);
+  c.fillRect(tx, ty0, tw, ty1 - ty0);
+  // Old grease, a dull streak down the floor of the slot.
+  c.fillStyle = 'rgba(90,60,25,0.25)';
+  c.fillRect(tx + tw * 0.3, ty0, tw * 0.25, ty1 - ty0);
+  c.restore();
+  // Tick marks either side, beyond the knob's reach, and a grease stain where a hand rests.
+  c.lineWidth = 1;
+  for (let i = 0; i < 4; i++) {
+    const yy = lv.y0 + (i / 3) * (lv.y1 - lv.y0);
+    for (const sd of [-1, 1]) {
+      c.strokeStyle = 'rgba(255,255,255,0.75)';
+      c.beginPath();
+      c.moveTo(lv.x + sd * 0.83 * r + 0.5, yy + 0.9);
+      c.lineTo(lv.x + sd * 1.02 * r + 0.5, yy + 0.9);
+      c.stroke();
+      c.strokeStyle = 'rgba(34,26,18,0.9)';
+      c.beginPath();
+      c.moveTo(lv.x + sd * 0.83 * r, yy);
+      c.lineTo(lv.x + sd * 1.02 * r, yy);
+      c.stroke();
+    }
+  }
+  glow(c, lv.x - 0.3 * r, lv.y0 + 0.4 * (lv.y1 - lv.y0), 0.8 * r, 1.4 * r, [60, 40, 16], 0.14);
+  // The words, under the pulled end of the track, where the knob never covers them.
+  const wy = lv.y1 + lv.r + 0.6 * r;
+  stampText(c, 'PULL & HOLD', lv.x, wy, 0.27 * r, 1.55 * r, 'rgba(120,28,20,0.95)', 0.1);
+  stampText(c, 'TILL 9 SHOW', lv.x, wy + 0.36 * r, 0.27 * r, 1.55 * r, 'rgba(120,28,20,0.95)', 0.1);
+}
+
+/** Chips in the enamel along the rail's outer edge by the two plates (the plates cover only the middle). */
+function paintPlateChips(c, g, rng) {
+  const P = railPartsOf(g);
+  const r = g.r;
+  const ya = P.coin.y - 0.4 * r;
+  const yb = g.L - 0.3 * r;
+  for (let i = 0; i < 5; i++) {
+    const ey = ya + rng() * (yb - ya);
+    paintChip(c, 0, ey, (0.07 + rng() * 0.13) * r, 1, rng, rng() < 0.7);
+  }
+}
+
+// The dime and the knob are sprites, baked with the machine and drawn each frame.
+
+/** Our own dime, centred on the origin: radius R, milled rim, a ring of nine domes round a raised 10. */
+function paintDime(c, R, rng) {
+  const lit = -0.75 * Math.PI; // the lamp is up and to the left
+  c.fillStyle = lin(c, -R, -R, R, R, [[0, '#ffffff'], [0.35, '#dfe2e5'], [0.75, '#a9aeb3'], [1, '#6e7378']]);
+  c.beginPath();
+  c.arc(0, 0, R, 0, TAU);
+  c.fill();
+  // Milled rim: short ticks, bright on the lamp side and dark away from it.
+  const N = Math.max(40, Math.round(R * 3));
+  c.lineWidth = Math.max(0.5, (TAU * R * 0.95) / N * 0.45);
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * TAU;
+    const k = Math.cos(a - lit);
+    c.strokeStyle = k > 0 ? `rgba(255,255,255,${0.1 + 0.55 * k})` : `rgba(18,20,24,${0.1 + 0.5 * -k})`;
+    c.beginPath();
+    c.moveTo(Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9);
+    c.lineTo(Math.cos(a) * R * 0.99, Math.sin(a) * R * 0.99);
+    c.stroke();
+  }
+  // The raised lip inside the milling.
+  c.lineWidth = Math.max(0.6, R * 0.05);
+  c.strokeStyle = 'rgba(255,255,255,0.85)';
+  c.beginPath();
+  c.arc(0, 0, R * 0.87, 0.75 * Math.PI, 1.75 * Math.PI);
+  c.stroke();
+  c.strokeStyle = 'rgba(30,32,36,0.65)';
+  c.beginPath();
+  c.arc(0, 0, R * 0.87, -0.25 * Math.PI, 0.75 * Math.PI);
+  c.stroke();
+  // The field, brushed, a shade darker than the lip.
+  c.save();
+  c.beginPath();
+  c.arc(0, 0, R * 0.85, 0, TAU);
+  c.clip();
+  c.fillStyle = lin(c, -R, -R, R, R, [[0, 'rgba(255,255,255,0.12)'], [1, 'rgba(40,44,50,0.3)']]);
+  c.fillRect(-R, -R, 2 * R, 2 * R);
+  c.lineWidth = 0.4;
+  for (let i = 0; i < 26; i++) {
+    c.strokeStyle = `rgba(${rng() < 0.5 ? '0,0,0' : '255,255,255'},${0.04 + rng() * 0.1})`;
+    const a = rng() * TAU;
+    c.beginPath();
+    c.moveTo(Math.cos(a) * R * 0.2, Math.sin(a) * R * 0.2);
+    c.lineTo(Math.cos(a) * R * 0.85, Math.sin(a) * R * 0.85);
+    c.stroke();
+  }
+  // Nine domes, one for each ball.
+  const dr = R * 0.085;
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU - Math.PI / 2;
+    const px = Math.cos(a) * R * 0.67;
+    const py = Math.sin(a) * R * 0.67;
+    c.fillStyle = 'rgba(20,22,26,0.45)';
+    c.beginPath();
+    c.arc(px + dr * 0.3, py + dr * 0.4, dr * 1.1, 0, TAU);
+    c.fill();
+    const dg = c.createRadialGradient(px - dr * 0.4, py - dr * 0.4, 0, px, py, dr * 1.1);
+    dg.addColorStop(0, '#ffffff');
+    dg.addColorStop(0.5, '#c9cdd1');
+    dg.addColorStop(1, '#80858a');
+    c.fillStyle = dg;
+    c.beginPath();
+    c.arc(px, py, dr, 0, TAU);
+    c.fill();
+  }
+  // A raised 10: a light edge up and left, a dark one down and right.
+  c.font = `900 ${R * 0.62}px ${FONT.numeral}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = 'rgba(30,32,38,0.6)';
+  c.fillText('10', R * 0.035, R * 0.045);
+  c.fillStyle = 'rgba(255,255,255,0.95)';
+  c.fillText('10', -R * 0.03, -R * 0.03);
+  c.fillStyle = '#c4c8cc';
+  c.fillText('10', 0, 0);
+  // Wear: a dull patch low on the right, a few nicks.
+  glow(c, R * 0.45, R * 0.5, R * 0.5, R * 0.45, [70, 74, 80], 0.3);
+  for (let i = 0; i < 5; i++) {
+    const a = rng() * TAU;
+    const d = R * (0.2 + 0.6 * rng());
+    c.strokeStyle = `rgba(${rng() < 0.5 ? '255,255,255' : '40,42,48'},0.5)`;
+    c.lineWidth = 0.4;
+    c.beginPath();
+    c.moveTo(Math.cos(a) * d, Math.sin(a) * d);
+    c.lineTo(Math.cos(a) * d + (rng() - 0.5) * R * 0.3, Math.sin(a) * d + (rng() - 0.5) * R * 0.3);
+    c.stroke();
+  }
+  c.restore();
+  c.strokeStyle = 'rgba(24,26,30,0.85)';
+  c.lineWidth = 0.6;
+  c.beginPath();
+  c.arc(0, 0, R, 0, TAU);
+  c.stroke();
+}
+
+/** The lever's knob and arm, centred on the knob's centre: a raised steel arm with thickness, a red bakelite knob over it. */
+function paintKnob(c, R, rng) {
+  // Shadows first: the lamp is up and to the left, so everything falls down and to the right.
+  glow(c, 0.34 * R, 0.62 * R, 1.25 * R, 1.25 * R, [0, 0, 0], 0.55);
+  c.fillStyle = 'rgba(0,0,0,0.3)';
+  roundRectPath(c, -0.25 * R + 0.34 * R, -0.2 * R + 0.55 * R, 0.5 * R, 1.32 * R, 0.25 * R);
+  c.fill();
+  // The arm: a flat bar of steel from the carriage in the track up under the knob. Its edge shows its thickness.
+  const aw = 0.5 * R;
+  const ay0 = -0.25 * R;
+  const ay1 = 1.05 * R;
+  c.fillStyle = lin(c, -aw / 2, 0, aw / 2 + 0.12 * R, 0, [[0, '#505458'], [1, '#2e3134']]);
+  roundRectPath(c, -aw / 2 + 0.05 * R, ay0 + 0.12 * R, aw, ay1 - ay0, aw / 2);
+  c.fill();
+  c.fillStyle = lin(c, -aw / 2, 0, aw / 2, 0, [[0, '#f4f5f6'], [0.3, '#cfd3d6'], [0.75, '#9a9fa4'], [1, '#6f7479']]);
+  roundRectPath(c, -aw / 2, ay0, aw, ay1 - ay0, aw / 2);
+  c.fill();
+  c.strokeStyle = 'rgba(0,0,0,0.55)';
+  c.lineWidth = 0.7;
+  c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.8)';
+  c.lineWidth = 0.8;
+  c.beginPath();
+  c.moveTo(-aw * 0.32, 0.4 * R);
+  c.lineTo(-aw * 0.32, ay1 - aw * 0.4);
+  c.stroke();
+  c.lineWidth = 0.4;
+  for (let i = 0; i < 22; i++) {
+    c.strokeStyle = `rgba(${rng() < 0.5 ? '0,0,0' : '255,255,255'},${0.05 + rng() * 0.12})`;
+    const yy = ay0 + rng() * (ay1 - ay0);
+    c.beginPath();
+    c.moveTo(-aw / 2 + 1, yy);
+    c.lineTo(aw / 2 - 1, yy);
+    c.stroke();
+  }
+  // The pivot screw at the arm's tail.
+  paintScrew(c, 0, ay1 - aw * 0.5, aw * 0.22, rng);
+  // The knob: a turned bakelite ball. Its wall shows below the top, then the dome, a groove round it, and the lamp's highlight.
+  c.fillStyle = '#3a0a06';
+  c.beginPath();
+  c.arc(0.06 * R, 0.14 * R, R, 0, TAU);
+  c.fill();
+  const kg = c.createRadialGradient(-0.4 * R, -0.45 * R, 0.05 * R, 0, 0, 1.05 * R);
+  kg.addColorStop(0, '#ffb09e');
+  kg.addColorStop(0.18, '#e0503a');
+  kg.addColorStop(0.55, '#a8281c');
+  kg.addColorStop(0.9, '#5c0f09');
+  kg.addColorStop(1, '#2e0603');
+  c.fillStyle = kg;
+  c.beginPath();
+  c.arc(0, 0, R, 0, TAU);
+  c.fill();
+  c.strokeStyle = 'rgba(20,4,2,0.9)';
+  c.lineWidth = 0.8;
+  c.stroke();
+  // The turned groove, a little off centre as a dome looks from the side.
+  c.lineWidth = 0.9;
+  c.strokeStyle = 'rgba(30,4,2,0.55)';
+  c.beginPath();
+  c.arc(0.03 * R, 0.04 * R, 0.66 * R, 0, TAU);
+  c.stroke();
+  c.strokeStyle = 'rgba(255,170,150,0.3)';
+  c.beginPath();
+  c.arc(0.03 * R, 0.04 * R, 0.69 * R, 0.1 * Math.PI, 0.9 * Math.PI);
+  c.stroke();
+  // Light bounced up from the plate along the lower right, then the lamp itself.
+  glow(c, 0.45 * R, 0.55 * R, 0.5 * R, 0.4 * R, [255, 120, 90], 0.22);
+  glow(c, -0.38 * R, -0.42 * R, 0.4 * R, 0.3 * R, [255, 235, 225], 0.55);
+  c.fillStyle = 'rgba(255,255,255,0.9)';
+  c.beginPath();
+  c.ellipse(-0.4 * R, -0.45 * R, 0.17 * R, 0.1 * R, -0.7, 0, TAU);
+  c.fill();
+  // Hands have worn a dull patch and put a scratch or two across it.
+  glow(c, 0.1 * R, 0.1 * R, 0.5 * R, 0.4 * R, [90, 20, 12], 0.18);
+  c.lineWidth = 0.4;
+  for (let i = 0; i < 4; i++) {
+    c.strokeStyle = `rgba(255,${180 + ((rng() * 60) | 0)},170,0.3)`;
+    const a = rng() * TAU;
+    const d = R * 0.5 * rng();
+    c.beginPath();
+    c.moveTo(Math.cos(a) * d, Math.sin(a) * d);
+    c.lineTo(Math.cos(a) * d + (rng() - 0.5) * R * 0.5, Math.sin(a) * d + (rng() - 0.5) * R * 0.3);
+    c.stroke();
+  }
+}
+
+/** The dime's face, its edge, its soft shadow and the lever's knob, each one small canvas. */
+function bakeHandParts(g, sc) {
+  const rng = makeRng(9013);
+  const R = g.coin.r;
+  const pad = 2;
+  const face = makeCanvas((2 * R + 2 * pad) * sc, (2 * R + 2 * pad) * sc);
+  let c = face.getContext('2d');
+  c.scale(sc, sc);
+  c.translate(R + pad, R + pad);
+  paintDime(c, R, rng);
+  // The edge, seen end on: a thin milled band, light on the lamp side.
+  const th = 0.19 * R;
+  const edge = makeCanvas(th * sc, 2 * R * sc);
+  c = edge.getContext('2d');
+  c.scale(sc, sc);
+  roundRectPath(c, 0, 0, th, 2 * R, th / 2);
+  c.clip();
+  c.fillStyle = lin(c, 0, 0, th, 0, [[0, '#f0f2f3'], [0.4, '#b3b8bc'], [1, '#585d62']]);
+  c.fillRect(0, 0, th, 2 * R);
+  c.lineWidth = 0.4;
+  for (let y = 0.5; y < 2 * R; y += 1.1) {
+    c.strokeStyle = (y * 0.909) % 2 < 1 ? 'rgba(255,255,255,0.4)' : 'rgba(10,12,16,0.35)';
+    c.beginPath();
+    c.moveTo(0, y);
+    c.lineTo(th, y);
+    c.stroke();
+  }
+  // A soft round shadow, drawn scaled and offset by how far the dime is lifted.
+  const sr = 1.5 * R;
+  const shadow = makeCanvas(2 * sr * sc, 2 * sr * sc);
+  c = shadow.getContext('2d');
+  c.scale(sc, sc);
+  const sg = c.createRadialGradient(sr, sr, 0, sr, sr, sr);
+  sg.addColorStop(0, 'rgba(0,0,0,0.95)');
+  sg.addColorStop(0.55, 'rgba(0,0,0,0.8)');
+  sg.addColorStop(0.8, 'rgba(0,0,0,0.25)');
+  sg.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = sg;
+  c.fillRect(0, 0, 2 * sr, 2 * sr);
+  // The knob and arm.
+  const K = g.lever.r;
+  const kx = -1.6 * K;
+  const ky = -1.4 * K;
+  const kw = 3.2 * K;
+  const kh = 3.4 * K;
+  const kn = makeCanvas(kw * sc, kh * sc);
+  c = kn.getContext('2d');
+  c.scale(sc, sc);
+  c.translate(-kx, -ky);
+  paintKnob(c, K, rng);
+  return {
+    coin: { face: { canvas: face, off: R + pad, size: 2 * R + 2 * pad }, edge: { canvas: edge, w: th }, shadow: { canvas: shadow, r: sr }, R },
+    knob: { canvas: kn, x: kx, y: ky, w: kw, h: kh },
+  };
+}
+
 /** Just the slot's inner shadow, drawn over the waiting balls each frame. */
 function bakeSlotOverlay(g, sc) {
   const ch = g.chute;
@@ -2112,8 +2683,9 @@ function bakeGlassSprites(g, Lo, sc) {
   };
   const big = bakeDigits(Lo.score.dw, Lo.score.dh);
   const small = bakeDigits(Lo.played.dw, Lo.played.dh);
-  // The "TO BEAT" window: label, bezel and unlit tubes as one sprite, and a dimmer set of digits. Drawn
-  // only when there is a score to beat, so a one-iPad game has no empty box.
+  // The small window over the played count: label, bezel and unlit tubes as one sprite, and a dimmer set of
+  // digits. "TO BEAT" and "HIGH SCORE" share the place and the digits; only one is drawn, and only when there
+  // is a score to show, so a game with neither has no empty box.
   const P = Lo.played;
   const probe = makeCanvas(4, 4).getContext('2d');
   const fs0 = 0.12 * Lo.ih;
@@ -2124,42 +2696,47 @@ function bakeGlassSprites(g, Lo, sc) {
   const winH = P.h;
   const right = ballsLeft - 0.045 * g.W;
   const gap = 0.03 * g.W;
-  let fs = fs0;
-  probe.font = `bold ${fs}px ${FONT.plate}`;
-  let lw = spacedWidth(probe, 'TO BEAT', fs * 0.18);
-  const avail = right - (Lo.ix0 + 0.06 * g.W) - winW - gap;
-  if (lw > avail) {
-    fs = fs0 * Math.max(0.6, avail / lw);
+  const bakeWindow = (label, floor) => {
+    let fs = fs0;
     probe.font = `bold ${fs}px ${FONT.plate}`;
-    lw = spacedWidth(probe, 'TO BEAT', fs * 0.18);
-  }
-  const winX = right - winW;
-  const labelX = winX - gap - lw;
-  const pad = 8;
-  const fx = labelX - pad;
-  const fy = P.cy - winH / 2 - pad;
-  const fw = right - labelX + 2 * pad;
-  const fh = winH + 2 * pad;
-  const fcv = makeCanvas(fw * sc, fh * sc);
-  const fc = fcv.getContext('2d');
-  fc.scale(sc, sc);
-  fc.translate(-fx, -fy);
-  paintWindow(fc, g.r, winX, P.cy - winH / 2, winW, winH);
-  const slots = [];
-  for (let i = 0; i < 3; i++) {
-    const sx = winX + winW / 2 + (i - 1) * pitch - P.dw / 2;
-    slots.push({ x: sx, y: P.cy - P.dh / 2 });
-    paintSegments(fc, sx, P.cy - P.dh / 2, P.dw, P.dh, null, false);
-  }
-  fc.font = `bold ${fs}px ${FONT.plate}`;
-  fc.textBaseline = 'middle';
-  fc.textAlign = 'left';
-  fc.fillStyle = 'rgba(0,0,0,0.8)';
-  spaced(fc, 'TO BEAT', labelX + 1, P.cy + 0.004 * Lo.ih + 1.2, fs * 0.18, false);
-  fc.fillStyle = '#f0c030';
-  spaced(fc, 'TO BEAT', labelX, P.cy + 0.004 * Lo.ih, fs * 0.18, false);
-  const toBeat = { frame: { canvas: fcv, x: fx, y: fy, w: fw, h: fh }, digits: bakeDigits(P.dw, P.dh, 0.62), slots };
-  return { lamps, big, small, toBeat };
+    let lw = spacedWidth(probe, label, fs * 0.18);
+    const avail = right - (Lo.ix0 + 0.06 * g.W) - winW - gap;
+    if (lw > avail) {
+      fs = fs0 * Math.max(floor, avail / lw);
+      probe.font = `bold ${fs}px ${FONT.plate}`;
+      lw = spacedWidth(probe, label, fs * 0.18);
+    }
+    const winX = right - winW;
+    const labelX = winX - gap - lw;
+    const pad = 8;
+    const fx = labelX - pad;
+    const fy = P.cy - winH / 2 - pad;
+    const fw = right - labelX + 2 * pad;
+    const fh = winH + 2 * pad;
+    const fcv = makeCanvas(fw * sc, fh * sc);
+    const fc = fcv.getContext('2d');
+    fc.scale(sc, sc);
+    fc.translate(-fx, -fy);
+    paintWindow(fc, g.r, winX, P.cy - winH / 2, winW, winH);
+    const slots = [];
+    for (let i = 0; i < 3; i++) {
+      const sx = winX + winW / 2 + (i - 1) * pitch - P.dw / 2;
+      slots.push({ x: sx, y: P.cy - P.dh / 2 });
+      paintSegments(fc, sx, P.cy - P.dh / 2, P.dw, P.dh, null, false);
+    }
+    fc.font = `bold ${fs}px ${FONT.plate}`;
+    fc.textBaseline = 'middle';
+    fc.textAlign = 'left';
+    fc.fillStyle = 'rgba(0,0,0,0.8)';
+    spaced(fc, label, labelX + 1, P.cy + 0.004 * Lo.ih + 1.2, fs * 0.18, false);
+    fc.fillStyle = '#f0c030';
+    spaced(fc, label, labelX, P.cy + 0.004 * Lo.ih, fs * 0.18, false);
+    return { frame: { canvas: fcv, x: fx, y: fy, w: fw, h: fh }, slots };
+  };
+  const digits = bakeDigits(P.dw, P.dh, 0.62);
+  const toBeat = { ...bakeWindow('TO BEAT', 0.6), digits };
+  const best = { ...bakeWindow('HIGH SCORE', 0.4), digits };
+  return { lamps, big, small, toBeat, best };
 }
 
 // ---------------------------------------------------------------- the machine: all of it
@@ -2177,6 +2754,11 @@ function paintMachine(c, g, Lo, sc) {
   paintRails(c, g, Lo, rng, sc);
   paintPlate(c, g, rng);
   paintChute(c, g, rng);
+  // The coin plate and the lever, on their own random stream so the weathering above is the same as ever.
+  const prng = makeRng(9011);
+  paintPlateChips(c, g, prng);
+  paintCoinPlate(c, g, prng);
+  paintLeverPlate(c, g, prng);
   // Nets stand over the board's sides and back.
   if (Lo.nbS > 1) {
     paintNet(c, g, rng, g.bx0 - Lo.nbS, g.boardY0, g.bx0, g.lipY, 'right', sc);
@@ -2232,7 +2814,8 @@ function bakeMachine(g, want) {
   }
   const sprites = bakeGlassSprites(g, Lo, sc);
   const slot = bakeSlotOverlay(g, sc);
-  return { tiles, scale: sc, layout: Lo, sprites, slot };
+  const hand = bakeHandParts(g, sc);
+  return { tiles, scale: sc, layout: Lo, sprites, slot, hand };
 }
 
 // ---------------------------------------------------------------- the room behind the machine
@@ -2315,10 +2898,14 @@ export function createView({ geo, tuning }) {
   let builds = 0;
   let lastBuildMs = 0;
   let lastRasters = 0;
+  let lastWait = null; // the chute's count and clock at the last draw, and the ball now rolling in (or null)
+  let lastWaitMs = 0;
+  let arrival = null; // { i, n, t0 }
 
   function geoKey() {
     const parts = [g.W, g.H, g.G, g.L, g.r, g.x0, g.x1, g.y1, g.lipY, g.rampBaseY, g.rampH, g.nearFoulY, g.bx0, g.bx1, g.boardY0, g.boardY1,
-      g.troughY, g.glassY, g.lipH, g.lipT, g.chute.x, g.chute.y0, g.chute.y1, g.chute.w, g.chute.step];
+      g.troughY, g.glassY, g.lipH, g.lipT, g.chute.x, g.chute.y0, g.chute.y1, g.chute.w, g.chute.step,
+      g.slot.x, g.slot.y, g.slot.w, g.slot.h, g.coin.x, g.coin.y, g.coin.r, g.lever.x, g.lever.y0, g.lever.y1, g.lever.r];
     for (const ring of g.rings) parts.push(ring.cx, ring.cy, ring.R, ring.hole.x, ring.hole.y, ring.hole.R);
     return parts.map((v) => Math.round(v * 100)).join(',');
   }
@@ -2343,7 +2930,14 @@ export function createView({ geo, tuning }) {
       drop(machine.slot.canvas);
       if (machine.sprites.toBeat) {
         drop(machine.sprites.toBeat.frame.canvas);
+        drop(machine.sprites.best.frame.canvas);
         for (const cn of machine.sprites.toBeat.digits.cans) drop(cn);
+      }
+      if (machine.hand) {
+        drop(machine.hand.coin.face.canvas);
+        drop(machine.hand.coin.edge.canvas);
+        drop(machine.hand.coin.shadow.canvas);
+        drop(machine.hand.knob.canvas);
       }
       for (const k of Object.keys(machine.sprites.lamps)) drop(machine.sprites.lamps[k].canvas);
       for (const set of [machine.sprites.big, machine.sprites.small]) for (const cn of set.cans) drop(cn);
@@ -2577,15 +3171,49 @@ export function createView({ geo, tuning }) {
     return 1 + Math.min(0.6, 0.1 * Math.max(0, h) / g.r);
   }
 
-  function drawWaiting(ctx, fr) {
+  /**
+   * One more ball in the chute than a moment ago starts it rolling in from the far end. Any other change
+   * is drawn at once.
+   */
+  function trackWaiting(fr) {
+    const n = Math.max(0, Math.min(12, Math.floor(fr.waiting || 0)));
+    const now = Number.isFinite(fr.nowMs) ? fr.nowMs : (typeof performance !== 'undefined' ? performance.now() : 0);
+    const gap = now - lastWaitMs;
+    if (lastWait !== null && n === lastWait + 1 && gap >= 0 && gap < ARRIVE_GAP_MS) arrival = { i: n - 1, n, t0: now };
+    else if (n !== lastWait) arrival = null;
+    if (arrival && (now < arrival.t0 || now - arrival.t0 >= ARRIVE_MS)) arrival = null;
+    lastWait = n;
+    lastWaitMs = now;
+    return now;
+  }
+
+  /** Where the arriving ball is: eased in down the chute, then a small knock back against the ball ahead of it. */
+  function arrivalY(a, now, yEnd) {
+    const ch = g.chute;
+    const yStart = Math.min(yEnd, ch.y0 + g.r);
+    const u = Math.max(0, Math.min(1, (now - a.t0) / ARRIVE_MS));
+    if (u < 0.8) {
+      const k = u / 0.8;
+      return yStart + (yEnd - yStart) * k * k;
+    }
+    return yEnd - 0.12 * g.r * Math.sin(((u - 0.8) / 0.2) * Math.PI);
+  }
+
+  function drawWaiting(ctx, fr, now) {
     const ch = g.chute;
     const n = Math.max(0, Math.min(12, Math.floor(fr.waiting || 0)));
     for (let i = 0; i < n; i++) {
       const id = (fr.firstId | 0 || 1) + i;
       const st = stateOf(id);
-      st.px = NaN;
+      let y = ch.y1 - g.r - i * ch.step;
+      if (arrival && arrival.i === i && arrival.n === n) {
+        // It turns as it comes: the grain follows its travel down the chute.
+        y = arrivalY(arrival, now, y);
+        spin(st, ch.x, y, 'roll', fr.nowMs || 0);
+      } else {
+        st.px = NaN;
+      }
       raster(st);
-      const y = ch.y1 - g.r - i * ch.step;
       drawBallBody(ctx, st, ch.x, y, 0.97, 0.16);
     }
     if (n > 0 && machine.slot) {
@@ -2749,10 +3377,9 @@ export function createView({ geo, tuning }) {
     const lamps = fr.lamps || {};
     const nowMs = fr.nowMs || 0;
     const put = (L) => ctx.drawImage(L.canvas, L.x, L.y, L.w, L.h);
-    if (lamps.open) {
-      put(sp.lamps.open);
-      put(sp.lamps.ready);
-    }
+    // ALLEY OPEN and ROLL NOW are separate lamps. A frame with no `ready` still lights both with `open`.
+    if (lamps.open) put(sp.lamps.open);
+    if (lamps.ready === undefined ? lamps.open : lamps.ready) put(sp.lamps.ready);
     // The winner lamp flashes when it is on.
     if (lamps.winner && ((nowMs / 170) | 0) % 4 !== 3) put(sp.lamps.winner);
     let score = Math.floor(fr.score || 0);
@@ -2772,11 +3399,13 @@ export function createView({ geo, tuning }) {
     const sm = sp.small;
     ctx.drawImage(sm.cans[played], Lo.played.x - sm.pad, Lo.played.y - sm.pad, sm.w, sm.h);
     // The score to beat, in dimmer digits, in its own small window. No score, no window.
-    if (typeof fr.toBeat === 'number' && Number.isFinite(fr.toBeat)) {
-      const tb = sp.toBeat;
+    // A saved high score (one iPad) takes the place of the score to beat (two iPads).
+    const hasBest = typeof fr.best === 'number' && Number.isFinite(fr.best);
+    if (hasBest || (typeof fr.toBeat === 'number' && Number.isFinite(fr.toBeat))) {
+      const tb = hasBest ? sp.best : sp.toBeat;
       const f = tb.frame;
       ctx.drawImage(f.canvas, f.x, f.y, f.w, f.h);
-      let v = Math.floor(fr.toBeat);
+      let v = Math.floor(hasBest ? fr.best : fr.toBeat);
       if (v < 0) v = 0;
       if (v > 999) v = 999;
       const td = [Math.floor(v / 100) % 10, Math.floor(v / 10) % 10, v % 10];
@@ -2786,6 +3415,69 @@ export function createView({ geo, tuning }) {
         const sl = tb.slots[i];
         ctx.drawImage(tb.digits.cans[td[i]], sl.x - tb.digits.pad, sl.y - tb.digits.pad, tb.digits.w, tb.digits.h);
       }
+    }
+  }
+
+  /** The lever's knob and arm, on the left rail: `fr.lever` 0 at rest to 1 pulled all the way. */
+  function drawLever(ctx, fr) {
+    const K = machine.hand.knob;
+    const lv = g.lever;
+    const v = Number.isFinite(fr.lever) ? Math.max(0, Math.min(1, fr.lever)) : 0;
+    ctx.drawImage(K.canvas, lv.x + K.x, lv.y0 + v * (lv.y1 - lv.y0) + K.y, K.w, K.h);
+  }
+
+  /**
+   * The dime, over everything: `fr.coin` is null or { x, y, drop }. Off its rest it is lifted a little (larger,
+   * a longer softer shadow). From drop 0 to 0.5 it moves to the slit and turns edge on; from 0.5 to 1 it
+   * slides down the slit into the dark, until nothing shows.
+   */
+  function drawCoin(ctx, fr) {
+    const cn = fr.coin;
+    if (!cn || !Number.isFinite(cn.x) || !Number.isFinite(cn.y)) return;
+    const C = machine.hand.coin;
+    const R = C.R;
+    const sl = g.slot;
+    const p = Math.max(0, Math.min(1, Number.isFinite(cn.drop) ? cn.drop : 0));
+    const away = Math.min(1, Math.hypot(cn.x - g.coin.x, cn.y - g.coin.y) / (2.2 * R));
+    const lift = away * away * (3 - 2 * away);
+    let x = cn.x;
+    let y = cn.y;
+    let turn = 0;
+    let u = 0;
+    if (p > 0) {
+      const a = Math.min(1, p / 0.5);
+      turn = a * a * (3 - 2 * a);
+      x += (sl.x - x) * turn;
+      y += (sl.y - y) * turn;
+      u = Math.max(0, (p - 0.5) / 0.5);
+    }
+    const s = 1 + 0.08 * lift * (1 - turn);
+    const sx = Math.max(0.02, Math.cos(turn * Math.PI / 2));
+    const ew = C.edge.w * Math.sin(turn * Math.PI / 2) * s;
+    const fw = 2 * R * s * sx;
+    const left = x - (fw + ew) / 2;
+    if (u > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(sl.x - sl.w / 2 - 1, sl.y - sl.h / 2, sl.w + 2, sl.h);
+      ctx.clip();
+      y += u * u * (sl.h / 2 + R + 2);
+    }
+    // Shadow: down and to the right, longer and softer the higher it is, gone as it goes into the slit.
+    const sa = (0.55 - 0.2 * lift) * Math.max(0, 1 - 2.5 * u);
+    if (sa > 0.01) {
+      const sr = C.shadow.r * (0.72 + 0.28 * lift) * s;
+      ctx.globalAlpha = sa;
+      ctx.drawImage(C.shadow.canvas, x + (0.12 + 0.4 * lift) * R - sr * Math.max(0.3, sx), y + (0.2 + 0.6 * lift) * R - sr, 2 * sr * Math.max(0.3, sx), 2 * sr);
+      ctx.globalAlpha = 1;
+    }
+    if (ew > 0.05) ctx.drawImage(C.edge.canvas, left + fw, y - R * s, ew, 2 * R * s);
+    const F = C.face;
+    ctx.drawImage(F.canvas, left - (F.off - R) * s * sx, y - F.off * s, F.size * s * sx, F.size * s);
+    if (u > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${0.7 * u})`;
+      ctx.fillRect(sl.x - sl.w / 2 - 1, sl.y - sl.h / 2, sl.w + 2, sl.h);
+      ctx.restore();
     }
   }
 
@@ -2806,14 +3498,18 @@ export function createView({ geo, tuning }) {
       lastRasters = 0;
       drawMachine(ctx);
       drawGlass(ctx, fr);
-      drawWaiting(ctx, fr);
+      drawLever(ctx, fr);
+      drawWaiting(ctx, fr, trackWaiting(fr));
       drawBalls(ctx, fr);
       drawHand(ctx, fr);
+      drawCoin(ctx, fr);
       ctx.globalAlpha = 1;
     },
 
     /** Free the cached bitmaps. The view bakes them again if it is drawn after this. */
     dispose() {
+      lastWait = null;
+      arrival = null;
       releaseMachine();
       releaseBalls();
       woodTex = null;

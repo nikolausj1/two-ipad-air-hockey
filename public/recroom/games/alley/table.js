@@ -197,6 +197,52 @@ export function createAlleyTable(o) {
   }
 
   /**
+   * This device's roller may still be working the coin or the lever (CONTRACT section 19). The
+   * coin and the lever are not about balls in the sim, so none of the run bookkeeping applies.
+   */
+  function canPrep(seat = localSeat()) {
+    if (phase !== 'roll' || seat !== localSeat() || match.turn !== seat) return false;
+    if (match.stage === 'over' || match.ready) return false;
+    if (calibOn || waiting || pendingState) return false;
+    if (mode === 'guest' && !peerHere()) return false;
+    return true;
+  }
+
+  /** Tell the other device how far this roller has got. Not tied to a generation. */
+  function sendPrep() {
+    send({ t: 'prep', e: epoch, i: match.inning, c: match.prep.coin ? 1 : 0, n: match.prep.racked });
+  }
+
+  /** The dime goes in. True when it did. */
+  function coin() {
+    if (!canPrep() || !match.dropCoin()) return false;
+    emit('coin', { seat: match.turn, local: true });
+    sendPrep();
+    return true;
+  }
+
+  /** The lever lets ball `n` (and every one before it) into the chute. True when that moved anything. */
+  function rack(n) {
+    if (!canPrep() || !match.rack(n)) return false;
+    emit('rack', { seat: match.turn, n: match.prep.racked, local: true });
+    sendPrep();
+    if (match.ready) emit('ready', { seat: match.turn });
+    return true;
+  }
+
+  /** The other device's roller has done more with the coin or the lever. */
+  function receivePrep(msg) {
+    if (solo || msg.e !== epoch || msg.i !== match.inning || match.turn === ownSeat) return;
+    if (match.stage === 'over' || !finite(msg.n)) return;
+    const was = { coin: match.prep.coin, racked: match.prep.racked, ready: match.ready };
+    match.mergePrep({ coin: !!msg.c, racked: msg.n });
+    const seat = match.turn;
+    if (match.prep.coin && !was.coin) emit('coin', { seat, local: false });
+    if (match.prep.racked !== was.racked) emit('rack', { seat, n: match.prep.racked, local: false });
+    if (match.ready && !was.ready) emit('ready', { seat });
+  }
+
+  /**
    * A flick from this device. The ball is in this device's sim before this
    * returns; the other device is told the tick it entered at.
    */
@@ -406,6 +452,9 @@ export function createAlleyTable(o) {
       case 'beat':
         if (current(msg) && finite(msg.k) && !isDriver() && msg.k > safe) safe = msg.k;
         break;
+      case 'prep':
+        receivePrep(msg);
+        break;
       case 'again':
         // A second press, or one that crossed the host's own restart, is stale.
         if (msg.e === epoch) again();
@@ -436,6 +485,9 @@ export function createAlleyTable(o) {
           askForSync(clock());
         }
         break;
+      case 'prep':
+        receivePrep(msg);
+        break;
       case 'calib':
         calibOn = !!msg.on;
         emit('calib', { on: calibOn });
@@ -464,8 +516,11 @@ export function createAlleyTable(o) {
     const was = { phase, epoch };
     pendingState = null;
     applyHeldCfg(true);
+    // This device's own roller knows best how far it has got with the coin and the lever.
+    const mine = { epoch, inning: match.inning, prep: { coin: match.prep.coin, racked: match.prep.racked } };
     sim.setState(msg.sim);
     match.setState(msg.match);
+    if (msg.epoch === mine.epoch && match.inning === mine.inning && match.turn === ownSeat && match.mergePrep(mine.prep)) sendPrep();
     epoch = msg.epoch;
     gen = typeof msg.gen === 'number' ? msg.gen : 0;
     phase = msg.phase;
@@ -696,6 +751,9 @@ export function createAlleyTable(o) {
     },
     localSeat,
     canRoll,
+    canPrep,
+    coin,
+    rack,
     roll,
     tick,
     again,

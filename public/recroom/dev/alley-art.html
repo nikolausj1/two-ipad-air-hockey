@@ -27,13 +27,29 @@
   <label>Pixel ratio <select id="dpr"><option>1</option><option selected>2</option><option>3</option></select></label>
   <label>Score <input type="range" id="score" min="0" max="999" value="270"> <output id="scoreOut">270</output></label>
   <label>Played <input type="range" id="played" min="0" max="9" value="4"> <output id="playedOut">4</output></label>
-  <label>Waiting <input type="range" id="waiting" min="0" max="8" value="5"> <output id="waitingOut">5</output></label>
+  <label>Waiting <input type="range" id="waiting" min="0" max="9" value="5"> <output id="waitingOut">5</output></label>
+  <button id="oneMore">One more ball</button>
   <label><input type="checkbox" id="tbOn" checked> To beat</label>
   <label><input type="range" id="tb" min="0" max="999" value="345"> <output id="tbOut">345</output></label>
   <label>Rotate <input type="range" id="rot" min="0" max="360" value="0"> <output id="rotOut">0</output>&deg;</label>
   <label><input type="checkbox" id="spin"> Spin</label>
   <label><input type="checkbox" id="seam"> Seam target</label>
   <label><input type="checkbox" id="open" checked> Alley open lamp</label>
+  <label><input type="checkbox" id="ready" checked> Roll now lamp</label>
+  <label><input type="checkbox" id="bestOn"> High score</label>
+  <label><input type="range" id="best" min="0" max="999" value="640"> <output id="bestOut">640</output></label>
+  <label>Dime <select id="coin">
+    <option value="none">none</option>
+    <option value="rest">at rest in the dish</option>
+    <option value="drag">dragged to the position below</option>
+    <option value="drop">dropping (slider below)</option>
+    <option value="auto">dropping, played over 1.2 s on a loop</option>
+  </select></label>
+  <label>Drag right of the dish by <input type="range" id="dragX" min="-60" max="500" value="20"> <output id="dragXOut">20</output></label>
+  <label>down by <input type="range" id="dragY" min="-400" max="100" value="-60"> <output id="dragYOut">-60</output></label>
+  <label>Drop <input type="range" id="drop" min="0" max="100" value="30"> <output id="dropOut">30</output></label>
+  <label>Lever <input type="range" id="lever" min="0" max="100" value="0"> <output id="leverOut">0</output></label>
+  <label><input type="checkbox" id="leverAuto"> Lever to and fro</label>
   <label><input type="checkbox" id="winner"> Winner lamp</label>
   <label><input type="checkbox" id="hand" checked> Hand ball</label>
   <label><input type="checkbox" id="samples" checked> Sample balls</label>
@@ -54,7 +70,7 @@ const ST = { LANE: 1, AIR: 2, BOARD: 3, DROP: 4 };
 const $ = (id) => document.getElementById(id);
 const CW = 820;
 const CH = 1180;
-const state = { mode: 'solo', dpr: 2, score: 270, played: 4, waiting: 5, tbOn: true, tb: 345, rot: 0, spin: false, seam: false, open: true, winner: false, hand: true, samples: true, backdrop: true, loop: false };
+const state = { mode: 'solo', dpr: 2, score: 270, played: 4, waiting: 5, tbOn: true, tb: 345, ready: true, bestOn: false, best: 640, coin: 'none', dragX: 20, dragY: -60, drop: 30, lever: 0, leverAuto: false, rot: 0, spin: false, seam: false, open: true, winner: false, hand: true, samples: true, backdrop: true, loop: false };
 let view = null;
 let geo = null;
 let cfg = null;
@@ -130,6 +146,16 @@ function roll(now) {
   lastNow = now;
 }
 
+// The dime for the chosen mode. Drag offsets are in lane units from the dish.
+function coinFrame(now) {
+  const g = geo;
+  if (state.coin === 'rest') return { x: g.coin.x, y: g.coin.y, drop: 0 };
+  if (state.coin === 'drag') return { x: g.coin.x + state.dragX, y: g.coin.y + state.dragY, drop: 0 };
+  if (state.coin === 'drop') return { x: g.coin.x, y: g.coin.y, drop: state.drop / 100 };
+  if (state.coin === 'auto') return { x: g.coin.x, y: g.coin.y, drop: Math.min(1, (now % 1800) / 1200) };
+  return null;
+}
+
 function frame(now) {
   const g = geo;
   let balls = [];
@@ -154,7 +180,10 @@ function frame(now) {
     score: state.score,
     played: state.played,
     toBeat: state.tbOn ? state.tb : null,
-    lamps: { open: state.open, winner: state.winner },
+    best: state.bestOn ? state.best : null,
+    lamps: { open: state.open, ready: state.ready, winner: state.winner },
+    coin: coinFrame(now),
+    lever: state.leverAuto ? 0.5 - 0.5 * Math.cos(now / 700) : state.lever / 100,
     nowMs: now,
   };
   const dpr = state.dpr;
@@ -209,12 +238,18 @@ function tick(t) {
   requestAnimationFrame(tick);
 }
 
+$('coin').addEventListener('change', () => { state.coin = $('coin').value; });
+$('oneMore').addEventListener('click', () => {
+  state.waiting = Math.min(9, state.waiting + 1);
+  $('waiting').value = state.waiting;
+  $('waitingOut').textContent = state.waiting;
+});
 $('mode').addEventListener('change', () => { state.mode = $('mode').value; build(); });
 $('dpr').addEventListener('change', () => { state.dpr = Number($('dpr').value); build(); });
-for (const id of ['score', 'played', 'waiting', 'tb', 'rot']) {
+for (const id of ['score', 'played', 'waiting', 'tb', 'best', 'dragX', 'dragY', 'drop', 'lever', 'rot']) {
   $(id).addEventListener('input', () => { state[id] = Number($(id).value); $(`${id}Out`).textContent = $(id).value; });
 }
-for (const id of ['tbOn', 'spin', 'seam', 'open', 'winner', 'hand', 'samples', 'backdrop', 'loop']) {
+for (const id of ['tbOn', 'ready', 'bestOn', 'leverAuto', 'spin', 'seam', 'open', 'winner', 'hand', 'samples', 'backdrop', 'loop']) {
   $(id).addEventListener('change', () => { state[id] = $(id).checked; });
 }
 $('roll').addEventListener('click', () => roll(performance.now()));
@@ -242,7 +277,7 @@ window.art = {
     const k = state.mode === 'two' ? 1 : Math.min(CW / geo.W, CH / geo.L);
     ctx.setTransform(k * state.dpr, 0, 0, k * state.dpr, 0, state.mode === 'two' ? -(geo.H + geo.G) * state.dpr : 0);
     const balls = sampleBalls(0);
-    const fr = { balls, hand: { id: 10, x: geo.homeX, y: geo.homeY }, waiting: 8, firstId: 11, score: 888, played: 8, toBeat: 345, lamps: { open: true, winner: true }, nowMs: 0 };
+    const fr = { balls, hand: { id: 10, x: geo.homeX, y: geo.homeY }, waiting: 8, firstId: 11, score: 888, played: 8, toBeat: 345, lamps: { open: true, ready: true, winner: true }, coin: { x: geo.coin.x, y: geo.coin.y, drop: 0 }, lever: 0.4, nowMs: 0 };
     view.draw(ctx, fr);
     const t0 = performance.now();
     for (let i = 0; i < 200; i++) { fr.nowMs = i * 16; fr.balls = sampleBalls(i * 16); view.draw(ctx, fr); }

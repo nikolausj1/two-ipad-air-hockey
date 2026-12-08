@@ -61,6 +61,7 @@ const el = {
   mSound: $('m-sound'),
   mTune: $('m-tune'),
   mGap: $('m-gap'),
+  mBest: $('m-best'),
   mLeave: $('m-leave'),
   mCode: $('m-code'),
   tune: $('tune'),
@@ -261,6 +262,9 @@ function buildGuest(msg) {
  * builds the world from its own screen, a guest from the host's `cfg` message.
  */
 function startAlley(s, cfgMsg) {
+  // Never two runners on one canvas: a start that crosses a rejoin replaces the old one.
+  if (play) play.dispose();
+  play = null;
   session = s;
   measure();
   hud.hide();
@@ -280,6 +284,7 @@ function startAlley(s, cfgMsg) {
       rtt: () => (session && session.transport ? session.transport.rtt : null),
       peerPresent: () => !!(session && session.transport && session.transport.peerPresent),
       onNotice: (text) => toast(text),
+      audio,
     });
   } catch (err) {
     console.error(err);
@@ -293,6 +298,7 @@ function startAlley(s, cfgMsg) {
   show(el.mClear, true);
   show(el.mTune, isAuthority());
   show(el.mGap, s.mode === 'host');
+  show(el.mBest, isSolo()); // the saved best belongs to the one-iPad game
   if (el.mClear) el.mClear.textContent = 'New game';
   if (el.mLeave) el.mLeave.textContent = isSolo() ? 'Leave game' : 'Leave table';
   if (el.mCode) el.mCode.textContent = s.code ? `Table ${s.code}` : 'One iPad';
@@ -390,6 +396,7 @@ function stop(message) {
   view = null;
   if (play) play.dispose();
   play = null;
+  show(el.mBest, false);
   if (gone) {
     try {
       gone.leave();
@@ -810,6 +817,14 @@ el.mGap.addEventListener('click', () => {
   closeMenu();
   setCalib(true);
 });
+if (el.mBest) {
+  el.mBest.addEventListener('click', () => {
+    closeMenu();
+    if (!play || !play.clearBest) return;
+    if (play.best > 0) ask('Clear the high score on this iPad?', 'Clear', () => play && play.clearBest());
+    else toast('There is no high score on this iPad yet.');
+  });
+}
 
 function leaveQuestion() {
   if (isSolo()) return 'Leave this match?';

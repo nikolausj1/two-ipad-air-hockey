@@ -3,6 +3,12 @@
 
 export const BALLS = 9;
 
+/** Tickets a score earns: one for every `ticketPoints` points, none for a score below zero. */
+export function ticketsFor(score, tuning) {
+  const per = tuning && tuning.ticketPoints > 0 ? tuning.ticketPoints : 30;
+  return Math.floor(Math.max(0, score) / per);
+}
+
 /**
  * @param {{balls?:number}} [opts]
  */
@@ -78,6 +84,11 @@ export function createMatch({ players = 2, firstSeat = 0 } = {}) {
   const count = players === 1 ? 1 : 2;
   // Which seats have finished their run in the current round (nine balls, or one tie ball).
   let done = [false, false];
+  // How far the roller has got with the coin and the lever for this innings. The match keeps it so
+  // a reload or a rejoin does not lose it and both iPads can agree on it (CONTRACT section 18).
+  // A tie-break ball needs neither, so it starts complete.
+  const freshPrep = (stage, balls) => (stage === 'tie' ? { coin: true, racked: balls } : { coin: false, racked: 0 });
+  const ready = () => match.prep.coin && match.prep.racked >= match.game.balls;
 
   const match = {
     players: count,
@@ -87,9 +98,41 @@ export function createMatch({ players = 2, firstSeat = 0 } = {}) {
     scores: [0, 0],
     winner: null,
     game: createGame({ balls: BALLS }),
+    prep: { coin: false, racked: 0 },
+    inning: 0,
+
+    /** The coin is in and the lever has let every ball of this innings into the chute. */
+    get ready() {
+      return ready();
+    },
 
     get canRoll() {
-      return match.stage !== 'over' && match.game.canRoll;
+      return match.stage !== 'over' && ready() && match.game.canRoll;
+    },
+
+    /** The coin goes in. True when that changed something. */
+    dropCoin() {
+      if (match.stage === 'over' || match.prep.coin) return false;
+      match.prep.coin = true;
+      return true;
+    },
+
+    /** The lever has let ball `n` into the chute (and so every ball before it). True when that changed something. */
+    rack(n) {
+      if (match.stage === 'over' || !match.prep.coin || !Number.isFinite(n)) return false;
+      const to = Math.max(match.prep.racked, Math.min(Math.floor(n), match.game.balls));
+      if (to === match.prep.racked) return false;
+      match.prep.racked = to;
+      return true;
+    },
+
+    /** Take in what the other device knows of this innings, never going backwards. True when anything changed. */
+    mergePrep(p) {
+      if (!p) return false;
+      let changed = false;
+      if (p.coin && match.dropCoin()) changed = true;
+      if (match.rack(p.racked)) changed = true;
+      return changed;
     },
 
     /** Every ball of this run has dropped. */
@@ -131,6 +174,8 @@ export function createMatch({ players = 2, firstSeat = 0 } = {}) {
       if (!done[other]) {
         match.turn = other;
         match.game = createGame({ balls: match.stage === 'tie' ? 1 : BALLS });
+        match.prep = freshPrep(match.stage, match.game.balls);
+        match.inning += 1;
         return { next: other, over: false, tie: false };
       }
       // Both have rolled this round.
@@ -139,6 +184,8 @@ export function createMatch({ players = 2, firstSeat = 0 } = {}) {
         match.stage = 'tie';
         match.turn = match.first;
         match.game = createGame({ balls: 1 });
+        match.prep = freshPrep('tie', 1);
+        match.inning += 1;
         return { next: match.first, over: false, tie: true };
       }
       return finish(match.scores[0] > match.scores[1] ? 0 : 1);
@@ -151,6 +198,8 @@ export function createMatch({ players = 2, firstSeat = 0 } = {}) {
       match.scores = [0, 0];
       match.winner = null;
       match.game = createGame({ balls: BALLS });
+      match.prep = freshPrep('main', BALLS);
+      match.inning = 0;
       done = [false, false];
     },
 
@@ -164,6 +213,8 @@ export function createMatch({ players = 2, firstSeat = 0 } = {}) {
         winner: match.winner,
         done: [done[0], done[1]],
         game: match.game.getState(),
+        prep: { coin: match.prep.coin, racked: match.prep.racked },
+        inning: match.inning,
       };
     },
 
@@ -176,6 +227,10 @@ export function createMatch({ players = 2, firstSeat = 0 } = {}) {
       match.winner = s.winner;
       done = [!!s.done[0], !!s.done[1]];
       match.game.setState(s.game);
+      // A state without `prep` (an older sender) counts as complete: nobody is held up by it.
+      const p = s.prep || { coin: true, racked: match.game.balls };
+      match.prep = { coin: !!p.coin, racked: Math.max(0, Math.min(Math.floor(p.racked) || 0, match.game.balls)) };
+      match.inning = Number.isFinite(s.inning) ? s.inning : 0;
     },
   };
 

@@ -3,7 +3,8 @@
 //      node tools/recroom-alley-test.mjs --sweep    (also print the release-speed table)
 import { TUNING, sanitizeTuning, alleyGeometry, boardZ, laneZ } from '../public/recroom/games/alley/tuning.js';
 import { createSim, DT, DROP_S, SAFETY_S, ST } from '../public/recroom/games/alley/sim.js';
-import { createGame, createMatch, BALLS } from '../public/recroom/games/alley/rules.js';
+import { createGame, createMatch, ticketsFor, BALLS } from '../public/recroom/games/alley/rules.js';
+import { createArcade } from '../public/recroom/games/alley/arcade.js';
 
 // ---- the tuned defaults under test ------------------------------------------
 // Merged over TUNING through sanitizeTuning. When the lead copies these into
@@ -667,7 +668,10 @@ function rapidPlan(cfg) {
 
   const m = createMatch({ players: 2, firstSeat: 1 });
   check(m.players === 2 && m.first === 1 && m.turn === 1 && m.stage === 'main' && m.game.balls === 9 && J(m.scores) === '[0,0]' && m.winner === null, 'match: a new match starts at the first seat with nine balls');
-  check(m.canRoll && !m.inningDone && m.toBeat === null, 'match: first roller may roll and has nothing to beat');
+  check(!m.canRoll && !m.ready, 'match: a fresh innings cannot roll until the coin is in and the lever has run');
+  m.dropCoin();
+  m.rack(9);
+  check(m.canRoll && !m.inningDone && m.toBeat === null, 'match: first roller may roll once ready, and has nothing to beat');
   m.onRoll();
   m.onBack();
   check(m.game.played === 0, 'match: onBack gives the ball back');
@@ -735,6 +739,416 @@ function rapidPlan(cfg) {
   b.onBack();
   b.onBack();
   check(b.game.played === 0, 'match: onBack never goes below zero');
+}
+
+// ---- the coin and the lever (match.prep) ----------------------------------------------------
+{
+  const J = (v) => JSON.stringify(v);
+  const m = createMatch({ players: 2, firstSeat: 0 });
+  check(J(m.prep) === '{"coin":false,"racked":0}' && m.inning === 0 && !m.ready && !m.canRoll, 'prep: a new match starts with no coin and no balls racked, and nothing can roll');
+  check(m.rack(3) === false && m.prep.racked === 0, 'prep: the lever does nothing before the coin is in');
+  check(m.dropCoin() === true && m.prep.coin && !m.ready && !m.canRoll, 'prep: the coin goes in, still not ready');
+  check(m.dropCoin() === false, 'prep: a second coin changes nothing');
+  check(m.rack(4) === true && m.prep.racked === 4 && !m.ready, 'prep: rack(4) lets four balls in');
+  check(m.rack(2) === false && m.prep.racked === 4, 'prep: the lever never goes backwards');
+  check(m.rack(4) === false, 'prep: racking the same count changes nothing');
+  check(m.rack(99) === true && m.prep.racked === 9 && m.ready && m.canRoll, 'prep: racking past nine stops at the ball count, and then the roller may roll');
+  check(m.rack(NaN) === false && m.rack(-3) === false && m.prep.racked === 9, 'prep: nonsense counts are refused');
+  // Rolling a ball keeps the innings ready.
+  m.onRoll();
+  check(m.ready && m.canRoll, 'prep: playing a ball does not undo ready');
+
+  // State round trip carries prep and inning; a state without prep counts as complete.
+  const mid = createMatch({ players: 2, firstSeat: 1 });
+  mid.dropCoin();
+  mid.rack(5);
+  const st = JSON.parse(J(mid.getState()));
+  const copy = createMatch();
+  copy.setState(st);
+  check(J(copy.prep) === '{"coin":true,"racked":5}' && copy.inning === 0 && J(copy.getState()) === J(mid.getState()), 'prep: getState / setState round trip keeps the coin and the count');
+  const old = JSON.parse(J(mid.getState()));
+  delete old.prep;
+  delete old.inning;
+  const oldCopy = createMatch();
+  oldCopy.setState(old);
+  check(oldCopy.ready && oldCopy.canRoll && oldCopy.inning === 0, 'prep: a state without prep counts as complete');
+
+  // mergePrep: never backwards, same result in either order.
+  const a = createMatch();
+  const b = createMatch();
+  a.dropCoin();
+  a.rack(3);
+  b.dropCoin();
+  b.rack(6);
+  const pa = { ...a.prep };
+  const pb = { ...b.prep };
+  check(a.mergePrep(pb) === true && J(a.prep) === '{"coin":true,"racked":6}', 'prep: mergePrep takes the higher count');
+  check(b.mergePrep(pa) === false && J(b.prep) === '{"coin":true,"racked":6}', 'prep: mergePrep from a lower state changes nothing and says so');
+  const c = createMatch();
+  c.mergePrep({ coin: false, racked: 7 });
+  check(J(c.prep) === '{"coin":false,"racked":0}', 'prep: mergePrep does not rack without a coin');
+  c.mergePrep({ coin: true, racked: 2 });
+  c.mergePrep({ coin: false, racked: 0 });
+  check(J(c.prep) === '{"coin":true,"racked":2}', 'prep: mergePrep never takes the coin out');
+  const d = createMatch();
+  const e = createMatch();
+  d.mergePrep({ coin: true, racked: 4 });
+  d.mergePrep({ coin: true, racked: 1 });
+  e.mergePrep({ coin: true, racked: 1 });
+  e.mergePrep({ coin: true, racked: 4 });
+  check(J(d.prep) === J(e.prep), 'prep: merging in any order ends in the same place');
+  check(createMatch().mergePrep(null) === false, 'prep: mergePrep of nothing is a no-op');
+
+  // A new innings starts again; a tie-break innings starts complete; a rematch needs both again.
+  const t = createMatch({ players: 2, firstSeat: 0 });
+  const ready = (mm) => {
+    mm.dropCoin();
+    mm.rack(mm.game.balls);
+  };
+  ready(t);
+  for (let i = 0; i < 9; i++) t.onRoll();
+  for (let i = 0; i < 9; i++) t.onScore(10);
+  let r = t.endInning();
+  check(r.next === 1 && t.inning === 1 && J(t.prep) === '{"coin":false,"racked":0}' && !t.canRoll, 'prep: the turn passing starts the next innings without coin or balls, inning counts up');
+  ready(t);
+  for (let i = 0; i < 9; i++) t.onRoll();
+  for (let i = 0; i < 9; i++) t.onScore(10);
+  r = t.endInning();
+  check(r.tie && t.stage === 'tie' && t.inning === 2 && J(t.prep) === '{"coin":true,"racked":1}' && t.ready && t.canRoll, 'prep: a tie-break innings needs neither coin nor lever (inning counts up)');
+  t.onRoll();
+  t.onScore(10);
+  r = t.endInning();
+  check(!r.tie && t.turn === 1 - t.first && t.inning === 3 && t.ready && t.canRoll, 'prep: the other seat\'s tie ball is complete too, inning counts up again');
+  t.onRoll();
+  t.onScore(40);
+  r = t.endInning();
+  check(r.over && t.stage === 'over' && t.inning === 3, 'prep: the end of the match does not start another innings');
+  check(t.dropCoin() === false && t.rack(9) === false && t.mergePrep({ coin: true, racked: 9 }) === false, 'prep: nothing changes once the match is over');
+  t.reset({ firstSeat: 1 });
+  check(t.inning === 0 && J(t.prep) === '{"coin":false,"racked":0}' && !t.canRoll, 'prep: reset needs the coin and the lever again, inning back to 0');
+  // One player: a single innings, prep once.
+  const one = createMatch({ players: 1 });
+  check(!one.canRoll, 'prep: one iPad needs the coin and the lever too');
+  ready(one);
+  check(one.canRoll, 'prep: one iPad rolls once ready');
+
+  // ticketsFor
+  const per = TUNING.ticketPoints;
+  check(per === 30 && ticketsFor(0, TUNING) === 0 && ticketsFor(29, TUNING) === 0 && ticketsFor(30, TUNING) === 1 && ticketsFor(59, TUNING) === 1 && ticketsFor(60, TUNING) === 2 && ticketsFor(270, TUNING) === 9, 'tickets: one for every 30 points, rounded down');
+  check(ticketsFor(-50, TUNING) === 0 && ticketsFor(100, { ticketPoints: 10 }) === 10, 'tickets: never negative, follows tuning.ticketPoints');
+}
+
+// ---- the coin and the lever under a finger (arcade.js) --------------------------------------
+{
+  const geo = alleyGeometry(CFGS[1], tune);
+  const J = (v) => JSON.stringify(v);
+  /** A fresh arcade, a log of what it reported, and a fake clock. `st` is what the match says. */
+  const rig = (over = {}) => {
+    const log = [];
+    const st = { active: true, coin: false, racked: 0, balls: 9, ...over };
+    const t = { now: 1000 };
+    const a = createArcade({ geo, on: (type, data) => log.push({ type, ...data, at: t.now }) });
+    const sync = () => a.sync(st);
+    sync();
+    // Run `ms` of frames (16 ms), syncing before each tick as the game does.
+    const run = (ms) => {
+      const end = t.now + ms;
+      while (t.now < end) {
+        t.now = Math.min(end, t.now + 16);
+        sync();
+        a.tick(t.now);
+      }
+    };
+    const count = (type) => log.filter((e) => e.type === type).length;
+    return { a, log, st, t, sync, run, count };
+  };
+  const slot = geo.slot;
+  const dime = geo.coin;
+  const lev = geo.lever;
+  const onSlot = { x: slot.x, y: slot.y };
+
+  // The dime is there while the match has no coin, whoever may touch it.
+  {
+    const q = rig({ active: false });
+    const c = q.a.coin;
+    check(c && c.x === dime.x && c.y === dime.y && c.drop === 0 && q.a.lever === 0 && !q.a.held, 'arcade: the dime shows at rest while the match has no coin, even when this device may not touch it');
+    check(q.a.down(dime.x, dime.y, q.t.now) === false && !q.a.held, 'arcade: a device that may not prep does not take the dime');
+    q.st.coin = true;
+    q.run(32);
+    check(q.a.coin === null, 'arcade: no dime once the match says the coin is in');
+    q.st.coin = false;
+    q.run(32);
+    check(q.a.coin !== null && q.a.coin.x === dime.x, 'arcade: and it is back for the next innings');
+  }
+
+  // A tap on the dime: it glides, drops, and the coin is reported once.
+  {
+    const q = rig();
+    check(q.a.down(dime.x, dime.y, q.t.now) === true && q.a.held && q.count('coinPick') === 1, 'arcade: a finger on the dime takes it (coinPick)');
+    q.run(16);
+    q.a.up(q.t.now);
+    check(!q.a.held && q.count('coin') === 0, 'arcade: a tap lets go of the finger and the coin is not reported yet');
+    q.run(150);
+    const mid = q.a.coin;
+    check(mid && mid.drop === 0 && mid.y < dime.y && mid.y > slot.y, 'arcade: the dime glides toward the slot');
+    q.run(150);
+    const d = q.a.coin;
+    check(d && d.x === slot.x && d.y === slot.y && d.drop > 0 && d.drop < 1 && q.count('coin') === 0, 'arcade: then it drops into the slot');
+    q.run(150);
+    check(q.count('coin') === 1 && q.a.coin.drop === 1, 'arcade: the coin is reported once, the dime all the way in');
+    check(q.log.find((e) => e.type === 'coin').at - 1016 >= 220 + 180 - 20 && q.log.find((e) => e.type === 'coin').at - 1016 <= 220 + 180 + 40, 'arcade: about 400 ms after the tap (glide 220 plus drop 180)');
+    q.st.coin = true;
+    q.run(32);
+    check(q.a.coin === null && q.count('coin') === 1, 'arcade: the match takes the coin and the dime goes');
+    q.run(1000);
+    check(q.count('coin') === 1, 'arcade: still reported just once');
+  }
+
+  // The table refuses the coin: half a second later the dime is home again.
+  {
+    const q = rig();
+    q.a.down(dime.x, dime.y, q.t.now);
+    q.a.up(q.t.now);
+    q.run(420);
+    check(q.count('coin') === 1 && q.a.coin.drop === 1, 'arcade: refused coin setup: the dime is in the slot');
+    q.run(560);
+    check(q.a.coin && q.a.coin.drop === 0 && q.a.coin.y > slot.y, 'arcade: no coin from the match for 500 ms: the dime starts back');
+    q.run(400);
+    check(q.a.coin && q.a.coin.x === dime.x && q.a.coin.y === dime.y, 'arcade: and is at rest');
+    check(q.a.down(dime.x, dime.y, q.t.now) === true, 'arcade: it can be taken again');
+  }
+
+  // Drag into the slot and let go.
+  {
+    const q = rig();
+    q.a.down(dime.x + 10, dime.y + 5, q.t.now);
+    for (let i = 1; i <= 6; i++) {
+      q.t.now += 16;
+      q.a.move(dime.x + (slot.x - dime.x) * (i / 6), dime.y + (slot.y - dime.y) * (i / 6), q.t.now);
+    }
+    q.sync();
+    const c = q.a.coin;
+    check(q.a.held && c.x === slot.x && c.y === slot.y, 'arcade: a dragged dime follows the finger');
+    q.t.now += 16;
+    q.a.up(q.t.now);
+    q.run(80);
+    check(q.a.coin.y === slot.y && q.count('coin') === 0, 'arcade: let go on the slot it goes in (the glide has nowhere to go)');
+    q.run(340);
+    check(q.count('coin') === 1, 'arcade: the coin is reported after the drop');
+  }
+
+  // Let go within 1.8 r of the slot but not on it: still goes in. Let go further: slides home.
+  {
+    const q = rig();
+    q.a.down(dime.x, dime.y, q.t.now);
+    q.t.now += 16;
+    q.a.move(slot.x + 1.7 * dime.r, slot.y, q.t.now);
+    q.t.now += 16;
+    q.a.move(slot.x + 1.7 * dime.r, slot.y, q.t.now);
+    q.a.up(q.t.now);
+    q.run(500);
+    check(q.count('coin') === 1, 'arcade: let go within 1.8 coin radii of the slot, it goes in');
+    const f = rig();
+    f.a.down(dime.x, dime.y, f.t.now);
+    f.t.now += 16;
+    f.a.move(dime.x + 4 * dime.r, dime.y - 4 * dime.r, f.t.now);
+    f.t.now += 16;
+    f.a.move(dime.x + 4 * dime.r, dime.y - 4 * dime.r, f.t.now);
+    f.a.up(f.t.now);
+    f.run(90);
+    const half = f.a.coin;
+    check(half.x !== dime.x && half.y !== dime.y && !f.a.held, 'arcade: let go elsewhere, the dime starts sliding home');
+    f.run(200);
+    check(f.a.coin.x === dime.x && f.a.coin.y === dime.y && f.count('coin') === 0, 'arcade: back at rest within 180 ms, no coin');
+  }
+
+  // Where a finger takes the dime and where it does not.
+  {
+    const q = rig();
+    const reach = Math.max(2.2 * dime.r, 0.45 * geo.x0);
+    check(q.a.down(dime.x + reach + 2, dime.y, q.t.now) === false, 'arcade: a finger beyond the dime\'s reach takes nothing');
+    check(q.a.down(dime.x, dime.y + reach - 2, q.t.now) === true, 'arcade: a finger just inside its reach takes it');
+    q.a.cancel();
+    check(!q.a.held && q.a.coin.x === dime.x, 'arcade: cancel lets go of a held dime (it goes home)');
+    q.run(400);
+    check(q.a.down(slot.x + 1.4 * geo.r, slot.y, q.t.now) === true, 'arcade: the slot itself takes the dime too');
+    q.a.cancel();
+    q.run(400);
+    check(q.a.down(slot.x + 1.7 * geo.r, slot.y - 2 * geo.r - slot.h, q.t.now) === (Math.hypot(slot.x + 1.7 * geo.r - dime.x, slot.y - 2 * geo.r - slot.h - dime.y) <= reach), 'arcade: outside the slot box only the dime\'s own reach counts');
+    q.a.cancel();
+    q.run(400);
+    check(q.a.down(dime.x, dime.y, q.t.now) && !q.a.down(dime.x, dime.y, q.t.now), 'arcade: a second finger does not take the dime too');
+  }
+
+  // The match takes the coin (or the device stops being active) in the middle of each phase of the dime.
+  {
+    const a = rig();
+    a.a.down(dime.x, dime.y, a.t.now);
+    a.st.coin = true;
+    a.run(16);
+    check(!a.a.held && a.a.coin === null, 'arcade: the coin arriving from the other side takes the dime out of a hand');
+    a.a.move(10, 10, a.t.now + 1);
+    a.a.up(a.t.now + 2);
+    a.run(500);
+    check(a.count('coin') === 0, 'arcade: and the lifted finger reports nothing');
+
+    for (const [label, ms] of [['held', 0], ['gliding', 100], ['dropping', 300]]) {
+      const q = rig();
+      q.a.down(dime.x, dime.y, q.t.now);
+      if (ms) {
+        q.a.up(q.t.now);
+        q.run(ms);
+      }
+      q.st.active = false;
+      q.run(16);
+      check(!q.a.held && q.a.coin && q.a.coin.drop === 0, `arcade: not active while the dime is ${label}: the finger is let go and the dime heads home`);
+      q.run(600);
+      check(q.count('coin') === 0 && q.a.coin.x === dime.x && q.a.coin.y === dime.y, `arcade: not active while ${label}: no coin is reported and the dime is at rest`);
+    }
+  }
+
+  // The lever.
+  const pull = (q, x = lev.x) => {
+    q.a.down(x, lev.y0, q.t.now);
+    for (let i = 1; i <= 10; i++) {
+      q.t.now += 16;
+      q.a.move(x, lev.y0 + (lev.y1 - lev.y0) * (i / 10), q.t.now);
+      q.sync();
+      q.a.tick(q.t.now);
+    }
+  };
+  {
+    const q = rig({ coin: true });
+    check(q.a.coin === null && q.a.lever === 0, 'arcade: with the coin in there is no dime and the lever is at rest');
+    check(q.a.down(geo.x0 + 5, lev.y0, q.t.now) === false && q.a.down(lev.x, lev.y0 - 1.5 * lev.r - 3, q.t.now) === false && q.a.down(lev.x, lev.y1 + 1.5 * lev.r + 3, q.t.now) === false, 'arcade: the lever is taken only across the left rail and its travel');
+    check(q.a.down(1, lev.y0 - 1.4 * lev.r, q.t.now) === true && q.a.held, 'arcade: anywhere across the rail takes it');
+    q.a.cancel();
+    q.run(300);
+    // Pulled all the way and held for nine balls.
+    pull(q);
+    check(Math.abs(q.a.lever - 1) < 1e-9 && q.count('ratchet') === 6 && q.log.filter((e) => e.type === 'ratchet').every((e, i) => e.step === i + 1), 'arcade: the lever clicks six times on the way down, steps 1 to 6');
+    const t0 = q.t.now;
+    // The match follows rack events a frame later, as play.js will.
+    let guard = 0;
+    while (q.count('rack') < 9 && guard++ < 400) {
+      q.run(16);
+      const last = q.log.filter((e) => e.type === 'rack').pop();
+      q.st.racked = last ? last.n : 0;
+    }
+    const racks = q.log.filter((e) => e.type === 'rack');
+    check(racks.length === 9 && racks.every((e, i) => e.n === i + 1), 'arcade: held down, the lever lets balls go one at a time, 1 to 9');
+    check(racks[0].at - t0 >= 100 && racks[0].at - t0 <= 160 + 30, `arcade: the first ball goes about 120 ms in (${racks[0].at - t0} ms from the end of the pull)`);
+    const gaps = racks.slice(1).map((e, i) => e.at - racks[i].at);
+    check(gaps.every((g) => g >= 230 - 17 && g <= 230 + 17), `arcade: then one every 230 ms (${Math.min(...gaps)} to ${Math.max(...gaps)} ms)`);
+    check(q.count('leverBack') === 1 && q.a.held, 'arcade: with the last ball out the lever lets go by itself, once, and the finger is still down');
+    q.run(300);
+    check(q.a.lever === 0 && q.count('rack') === 9, 'arcade: the knob is back at rest and no tenth ball goes');
+    q.a.up(q.t.now);
+    check(!q.a.held && q.count('leverBack') === 1 && q.count('rack') === 9, 'arcade: lifting the finger changes nothing');
+  }
+  {
+    // Let go at four, pull again for the rest.
+    const q = rig({ coin: true });
+    pull(q);
+    let guard = 0;
+    while (q.count('rack') < 4 && guard++ < 400) {
+      q.run(16);
+      const last = q.log.filter((e) => e.type === 'rack').pop();
+      q.st.racked = last ? last.n : 0;
+    }
+    q.a.up(q.t.now);
+    check(q.count('rack') === 4 && q.count('leverBack') === 1 && !q.a.held, 'arcade: let go at four: four balls out, the lever springs back (leverBack once)');
+    q.run(166);
+    check(q.a.lever === 0, 'arcade: the knob is home within 160 ms');
+    q.run(1000);
+    check(q.count('rack') === 4, 'arcade: and no more balls go');
+    pull(q);
+    guard = 0;
+    while (q.count('rack') < 9 && guard++ < 400) {
+      q.run(16);
+      const last = q.log.filter((e) => e.type === 'rack').pop();
+      q.st.racked = last ? last.n : 0;
+    }
+    const racks = q.log.filter((e) => e.type === 'rack').map((e) => e.n);
+    check(J(racks) === '[1,2,3,4,5,6,7,8,9]' && q.count('leverBack') === 2, 'arcade: pulled again it carries on from five to nine');
+  }
+  {
+    // A lever that is not pulled far enough lets nothing go; a fast sync that is ahead is respected.
+    const q = rig({ coin: true });
+    q.a.down(lev.x, lev.y0, q.t.now);
+    q.t.now += 16;
+    q.a.move(lev.x, lev.y0 + 0.85 * (lev.y1 - lev.y0), q.t.now);
+    q.run(1000);
+    check(q.count('rack') === 0 && q.a.lever > 0.8 && q.a.lever < 0.9, 'arcade: not pulled to 0.9, no ball goes');
+    q.t.now += 16;
+    q.a.move(lev.x, lev.y1 + 100, q.t.now);
+    check(q.a.lever === 1, 'arcade: the knob stops at the end of its travel');
+    q.st.racked = 5;
+    q.run(160);
+    check(q.log.filter((e) => e.type === 'rack')[0].n === 6, 'arcade: the next ball is one more than the higher of what the match says and what was reported');
+    q.a.up(q.t.now);
+  }
+  {
+    // The knob keeps its offset from the finger.
+    const q = rig({ coin: true });
+    q.a.down(lev.x, lev.y0 + lev.r, q.t.now);
+    q.t.now += 16;
+    q.a.move(lev.x, lev.y0 + lev.r + 50, q.t.now);
+    check(Math.abs(q.a.lever - 50 / (lev.y1 - lev.y0)) < 1e-9, 'arcade: the knob moves by what the finger moves');
+    q.a.cancel();
+  }
+  // Cancel, the match taking the coin away, the device not being active: the lever springs back once.
+  for (const [label, act] of [
+    ['cancelled', (q) => q.a.cancel()],
+    ['no longer active', (q) => { q.st.active = false; q.run(16); }],
+    ['the coin taken away', (q) => { q.st.coin = false; q.run(16); }],
+    ['every ball racked by the match', (q) => { q.st.racked = 9; q.run(16); }],
+  ]) {
+    const q = rig({ coin: true });
+    q.a.down(lev.x, lev.y0, q.t.now);
+    q.t.now += 16;
+    q.a.move(lev.x, lev.y0 + 0.5 * (lev.y1 - lev.y0), q.t.now);
+    act(q);
+    q.run(200);
+    check(q.a.lever === 0 && q.count('leverBack') === 1 && q.count('rack') === 0, `arcade: lever ${label} mid-pull: back to 0, leverBack once, no ball`);
+    q.a.move(lev.x, lev.y1, q.t.now + 5);
+    q.a.up(q.t.now + 10);
+    q.run(400);
+    check(q.a.lever === 0 && q.count('leverBack') === 1 && q.count('rack') === 0, `arcade: and the same finger is ignored afterwards (${label})`);
+  }
+  {
+    // Active goes false while balls are going: they stop.
+    const q = rig({ coin: true });
+    pull(q);
+    q.run(300);
+    const n = q.count('rack');
+    q.st.active = false;
+    q.run(16);
+    q.run(1000);
+    check(n >= 1 && q.count('rack') === n && q.a.lever === 0 && q.count('leverBack') === 1, 'arcade: not active while balls are going: no more go, the knob is home');
+    check(q.a.held, 'arcade: the finger that was told to let go stays down, ignored');
+    q.a.up(q.t.now);
+    q.st.active = true;
+    q.sync();
+    check(q.a.down(lev.x, lev.y0, q.t.now) === true, 'arcade: active again and the finger lifted, the lever can be taken');
+  }
+  {
+    // Not active: no lever; all balls racked: no lever; rest of the geometry follows setGeo.
+    const q = rig({ coin: true, active: false });
+    check(q.a.down(lev.x, lev.y0, q.t.now) === false, 'arcade: not active, the lever is not taken');
+    q.st.active = true;
+    q.st.racked = 9;
+    q.run(16);
+    check(q.a.down(lev.x, lev.y0, q.t.now) === false, 'arcade: every ball racked, the lever is not taken');
+    const g2 = alleyGeometry(CFGS[0], tune);
+    q.a.setGeo(g2);
+    check(q.a.coin === null, 'arcade: setGeo takes a new geometry');
+  }
+  {
+    // A tie-break needs neither: the lead sends active false (canPrep) and nothing is taken or shown as pending.
+    const q = rig({ coin: true, active: false, racked: 1, balls: 1 });
+    check(q.a.coin === null && q.a.down(dime.x, dime.y, q.t.now) === false && q.a.down(lev.x, lev.y0, q.t.now) === false && !q.a.held, 'arcade: a complete innings shows no dime and takes no finger');
+  }
 }
 
 {

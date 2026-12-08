@@ -656,3 +656,307 @@ These replace what sections 11, 13 and 15 say where they differ.
   along the seam edge. The roller's stays on the left rail.
 - A guest that presses Play again with the link down is told
   "Waiting for the other iPad…".
+
+## 17. M3 packages and who owns which file
+
+M3 is the arcade touches and the sound: coin, lever, lamps, bell, ticket
+strip, every sound, and the saved high score (PRD 7.4 and R6). Three packages
+on disjoint files; the lead wires them together.
+
+| Package | Files | Sections |
+|---|---|---|
+| A. Logic | `games/alley/rules.js`, `games/alley/table.js`, new `games/alley/arcade.js`, `tools/recroom-alley-test.mjs`, `tools/recroom-alley-duo-test.mjs` (`sim.js` only for a bug, and say so) | 18, 19, 20 |
+| B. Art | `games/alley/view.js`, `games/alley/theme.js`, `dev/alley-art.html`, `tools/recroom-alley-view-check.mjs` | 21 |
+| C. Sound and tickets | new `games/alley/sounds.js`, new `games/alley/tickets.js`, new `dev/alley-sound.html`, new `tools/recroom-alley-sound-check.mjs` | 22, 23 |
+| Lead | `games/alley/tuning.js`, `audio.js`, `games/alley/play.js`, `main.js`, `index.html`, `games/alley/name.js`, this file | 24 |
+
+Already in place (lead): `alleyGeometry` returns `slot`, `coin` and `lever`
+(below), `TUNING.ticketPoints` (30), and the shell's audio object has
+`audio.output`.
+
+```
+slot  { x, y, w, h }      the slit in the coin plate (centre, size), on the left rail
+coin  { x, y, r }         where the dime rests, just nearer the roller than the slot
+lever { x, y0, y1, r }    the knob's centre travels from y0 (at rest) to y1 (pulled, nearer the roller)
+```
+
+All three are centred across the left rail (`x = x0 / 2`). At the reference
+size (820 x 1180, gap 94): slot y 2017, coin y 2100 r 23.6, lever y 2183 to
+2366 r 28.3; the lane's near end `y1` is 2419. On one iPad everything is half
+that size, so hit areas must be generous (section 20).
+
+Rules for every package: touch only your files; no commits; the trademarked
+name of the real game, and sound-alikes of it, appear in no file; nothing here
+may change how a ball moves or where it lands (the sim is not touched).
+
+## 18. `rules.js`: the coin and the lever (package A)
+
+The match knows how far the roller has got with the coin and the lever, so a
+reload or a rejoin keeps it and both iPads agree on it.
+
+- `match.prep` is `{ coin: boolean, racked: number }` for the current innings.
+  `racked` is how many of this innings' balls the lever has let into the
+  chute, 0 to `match.game.balls`.
+- A new innings in the `'main'` stage (the start of a match, `reset`, the turn
+  passing to the other seat) starts at `{ coin: false, racked: 0 }`.
+- A tie-break innings needs no coin and no lever: it starts complete,
+  `{ coin: true, racked: 1 }`.
+- `match.ready`: `coin && racked >= game.balls`.
+- `match.canRoll` is also false until `match.ready`.
+- `match.dropCoin()`: sets `coin`; true if that changed something. Nothing
+  once the match is over.
+- `match.rack(n)`: needs the coin; `racked = max(racked, min(n, game.balls))`;
+  true if it changed.
+- `match.mergePrep({ coin, racked })`: the same two rules together, never
+  backwards; true if anything changed. (The same merge on both devices in any
+  order ends in the same place.)
+- `match.inning`: innings started in this match, from 0; plus one each time
+  the turn passes or a tie-break round starts; 0 again on `reset`.
+- `getState()` carries `prep` and `inning`; `setState()` takes them (a state
+  without `prep` counts as complete).
+- `ticketsFor(score, tuning)` (exported): `floor(max(0, score) /
+  tuning.ticketPoints)`.
+
+`createGame` and the M1 exports stay as they are.
+
+## 19. `table.js`: the coin and the lever across the link (package A)
+
+- `table.canPrep(seat = localSeat())`: phase `'roll'`, the seat is this
+  device's and is the roller, the match is not over and not yet `ready`, the
+  seam target is off, not `waiting`, no state pending, and a guest has its
+  host.
+- `table.coin()`: when `canPrep()` and `match.dropCoin()`: emits `coin`
+  `{ seat, local: true }`, sends `prep`, returns true.
+- `table.rack(n)`: when `canPrep()` and `match.rack(n)`: emits `rack`
+  `{ seat, n: match.prep.racked, local: true }`, sends `prep`, and when the
+  innings is now ready emits `ready` `{ seat }`. Returns true.
+- Message `prep { t, e, i, c, n }`: epoch, `match.inning`, coin 0/1, racked.
+  It is **not** tied to a generation: generations are about balls in the sim,
+  and the coin and lever have none.
+- Receiving `prep` (either device): ignored unless `e` and `i` are current
+  and the sender is the roller of this innings. Then `mergePrep`, and `coin`,
+  `rack`, `ready` are emitted for what changed, with `local: false`.
+- A guest adopting a `state`: the roller's own device knows best how far its
+  roller has got. If the adopted state is the same epoch and innings and this
+  device is its roller, merge the prep it had before into the new state; if
+  that moved anything, send `prep` again. No `coin` / `rack` events for a
+  state that was adopted.
+- `again`, New game and a new innings reset the prep through the match.
+- One iPad: the same calls, no messages.
+
+`canRoll()` needs nothing new: it follows `match.canRoll`.
+
+Tests (`recroom-alley-test.mjs`): the prep rules above, `ticketsFor`. Tests
+(`recroom-alley-duo-test.mjs`): the existing scenarios do the coin and the
+lever before they roll (the autoplay does them with random timing); a roll
+before `ready` is refused; the watcher's device learns of the coin and each
+ball; a guest reload in the middle of the lever keeps the count; a host
+`state` that crosses a guest's `prep` (a lane change during the lever) ends
+with both devices on the higher count; a tie-break innings needs neither; a
+rematch needs both again. The hundred-game run still ends in agreement.
+
+## 20. `games/alley/arcade.js`: the coin and the lever under a finger (package A)
+
+Pure logic, no DOM, no clock of its own, runs under node. The lead feeds it
+pointer positions already in lane coordinates.
+
+```js
+const arcade = createArcade({ geo, on });   // on(type, data)
+arcade.setGeo(geo);
+arcade.sync({ active, coin, racked, balls }); // every frame, before tick: what the match says
+arcade.down(x, y, tMs) -> boolean             // true when a control took the finger
+arcade.move(x, y, tMs);
+arcade.up(tMs);
+arcade.cancel();
+arcade.tick(nowMs);
+arcade.held    // a finger is on a control
+arcade.coin    // null, or { x, y, drop } for the view: the dime's centre and how far into the slot (0 to 1)
+arcade.lever   // 0 (at rest) to 1 (pulled all the way)
+```
+
+`active` is `table.canPrep()`. What `arcade` reports through `on`:
+
+| type | when | the lead then |
+|---|---|---|
+| `coin` | the dime has gone all the way into the slot | calls `table.coin()` |
+| `rack` `{ n }` | the held lever lets ball `n` go | calls `table.rack(n)` |
+| `coinPick` | a finger took the dime | sound |
+| `ratchet` `{ step }` | the lever passed another notch on the way down (six over the travel) | sound |
+| `leverBack` | the lever sprang back | sound |
+
+**The dime.** It shows (`arcade.coin` is not null) while the match says the
+coin is not in, whether or not this device may touch it. A finger takes it
+anywhere within `max(2.2 * coin.r, 0.45 * geo.x0)` of its centre, or anywhere
+on the slot (a box `3 r` wide and `slot.h + 2 r` tall round the slit, `r` the
+ball radius). Then it follows the finger. On release it goes in if the finger
+hardly moved (a tap: less than `coin.r`) or the dime's centre is within
+`1.8 * coin.r` of the slot; otherwise it slides back to rest (180 ms). Going
+in: a glide to the slot (220 ms), then the drop (180 ms, `drop` 0 to 1), then
+`coin` is reported once. If the match still says no coin half a second later
+(the table refused), the dime is back at rest.
+
+**The lever.** It works when `active`, the coin is in and `racked < balls`. A
+finger takes it anywhere across the left rail (`0 <= x <= geo.x0`) between
+`lever.y0 - 1.5 * lever.r` and `lever.y1 + 1.5 * lever.r`. The knob keeps its
+offset from the finger and stays between `y0` and `y1`; `arcade.lever` is how
+far along. While it is at 0.9 or more, balls go: the first after 120 ms, then
+one every 230 ms, each reported as `rack { n }` with `n` one more than the
+higher of what `sync` last said and what this lever has already reported.
+When `n` reaches `balls` the lever lets go by itself and ignores that finger
+until it lifts. Let go early and the balls stop where they are; the lever can
+be pulled again. Released, let go, cancelled or no longer `active`, the knob
+runs back to 0 in 160 ms and `leverBack` is reported once.
+
+Nothing here reads the time except through `tMs` / `nowMs`, and nothing is
+random, so the tests in `recroom-alley-test.mjs` can drive it: a tap, a drag
+into the slot, a drag let go elsewhere, the lever held for nine, the lever
+let go at four and pulled again, `sync` taking the coin away, `active` going
+false in the middle of each.
+
+## 21. `view.js` in M3 (package B)
+
+New things on the roller's left rail, drawn to the standard of the rest of
+the machine (enamel, steel, wear, one warm lamp up and to the left):
+
+- **The coin plate**: a plate round `geo.slot` with a slit a dime could go
+  through edge-on, and our own lettering (for example `10¢` and `COIN`). Below
+  it a shallow dish or ledge at `geo.coin` where the dime waits.
+- **The dime**: `frame.coin` is null (no dime) or `{ x, y, drop }`. A milled
+  silver coin of our own design (no real coin's portrait or wording), with a
+  shadow that grows a little when it is off its rest (under a finger). `drop`
+  0 to 1 is it going into the slit: by 1 nothing of it shows.
+- **The lever**: a slotted track from `geo.lever.y0` to `geo.lever.y1`, a
+  steel arm and a round knob of radius `geo.lever.r` at
+  `y0 + frame.lever * (y1 - y0)`, with its shadow. A small plate beside or
+  above it in our own words (for example "Pull lever. Hold until nine balls
+  show.").
+- The plates and the track are baked into the machine; the dime and the knob
+  are sprites drawn each frame.
+- **Balls coming down the chute**: `frame.waiting` is how many balls are in
+  the chute, as now. When it is one more than in the frame before (and that
+  frame was under half a second ago), the new ball, the one farthest from the
+  roller, rolls down from the chute's far end to its place in about 260 ms and
+  settles with a small knock; its grain turns as it comes. Any other change
+  is drawn at once, as now.
+- **Lamps**: `frame.lamps` is `{ open, ready, winner }`. `open` lights ALLEY
+  OPEN only, `ready` lights ROLL NOW only (today `open` lights both).
+- **High score window**: `frame.best` is a number or null. When it is a
+  number the small window that shows TO BEAT shows it instead, lettered HIGH
+  SCORE. (`frame.toBeat` is null on one iPad, `frame.best` is null on two.)
+- Nothing new may be drawn where a ball can be on the lane, and the left
+  rail's "Nine Balls" plate stays. On two iPads a small readout sits on the
+  left rail around 42% down the roller's screen; keep the new parts clear of
+  it (they are well below).
+
+`dev/alley-art.html` gets controls for all of it (dime: none / rest / a drag
+position / the drop; lever 0 to 1; waiting count with a "one more" button to
+see the arrival; lamps; high score). `recroom-alley-view-check.mjs` checks
+that a frame with every new field draws without throwing, that `frame.coin =
+null` and `frame.lever = 0` leave the lane pixels alone, and still checks for
+the banned words.
+
+## 22. `games/alley/sounds.js` (package C)
+
+Every sound of this game, synthesised with Web Audio, no files, none of
+shuffleboard's. `createAlleySounds(audio)` takes the shell's audio object and
+plays into `audio.output` (`{ ctx, out }`, or null until the shell has
+unlocked sound; the Sound toggle is applied after `out`, so this module never
+checks it). Every function is a silent no-op while `audio.output` is null,
+and nothing here ever throws. `level` is 0 to 1.
+
+| call | what it is |
+|---|---|
+| `rumble(id, level)` | a ball rolling on cork: one voice per `id`, called every frame with the ball's speed as a level; a voice not called for 120 ms fades out. At most six voices; the quietest gives way. |
+| `quiet()` | every rumble voice fades out now |
+| `thump(level)` | a ball hitting the ramp and leaving the lip |
+| `land(level)` | a ball landing on the board |
+| `clack(level)` | a ball against a ring lip or wall (hard, woody, short) |
+| `knock(level)` | ball against ball |
+| `rail(level)` | ball against a side rail |
+| `net(level)` | ball into the netting (soft, ropey) |
+| `drop(value)` | a ball going down a hole and rolling away underneath (a hollow drop, then a second or so of muffled rolling); a little brighter for higher values |
+| `gutter()` | a ball into the trough at the bottom of the board, scoring nothing |
+| `back()` | a ball that came back down the lane to the rack |
+| `tick()` | the score counter moving ten (a relay click) |
+| `bell(kind)` | a real struck bell: `'hundred'` one ring, `'winner'` a run of rings, `'best'` a longer run |
+| `coin()` | the dime falling in: metal on metal, then a clink below |
+| `coinPick()` | a finger lifting the dime (tiny) |
+| `ratchet()` | one notch of the lever |
+| `leverBack()` | the lever springing back to its stop |
+| `ballDown()` | one wooden ball clattering into the chute and knocking the one before it |
+| `ticket()` | one ticket's worth of printer chatter |
+| `lose()` | the result for the player who did not win: short and plain |
+
+Short sounds are rate-limited so nine balls at once cannot stack into noise
+(no more than about a dozen voices alive, and the same sound not twice within
+25 ms). `dev/alley-sound.html` is a plain page with a button for each call
+(and a held slider for `rumble`) so they can be auditioned and tuned; it
+makes its own audio object from `../audio.js` and unlocks on the first press.
+`tools/recroom-alley-sound-check.mjs` runs under node: the module imports,
+every call is a no-op without audio, every call works against a small fake
+`AudioContext` without throwing, the voice cap holds, and the banned words
+are absent.
+
+## 23. `games/alley/tickets.js` (package C)
+
+The ticket strip on the result card. DOM and CSS only (its styles live in
+the module and are added to the page once); Walnut Bar colours for the frame
+(`var(--slate)`, `var(--brass-dark)`, `var(--chalk)`), paper tickets in an
+old arcade style of our own design.
+
+```js
+const strip = createTicketStrip();
+card.append(strip.el);
+strip.print(count, { onTicket });   // feeds `count` tickets out, calling onTicket() for each
+strip.clear();                      // empty and still (a new game)
+strip.dispose();
+```
+
+A slot with the strip feeding out of it sideways, perforated between
+tickets, each ticket lettered in our own words with a running number. At
+most about six tickets are in view; older ones run off the end. Beside it the
+count climbs ("7 tickets", "1 ticket", "No tickets this time"). All `count`
+tickets are out within about 2.5 s however many there are. `print` while
+printing starts again. Nothing is stored. `prefers-reduced-motion`: the count
+is shown at once with a still strip. The sound check tool also covers this
+module's pure parts (the timing plan for a count, the wording).
+
+## 24. `play.js`, `main.js` and `index.html` in M3 (lead)
+
+- Pointer events on the rail go to `arcade`, on the lane to the flick; the
+  two areas do not overlap.
+- `frame.waiting` is `match.prep.racked - played` (less one for a ball in the
+  hand).
+- **Which iPad makes which sound.** On two iPads each device plays what
+  happens on its own screen, so nothing is heard twice a moment apart: a
+  sound that belongs to a place on the lane plays where that place is drawn;
+  the coin, lever and chute play on the roller's device; the score tick and
+  the bell for a 100 play on the device showing the glass; at the end the
+  winner's iPad rings the bell, the other plays the plain losing notes, and
+  each prints its own tickets. One iPad plays everything.
+- **High score** (one iPad): saved under `recRoom.alley.best.v1`, shown in
+  the glass's small window, lit and rung when beaten, cleared from the menu
+  after a confirm.
+- A line of help walks a first-time roller through coin, lever, roll.
+
+## 25. M3 after review
+
+Settled in the lead's review and the QA pass:
+
+- A `cancelInput` from the table drops a held ball but leaves the coin and
+  the lever alone. A state that arrives while the lever is held keeps the
+  roller's prep (section 19), and `arcade.sync` lets go by itself when the
+  control no longer applies.
+- A touch on the coin and lever plates never picks up a ball, so a hand that
+  goes back to the lever after the ninth ball is not a roll. `flick.js` is
+  shared, so `play.js` filters the touch before it reaches the flick.
+- A rumble voice starts only above level 0.05 and stops below 0.02, so a ball
+  at the edge of silence does not start and stop a voice every frame.
+- `startAlley` in `main.js` disposes a runner that is already there before it
+  makes a new one.
+- The ticket strip takes the game's name from `name.js`; the count sits under
+  the strip so both fit the result card.
+- One iPad shows HIGH SCORE 0 until a score is saved.
+- Left as is: a `prep` message that arrives before the state that starts its
+  innings is dropped, and the next `prep` or `state` puts the watcher right;
+  after a long pause with the lever held the remaining balls arrive at once.

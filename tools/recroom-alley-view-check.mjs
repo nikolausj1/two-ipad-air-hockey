@@ -19,7 +19,7 @@ function makeCtx(canvas) {
     createImageData: (w, h) => { calls.createImageData++; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
     getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
     putImageData: (img) => { calls.putImageData++; calls.lastPut = img; },
-    drawImage: () => { calls.drawImage++; },
+    drawImage: (...a) => { calls.drawImage++; if (calls.rec) calls.rec.push(a); },
     setTransform: () => { calls.setTransform++; },
     measureText: (t) => ({ width: String(t).length * 10 }),
     createLinearGradient: () => ({ addColorStop() {} }),
@@ -208,6 +208,112 @@ function spy() {
   view.dispose();
 }
 
+// ---- M3: the coin, the lever, the lamps, the high score window, the balls arriving in the chute
+
+const frameM3 = (extra) => emptyFrame({ lamps: { open: true, ready: true, winner: false }, waiting: 3, firstId: 20, ...extra });
+// Every drawImage one draw makes: [image, x, y, w, h] (a band blit has more numbers; none of those matter here).
+function drawLog(view, ctx, frame) {
+  calls.rec = [];
+  view.draw(ctx, frame);
+  const out = calls.rec;
+  calls.rec = null;
+  return out;
+}
+{
+  const geo = alleyGeometry({ W: 820, H: 1180, G: 83 }, TUNING);
+  const view = createView({ geo, tuning: TUNING });
+  const cv = { width: 1640, height: 2360, __scale: 2, getContext() { return (this.__ctx ||= makeCtx(this)); } };
+  const ctx = cv.getContext('2d');
+  view.draw(ctx, frameM3({})); // bakes
+  // All the new fields together, over a run of frames that adds a ball to the chute.
+  let ok3 = true;
+  let msg4 = '';
+  try {
+    const cn = geo.coin;
+    for (let f = 0; f < 60; f++) {
+      view.draw(ctx, frameM3({
+        waiting: 2 + (f >= 10 ? 1 : 0),
+        nowMs: f * 16.7,
+        coin: [null, { x: cn.x, y: cn.y, drop: 0 }, { x: cn.x + 40, y: cn.y - 90, drop: 0 }, { x: cn.x, y: cn.y, drop: f / 59 }][f % 4],
+        lever: f / 59,
+        best: f % 5 === 0 ? null : f * 7,
+        toBeat: f % 3 === 0 ? 120 : null,
+        lamps: { open: f % 2 === 0, ready: f % 3 === 0, winner: f % 5 < 3 },
+      }));
+    }
+    for (const d of [-1, 0, 0.001, 0.25, 0.5, 0.75, 0.999, 1, 2, Number.NaN]) view.draw(ctx, frameM3({ coin: { x: cn.x, y: cn.y, drop: d }, lever: d, nowMs: 5000 }));
+    view.draw(ctx, frameM3({ coin: { x: Number.NaN, y: 1 }, lever: Number.NaN, best: Number.NaN }));
+  } catch (e) { ok3 = false; msg4 = String(e && e.stack).split('\n').slice(0, 3).join(' | '); }
+  check('a frame with coin, lever, best and lamps.ready draws without throwing', ok3, msg4);
+
+  // A frame without the new fields draws what a frame with coin null, lever 0, best null and ready = open draws.
+  const rects = (log) => log.map((a) => a.slice(1).map((v) => Math.round(v * 100) / 100).join(',')).join('|');
+  const base = drawLog(view, ctx, emptyFrame({ lamps: { open: true, winner: false }, nowMs: 100 }));
+  const same = drawLog(view, ctx, emptyFrame({ lamps: { open: true, ready: true, winner: false }, coin: null, lever: 0, best: null, nowMs: 100 }));
+  check('missing coin / lever / best / ready draw as null / 0 / null / open', rects(base) === rects(same), `${base.length} images`);
+  // Nothing from the lever or the dime goes over the lane; the extra images lie within the left rail.
+  const withBoth = drawLog(view, ctx, emptyFrame({ lamps: { open: true, ready: true, winner: false }, coin: { x: geo.coin.x, y: geo.coin.y, drop: 0 }, lever: 0.6, nowMs: 100 }));
+  const extra = withBoth.filter((a) => !base.some((b) => b[0] === a[0] && b.slice(1).join() === a.slice(1).join()));
+  const onLane = extra.filter((a) => a[1] + a[3] > geo.x0 + 0.5);
+  check('the lever knob and the dime at rest add images that stay on the left rail', extra.length >= 1 && onLane.length === 0, `${extra.length} moved or new, ${onLane.length} over the lane`);
+  check('a dime at rest adds its shadow and its face, nothing else', drawLog(view, ctx, emptyFrame({ lamps: { open: true, ready: true, winner: false }, coin: { x: geo.coin.x, y: geo.coin.y, drop: 0 }, lever: 0, nowMs: 100 })).length === base.length + 2);
+
+  // The dime at drop 1 is wholly below the slit, where the clip hides it.
+  const gone = drawLog(view, ctx, emptyFrame({ lamps: { open: false, winner: false }, coin: { x: geo.coin.x, y: geo.coin.y, drop: 1 }, nowMs: 100 }));
+  const face = gone[gone.length - 1];
+  check('at drop 1 the dime lies below the slit (nothing of it shows)', face[2] >= geo.slot.y + geo.slot.h / 2 - 0.01, `top ${face[2].toFixed(1)}, slit end ${(geo.slot.y + geo.slot.h / 2).toFixed(1)}`);
+
+  // Lamps: open lights ALLEY OPEN only, ready ROLL NOW only; a frame with no ready keeps lighting both with open.
+  const lampN = (lamps) => drawLog(view, ctx, emptyFrame({ lamps: { winner: false, ...lamps }, nowMs: 100 })).length;
+  const l0 = lampN({});
+  check('lamps.open alone adds one lamp, lamps.ready alone adds one, both add two', lampN({ open: true, ready: false }) === l0 + 1 && lampN({ open: false, ready: true }) === l0 + 1 && lampN({ open: true, ready: true }) === l0 + 2);
+  check('with no lamps.ready, lamps.open still lights both', lampN({ open: true }) === l0 + 2 && lampN({ open: false }) === l0);
+
+  // The high score window takes the place of TO BEAT, with the same digits.
+  const imgs = (extraFrame) => drawLog(view, ctx, emptyFrame({ nowMs: 100, ...extraFrame })).map((a) => a[0]);
+  const none = imgs({});
+  const tb = imgs({ toBeat: 345 });
+  const hs = imgs({ best: 345 });
+  const both = imgs({ best: 345, toBeat: 12 });
+  const winTb = tb.find((im, i) => im !== none[i]);
+  const winHs = hs.find((im, i) => im !== none[i]);
+  check('best draws the same number of images as toBeat, in its own window', hs.length === tb.length && hs.length - none.length === 4 && winTb !== winHs);
+  check('best wins over toBeat when both are given', both.length === hs.length && both.every((im, i) => im === hs[i]));
+  check('best null / undefined / NaN draw nothing extra', imgs({ best: null }).length === none.length && imgs({ best: Number.NaN }).length === none.length);
+
+  // Balls arrive one at a time: one more than the frame before (under half a second ago) rolls in from the far end.
+  const ch = geo.chute;
+  const ballYs = (log) => {
+    const ys = log.filter((a) => Math.abs(a[1] + a[3] / 2 - ch.x) < 0.5 && a[3] > 1.5 * geo.r && a[3] < 2.2 * geo.r).map((a) => a[2] + a[4] / 2);
+    return [...new Set(ys.map((y) => Math.round(y * 10) / 10))].sort((p, q) => p - q);
+  };
+  const place = (i) => ch.y1 - geo.r - i * ch.step;
+  const arrive = createView({ geo, tuning: TUNING });
+  const aframe = (waiting, nowMs) => emptyFrame({ waiting, firstId: 20, nowMs });
+  arrive.draw(ctx, aframe(2, 1000));
+  arrive.draw(ctx, aframe(2, 1016));
+  const early = ballYs(drawLog(arrive, ctx, aframe(3, 1033)));
+  const mid = ballYs(drawLog(arrive, ctx, aframe(3, 1033 + 130)));
+  const late = ballYs(drawLog(arrive, ctx, aframe(3, 1033 + 400)));
+  check('a ball added a frame after the last starts at the far end and rolls to its place', early.length === 3 && early[0] < place(2) - 5 && mid[0] > early[0] && mid[0] < place(2) + 1 && Math.abs(late[0] - place(2)) < 0.1, `${early[0].toFixed(0)} -> ${mid[0].toFixed(0)} -> ${late[0].toFixed(0)} (place ${place(2).toFixed(0)})`);
+  check('the other balls stay where they were while it comes', Math.abs(early[1] - place(1)) < 0.1 && Math.abs(early[2] - place(0)) < 0.1);
+  const jump = createView({ geo, tuning: TUNING });
+  jump.draw(ctx, aframe(2, 1000));
+  const j1 = ballYs(drawLog(jump, ctx, aframe(3, 2000))); // a long gap: not an arrival
+  jump.draw(ctx, aframe(3, 2016));
+  const j2 = ballYs(drawLog(jump, ctx, aframe(5, 2033))); // two at once: drawn at once
+  check('a change of more than one ball, or after a long gap, is drawn at once', Math.abs(j1[0] - place(2)) < 0.1 && Math.abs(j2[0] - place(4)) < 0.1);
+  const turned = createView({ geo, tuning: TUNING });
+  turned.draw(ctx, aframe(2, 1000));
+  turned.draw(ctx, aframe(2, 1016));
+  const s0 = calls.putImageData;
+  turned.draw(ctx, aframe(3, 1033));
+  turned.draw(ctx, aframe(3, 1060));
+  turned.draw(ctx, aframe(3, 1090));
+  check('the arriving ball turns as it comes (its grain is drawn again each frame)', calls.putImageData - s0 >= 3, `${calls.putImageData - s0} rasters`);
+  for (const v of [view, arrive, jump, turned]) v.dispose();
+}
+
 // ---- the real sim's balls, if package A's file is there
 
 try {
@@ -311,7 +417,9 @@ check('raster cost of one 40px ball', per < 1.5, `${per.toFixed(3)} ms; nine bal
 // ---- banned words
 
 import { readFileSync } from 'node:fs';
-const bad = ['view.js', 'theme.js'].some((f) => new RegExp(['sk', 'ee'].join(''), 'i').test(readFileSync(new URL(`../public/recroom/games/alley/${f}`, import.meta.url), 'utf8')));
+const banned = new RegExp(['sk', 'ee'].join(''), 'i');
+const bad = ['view.js', 'theme.js'].some((f) => banned.test(readFileSync(new URL(`../public/recroom/games/alley/${f}`, import.meta.url), 'utf8')))
+  || banned.test(readFileSync(new URL('../public/recroom/dev/alley-art.html', import.meta.url), 'utf8'));
 check('no banned brand words', !bad);
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

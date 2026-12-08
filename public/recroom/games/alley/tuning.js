@@ -44,6 +44,8 @@ export const TUNING = {
   minShotSpeed: 400, // forward speed below which a release is not a roll, px/s
   flickGain: 1.0, // multiplies finger velocity
   flickWindowMs: 80, // how far back the release velocity looks
+  // --- arcade touches --------------------------------------------------------
+  ticketPoints: 30, // one ticket for this many points
 };
 
 /** Allowed range of every key: [min, max, slider step]. */
@@ -80,6 +82,7 @@ const RANGES = {
   minShotSpeed: [0, 2000, 10],
   flickGain: [0.1, 3, 0.02],
   flickWindowMs: [20, 250, 5],
+  ticketPoints: [10, 100, 10],
 };
 
 const LABELS = {
@@ -106,6 +109,7 @@ const LABELS = {
   cupK: 'Cup size',
   lipHK: 'Lip height',
   nearFoulFrac: 'Foul line',
+  ticketPoints: 'Points per ticket',
 };
 
 /** Keys worth a slider: { key, label, min, max, step }. */
@@ -172,6 +176,13 @@ export function alleyGeometry(cfg, tuning) {
   const chuteY1 = y1 - 0.5 * r;
   const chute = { x: chuteX, y1: chuteY1, y0: chuteY1 - 18.6 * r, w: 2.3 * r, step: 2.05 * r };
 
+  // Coin slot, the dime's resting place and the lever, down the left rail at the roller's end.
+  // The lever's knob travels from y0 (at rest) to y1 (pulled all the way toward the roller).
+  const railX = x0 / 2;
+  const slot = { x: railX, y: y1 - 0.34 * H, w: 0.22 * r, h: 1.3 * r };
+  const coin = { x: railX, y: slot.y + 2.1 * r, r: 0.6 * r };
+  const lever = { x: railX, y0: y1 - 0.2 * H, y1: y1 - 0.045 * H, r: 0.72 * r };
+
   // Board (the far screen).
   const bx0 = t.boardSideFrac * W;
   const bx1 = W - bx0;
@@ -227,6 +238,7 @@ export function alleyGeometry(cfg, tuning) {
     holdMaxY: y1 - r,
     rampBaseY, lipY, rampH, rampSlope,
     chute,
+    slot, coin, lever,
     bx0, bx1, boardY0, boardY1, troughY,
     boardZ0, boardSlope: t.boardSlope,
     glassY: boardY0,

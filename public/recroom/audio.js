@@ -59,6 +59,9 @@ export function createAudio() {
   Object.defineProperty(api, 'enabled', { get: () => enabled, enumerable: true });
   Object.defineProperty(api, 'state', { get: () => (ctx ? String(ctx.state) : 'none'), enumerable: true });
   Object.defineProperty(api, 'lastError', { get: () => lastError, enumerable: true });
+  // For a game that brings its own sounds: the running context and the node to play into (after the
+  // master gain's input, so the Sound toggle and the limiter apply). Null until unlock() has worked.
+  Object.defineProperty(api, 'output', { get: () => (ctx && master && ctx.state === 'running' ? { ctx, out: master } : null) });
 
   function report(e) {
     lastError = e;

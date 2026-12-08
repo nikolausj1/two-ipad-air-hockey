@@ -1,14 +1,19 @@
 // Alley roller runner: this device's table (sim, match, turn flow, the link to
 // the other iPad), the flick, the view and a small DOM HUD, run from main.js.
-// One iPad or two. See docs/rec-room/CONTRACT-alley.md sections 8 and 15.
+// One iPad or two. See docs/rec-room/CONTRACT-alley.md sections 8, 15 and 24.
 
 import { createFlick, bindFlickPointer } from '../../flick.js';
 import { TUNING, TUNING_META, REF_W, REF_H, sanitizeTuning } from './tuning.js';
 import { createAlleyTable } from './table.js';
+import { createArcade } from './arcade.js';
+import { createAlleySounds } from './sounds.js';
+import { createTicketStrip } from './tickets.js';
+import { ticketsFor } from './rules.js';
 import { createView } from './view.js';
 import { NAME } from './name.js';
 
 const TUNING_KEY = 'recRoom.alley.tuning.v1';
+const BEST_KEY = 'recRoom.alley.best.v1'; // one iPad: the best score rolled on this device
 const COUNT_STEP_MS = 55; // the score display climbs ten points every this long
 const OVER_CARD_MS = 300; // pause between the result (after the table's own hold) and the card
 const TUNE_REST_MS = 250; // a slider must rest this long before the machine is rebuilt
@@ -26,6 +31,77 @@ export function loadAlleyTuning() {
   } catch {
     return sanitizeTuning(null);
   }
+}
+
+function loadBest() {
+  try {
+    const v = Number(localStorage.getItem(BEST_KEY));
+    return Number.isFinite(v) && v > 0 ? Math.min(900, Math.floor(v)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBest(v) {
+  try {
+    if (v > 0) localStorage.setItem(BEST_KEY, String(v));
+    else localStorage.removeItem(BEST_KEY);
+  } catch {
+    /* private mode: the best lasts for this page view */
+  }
+}
+
+/** Follows a finger on the coin or the lever. The rail and the lane do not overlap, so the flick never sees these. */
+function bindArcadePointer(canvas, lane, arcade) {
+  let active = null;
+  const pt = { x: 0, y: 0 };
+  const toLane = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return lane.screenToLane(e.clientX - r.left, e.clientY - r.top, pt);
+  };
+  const onDown = (e) => {
+    if (active !== null) return;
+    const p = toLane(e);
+    if (!arcade.down(p.x, p.y, e.timeStamp)) return;
+    e.preventDefault();
+    active = e.pointerId;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic or already-released pointer */
+    }
+  };
+  const onMove = (e) => {
+    if (e.pointerId !== active) return;
+    const p = toLane(e);
+    arcade.move(p.x, p.y, e.timeStamp);
+  };
+  const onUp = (e) => {
+    if (e.pointerId !== active) return;
+    active = null;
+    const p = toLane(e);
+    arcade.move(p.x, p.y, e.timeStamp);
+    arcade.up(e.timeStamp);
+  };
+  const onCancel = (e) => {
+    if (e.pointerId !== active) return;
+    active = null;
+    arcade.cancel();
+  };
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onCancel);
+  canvas.addEventListener('lostpointercapture', onCancel);
+  return function unbind() {
+    canvas.removeEventListener('pointerdown', onDown);
+    canvas.removeEventListener('pointermove', onMove);
+    canvas.removeEventListener('pointerup', onUp);
+    canvas.removeEventListener('pointercancel', onCancel);
+    canvas.removeEventListener('lostpointercapture', onCancel);
+    if (active !== null) arcade.cancel();
+    active = null;
+  };
 }
 
 function saveTuning(t) {
@@ -60,6 +136,7 @@ function worldFor(h) {
  * @param {() => number|null} [o.rtt]
  * @param {() => boolean} [o.peerPresent]
  * @param {(text: string) => void} [o.onNotice] one line for the shell's toast
+ * @param {object} [o.audio] the shell's audio object (this game plays into `audio.output`)
  */
 export function createPlay(o) {
   const { canvas, ctx, onLeave } = o;
@@ -81,9 +158,14 @@ export function createPlay(o) {
   let hintTimer = 0;
   let disposed = false;
   let boardKey = '';
-  let couldRoll = false;
+  let helpKey = ''; // which line of help is due: 'coin', 'lever', 'roll', 'tie' or none
   let view = null;
   let flick = null;
+  let arcade = null;
+  let best = solo ? loadBest() : 0;
+  let newBest = false; // this game beat the saved best
+  const sfx = createAlleySounds(o.audio || { output: null });
+  const spot = { x: 0, y: 0 };
 
   const table = createAlleyTable({
     mode,
@@ -123,7 +205,36 @@ export function createPlay(o) {
       hand = null;
     },
   });
-  const unbind = bindFlickPointer(canvas, lane, flick);
+  // A touch on the coin and lever plates never picks up a ball: a hand going back to the lever by
+  // habit after the ninth ball is not a roll.
+  const onPlates = (x, y) => {
+    const g = sim.geo;
+    return !!g.slot && x < g.x0 && y > g.slot.y - 2 * g.r;
+  };
+  const laneFlick = {
+    down: (x, y, t) => (onPlates(x, y) ? false : flick.down(x, y, t)),
+    move: (x, y, t) => flick.move(x, y, t),
+    up: (t) => flick.up(t),
+    cancel: () => flick.cancel(),
+    get held() {
+      return flick.held;
+    },
+  };
+  const unbind = bindFlickPointer(canvas, lane, laneFlick);
+
+  // The coin and the lever. `arcade` follows the finger and says when the dime is in and when
+  // each ball is let go; the table decides whether that counts and tells the other iPad.
+  arcade = createArcade({
+    geo: sim.geo,
+    on: (type, data) => {
+      if (type === 'coin') table.coin();
+      else if (type === 'rack') table.rack(data.n);
+      else if (type === 'coinPick') sfx.coinPick();
+      else if (type === 'ratchet') sfx.ratchet();
+      else if (type === 'leverBack') sfx.leverBack();
+    },
+  });
+  const unbindArcade = bindArcadePointer(canvas, lane, arcade);
 
   // --- DOM: one line of help beside the lane, the readout, the game-over card ---
   const hint = document.createElement('div');
@@ -131,23 +242,28 @@ export function createPlay(o) {
   hint.style.cssText =
     'position:fixed;z-index:4;pointer-events:none;box-sizing:border-box;padding:10px 12px;border-radius:10px;' +
     'background:var(--slate);border:1px solid var(--brass-dark);color:var(--chalk);font-family:var(--serif);' +
-    'font-size:17px;line-height:1.3;text-align:center;display:none;';
+    'font-size:17px;line-height:1.3;text-align:center;display:none;transform:translateY(-50%);opacity:0.94;';
   document.body.append(hint);
 
+  /**
+   * The line of help sits over the lane between the ramp and the foul line, on the roller's
+   * screen. The rails are full now (coin, lever, chute), and while the help is up either no ball
+   * is on the lane yet or it is a short note.
+   */
   function placeHint() {
+    const g = sim.geo;
     const k = lane.scale;
-    const margin = Math.max(0, (viewW - table.cfg.W * k) / 2);
-    // One iPad: in the empty margin. Two: on the left rail of the roller's screen.
-    const room = solo ? margin - 16 : sim.geo.x0 * k - 14;
-    const w = Math.max(88, Math.min(190, room));
+    lane.laneToScreen(g.W / 2, g.rampBaseY + 0.42 * (g.nearFoulY - g.rampBaseY), spot);
+    const w = Math.max(120, Math.min(300, (g.x1 - g.x0) * k - 24));
     hint.style.width = `${w}px`;
-    hint.style.left = `${Math.max(6, solo ? (margin - w) / 2 : (sim.geo.x0 * k - w) / 2)}px`;
-    hint.style.top = `${Math.round(viewH * 0.78)}px`;
+    hint.style.left = `${Math.round(spot.x - w / 2)}px`;
+    hint.style.top = `${Math.round(spot.y)}px`;
   }
 
-  /** One line beside the approach. `ms` 0 keeps it until replaced. */
+  /** One line over the approach. `ms` 0 keeps it until replaced. */
   function setHint(text, ms = 0) {
     clearTimeout(hintTimer);
+    if (text) placeHint(); // the table may have turned since it was last placed
     hint.textContent = text || '';
     // Hidden outright when empty: a fade that never runs (a page in the background) would leave an empty box.
     hint.style.display = text ? 'block' : 'none';
@@ -251,7 +367,8 @@ export function createPlay(o) {
   leaveBtn.type = 'button';
   leaveBtn.className = 'btn quiet';
   leaveBtn.textContent = 'Leave';
-  card.append(overTitle, overText, againBtn, leaveBtn);
+  const strip = createTicketStrip();
+  card.append(overTitle, overText, strip.el, againBtn, leaveBtn);
   over.append(card);
   document.body.append(over);
   againBtn.addEventListener('click', () => restart());
@@ -259,19 +376,33 @@ export function createPlay(o) {
 
   function showOver() {
     overShown = true;
+    const mine = match.scores[solo ? 0 : me] || 0;
     if (solo) {
-      overTitle.textContent = `${NAME}: ${match.scores[0]}`;
-      overText.textContent = verdict(match.scores[0]);
+      newBest = mine > best;
+      if (newBest) {
+        best = mine;
+        saveBest(best);
+      }
+      overTitle.textContent = `${NAME}: ${mine}`;
+      overText.textContent = newBest ? 'A new high score on this iPad.' : verdict(mine);
+      if (newBest) sfx.bell('best');
     } else {
-      overTitle.textContent = match.winner === me ? 'You win' : 'You lose';
-      overText.textContent = `${match.scores[me]} – ${match.scores[1 - me]}`;
+      const won = match.winner === me;
+      overTitle.textContent = won ? 'You win' : 'You lose';
+      overText.textContent = `${mine} – ${match.scores[1 - me]}`;
+      // The winner's iPad rings and the other one does not, so the two are never a beat apart.
+      if (won) sfx.bell('winner');
+      else sfx.lose();
     }
     over.classList.remove('hidden');
+    strip.print(ticketsFor(mine, table.tuning), { onTicket: () => sfx.ticket() });
   }
 
   function hideOver() {
     overAt = 0;
     overShown = false;
+    newBest = false;
+    strip.clear();
     over.classList.add('hidden');
   }
 
@@ -282,13 +413,48 @@ export function createPlay(o) {
     return 'Nine balls rolled.';
   }
 
-  /** The line a roller sees when their run starts. */
-  function turnHint() {
-    if (!table.canRoll()) return '';
-    if (match.game.played > 0) return ''; // a ball came back mid-run: the roller knows what to do
-    if (match.stage === 'tie') return 'A tie. One ball each.';
-    if (solo) return 'Touch the lane and flick a ball toward the rings.';
-    return 'Your nine balls. Touch the lane and flick.';
+  /** Which line of help this device's roller is due: coin, lever, then the first roll. */
+  function helpDue() {
+    if (table.canPrep()) return match.prep.coin ? 'lever' : 'coin';
+    if (!table.canRoll() || match.game.played > 0) return ''; // mid-run the roller knows what to do
+    return match.stage === 'tie' ? 'tie' : 'roll';
+  }
+
+  const HELP = {
+    coin: 'Drop the dime in the slot.',
+    lever: 'Pull the lever down and hold it until nine balls show.',
+    tie: 'A tie. One ball each.',
+    roll: solo ? 'Touch the lane and flick a ball toward the rings.' : 'Your nine balls. Touch the lane and flick.',
+  };
+
+  // --- sound: each iPad plays what happens on its own screen (section 24) ---
+  /** Is this place on the lane drawn on this screen? */
+  function here(y) {
+    if (solo) return true;
+    lane.laneToScreen(sim.geo.W / 2, y, spot);
+    return spot.y >= 0 && spot.y <= viewH;
+  }
+  /** The score glass is at the far end: on the watcher's iPad, or on the only one. */
+  const glassHere = () => solo || !showsLane();
+  /** The coin, lever and chute are at the roller's end. */
+  const railHere = () => solo || showsLane();
+  const ballY = (id) => {
+    const list = sim.balls;
+    for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i].y;
+    return NaN;
+  };
+  const loud = (speed, full) => Math.max(0.12, Math.min(1, speed / (full * sim.geo.s)));
+
+  function rumbles() {
+    const list = sim.balls;
+    const top = table.tuning.maxSpeed * sim.geo.s;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if (b.st !== 1 && b.st !== 3) continue; // rolling on the lane or on the board
+      if (!here(b.y)) continue;
+      const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+      sfx.rumble(b.id, Math.min(1, (sp / top) * (b.st === 1 ? 1 : 0.5)));
+    }
   }
 
   /** A new match on this table. On two iPads either player may ask; the host starts it. */
@@ -308,10 +474,13 @@ export function createPlay(o) {
         // New geometry or tuning (a guest gets its tuning from the host).
         view.setGeo(sim.geo, table.tuning);
         flick.setGeo(sim.geo, flickTuning());
+        if (arcade) arcade.setGeo(sim.geo);
         placeHint();
         boardKey = '';
         break;
       case 'cancelInput':
+        // The coin and the lever are left alone: a state that arrives while the lever is held
+        // keeps this roller's prep, and `arcade.sync` lets go by itself when it no longer applies.
         if (flick.held) flick.cancel();
         hand = null;
         break;
@@ -320,14 +489,53 @@ export function createPlay(o) {
         break;
       case 'back':
         if (data.seat === me) setHint('Too soft. That ball is back in the rack.', HINT_MS);
+        if (railHere()) sfx.back();
         break;
       case 'restart':
         hideOver();
         shownSeat = -1;
-        couldRoll = false; // so the first line of help shows again
+        helpKey = ''; // so the first line of help shows again
+        sfx.quiet();
+        break;
+      // What the roller did with the coin and the lever, here or on the other iPad.
+      case 'coin':
+        if (data.local) sfx.coin();
+        break;
+      case 'rack':
+        if (data.local) sfx.ballDown();
+        break;
+      // What the balls did. Each is heard where it is seen.
+      case 'launch':
+        if (here(sim.geo.lipY)) sfx.thump(loud(data.speed, 2600));
+        break;
+      case 'land':
+        if (here(data.y)) sfx.land(loud(data.speed, 900));
+        break;
+      case 'lip':
+        if (here(sim.geo.boardY1)) sfx.clack(loud(data.speed, 900));
+        break;
+      case 'net':
+        if (here(sim.geo.boardY0)) sfx.net(loud(data.speed, 900));
+        break;
+      case 'hit':
+        if (here(ballY(data.a))) sfx.knock(loud(data.speed, 1400));
+        break;
+      case 'rail':
+        if (here(ballY(data.id))) sfx.rail(loud(data.speed, 700));
+        break;
+      case 'score':
+        if (here(sim.geo.boardY1)) {
+          if (data.hole === 'trough') sfx.gutter();
+          else sfx.drop(data.value);
+        }
+        if (data.value >= 100 && glassHere()) sfx.bell('hundred');
+        break;
+      case 'spin':
+        // The table itself turning is the room's sound, the same for every game.
+        if (o.audio && o.audio.spin) o.audio.spin(data.durMs, data.delayMs);
         break;
       default:
-      // roll, score, launch, land, lip, net, hit, rail, gone, inning, tie, spin, over: sound arrives in M3
+      // roll, gone, ready, inning, tie, turn, over: nothing to hear
     }
   }
 
@@ -346,6 +554,7 @@ export function createPlay(o) {
       if (now >= countAt) {
         shown = Math.min(target, shown + 10);
         countAt = now + COUNT_STEP_MS;
+        if (glassHere()) sfx.tick();
       }
     } else {
       shown = target; // also when the host's state corrects a total downward
@@ -354,7 +563,10 @@ export function createPlay(o) {
     return seat;
   }
 
-  const frameModel = { balls: null, hand: null, waiting: 0, firstId: 1, score: 0, played: 0, toBeat: null, lamps: { open: false, winner: false }, nowMs: 0 };
+  const frameModel = {
+    balls: null, hand: null, waiting: 0, firstId: 1, score: 0, played: 0, toBeat: null, best: null,
+    coin: null, lever: 0, lamps: { open: false, ready: false, winner: false }, nowMs: 0,
+  };
 
   function draw(now, seat) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -364,13 +576,18 @@ export function createPlay(o) {
     const run = match.game;
     m.balls = sim.balls;
     m.hand = hand;
-    m.waiting = match.stage === 'over' ? 0 : Math.max(0, run.left - (hand ? 1 : 0));
+    // The chute holds what the lever has let down and the roller has not yet rolled.
+    m.waiting = match.stage === 'over' ? 0 : Math.max(0, match.prep.racked - run.played - (hand ? 1 : 0));
     m.firstId = sim.nextId + (hand ? 1 : 0);
     m.score = shown;
     m.played = run.played;
     m.toBeat = solo ? null : overShown ? match.scores[1 - seat] : match.toBeat;
-    m.lamps.open = table.phase === 'roll' && match.canRoll;
-    m.lamps.winner = !solo && overShown; // one iPad: the saved best score arrives in M3
+    m.best = solo ? best : null;
+    m.coin = match.stage === 'over' ? null : arcade.coin;
+    m.lever = arcade.lever;
+    m.lamps.open = match.stage !== 'over' && match.prep.coin && !match.inningDone;
+    m.lamps.ready = table.phase === 'roll' && match.canRoll;
+    m.lamps.winner = overShown && (solo ? newBest : true);
     m.nowMs = now;
     view.draw(ctx, m);
     if (table.calibOn) {
@@ -391,13 +608,14 @@ export function createPlay(o) {
     } else if (overShown || overAt) {
       hideOver(); // a new match started from the other iPad
     }
-    // A run opens for this device (a turn, a new match, the host's first state): say so once.
-    const can = table.canRoll();
-    if (can && !couldRoll) {
-      const text = turnHint();
-      if (text) setHint(text, solo ? 0 : HINT_MS * 2);
+    // Walk this device's roller through coin, lever and the first roll: each line once, as it falls due.
+    const due = helpDue();
+    if (due !== helpKey) {
+      if (due) setHint(HELP[due], due === 'roll' && !solo ? HINT_MS * 2 : 0);
+      else if (helpKey === 'coin' || helpKey === 'lever') setHint(''); // the other notes time out by themselves
+      helpKey = due;
     }
-    couldRoll = can;
+    rumbles();
     // The hint belongs to the roller's screen.
     if (!solo && hint.style.display !== 'none' && !showsLane()) setHint('');
     updateBoard();
@@ -412,6 +630,8 @@ export function createPlay(o) {
     match,
     lane,
     flick,
+    arcade,
+    sfx,
     mode,
     /** The current run of balls (played, left, score), for the console and for tests. */
     get game() {
@@ -434,7 +654,10 @@ export function createPlay(o) {
       if (disposed) return;
       const stop = blocked || overShown;
       if (stop && flick.held) flick.cancel();
+      if (stop && arcade.held) arcade.cancel();
       flick.enabled = !stop && table.canRoll();
+      arcade.sync({ active: !stop && table.canPrep(), coin: match.prep.coin, racked: match.prep.racked, balls: match.game.balls });
+      arcade.tick(now);
       const seat = step(now);
       draw(now, seat);
     },
@@ -501,6 +724,22 @@ export function createPlay(o) {
     resync: () => table.resync(),
     applyState: (msg) => table.applyState(msg),
 
+    /** One iPad: forget the saved best score. */
+    clearBest() {
+      best = 0;
+      newBest = false;
+      saveBest(0);
+    },
+    get best() {
+      return best;
+    },
+
+    /** For the console and for tests: the coin and the lever without a finger. */
+    prep() {
+      table.coin();
+      return table.rack(match.game.balls);
+    },
+
     /** For the console and for tests: roll a ball without a finger. */
     roll(shot) {
       const b = table.roll(shot);
@@ -513,6 +752,9 @@ export function createPlay(o) {
       clearTimeout(tuneTimer);
       clearTimeout(hintTimer);
       unbind();
+      unbindArcade();
+      sfx.quiet();
+      strip.dispose();
       view.dispose();
       hint.remove();
       board.remove();
