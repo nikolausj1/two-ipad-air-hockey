@@ -28,14 +28,13 @@ const MAX_TILE_PIXELS = 10e6; // area of one band
 const MAX_TOTAL_PIXELS = 24e6; // all bands together; the pixel scale drops before this is passed
 const TILE_PAD = 2; // rows shared by neighbouring bands
 const LEAN = 0.8; // how far up the screen a height rises: 0.8 px per px of height (the board is seen at a slant)
-const HOLE_DEPTH = 3.4; // a hole's depth, in lip heights
-const WALL_LOOK = 4.7; // a ring wall is drawn this many lip heights tall: about a third of a cup's width, so a cup reads as a tube and a ball close behind a wall is just hidden
+const HOLE_DEPTH = 1.5; // a hole's depth, in ball radii
 const TILT = 0.62; // the board is foreshortened up the screen: a lane distance above the trough is drawn this fraction as long
-const AIR_LIFT = 0.6; // a ball in the air is drawn this many px up the screen per px of height
+const AIR_LIFT = LEAN; // a ball in the air is drawn up the screen by its height exactly as a wall's top is: what clears a wall in the sim clears it on screen
 
 /** How far up the screen the top of a ring wall is drawn from its foot. */
 function wallRise(g) {
-  return LEAN * WALL_LOOK * g.lipH;
+  return LEAN * g.lipH;
 }
 
 /** Where a lane y on the board plane is drawn. Nothing at or below the trough moves. */
@@ -2128,15 +2127,16 @@ const HOLE_STOPS = [[0, [172, 178, 152]], [0.1, [138, 148, 126]], [0.3, [84, 98,
 
 /** How far down the screen the bottom of a hole is drawn. */
 function holeShift(g, hole) {
-  return Math.min(LEAN * HOLE_DEPTH * g.lipH, 0.9 * hole.R);
+  return Math.min(LEAN * HOLE_DEPTH * g.r, 0.9 * hole.R);
 }
 
 /** The soft shadow a wall casts on the board, and the dark crease at its foot. Drawn on the board plane. */
 function paintWallShadow(c, g, ring) {
   const { cx, cy, R } = ring;
   const tw = wallWidth(g);
-  const sx = 0.36 * 1.7 * g.lipH;
-  const sy = 0.66 * 1.7 * g.lipH;
+  // The lamp's rule: a shadow falls 0.35 x height down and to the right.
+  const sx = 0.55 * 0.35 * g.lipH;
+  const sy = 0.83 * 0.35 * g.lipH;
   // The horseshoe is only its lower half; its shadow stays between the board's sides.
   const a1 = ring.shoe ? Math.PI : TAU;
   c.save();
@@ -3370,26 +3370,46 @@ export function createView({ geo, tuning }) {
     return g.boardZ0 * (1 - t) + g.rampH * t;
   }
 
+  /**
+   * How far over the board a ball is: 0 on the lane and the ramp, 1 over the board, in between over the gap.
+   * The lane is seen from above and the board at a slant, so a ball's look changes as it flies across.
+   */
+  function overBoard(y) {
+    if (y <= g.boardY1) return 1;
+    if (y >= g.lipY) return 0;
+    return (g.lipY - y) / (g.lipY - g.boardY1);
+  }
+
+  /**
+   * How far up the screen from its ground point a ball's centre is drawn. Over the board the ball is a sphere
+   * standing ON the slanted board, its centre one radius above the surface, plus its height in the air; both
+   * rise by LEAN exactly as a wall's top does, so ball and wall agree about who is above whom.
+   */
+  function ballLift(y, h) {
+    return LEAN * (g.r * overBoard(y) + Math.max(0, h));
+  }
+
   // The lamp is up and to the left, so every shadow falls down and to the right, by 0.35 x height.
-  // (x, y) is the ground point as drawn; the box it covers is returned.
-  function drawShadow(ctx, x, y, h, fade) {
+  // (x, y) is the ground point as drawn; the box it covers is returned. `flat` squashes it onto the slanted board.
+  function drawShadow(ctx, x, y, h, fade, flat) {
     const r = g.r;
+    const ky = flat === undefined ? 1 : flat;
     const up = Math.max(0, h);
     const hr = up / r; // height in ball radii
     const sx = x + 0.1 * r + up * 0.35 * 0.55;
-    const sy = y + 0.14 * r + up * 0.35 * 0.83;
+    const sy = y + (0.14 * r + up * 0.35 * 0.83) * ky;
     const lvl = Math.min(3, Math.round(hr / 1.6));
     const rad = r * (1.2 + 0.1 * hr);
     const a = Math.max(0.34, 0.78 - 0.09 * hr) * fade;
     ctx.globalAlpha = a;
-    ctx.drawImage(ballGfx.shadows[lvl], sx - rad, sy - rad, 2 * rad, 2 * rad);
-    const box = [sx - rad, sy - rad, sx + rad, sy + rad];
+    ctx.drawImage(ballGfx.shadows[lvl], sx - rad, sy - rad * ky, 2 * rad, 2 * rad * ky);
+    const box = [sx - rad, sy - rad * ky, sx + rad, sy + rad * ky];
     // A tight dark contact patch under a ball that is on the surface.
     const ta = Math.max(0, 1 - hr / 1.2) * fade;
     if (ta > 0.02) {
       const tr = r * 1.08;
       ctx.globalAlpha = 0.85 * ta;
-      ctx.drawImage(ballGfx.shadows[0], x + 0.06 * r - tr, y + 0.1 * r - tr, 2 * tr, 2 * tr);
+      ctx.drawImage(ballGfx.shadows[0], x + 0.06 * r - tr, y + (0.1 * r - tr) * ky, 2 * tr, 2 * tr * ky);
     }
     ctx.globalAlpha = 1;
     return box;
@@ -3407,8 +3427,10 @@ export function createView({ geo, tuning }) {
     }
   }
 
+  // A ball in the air is drawn a little larger, as it is nearer the eye; only a little, so it stays the same
+  // solid thing next to the walls.
   function sizeFactor(h) {
-    return 1 + Math.min(0.6, 0.1 * Math.max(0, h) / g.r);
+    return 1 + Math.min(0.25, 0.04 * Math.max(0, h) / g.r);
   }
 
   /**
@@ -3528,44 +3550,46 @@ export function createView({ geo, tuning }) {
   }
 
   /**
-   * One ball: its shadow on the ground, then the ball (lifted up the screen by AIR_LIFT per px of height), then,
+   * One ball: its shadow on the ground, then the ball (lifted up the screen by ballLift), then,
    * over the board, the walls in front of its ground position. A dropping ball sinks into its hole.
    */
   function drawOneBall(ctx, b, st) {
     const gy = boardScreenY(g, b.y);
     if (b.st === ST.DROP) {
+      // It falls: down a hole is down the screen (LEAN px per px of depth), so the hole's near edge, and the
+      // wall in front of it, come up over the ball until it is gone. It does not shrink or fade away.
       const u = Math.min(1, Math.max(0, b.t / DROP_S));
       const ring = ringOf(b);
       const hole = ring && ring.hole;
+      const depth = 4 * g.r * u * u;
+      const cyd = gy - ballLift(b.y, 0) + LEAN * depth;
+      const f = 1 - 0.1 * u;
+      const rr = g.r * f + 1;
       ctx.save();
       ctx.beginPath();
       if (hole) {
-        // The hole's ellipse, and the open air above it: a ball in a cup shows over the far wall, the near wall covers its foot.
+        // What shows: the part of the ball still above the board (above the hole's middle line), and the part
+        // seen down through the hole's opening.
         const hy = boardScreenY(g, hole.y);
         ctx.ellipse(hole.x, hy, hole.R, TILT * hole.R, 0, 0, TAU);
-        ctx.rect(hole.x - hole.R, hy - 4 * g.r, 2 * hole.R, 4 * g.r);
+        ctx.rect(b.x - 2 * g.r, hy - 6 * g.r, 4 * g.r, 6 * g.r);
       } else {
-        ctx.rect(g.bx0, g.troughY, g.bx1 - g.bx0, g.boardY1 - g.troughY);
+        // Into the trough, or the gap before the board: it goes down behind the near edge.
+        const edge = b.y <= g.boardY1 ? g.boardY1 : g.lipY;
+        ctx.rect(g.bx0, edge - 6 * g.r, g.bx1 - g.bx0, 6 * g.r);
       }
       ctx.clip();
-      // Going down a hole it also goes down the screen, so the near rim comes up over it.
-      const sink = hole ? 0.6 * holeShift(g, hole) * u : 0;
-      const f = 1 - 0.45 * u;
-      const cyd = gy + sink;
-      drawBallBody(ctx, st, b.x, cyd, f, 0.05 + 0.8 * u * u);
+      drawBallBody(ctx, st, b.x, cyd, f, 0.1 + 0.7 * u);
       ctx.restore();
-      if (ring) {
-        const rr = g.r * f + 1;
-        wallsOver(ctx, hole.x, hole.y, [b.x - rr, cyd - rr, b.x + rr, cyd + rr]);
-      }
+      if (ring) wallsOver(ctx, hole.x, hole.y, [b.x - rr, cyd - rr, b.x + rr, cyd + rr]);
       return;
     }
     const h = b.z - groundZ(b.y);
-    const up = Math.max(0, h);
+    const ob = overBoard(b.y);
     const inGap = b.y > g.boardY1 && b.y < g.lipY;
-    const sb = drawShadow(ctx, b.x, gy, h, inGap && b.st === ST.AIR ? 0.7 : 1);
+    const sb = drawShadow(ctx, b.x, gy, h, inGap && b.st === ST.AIR ? 0.7 : 1, 1 - ob * (1 - TILT));
     const f = sizeFactor(h);
-    const dy = gy - AIR_LIFT * up;
+    const dy = gy - ballLift(b.y, h);
     drawBallBody(ctx, st, b.x, dy, f, 0);
     if (b.y < g.boardY1) {
       const rr = g.r * f + 1;
@@ -3960,4 +3984,4 @@ export function createView({ geo, tuning }) {
 }
 
 /** Internals the node checks and the art page use; not part of the contract. */
-export const __test = { bakeWood, bakeSphere, rasterBall, bakeBallOverlay, TEX, DIGIT_MASK, boardScreenY, TILT, AIR_LIFT, wallRise };
+export const __test = { bakeWood, bakeSphere, rasterBall, bakeBallOverlay, TEX, DIGIT_MASK, boardScreenY, TILT, AIR_LIFT, LEAN, wallRise };

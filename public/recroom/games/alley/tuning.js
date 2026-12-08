@@ -24,7 +24,7 @@ export const TUNING = {
   boardSlope: 0.19, // board rise per px toward the far end
   boardZ0Frac: 0, // height of the board's near edge / ramp height
   cupRatio: 2.3, // cup (30, 40, 50) ring radius / ball radius: a cup is a quarter of the board's width, as on the pictured machine. (It was cupK, 1.47: a new key, so an old saved value is not kept.)
-  lipHK: 0.44, // ring lip height / ball radius
+  wallK: 1.7, // ring wall height / ball radius. The wall is drawn at this height and is solid to that height. (It was lipHK, 0.44, a low lip drawn taller than it was: a new key, so an old saved value is not kept.)
   // --- physics -------------------------------------------------------------
   gravity: 5600, // px/s^2
   rollFriction: 170, // rolling resistance on the lane, px/s^2
@@ -64,7 +64,7 @@ const RANGES = {
   boardSlope: [0.02, 0.6, 0.01],
   boardZ0Frac: [0, 1, 0.05],
   cupRatio: [1.3, 2.6, 0.01],
-  lipHK: [0.1, 1, 0.02],
+  wallK: [0.3, 2.2, 0.02],
   gravity: [300, 12000, 50],
   rollFriction: [0, 1500, 10],
   rollDrag: [0, 3, 0.01],
@@ -107,7 +107,7 @@ const LABELS = {
   boardDrag: 'Board drag',
   ballRFrac: 'Ball size',
   cupRatio: 'Cup size',
-  lipHK: 'Lip height',
+  wallK: 'Ring wall height',
   nearFoulFrac: 'Foul line',
   ticketPoints: 'Points per ticket',
 };
@@ -194,7 +194,7 @@ export function alleyGeometry(cfg, tuning) {
   const boardY0 = t.glassFrac * H;
   const troughY = boardY1 - t.troughFrac * H;
   const boardZ0 = t.boardZ0Frac * rampH;
-  const lipH = t.lipHK * r;
+  const lipH = t.wallK * r;
   const lipT = 0.12 * r;
   const cx = W / 2;
 

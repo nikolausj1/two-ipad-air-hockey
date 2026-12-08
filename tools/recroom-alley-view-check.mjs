@@ -521,14 +521,16 @@ check('raster cost of one 40px ball', per < 1.5, `${per.toFixed(3)} ms; nine bal
   check('a flying ball over open board has no wall repainted over it', free === none && lane === none, `${free} / ${lane} vs ${none}`);
   check('a flying ball whose ground is inside a ring gets that wall repainted over it', behind > none, `${behind} vs ${none}`);
   check('a flying ball whose ground is beyond a ring gets the far wall repainted over it', beyond > none, `${beyond} vs ${none}`);
-  // A ball in the air is drawn up the screen by AIR_LIFT per px of height, and round.
+  // Over the board a ball is a sphere standing on the slant: its centre is drawn one radius plus its height
+  // up the screen, both by LEAN, exactly as a wall's top is, and it stays round.
+  check('a wall is drawn at the height the sim gives it, and a ball rises as a wall does', Math.abs(__test.wallRise(geo) - __test.LEAN * geo.lipH) < 1e-9 && AIR_LIFT === __test.LEAN);
   const hh = 80;
   const bx = 300;
   const by = 520;
   const log = drawLog(view, ctx, fr([ball(bx, by, hh)]));
-  const want = boardScreenY(geo, by) - AIR_LIFT * hh;
+  const want = boardScreenY(geo, by) - AIR_LIFT * (geo.r + hh);
   const body = log.filter((a) => Math.abs(a[1] + a[3] / 2 - bx) < 0.01 && a[3] > 1.5 * geo.r && a[3] < 2.8 * geo.r && Math.abs(a[3] - a[4]) < 1e-6).map((a) => a[2] + a[4] / 2);
-  check('a flying ball is drawn at its projected ground point lifted by AIR_LIFT x height', body.some((y) => Math.abs(y - want) < 0.01), `want ${want.toFixed(2)}, drew ${body.map((y) => y.toFixed(1)).join(' ')}`);
+  check('a flying ball is drawn at its projected ground point lifted by LEAN x (radius + height)', body.some((y) => Math.abs(y - want) < 0.01), `want ${want.toFixed(2)}, drew ${body.map((y) => y.toFixed(1)).join(' ')}`);
   view.dispose();
 }
 

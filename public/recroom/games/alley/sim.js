@@ -539,7 +539,7 @@ export function createSim(cfg, tuning) {
     }
 
     // A ball balanced on lips never rests: kick it off.
-    if (b.y >= geo.boardY0 && b.y <= geo.boardY1 && b.z - boardZ(geo, b.y) < 2 * r) {
+    if (b.y >= geo.boardY0 && b.y <= geo.boardY1 && b.z - boardZ(geo, b.y) < geo.lipH + 2 * r) {
       const sp2 = b.vx * b.vx + b.vy * b.vy;
       const lim = SLOW_SPEED * S;
       if (sp2 < lim * lim) {
@@ -549,7 +549,7 @@ export function createSim(cfg, tuning) {
     } else b.slow = 0;
   }
 
-  // Tops of ring lips, in array order.
+  // Ring walls met in the air, in array order: top edge and face.
   function lips(b) {
     const geo = sim.geo;
     const r = geo.r;
@@ -570,10 +570,14 @@ export function createSim(cfg, tuning) {
       }
       const lx = g.cx + ux * g.R;
       const ly = g.cy + uy * g.R;
-      const lz = boardZ(geo, ly) + geo.lipH;
+      // The wall stands from the board up to its top edge: the ball meets whichever point of it is nearest
+      // to its centre, the top edge from above or the face from the side.
+      const wz0 = boardZ(geo, ly);
+      const cz = b.z + r;
+      const lz = cz > wz0 + geo.lipH ? wz0 + geo.lipH : cz < wz0 ? wz0 : cz;
       const ex = b.x - lx;
       const ey = b.y - ly;
-      const ez = b.z + r - lz;
+      const ez = cz - lz;
       const e2 = ex * ex + ey * ey + ez * ez;
       if (e2 >= lim * lim) continue;
       const e = Math.sqrt(e2);
@@ -590,7 +594,8 @@ export function createSim(cfg, tuning) {
       b.z = lz + nz * lim - r;
       const vn = b.vx * nx + b.vy * ny + b.vz * nz;
       if (vn < 0) {
-        const f = (1 + tune.lipRest) * vn;
+        // Square on the face it comes off as a rolling ball does off a wall; on the top edge it is deadened.
+        const f = (1 + (ez === 0 ? tune.wallRest : tune.lipRest)) * vn;
         b.vx -= f * nx;
         b.vy -= f * ny;
         b.vz -= f * nz;

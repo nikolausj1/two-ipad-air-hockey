@@ -397,6 +397,20 @@ for (const cfg of CFGS) {
     else twBad += ` (${x.toFixed(0)},${y.toFixed(0)}):${o.score ? o.score.value + '/' + o.score.hole : 'none'}`;
   }
   check(twOk === twenties.length, `T8 ${tag}: balls set inside r20 and clear of the cups end in the 20 hole (${twOk} of ${twenties.length}${twBad})`);
+  // Walls are solid from the board to their top (CONTRACT-alley 30): a ball in the air lower than a wall does
+  // not pass through it. Flying low at the 50 cup from its side it stays out of the cup; flying low at the
+  // second ring's near wall from inside it stays inside; one that clears the top goes over.
+  {
+    const c50 = R.c50;
+    const low = 0.25 * geo.lipH;
+    o = end(c50.cx - c50.R - r - 8, c50.cy, { air: low, vx: 700 });
+    check(o.score && o.score.value === 10, `T10 ${tag}: a ball flying low at the 50 cup's wall from outside does not get in and falls to the 10 (${o.score ? o.score.value : 'none'})`);
+    o = end(R.r20.cx - 0.5 * R.r20.R, R.r20.cy + 0.5 * R.r20.R, { air: low, vy: 500 });
+    check(o.score && o.score.value === 20, `T10 ${tag}: a ball flying low at the second ring's wall from inside stays inside (${o.score ? o.score.value : 'none'})`);
+    o = end(c50.cx - c50.R - r - 8, c50.cy, { air: geo.lipH + 0.6 * r, vx: 700, vz: -60 });
+    check(o.score && o.score.value === 50, `T10 ${tag}: a ball that clears the 50 cup's wall drops into the cup (${o.score ? o.score.value : 'none'})`);
+    check(geo.lipH >= 1.2 * r, `T10 ${tag}: a ring wall stands at least 1.2 ball radii tall (${(geo.lipH / r).toFixed(2)})`);
+  }
   // Lower corners outside the horseshoe: 0 in the trough, either side.
   let cornerOk = 0;
   for (const sx of [-1, 1]) {

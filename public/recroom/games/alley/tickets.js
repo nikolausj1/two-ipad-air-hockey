@@ -1,5 +1,5 @@
-// The ticket strip on the result card: a slot with a perforated paper strip feeding out of it
-// sideways, and a count that climbs under it. DOM and CSS only; the styles are added to the
+// The ticket strip on the result card: a slot with a perforated pink paper strip feeding
+// down out of it, and a count that climbs under it. DOM and CSS only; the styles are added to the
 // page once, the first time a strip is made. Nothing is stored.
 //
 //   const strip = createTicketStrip();
@@ -15,7 +15,7 @@ import { NAME } from './name.js';
 export const PRINT_BUDGET_MS = 2500; // every ticket is out within about this long
 const TRAVEL_MS = 240; // the last ticket's slide out of the slot
 const MAX_GAP_MS = 260; // a few tickets come out at a relaxed pace
-const IN_VIEW = 5; // tickets visible at once; older ones run off the end
+const IN_VIEW = 3; // tickets visible at once; older ones run off the end
 const STYLE_ID = 'alley-ticket-styles';
 
 // Our own wording, one line per ticket in turn.
@@ -49,18 +49,19 @@ export function ticketText(n) {
   return { title: NAME.toUpperCase(), line: LINES[(k - 1) % LINES.length], serial: 'No. ' + String(k).padStart(4, '0') };
 }
 
-const TICKET_W = 92; // px
+const TICKET_W = 150; // px, the widest a ticket gets
+const TICKET_H = 42; // px, one ticket with its perforation
 const CSS = `
-.alley-ticket-strip { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 10px 9px; box-sizing: border-box; background: var(--slate, #1d2a26); border: 2px solid var(--brass-dark, #8a6a26); border-radius: 10px; color: var(--chalk, #f1efe6); }
-.alley-ticket-row { display: flex; align-items: center; min-width: 0; }
-.alley-ticket-slot { position: relative; z-index: 1; flex: none; width: 14px; height: 76px; border-radius: 4px; background: #0b100e; box-shadow: inset 0 0 0 2px var(--brass-dark, #8a6a26), inset 3px 0 6px #000; }
-.alley-ticket-feed { position: relative; flex: 1 1 auto; min-width: 0; height: 76px; margin-left: -5px; overflow: hidden; display: flex; align-items: center; }
-.alley-ticket { flex: none; box-sizing: border-box; width: ${TICKET_W}px; height: 64px; padding: 7px 6px 6px 11px; margin: 0; background: #f2e2b4; color: #8f2a22; font: 700 8.5px/1.15 var(--serif, Georgia, serif); letter-spacing: 0.03em; text-align: left; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; border-right: 2px dashed rgba(143, 42, 34, 0.45); background-image: radial-gradient(circle at 0 50%, #1d2a26 3px, transparent 3.5px); }
-.alley-ticket b { font-size: 10px; letter-spacing: 0.07em; white-space: nowrap; }
-.alley-ticket i { font-style: normal; font-weight: 400; color: rgba(143, 42, 34, 0.75); font-size: 8px; white-space: nowrap; }
+.alley-ticket-strip { display: flex; flex-direction: column; align-items: center; gap: 5px; max-width: 100%; padding: 8px 10px 7px; box-sizing: border-box; background: var(--slate, #1d2a26); border: 2px solid var(--brass-dark, #8a6a26); border-radius: 10px; color: var(--chalk, #f1efe6); }
+.alley-ticket-slot { position: relative; z-index: 1; flex: none; width: ${TICKET_W + 14}px; max-width: 100%; height: 9px; box-sizing: border-box; border-radius: 4px; background: #0b100e; box-shadow: inset 0 0 0 2px var(--brass-dark, #8a6a26), inset 0 3px 5px #000; }
+.alley-ticket-feed { position: relative; flex: none; width: ${TICKET_W}px; max-width: 100%; height: ${TICKET_H * IN_VIEW}px; margin-top: -5px; overflow: hidden; display: flex; flex-direction: column; align-items: stretch; }
+.alley-ticket { flex: none; box-sizing: border-box; width: 100%; height: ${TICKET_H}px; padding: 5px 11px 4px; margin: 0; color: #6e1f22; font: 700 8.5px/1.2 var(--serif, Georgia, serif); letter-spacing: 0.03em; text-align: left; display: grid; grid-template-columns: 1fr auto; grid-template-rows: 1fr 1fr; align-items: center; column-gap: 6px; overflow: hidden; border-bottom: 2px dashed rgba(110, 31, 34, 0.5); background-color: #e0a09a; background-image: radial-gradient(circle at 0 0, var(--slate, #1d2a26) 3.5px, transparent 4px), radial-gradient(circle at 100% 0, var(--slate, #1d2a26) 3.5px, transparent 4px), radial-gradient(circle at 0 100%, var(--slate, #1d2a26) 3.5px, transparent 4px), radial-gradient(circle at 100% 100%, var(--slate, #1d2a26) 3.5px, transparent 4px), linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(120, 40, 40, 0.1)); }
+.alley-ticket b { grid-column: 1; grid-row: 1; font-size: 10px; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alley-ticket span { grid-column: 1 / 3; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alley-ticket i { grid-column: 2; grid-row: 1; font-style: normal; font-weight: 400; color: rgba(110, 31, 34, 0.85); font-size: 8px; white-space: nowrap; }
 .alley-ticket.alley-ticket-new { animation: alley-ticket-in 160ms ease-out; }
-@keyframes alley-ticket-in { from { margin-left: -${TICKET_W}px; } to { margin-left: 0; } }
-.alley-ticket-count { min-height: 1.1em; text-align: center; font: 700 20px/1.1 var(--serif, Georgia, serif); color: var(--chalk, #f1efe6); }
+@keyframes alley-ticket-in { from { margin-top: -${TICKET_H}px; } to { margin-top: 0; } }
+.alley-ticket-count { min-height: 1.1em; text-align: center; font: 700 19px/1.1 var(--serif, Georgia, serif); color: var(--chalk, #f1efe6); }
 @media (prefers-reduced-motion: reduce) { .alley-ticket.alley-ticket-new { animation: none; } }
 `;
 
@@ -91,10 +92,7 @@ export function createTicketStrip() {
   feed.className = 'alley-ticket-feed';
   const countEl = document.createElement('div');
   countEl.className = 'alley-ticket-count';
-  const row = document.createElement('div');
-  row.className = 'alley-ticket-row';
-  row.append(slot, feed);
-  el.append(row, countEl);
+  el.append(slot, feed, countEl);
 
   let timers = [];
   let serial = 0;
@@ -117,7 +115,7 @@ export function createTicketStrip() {
     const sn = document.createElement('i');
     sn.textContent = txt.serial;
     t.append(title, line, sn);
-    feed.insertBefore(t, feed.firstChild); // newest at the slot, older ones pushed along
+    feed.insertBefore(t, feed.firstChild); // newest at the slot, older ones pushed down
     while (feed.childNodes.length > IN_VIEW + 1) feed.removeChild(feed.lastChild);
   }
 

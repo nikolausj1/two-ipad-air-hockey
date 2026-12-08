@@ -1156,3 +1156,47 @@ under it (on one iPad from about 2770, and at the cap into the 40). The
 hardest shots did this before the horseshoe too (2900 and up). Left as it
 is in this round; a softer back net would stop it but drops hard corner
 shots into the 100 cups unless those move down from the back.
+
+## 30. Solid walls, real falls, pink tickets
+
+Justin, after playing section 29: the balls look solid but the cups do
+not; a ball seems to go through them a little, or shows through them, and
+does not seem to go into the holes. And the tickets should be pink (a
+faded red) and come out vertically.
+
+**The cause.** The sim's ring wall was a lip 0.44 r tall that the drawing
+showed 4.7 times taller, so a ball that cleared the lip was drawn passing
+through the wall; a ball in the air rose up the screen by 0.6 of its
+height where a wall rose by 0.8; a ball on the board was drawn centred on
+its contact point, half sunk into the surface; and a dropping ball shrank
+and faded in place.
+
+**One height for sim and drawing.** The tuning key `lipHK` is replaced by
+`wallK`, default 1.7, range 0.3 to 2.2: a ring wall's height over the ball
+radius (`geo.lipH`, 67 px at the reference size). A new key, so an old
+saved value is not kept. `WALL_LOOK` is gone: `wallRise(g) = LEAN *
+g.lipH`.
+
+**Sim.** In the air a ball meets the nearest point of the whole wall,
+from the board up to its top edge, not only the top edge: lower than the
+top it bounces off the face (with `wallRest`); on the top edge as before
+(`lipRest`). Scores barely move (the flight comes down steeply): the
+ladder is the same within about 40 px/s.
+
+**Drawing.** `ballLift(y, h) = LEAN * (r * overBoard(y) + h)`: over the
+board a ball is a sphere standing on the slant, its centre one radius
+above the surface, and it rises with height exactly as a wall's top does
+(`AIR_LIFT = LEAN`). `overBoard` is 1 over the board, 0 on the lane and
+ramp, and blends across the gap, so nothing jumps and the hand ball is
+untouched. The shadow lies flat on the board (squashed by `TILT`). A ball
+in the air grows only a little (at most a quarter). A dropping ball
+falls: `4 r u^2` deep, drawn `LEAN` px down the screen per px, cut off by
+the hole's near edge and the wall in front, darkening, not shrinking
+away. Into the trough or the gap it goes down behind the near edge.
+`HOLE_DEPTH` is 1.5 ball radii.
+
+**Tickets** (`tickets.js`, worker K): dusty rose paper `#e0a09a`, maroon
+lettering `#6e1f22`; a slit across the top and landscape tickets 150 by 42
+px feeding down out of it, three in view, perforations with notches
+between them, the count under the strip. The timing plan and the exports
+are unchanged.
