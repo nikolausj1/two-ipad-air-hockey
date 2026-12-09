@@ -4,7 +4,7 @@
 // Every call runs against a fake AudioContext. A throw, a NaN or infinite number handed to any
 // AudioParam method (value, time, time constant), a start or stop in the past, a started source
 // with no stop, or a crash whose summed envelope passes 0.9 fails the run.
-import { createBowlingSounds } from '../public/recroom/games/bowling/sounds.js';
+import { createBowlingSounds, _bake } from '../public/recroom/games/bowling/sounds.js';
 import { cyclePlan, returnPlan } from '../public/recroom/games/bowling/cycle.js';
 
 let failures = 0;
@@ -45,17 +45,22 @@ function makeParam(label, v = 0) {
   return p;
 }
 
-function makeCtx({ failOn = null } = {}) {
+function makeCtx({ failOn = null, noExtras = false } = {}) {
   const ctx = {
     currentTime: 0,
-    sampleRate: 8000,
+    sampleRate: 22050,
     state: 'running',
     nodes: 0,
+    allNodes: [],
     sources: [],
     gains: [], // gain nodes that were automated (for the crash's peak sum)
     destination: { connect() {}, disconnect() {} },
-    createBuffer(ch, len) {
-      return { getChannelData: () => new Float32Array(len) };
+    buffers: [],
+    createBuffer(ch, len, rate) {
+      const chans = Array.from({ length: ch }, () => new Float32Array(len));
+      const b = { numberOfChannels: ch, length: len, sampleRate: rate, getChannelData: (c) => chans[c] };
+      ctx.buffers.push(b);
+      return b;
     },
     advance(t) {
       ctx.currentTime = t;
@@ -71,6 +76,7 @@ function makeCtx({ failOn = null } = {}) {
     if (failOn === kind) throw new Error('fake failure');
     ctx.nodes++;
     const n = { kind, disc: false, connect: () => n, disconnect: () => (n.disc = true), ...extra };
+    ctx.allNodes.push(n);
     return n;
   }
   function source(kind, extra) {
@@ -98,6 +104,11 @@ function makeCtx({ failOn = null } = {}) {
   }
   ctx.createOscillator = () => source('osc', { type: 'sine', frequency: makeParam('osc.frequency', 440), detune: makeParam('osc.detune') });
   ctx.createBufferSource = () => source('buf', { buffer: null, loop: false, playbackRate: makeParam('buf.playbackRate', 1) });
+  if (!noExtras) {
+    ctx.createConvolver = () => node('convolver', { buffer: null, normalize: true });
+    ctx.createWaveShaper = () => node('shaper', { curve: null, oversample: 'none' });
+    ctx.createStereoPanner = () => node('panner', { pan: makeParam('panner.pan') });
+  }
   ctx.createGain = () => {
     const n = node('gain', { gain: makeParam('gain.gain', 1) });
     ctx.gains.push(n);
@@ -132,6 +143,9 @@ const CALLS = [
   ['buzzer', []],
   ...[0, 1, 2].flatMap((look) => KINDS.map((k) => ['call', [k, look]])),
   ['pick', []],
+  ['rackKnock', [0.7]],
+  ['take', [14]],
+  ['put', []],
   ['win', []],
   ['lose', []],
   ['quiet', []],
@@ -238,73 +252,94 @@ check(typeof createBowlingSounds === 'function', 'sounds.js exports createBowlin
   check(!threw, 'a failing AudioContext never throws out of a call');
 }
 
-// ---- the crash: summed envelope stays under 0.9 ------------------------------------------------
-// Each gain node's automation is replayed (linear and exponential ramps, steps) and all nodes made
-// by hit() are summed at 2 ms steps. This ignores that filters and phases only ever lower a sum, so
-// it is an upper bound.
-function envAt(events, x) {
-  let pt = null;
-  let pv = FLOOR_INIT;
-  for (const e of events) {
-    if (e.t > x) {
-      if (pt === null) return pv;
-      if (e.m === 'setValueAtTime') return pv;
-      if (e.m === 'linearRampToValueAtTime') return pv + ((e.v - pv) * (x - pt)) / Math.max(1e-9, e.t - pt);
-      return pv * Math.pow(e.v / pv, (x - pt) / Math.max(1e-9, e.t - pt));
-    }
-    pt = e.t;
-    pv = e.v;
-  }
-  return pv;
-}
-const FLOOR_INIT = 0.0001;
-function crashPeak(level, t0) {
+// ---- the crash: structure (the level is measured offline, see the dev page) -----------------------
+// A harder hit starts more sources, the crash is made of 10 to 24 of them, and it is over inside
+// 1.3 s. (How loud it is, and that it does not clip, is measured offline in a real AudioContext:
+// the dev page's "Render and measure".)
+function hitSummary(level, t0) {
   const ctx = makeCtx();
   const s = createBowlingSounds(audioWith(ctx));
   ctx.advance(t0);
-  const g0 = ctx.gains.length;
+  const n0 = ctx.sources.length;
   s.hit(level);
-  const gains = ctx.gains.slice(g0).filter((g) => g.gain.events.length > 0);
-  let peak = 0;
-  let peakAt = 0;
-  for (let x = t0; x < t0 + 1.4; x += 0.002) {
-    let sum = 0;
-    for (const g of gains) sum += envAt(g.gain.events, x);
-    if (sum > peak) {
-      peak = sum;
-      peakAt = x - t0;
-    }
-  }
-  return { peak, peakAt, gains: gains.length };
+  const srcs = ctx.sources.slice(n0).filter((x) => x.startT !== null);
+  const starts = srcs.map((x) => x.startT - t0 - 0.003);
+  const end = Math.max(...srcs.map((x) => x.stopT)) - t0;
+  return { n: srcs.length, last: Math.max(...starts), end };
 }
 {
-  let worst = 0;
-  let worstAt = 0;
-  for (const L of [0.1, 0.3, 0.5, 0.8, 1]) {
-    for (let i = 0; i < 12; i++) {
-      const r = crashPeak(L, 1 + i);
-      if (r.peak > worst) {
-        worst = r.peak;
-        worstAt = r.peakAt;
+  const loud = hitSummary(1, 1);
+  const soft = hitSummary(0.2, 1);
+  check(loud.n > soft.n, 'hit(): a harder hit starts more sources (' + loud.n + ' against ' + soft.n + ')');
+  check(loud.n >= 10 && loud.n <= 24, 'hit(1): ' + loud.n + ' sources (the impact, a burst of knocks, two baked scatters, a slither)');
+  check(loud.end < 1.3, 'hit(1): over by ' + (loud.end * 1000).toFixed(0) + ' ms');
+  problems.length = 0;
+}
+
+// ---- every baked buffer: finite, within 1, starts and ends at zero, the right length --------------------
+{
+  const kits = { ..._bake.bakePins(44100), ..._bake.bakeBall(44100), ..._bake.bakeRollKit(44100) };
+  let bad = [];
+  let count = 0;
+  for (const [name, variants] of Object.entries(kits)) {
+    for (const e of variants) {
+      count++;
+      for (const d of e.ch) {
+        let peak = 0;
+        for (let i = 0; i < d.length; i++) {
+          if (!Number.isFinite(d[i])) bad.push(name + ' non-finite');
+          peak = Math.max(peak, Math.abs(d[i]));
+        }
+        if (peak > 1.0001) bad.push(name + ' peak ' + peak);
+        if (name !== 'roll' && Math.abs(d[0]) > 0.01) bad.push(name + ' starts at ' + d[0]);
+        if (name !== 'roll' && Math.abs(d[d.length - 1]) > 0.01) bad.push(name + ' ends at ' + d[d.length - 1]);
       }
+      const limit = name === 'roll' ? 3.1 : name === 'joint' ? 0.3 : 0.62;
+      if (e.dur > limit) bad.push(name + ' is ' + e.dur.toFixed(2) + ' s');
     }
   }
-  console.log('     (crash: worst summed envelope ' + worst.toFixed(3) + ' at ' + (worstAt * 1000).toFixed(0) + ' ms)');
-  check(worst < 0.9, 'hit(): the summed peak of all layers stays under 0.9 (worst ' + worst.toFixed(3) + ')');
-  const loud = crashPeak(1, 1);
-  const soft = crashPeak(0.2, 1);
-  check(loud.peak > soft.peak, 'hit(): a harder hit is louder than a soft one');
-  check(loud.gains > soft.gains, 'hit(): a harder hit has more knocks (' + loud.gains + ' against ' + soft.gains + ' layers)');
-  problems.length = 0;
+  check(bad.length === 0, 'all ' + count + ' baked buffers are finite, within 1, zero at both ends and short enough' + (bad.length ? ' (' + bad.slice(0, 4).join('; ') + ')' : ''));
+  const rk = kits.rack;
+  check(rk.every((e) => e.dur < 0.1), 'a rack knock is under 100 ms (' + rk.map((e) => (e.dur * 1000).toFixed(0)).join(', ') + ' ms)');
+  const pn = kits.pin;
+  check(pn.every((e) => e.dur < 0.15 && e.dur > 0.04), 'a pin knock is 40 to 150 ms (' + pn.map((e) => (e.dur * 1000).toFixed(0)).join(', ') + ' ms)');
+  const loop = kits.roll[0].ch[0];
+  check(Math.abs(loop[0] - loop[loop.length - 1]) < 0.35, 'the rolling loop seam is continuous (' + Math.abs(loop[0] - loop[loop.length - 1]).toFixed(3) + ')');
+}
 
-  // the scatter spans about 300 to 500 ms
+// ---- the room: one convolver, built once, a fallback without ------------------------------------------
+{
   const ctx = makeCtx();
   const s = createBowlingSounds(audioWith(ctx));
   ctx.advance(1);
-  s.hit(1);
-  const starts = ctx.sources.filter((x) => x.kind === 'osc' && x.startT !== null).map((x) => x.startT - 1.003);
-  const last = Math.max(...starts);
-  check(last > 0.3 && last < 0.6, 'hit(1): the last knock begins ' + (last * 1000).toFixed(0) + ' ms in (about 300 to 500)');
+  s.hit(0.8);
+  s.clack(0.7);
+  ctx.advance(1.5);
+  s.hit(0.8);
+  const convs = ctx.allNodes.filter((n) => n.kind === 'convolver');
+  check(convs.length === 1 && convs[0].buffer && convs[0].buffer.numberOfChannels === 2, 'one convolver with a stereo impulse response, built once');
+  const shaper = ctx.allNodes.find((n) => n.kind === 'shaper');
+  let top = 0;
+  for (const v of shaper ? shaper.curve : []) top = Math.max(top, Math.abs(v));
+  check(!!shaper && top <= 0.93 && Math.abs(shaper.curve[(shaper.curve.length - 1) / 2]) < 1e-6, 'the bus has a soft limiter that never passes ' + top.toFixed(2) + ' and is zero at zero');
+  const secs = convs[0].buffer.length / convs[0].buffer.sampleRate;
+  check(secs > 1.0 && secs < 1.6, 'the impulse response is ' + secs.toFixed(2) + ' s');
+  s.quiet();
+  ctx.advance(2);
+  check(ctx.allNodes.filter((n) => n.kind === 'convolver').length === 2, 'quiet() swaps the convolver (cuts the tail) once');
+  const c2 = makeCtx({ noExtras: true });
+  const s2 = createBowlingSounds(audioWith(c2));
+  let threw = null;
+  c2.advance(1);
+  try {
+    for (const [n, a] of CALLS) s2[n](...a);
+    s2.rolling(0.6);
+    s2.quiet();
+  } catch (e) {
+    threw = e;
+  }
+  check(threw === null && c2.nodes > 20, 'without createConvolver, a limiter or a panner every sound still plays dry (' + c2.nodes + ' nodes)');
+  noProblems('the dry fallback puts nothing bad on a param');
 }
 
 // ---- length of everything: calls under about two seconds -----------------------------------------
@@ -363,9 +398,9 @@ function crashPeak(level, t0) {
     const startsNear = (ms, w = 0.06) => ctx.sources.filter((x) => x.startT !== null && x.startT >= t0 + ms / 1000 - 0.001 && x.startT <= t0 + ms / 1000 + w).length;
     const end = Math.max(...ctx.sources.map((x) => x.stopT)) - t0;
     check(end > plan.total / 1000 - 0.02 && end < plan.total / 1000 + 0.6, 'cycle(' + kind + '): everything over by ' + (end * 1000).toFixed(0) + ' ms (plan total ' + plan.total + ')');
-    check(startsNear(plan.downAt, 0.02) >= 3, 'cycle(' + kind + '): a clunk and pin knocks start at downAt (' + startsNear(plan.downAt, 0.02) + ' sources)');
-    check(startsNear(plan.clearAt - 0.03 * 1000, 0.05) >= 3, 'cycle(' + kind + '): the pit clunk lands at clearAt');
-    check(startsNear(plan.guardAt + 180, 0.02) >= 3, 'cycle(' + kind + '): the sweep bar clunks just after guardAt');
+    check(startsNear(plan.downAt, 0.02) >= 3, 'cycle(' + kind + '): a clunk, its overtone and the pin knocks start at downAt (' + startsNear(plan.downAt, 0.02) + ' sources)');
+    check(startsNear(plan.clearAt - 30, 0.05) >= 2, 'cycle(' + kind + '): the pit clunk lands at clearAt');
+    check(startsNear(plan.guardAt + 180, 0.02) >= 1, 'cycle(' + kind + '): the sweep bar clunks just after guardAt');
     check(startsNear(plan.backAt, 0.02) >= 2, 'cycle(' + kind + '): the sweep whirr starts at backAt');
     const lift = startsNear(plan.liftAt, 0.02);
     check(kind === 'spare' ? lift >= 2 : true, 'cycle(' + kind + '): ' + (kind === 'spare' ? 'the table comes down at liftAt' : 'no lift'));
@@ -391,10 +426,11 @@ function crashPeak(level, t0) {
   const t0 = 5.003;
   const near = (ms, w) => ctx.sources.filter((x) => x.startT !== null && x.startT >= t0 + ms / 1000 - 0.001 && x.startT <= t0 + ms / 1000 + w);
   check(near(plan.underAt, 0.01).length >= 2, 'returnBall: the rumble starts at underAt');
-  check(near(plan.total, 0.01).length >= 3, 'returnBall: the knock of ball on ball lands at total');
+  check(near(plan.total, 0.02).length >= 2, 'returnBall: the knock of ball on ball lands at total');
+  check(ctx.sources.filter((x) => x.startT >= t0 + plan.total / 1000 + 0.05 && x.startT < t0 + plan.total / 1000 + 0.4).length >= 2, 'returnBall: one or two quieter bounces follow the knock');
   const rumble = ctx.sources.find((x) => x.kind === 'buf' && Math.abs(x.startT - (t0 + plan.underAt / 1000)) < 0.001);
-  check(!!rumble && rumble.stopT - t0 >= plan.total / 1000 && rumble.stopT - t0 < plan.total / 1000 + 0.2, 'returnBall: the rumble runs up to total');
-  check(Math.max(...ctx.sources.map((x) => x.stopT)) - t0 < plan.total / 1000 + 0.4, 'returnBall: over within 0.4 s after total');
+  check(!!rumble && rumble.stopT - t0 >= plan.total / 1000 && rumble.stopT - t0 < plan.total / 1000 + 0.3, 'returnBall: the rumble runs up to total');
+  check(Math.max(...ctx.sources.map((x) => x.stopT)) - t0 < plan.total / 1000 + 0.65, 'returnBall: over within 0.65 s after total');
   noProblems('cycle and returnBall schedule nothing in the past and nothing non-finite');
 }
 
@@ -449,14 +485,15 @@ function crashPeak(level, t0) {
   s.rolling(0.5);
   const built = ctx.nodes - n0;
   const voices = running();
-  check(built > 0 && voices === 4, 'rolling(0.5) builds the voice once (' + built + ' nodes, ' + voices + ' sources running)');
+  const RV = voices;
+  check(built > 0 && voices === 6, 'rolling(0.5) builds the voice once (' + built + ' nodes, ' + voices + ' sources running)');
   const e0 = autoEvents;
   for (let i = 0; i < 200; i++) s.rolling(0.5);
   check(ctx.nodes === n0 + built && autoEvents - e0 === 0, '200 more calls at 0.5 build nothing and schedule ' + (autoEvents - e0) + ' automation events');
   for (let i = 0; i < 200; i++) s.rolling(0.5 + (i % 2) * 0.01);
   check(autoEvents - e0 === 0, 'wobbling by 0.01 schedules nothing either');
   s.rolling(0.9);
-  check(ctx.nodes === n0 + built && running() === voices && autoEvents - e0 <= 10, 'changing to 0.9 does not rebuild (' + (autoEvents - e0) + ' events)');
+  check(ctx.nodes === n0 + built && running() === voices && autoEvents - e0 <= 14, 'changing to 0.9 does not rebuild (' + (autoEvents - e0) + ' events)');
   // the pitch and level follow speed
   const slow = createBowlingSounds(audioWith(makeCtx()));
   noProblems('rolling schedules only finite values');
@@ -484,11 +521,11 @@ function crashPeak(level, t0) {
   c2.advance(1);
   s2.rolling(0.8);
   const live2 = () => c2.sources.filter((x) => x.started && x.stopT === null).length;
-  check(live2() === 4, 'sound on: the voice runs');
+  check(live2() === 6, 'sound on: the voice runs');
   await new Promise((r) => setTimeout(r, 500));
   check(live2() === 0, 'a voice not called for 140 ms fades out on its own');
   s2.rolling(0.8);
-  check(live2() === 4, 'and starts again when called again');
+  check(live2() === 6, 'and starts again when called again');
   s2.quiet();
 
   // rolling does not use the short-sound slots
@@ -519,7 +556,7 @@ function crashPeak(level, t0) {
   aud.output = { ctx: c5, out: OUT };
   c5.advance(1);
   s4.rolling(0.8);
-  check(c5.sources.filter((x) => x.started && x.stopT === null).length === 4, 'a new AudioContext gets a new voice');
+  check(c5.sources.filter((x) => x.started && x.stopT === null).length === 6, 'a new AudioContext gets a new voice');
   s4.quiet();
   problems.length = 0;
 }

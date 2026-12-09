@@ -120,31 +120,43 @@ export const LOOK = [
 
 /**
  * Six house balls per look: base, dark, light and the swirl (second colour of the marbling).
- * `BALLS[look][i]` is ball colour `i` (0..5), the index the rules and the rack use.
+ * `BALLS[look][i]` is ball colour `i` (0..5), the index the rules and the rack use. It is also the house
+ * ball's weight (tuning.js `BALLS`: 8, 8, 12, 12, 16, 16 lb), so the order is by pairs that look like pairs
+ * and read from light to heavy: the 8 lb pair are the warm bright colours, the 12 lb pair the cool mid ones
+ * and the 16 lb pair the deep ones. The view prints the weight on the ball as well.
  */
 export const BALLS = [
   [
-    { name: 'Black', base: '#202024', dark: '#050507', light: '#55555e', swirl: '#2c2c33' },
+    // 8 lb: red and amber
     { name: 'Red', base: '#a3171f', dark: '#3a0508', light: '#e0525a', swirl: '#b8242c' },
+    { name: 'Amber', base: '#b5651a', dark: '#40200a', light: '#ecaa5c', swirl: '#c8741f' },
+    // 12 lb: green and blue
     { name: 'Green', base: '#1b6b3a', dark: '#06210f', light: '#52b87a', swirl: '#238048' },
     { name: 'Blue', base: '#1d41a0', dark: '#071241', light: '#5c88e6', swirl: '#2a52b8' },
+    // 16 lb: purple and black
     { name: 'Purple', base: '#5d2a8c', dark: '#1a0836', light: '#a577d8', swirl: '#6f36a4' },
-    { name: 'Amber', base: '#b5651a', dark: '#40200a', light: '#ecaa5c', swirl: '#c8741f' },
+    { name: 'Black', base: '#202024', dark: '#050507', light: '#55555e', swirl: '#2c2c33' },
   ],
   [
-    { name: 'Orange', base: '#e0621a', dark: '#6a2406', light: '#ffb070', swirl: '#f7d36a' },
-    { name: 'Avocado', base: '#6f8f2a', dark: '#26340c', light: '#b6d46a', swirl: '#f1e7b0' },
+    // 8 lb: gold and orange
     { name: 'Gold', base: '#d9a521', dark: '#6a4a06', light: '#fbe08a', swirl: '#7a3b12' },
-    { name: 'Brown', base: '#6a3a1c', dark: '#24120a', light: '#b27a4c', swirl: '#e08a34' },
+    { name: 'Orange', base: '#e0621a', dark: '#6a2406', light: '#ffb070', swirl: '#f7d36a' },
+    // 12 lb: avocado and teal
+    { name: 'Avocado', base: '#6f8f2a', dark: '#26340c', light: '#b6d46a', swirl: '#f1e7b0' },
     { name: 'Teal', base: '#1f7f86', dark: '#093236', light: '#6cc7cc', swirl: '#f1e7b0' },
+    // 16 lb: brown and red
+    { name: 'Brown', base: '#6a3a1c', dark: '#24120a', light: '#b27a4c', swirl: '#e08a34' },
     { name: 'Red', base: '#b3261e', dark: '#4a0a06', light: '#f06a5a', swirl: '#f7d36a' },
   ],
   [
-    { name: 'Pink', base: '#ff2fb0', dark: '#6a0a4c', light: '#ff9be0', swirl: '#38f0ff' },
-    { name: 'Cyan', base: '#14d9ff', dark: '#06506a', light: '#a8f2ff', swirl: '#9a5cff' },
-    { name: 'Lime', base: '#8ff72e', dark: '#2a5a08', light: '#d6ff9a', swirl: '#ff3fd0' },
-    { name: 'Orange', base: '#ff8a1c', dark: '#6a3000', light: '#ffd09a', swirl: '#ffe424' },
-    { name: 'Violet', base: '#8a4bff', dark: '#2a0f6a', light: '#cdaaff', swirl: '#ff2fb0' },
+    // 8 lb: yellow and orange
     { name: 'Yellow', base: '#ffe424', dark: '#6a5a00', light: '#fff4a0', swirl: '#a6ff3a' },
+    { name: 'Orange', base: '#ff8a1c', dark: '#6a3000', light: '#ffd09a', swirl: '#ffe424' },
+    // 12 lb: lime and cyan
+    { name: 'Lime', base: '#8ff72e', dark: '#2a5a08', light: '#d6ff9a', swirl: '#ff3fd0' },
+    { name: 'Cyan', base: '#14d9ff', dark: '#06506a', light: '#a8f2ff', swirl: '#9a5cff' },
+    // 16 lb: violet and pink
+    { name: 'Violet', base: '#8a4bff', dark: '#2a0f6a', light: '#cdaaff', swirl: '#ff2fb0' },
+    { name: 'Pink', base: '#ff2fb0', dark: '#6a0a4c', light: '#ff9be0', swirl: '#38f0ff' },
   ],
 ];

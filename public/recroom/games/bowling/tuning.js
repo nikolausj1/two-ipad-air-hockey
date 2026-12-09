@@ -13,6 +13,25 @@ export const LOOKS = ['Fifties', 'Seventies', 'Cosmic'];
 /** How many house balls sit on the return rack, one per colour. */
 export const BALL_COLORS = 6;
 
+/** The house balls, by ball index (also the colour index): two of each weight, in pounds. */
+export const BALLS = [{ lb: 8 }, { lb: 8 }, { lb: 12 }, { lb: 12 }, { lb: 16 }, { lb: 16 }];
+
+/**
+ * What ball `i` does, as multipliers of the 12 lb ball: `mass` (of tuning.ballMass, at the pins),
+ * `speed` (of the throw: the thrower applies it, the sim does not) and `hook` (of tuning.hookAccel).
+ * A missing or out-of-range index is the 12 lb ball, exactly 1, 1, 1.
+ * @param {number} [i]
+ * @param {object} [tuning]
+ * @returns {{lb:number,mass:number,speed:number,hook:number}}
+ */
+export function ballSpec(i, tuning) {
+  const t = tuning || TUNING;
+  const lb = Number.isInteger(i) && i >= 0 && i < BALLS.length ? BALLS[i].lb : 12;
+  if (lb === 8) return { lb, mass: t.lightMass, speed: t.lightSpeed, hook: t.lightHook };
+  if (lb === 16) return { lb, mass: t.heavyMass, speed: t.heavySpeed, hook: t.heavyHook };
+  return { lb: 12, mass: 1, speed: 1, hook: 1 };
+}
+
 /** Default tuning values. Speeds and accelerations are in reference px (H = REF_H). */
 export const TUNING = {
   // --- sizes ---------------------------------------------------------------
@@ -43,6 +62,13 @@ export const TUNING = {
   hookEarly: 0.05, // grip on the oiled front of the lane, as a share of the back end's
   gutterDrag: 0.3, // linear drag on a ball in the gutter, 1/s
   ballMass: 6.5, // ball mass / pin mass (tuned by the sim's sweeps: the pocket strikes about one time in three)
+  // House balls (CONTRACT-bowling.md 17.1): multipliers of what the 12 lb ball does.
+  lightMass: 0.72, // 8 lb: ball weight / the 12 lb ball's (carries less, deflects)
+  lightSpeed: 1.12, // 8 lb: how much faster it is thrown (the thrower applies this)
+  lightHook: 1.25, // 8 lb: hook strength / the 12 lb ball's
+  heavyMass: 1.6, // 16 lb: ball weight (tuned by the sweeps: a pocket hit strikes about one time in two, the 12 lb ball two in five)
+  heavySpeed: 0.95, // 16 lb: how fast it is thrown
+  heavyHook: 0.8, // 16 lb: hook strength
   // --- pins ----------------------------------------------------------------
   pinRest: 0.92, // ball against pin
   pinPinRest: 0.92, // pin against pin
@@ -94,6 +120,12 @@ const RANGES = {
   hookEarly: [0, 1, 0.01],
   gutterDrag: [0, 3, 0.05],
   ballMass: [1.5, 8, 0.1],
+  lightMass: [0.3, 1.2, 0.01],
+  lightSpeed: [0.6, 1.6, 0.01],
+  lightHook: [0.3, 2.5, 0.01],
+  heavyMass: [0.8, 2.5, 0.01],
+  heavySpeed: [0.5, 1.4, 0.01],
+  heavyHook: [0.2, 1.5, 0.01],
   pinRest: [0, 1, 0.02],
   pinPinRest: [0, 1, 0.02],
   wallRest: [0, 1, 0.02],
@@ -131,6 +163,12 @@ const LABELS = {
   hookEarly: 'Grip on the oil',
   laneFriction: 'Lane friction',
   ballMass: 'Ball weight',
+  lightMass: '8 lb ball: weight (12 lb is 1)',
+  lightSpeed: '8 lb ball: throw speed (12 lb is 1)',
+  lightHook: '8 lb ball: hook (12 lb is 1)',
+  heavyMass: '16 lb ball: weight (12 lb is 1)',
+  heavySpeed: '16 lb ball: throw speed (12 lb is 1)',
+  heavyHook: '16 lb ball: hook (12 lb is 1)',
   pinRest: 'Ball to pin bounce',
   pinPinRest: 'Pin to pin bounce',
   wallRest: 'Kickback bounce',

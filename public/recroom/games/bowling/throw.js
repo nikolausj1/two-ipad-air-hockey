@@ -52,14 +52,23 @@ function fitVelocity(samples, from, to) {
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 
 /**
- * @param {{ geo: object, tuning: object, onHold?: Function, onShot?: Function, onCancel?: Function }} opts
+ * @param {{ geo: object, tuning: object, onHold?: Function, onShot?: Function, onCancel?: Function, onLift?: Function }} opts
  *   `onShot({ x, y, vx, vy, spin, foul })`: spin is -1..1, positive bends toward +x.
+ *   `onLift(x, y)`: the finger let go (or ran over the foul line) too slowly to throw: a set-down.
+ *   (x, y) is where the finger was, not clamped to the approach. `onCancel()` stays for a hold that
+ *   was taken away (a menu, a resize, a new match).
+ *
+ * A hold may begin anywhere on the screen's near half, for instance at the ball rack: `down` does not
+ * ask whether the touch is on the approach, the caller does. The flick is measured over the last
+ * `flickWindowMs` as always, so a ball carried from the rack and flicked on the approach throws the
+ * same as one picked up from the approach.
  */
-export function createThrow({ geo, tuning, onHold, onShot, onCancel }) {
+export function createThrow({ geo, tuning, onHold, onShot, onCancel, onLift }) {
   let tu = tuning;
   let samples = [];
   let inMove = false; // true while flick.move runs: a shot made then crossed the line
   let releaseT = 0; // the time the flick is releasing at
+  let inUp = false; // true while flick.up runs: a cancel then is a slow lift, not a taken-away hold
 
   function push(x, y, t) {
     const last = samples[samples.length - 1];
@@ -94,8 +103,11 @@ export function createThrow({ geo, tuning, onHold, onShot, onCancel }) {
     tuning,
     onHold,
     onCancel() {
+      const at = samples[samples.length - 1];
       samples = [];
-      if (onCancel) onCancel();
+      // flick.js cancels a release that is under the minimum speed: that is a lift, not a cancel.
+      if ((inUp || inMove) && onLift) onLift(at ? at.x : flick.x, at ? at.y : flick.y);
+      else if (onCancel) onCancel();
     },
     onShot(shot) {
       const spin = spinFor(shot.vx, shot.vy, releaseT);
@@ -145,7 +157,12 @@ export function createThrow({ geo, tuning, onHold, onShot, onCancel }) {
     up(tMs) {
       if (!flick.held) return false;
       releaseT = tMs;
-      return flick.up(tMs);
+      inUp = true;
+      try {
+        return flick.up(tMs);
+      } finally {
+        inUp = false;
+      }
     },
 
     cancel() {

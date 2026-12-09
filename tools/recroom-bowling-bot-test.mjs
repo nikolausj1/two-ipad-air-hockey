@@ -1,7 +1,7 @@
 // Headless test for the bowling bot: limits, determinism, scale, and average scores per level
 // played through the real sim and rules.
 // Run: node tools/recroom-bowling-bot-test.mjs [--games N]
-import { TUNING, sanitizeTuning, bowlingGeometry } from '../public/recroom/games/bowling/tuning.js';
+import { TUNING, sanitizeTuning, bowlingGeometry, BALLS, ballSpec } from '../public/recroom/games/bowling/tuning.js';
 import { createSim, DT } from '../public/recroom/games/bowling/sim.js';
 import { createMatch } from '../public/recroom/games/bowling/rules.js';
 import { chooseShot, LEVELS } from '../public/recroom/games/bowling/bot.js';
@@ -143,6 +143,101 @@ check(means.easy < means.medium && means.medium < means.hard, 'levels are ordere
     }
   }
   check(scaled, 'a half-size world gives shots scaled by one half');
+}
+
+// ---- the ball it chooses ------------------------------------------------------
+{
+  const geo = bowlingGeometry(CFG, tune);
+  const full = geo.pins.map((p) => ({ id: p.id, x: p.x, y: p.y }));
+  const few = [geo.pins[6], geo.pins[9]].map((p) => ({ id: p.id, x: p.x, y: p.y }));
+  const many = geo.pins.slice(0, 6).map((p) => ({ id: p.id, x: p.x, y: p.y }));
+  const lbOf = (b) => BALLS[b].lb;
+  const tally = (level, standing, balls, n = 600) => {
+    const random = lcg(4242 + n);
+    const seen = {};
+    let bad = false;
+    for (let i = 0; i < n; i++) {
+      const s = chooseShot({ geo, tuning: tune, standing, level, random, balls });
+      if (!Number.isInteger(s.ball) || s.ball < 0 || s.ball > 5) bad = true;
+      seen[s.ball] = (seen[s.ball] || 0) + 1;
+    }
+    return { seen, bad };
+  };
+  const lbs = (t) => new Set(Object.keys(t.seen).map((k) => lbOf(Number(k))));
+  const tEasy = tally('easy', full);
+  check(!tEasy.bad && Object.keys(tEasy.seen).length === 6, 'easy takes any of the six balls');
+  const tMed = tally('medium', full);
+  check(!tMed.bad && [...lbs(tMed)].sort().join() === '12,16', 'medium takes a 12 or a 16 lb ball and nothing else');
+  const tHard1 = tally('hard', full);
+  check(!tHard1.bad && [...lbs(tHard1)].join() === '16', 'hard takes a 16 lb ball for a first ball');
+  const tMany = tally('hard', many);
+  check([...lbs(tMany)].join() === '16', 'hard takes a 16 lb ball for a spare of four pins or more');
+  const tFew = tally('hard', few);
+  check([...lbs(tFew)].join() === '12', 'hard takes a 12 lb ball for a spare of fewer pins');
+  // The rack: only what is on it.
+  const only = (level, standing, balls) => {
+    const t = tally(level, standing, balls, 300);
+    return Object.keys(t.seen).map(Number).sort().join();
+  };
+  check(only('easy', full, [1, 3]) === '1,3', 'easy chooses only from the balls on the rack');
+  check(only('medium', full, [0, 1, 3, 5]) === '3,5', 'medium chooses only a 12 or 16 lb ball from the balls on the rack');
+  check(only('hard', full, [0, 2, 3]) === '2,3', 'hard falls back to the 12 lb ball when no 16 lb ball is on the rack');
+  check(only('hard', full, [4]) === '4' && only('hard', few, [4]) === '4', 'a single ball on the rack is the one taken');
+  check(only('medium', full, [0, 1]) === '0,1', 'medium with only 8 lb balls left takes one of them');
+  check(only('hard', full, []) !== '' && only('easy', full, undefined).split(',').length === 6, 'an empty list is treated as no list; undefined is the whole rack');
+  check(only('hard', full, [-3, 9, 'x', 4.5, 5]) === '5', 'junk in the list is ignored');
+
+  // Randoms consumed: nine per throw, whatever the rack, level or list.
+  let consumed = true;
+  for (const level of LEVELS) {
+    for (const standing of [full, few, many, []]) {
+      let n = 0;
+      const rnd = () => (n++, 0.37);
+      chooseShot({ geo, tuning: tune, standing, level, random: rnd, balls: [1, 4] });
+      if (n !== 9) consumed = false;
+    }
+  }
+  check(consumed, 'the bot consumes exactly nine randoms (eight before the ball choice, the ninth drawn last) per throw');
+
+  // Release speed scales with the ball's speed multiplier, and the shot's ball is returned.
+  const same = (level, ball) => {
+    const random = () => 0.5; // gauss(0.5, 0.5) is not zero, but identical across balls
+    return chooseShot({ geo, tuning: tune, standing: full, level, random, balls: [ball] });
+  };
+  const a = same('hard', 0);
+  const b = same('hard', 2);
+  const c = same('hard', 4);
+  const sp = (s) => Math.sqrt(s.vx * s.vx + s.vy * s.vy);
+  check(a.ball === 0 && b.ball === 2 && c.ball === 4, 'the shot carries the ball chosen');
+  const k8 = ballSpec(0, tune).speed;
+  const k16 = ballSpec(4, tune).speed;
+  check(Math.abs(sp(a) / sp(b) - k8) < 0.01 && Math.abs(sp(c) / sp(b) - k16) < 0.01, `release speed follows the ball (8 lb ${(sp(a) / sp(b)).toFixed(3)}, 16 lb ${(sp(c) / sp(b)).toFixed(3)} of the 12 lb)`);
+
+  // Aimed for its own hook: a full-rack throw of each ball, left to the sim, should be at the pocket.
+  const sim = createSim(CFG, tune);
+  let off = true;
+  for (const ball of [0, 2, 4]) {
+    const random = lcg(31);
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < 40; i++) {
+      sim.rack();
+      const s = chooseShot({ geo: sim.geo, tuning: tune, standing: full, level: 'hard', random, balls: [ball] });
+      sim.shoot(s);
+      let steps = 0;
+      let xHead = null;
+      while (sim.moving && steps++ < 20 / DT) {
+        sim.step();
+        if (xHead === null && sim.ball && sim.ball.y <= sim.geo.headY + sim.geo.r) xHead = sim.ball.x;
+      }
+      if (xHead !== null) {
+        sum += Math.abs(xHead - sim.geo.cx);
+        n++;
+      }
+    }
+    if (n < 30 || sum / n > 0.9 * (geo.r + geo.pr)) off = false;
+  }
+  check(off, 'hard: each ball, hook allowed for, reaches the head pin at the pocket (mean within 0.9 R of the middle)');
 }
 
 console.log(failures ? `${failures} FAILED` : 'all ok');

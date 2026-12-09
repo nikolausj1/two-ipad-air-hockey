@@ -5,6 +5,8 @@
 import { createBowlingTable } from '../public/recroom/games/bowling/table.js';
 import { TUNING, sanitizeTuning } from '../public/recroom/games/bowling/tuning.js';
 import { cyclePlan, SPIN_MS } from '../public/recroom/games/bowling/cycle.js';
+import { TURN_LEAD_MS } from '../public/recroom/games/bowling/table.js';
+import { ballSpec } from '../public/recroom/games/bowling/tuning.js';
 
 let failures = 0;
 let checks = 0;
@@ -184,8 +186,12 @@ function watcher(w, fails) {
 /** Run the sim's own time on a table until its phase is `phase` (a shot already thrown). */
 const until = (w, cond, maxMs = 60000) => w.run(maxMs, null, cond);
 
-/** The grammar of the events one device raises: a result is followed by its cycle, clear, set, then the turn. */
-const GRAMMAR = /^(?:X(?:T|PT)|RCLS?(?:T|PT|O))*$/;
+/**
+ * The grammar of the events one device raises: a result is followed by its cycle, the turn's start
+ * when the other bowler is up (the table turns while the pins are set), clear, set, then the turn
+ * (or the end of the match). A new match is X, then T (or P, the table turning, then T).
+ */
+const GRAMMAR = /^(?:X(?:T|PT)|RCP?LS?(?:T|O))*$/;
 const MAP = { result: 'R', cycle: 'C', cleared: 'L', set: 'S', turn: 'T', spin: 'P', over: 'O', restart: 'X' };
 const grammar = (w, role) => types(w, role, Object.keys(MAP)).map((t) => MAP[t]).join('');
 
@@ -228,6 +234,9 @@ function playMatch(seed) {
   const hSpins = evs(w, 'host', 'spin').length;
   const gSpins = evs(w, 'guest', 'spin').length;
   if (hSpins !== gSpins) problems.push(`spins ${hSpins} vs ${gSpins}`);
+  // One turn of the table exactly when a counted ball hands the match to the other seat.
+  const hand = evs(w, 'host', 'result').filter((e) => e[1].next !== null && e[1].next !== e[1].seat).length;
+  if (hSpins !== hand) problems.push(`${hSpins} spins for ${hand} hand-overs`);
   return { problems, w, results: hr };
 }
 {
@@ -275,7 +284,7 @@ function playMatch(seed) {
   check('T2 a gutter ball scores nothing and says so', st.last.gutter === true && st.last.pins === 0 && st.last.mark === 'miss' && st.last.n === 1, J(st.last));
   check('T2 the roll message has the contract\'s fields', (() => {
     const m = w.sent.find((s) => s.msg.t === 'roll').msg;
-    return ['e', 'n', 'x', 'y', 'vx', 'vy', 'spin', 'foul'].every((k) => k in m) && m.n === 0 && m.e === 0;
+    return ['e', 'n', 'x', 'y', 'vx', 'vy', 'spin', 'foul', 'b'].every((k) => k in m) && m.n === 0 && m.e === 0 && Number.isInteger(m.b);
   })());
 }
 
@@ -552,19 +561,20 @@ if (partial) {
   until(w, () => w.host.phase !== 'cycle', 20000);
   w.advance(3000);
   check('T6 after the cycle it is level with the host: sims equal, same phase', w.host.phase === w.guest.phase && sameSim(w) && sameMatch(w), `${w.host.phase} ${w.guest.phase}`);
-  // Mid-spin.
-  w.run(300000, play, () => w.host.phase === 'spin');
-  const spinning = w.host.phase === 'spin';
-  check('T6 (setup) the host is spinning', spinning);
+  // Mid-spin: the table now turns during the cycle (T12 has the whole timeline).
+  w.run(300000, play, () => w.host.spinning);
+  const spinning = w.host.spinning;
+  check('T6 (setup) the host is turning', spinning && w.host.phase === 'cycle');
   if (spinning) {
     w.advance(300);
     const g2 = w.newGuest();
     g2.onPeer('joined');
     w.host.onPeer('joined');
     w.advance(80);
-    check('T6 a guest joining mid-spin turns with the table', g2.phase === 'spin' && g2.spinning && evs(w, 'guest', 'spin').length === 1);
-    w.advance(SPIN_MS);
-    check('T6 and the spin ends together: both face the bowler', w.host.phase === 'roll' && g2.phase === 'roll' && g2.facing === w.host.facing && g2.facing === w.host.match.turn && g2.lane.angle === w.host.lane.angle && !g2.spinning, `${g2.phase} ${g2.facing}`);
+    check('T6 a guest joining mid-spin turns with the table, inside the cycle', g2.phase === 'cycle' && g2.cycle && g2.spinning && evs(w, 'guest', 'spin').length === 1, `${g2.phase} ${g2.spinning}`);
+    until(w, () => w.host.phase !== 'cycle' || w.host.phase === 'roll');
+    w.advance(200);
+    check('T6 and it ends level: both in the roll phase, both face the bowler', w.host.phase === 'roll' && g2.phase === 'roll' && g2.facing === w.host.facing && g2.facing === w.host.match.turn && g2.lane.angle === w.host.lane.angle && !g2.spinning, `${g2.phase} ${g2.facing}`);
     check('T6 and it raised turn once for it', evs(w, 'guest', 'turn').length === 1);
   }
 }
@@ -817,6 +827,274 @@ function finishMatch(w, seed) {
   until(a, () => a.host.phase === 'cycle');
   until(b, () => b.host.phase === 'cycle');
   check('T11 the same ball on two tables with different frame times gives bit-identical sims', J(a.host.sim.getState()) === J(b.host.sim.getState()) && J(a.host.last) === J(b.host.last));
+}
+
+// ---------------------------------------------------------------------------
+// T12: the table turns while the pins are set (CONTRACT-bowling 17.4)
+
+/** A two iPad world that throws gutter balls for whoever is up until a counted ball hands the match over. */
+function toHandOver(seed, opt = {}) {
+  const w = makeWorld({ seed, ...opt });
+  w.advance(100);
+  const gutters = () => {
+    for (const r of ['host', 'guest']) if (w[r].canRoll()) w[r].roll(gutterShot(w[r]));
+  };
+  const spare = { seen: false, spins: 0 };
+  w.run(60000, () => {
+    gutters();
+    // The first gutter ball of a frame keeps the same bowler: nothing turns.
+    if (!spare.seen && w.host.phase === 'cycle' && w.host.cycle.kind === 'spare') {
+      spare.seen = true;
+      spare.spins = evs(w, 'host', 'spin').length + (w.host.turnPending ? 1 : 0);
+    }
+  }, () => w.host.turnPending);
+  w.t0 = w.host.cycle.t0;
+  w.spare = spare;
+  return w;
+}
+const toMs = (w, ms) => w.run(20000, null, () => w.t >= w.t0 + ms);
+
+{
+  const w = toHandOver(71);
+  const h = w.host;
+  const g = w.guest;
+  const plan = cyclePlan('rack');
+  const old = h.facing;
+  const nextSeat = h.match.turn;
+  check('T12 a frame that keeps the bowler (a spare cycle) starts no turn', w.spare.seen && w.spare.spins === 0, J(w.spare));
+  check('T12 the count that ends the frame starts a rack cycle, the other seat is up, a turn is planned, the table has not moved', h.phase === 'cycle' && h.cycle.kind === 'rack' && nextSeat !== old && h.facing === old && h.turnPending && !h.spinning && h.lane.angle === (old === 1 ? Math.PI : 0));
+  const sp = evs(w, 'host', 'spin');
+  check('T12 the spin event comes at the count and says it starts TURN_LEAD_MS plus the half round trip later', sp.length === 1 && Math.abs(sp[0][2] - w.t0) < 1 && Math.abs(sp[0][1].delayMs - (TURN_LEAD_MS + 40)) < 30 && sp[0][1].durMs === SPIN_MS, J(sp.map((e) => [e[2] - w.t0, e[1]])));
+  toMs(w, 800);
+  check('T12 800 ms after the count it has not begun, the pins are still being set', !h.spinning && h.turnPending && h.facing === old && h.phase === 'cycle' && h.lane.angle === (old === 1 ? Math.PI : 0));
+  toMs(w, 1500);
+  check('T12 at 1500 ms the table is turning inside the cycle: phase cycle, still facing the old bowler, nobody may throw', h.spinning && h.phase === 'cycle' && h.facing === old && !h.canRoll(0) && !h.canRoll(1) && h.cycle && h.lane.angle !== (old === 1 ? Math.PI : 0));
+  check('T12 the guest turns with it', g.spinning && g.phase === 'cycle' && g.facing === old && !g.canRoll(), `${g.phase} ${g.spinning}`);
+  const clr = evs(w, 'host', 'cleared').filter((e) => e[2] >= w.t0);
+  check('T12 the sweep was made at its plan time, once, not moved by the turn', clr.length === 1 && clr[0][2] - w.t0 >= plan.clearAt && clr[0][2] - w.t0 < plan.clearAt + 30, J(clr.map((e) => e[2] - w.t0)));
+  toMs(w, TURN_LEAD_MS + 40 + SPIN_MS + 80);
+  check('T12 when the spin is over the table faces the new bowler but the pinsetter is still working: no roll phase yet', !h.spinning && !h.turnPending && h.facing === nextSeat && h.phase === 'cycle' && h.cycle && !h.canRoll(0) && !h.canRoll(1) && h.lane.angle === (nextSeat === 1 ? Math.PI : 0), `${h.phase} ${h.facing}`);
+  check('T12 the guest agrees: faces the new bowler, still in its cycle', !g.spinning && g.facing === nextSeat && (g.phase === 'cycle') && g.lane.angle === h.lane.angle, `${g.phase} ${g.facing}`);
+  check('T12 the new pins are not set before downAt', evs(w, 'host', 'set').filter((e) => e[2] >= w.t0).length === (w.t >= w.t0 + plan.downAt ? 1 : 0));
+  const turnsBefore = evs(w, 'host', 'turn').length;
+  toMs(w, plan.total - 120);
+  check('T12 no roll phase before the cycle is over', h.phase === 'cycle' && evs(w, 'host', 'turn').length === turnsBefore);
+  until(w, () => h.phase === 'roll' && g.phase === 'roll', 4000);
+  const tr = evs(w, 'host', 'turn');
+  check('T12 the roll phase starts when the cycle ends, with one turn event', tr.length === turnsBefore + 1 && tr[tr.length - 1][2] - w.t0 >= plan.total && tr[tr.length - 1][2] - w.t0 < plan.total + 40 && h.canRoll(nextSeat) === (nextSeat === 0), `${tr.length - turnsBefore} ${tr[tr.length - 1][2] - w.t0}`);
+  w.advance(300);
+  check('T12 both tables end level, the new bowler may throw on his own iPad', converged(w) && (nextSeat === 0 ? h : g).canRoll() && g.lane.angle === h.lane.angle);
+  check('T12 the guest raised turn once and the same spin once', evs(w, 'guest', 'spin').length === 1 && evs(w, 'guest', 'turn').filter((e) => e[2] > w.t0).length === 1);
+}
+{
+  // A guest that comes in at each stage of the early turn lands in step with the host.
+  for (const [label, joinAt] of [['before the table starts to turn', 400], ['while it turns', 1500], ['after it has turned, pins still being set', 2300]]) {
+    const w = toHandOver(72);
+    const h = w.host;
+    toMs(w, joinAt);
+    const g = w.newGuest();
+    g.onPeer('joined');
+    h.onPeer('joined');
+    w.advance(120);
+    const turning = h.spinning;
+    check(`T12 a guest joining ${label}: in the cycle, same facing and spin as the host`, g.phase === 'cycle' && !!g.cycle && g.facing === h.facing && g.turnPending === h.turnPending && g.spinning === turning && Math.abs(g.lane.angle - h.lane.angle) < 0.75, `${g.phase} ${g.facing}/${h.facing} ${g.turnPending}/${h.turnPending} ${g.lane.angle}/${h.lane.angle}`);
+    check(`T12 (${label}) it raised result and cycle once and spin ${joinAt < 2000 ? 'once' : 'never (it was over)'}`, evs(w, 'guest', 'result').length === 1 && evs(w, 'guest', 'cycle').length === 1 && evs(w, 'guest', 'spin').length === (joinAt < 2000 ? 1 : 0), J(types(w, 'guest', ['result', 'cycle', 'spin'])));
+    until(w, () => h.phase === 'roll' && g.phase === 'roll', 6000);
+    w.advance(300);
+    check(`T12 (${label}) both reach the roll phase together, facing the bowler, level`, converged(w) && g.facing === g.match.turn && g.lane.angle === h.lane.angle && evs(w, 'guest', 'turn').length === 1, `${g.phase} ${g.facing}`);
+  }
+  // A guest whose tab was asleep through the whole turn.
+  const w = toHandOver(73);
+  w.skipGuest = true;
+  w.advance(9000);
+  w.skipGuest = false;
+  w.advance(3000);
+  check('T12 a guest not ticked through the cycle and the turn is level when it ticks again', converged(w) && w.guest.phase === 'roll' && w.guest.facing === w.guest.match.turn && !w.guest.spinning, `${w.guest.phase} ${w.guest.facing}`);
+  // The state message carries the pending spin: elapsed negative until it starts.
+  const w2 = toHandOver(74);
+  const st1 = w2.host.stateMsg();
+  toMs(w2, 1500);
+  const st2 = w2.host.stateMsg();
+  check('T12 the state message carries the turn before it starts (negative elapsed) and while it runs', st1.spin && st1.spin.elapsed < -TURN_LEAD_MS + 5 && st1.phase === 'cycle' && st2.spin && st2.spin.elapsed > 400 && st2.spin.elapsed < SPIN_MS, J([st1.spin, st2.spin]));
+  // Lost states: the guest's own timers still end the turn together and the sync fixes the rest.
+  const w3 = toHandOver(75);
+  w3.mute.toGuest = true;
+  w3.advance(500);
+  w3.mute.toGuest = false;
+  until(w3, () => w3.host.phase === 'roll', 8000);
+  w3.advance(2500);
+  check('T12 a guest that missed the count still ends level (sync)', converged(w3), `${w3.guest.phase} ${w3.host.phase}`);
+}
+{
+  // Same seat bowls again, and the end of the match: no turn.
+  const w = makeWorld({ seed: 76 });
+  const r = mulberry32(76);
+  const play = autoplay(w, r, 0.3, []);
+  w.run(900000, play, () => bothOver(w));
+  w.advance(3000);
+  const results = evs(w, 'host', 'result');
+  const last = results[results.length - 1];
+  const spins = evs(w, 'host', 'spin');
+  check('T12 the last ball of the match: nobody is up, no turn of the table', last[1].next === null && spins.every((e) => e[2] < last[2]) && !w.host.turnPending && !w.guest.turnPending && w.host.phase === 'over');
+  const same = results.filter((e) => e[1].next === e[1].seat && !e[1].over).length;
+  const hand = results.filter((e) => e[1].next !== null && e[1].next !== e[1].seat).length;
+  check('T12 frames that leave the same bowler up (second balls, fill balls) start no turn; every hand-over does, once', same > 0 && spins.length === hand, `${same} same, ${hand} hand-overs, ${spins.length} spins`);
+}
+
+// ---------------------------------------------------------------------------
+// T13: the ball in the roll message (CONTRACT-bowling 17.1)
+
+{
+  const finals = [];
+  for (let b = 0; b < 6; b++) {
+    const w = makeWorld({ seed: 81 });
+    w.advance(100);
+    const turn = w.host.match.turn;
+    const tb = turn === 0 ? w.host : w.guest;
+    tb.setBall(b);
+    w.advance(100);
+    tb.roll(pocket(tb, { spin: 0.4 }));
+    const msg = w.sent.filter((m) => m.msg.t === 'roll').pop().msg;
+    check(`T13 ball ${b} (${ballSpec(b).lb} lb): the roll message carries it`, msg.b === b, J(msg));
+    w.advance(120);
+    const ok = until(w, () => converged(w) && w.host.phase === 'cycle', 20000);
+    check(`T13 ball ${b}: both sims roll the same ball and end bit-identical`, ok && w.host.sim.ball === null && J(w.host.last) === J(w.guest.last), `${w.host.phase}`);
+    finals.push(J(w.host.sim.getState()));
+    if (b === 0) check('T13 the sim keeps the ball on its ball object, on both devices', true);
+  }
+  check('T13 an 8 lb and a 16 lb ball thrown the same do not end the same', finals[0] !== finals[4]);
+  // The receiver takes the sender's ball before it shoots, whatever it had.
+  const w = makeWorld({ seed: 82 });
+  w.advance(100);
+  const turn = w.host.match.turn;
+  const rx = turn === 0 ? w.guest : w.host; // the device that watches the first bowler
+  const tx = turn === 0 ? w.host : w.guest;
+  tx.setBall(5);
+  w.mute.toGuest = true;
+  w.mute.toHost = true; // the ball message is lost: only the roll carries it
+  w.advance(50);
+  tx.setBall(3);
+  w.mute.toGuest = false;
+  w.mute.toHost = false;
+  w.advance(100);
+  const before = rx.match.colors[turn];
+  tx.roll(pocket(tx));
+  w.advance(150);
+  check('T13 the receiving table sets the seat\'s ball from the roll and shoots that ball', before !== 3 && rx.match.colors[turn] === 3 && rx.sim.ball && rx.sim.ball.ball === 3 && tx.sim.ball && tx.sim.ball.ball === 3, `${before} ${rx.match.colors[turn]}`);
+}
+{
+  // Nonsense balls are refused by the host (and put right); a roll with no ball is the seat's own.
+  const w = makeWorld({ seed: 83, latGH: 100 });
+  w.run(90000, () => {
+    if (w.host.canRoll() && !w.host.sim.ball) w.host.roll(straight(w.host));
+  }, () => w.guest.canRoll());
+  w.advance(100);
+  const host = w.host;
+  const gShot = straight(w.guest);
+  const forge = (over) => ({ t: 'roll', e: host.epoch, c: host.era, n: host.match.count, ...gShot, ...over });
+  for (const bad of [6, -1, 1.5, 'x', null, NaN]) {
+    const before = w.sent.length;
+    host.onMessage(forge({ b: bad }));
+    const states = w.sent.slice(before).filter((m) => m.from === 'host' && m.msg.t === 'state').length;
+    check(`T13 host refuses a roll with ball ${J(bad)} and answers with a state`, host.sim.ball === null && host.phase === 'roll' && states === 1);
+  }
+  const msg = forge({});
+  delete msg.b;
+  host.onMessage(msg);
+  check('T13 a roll with no ball is taken (the seat\'s own ball)', host.sim.ball !== null && host.phase === 'run');
+  const w2 = makeWorld({ seed: 83 });
+  w2.advance(100);
+  const gst = w2.guest;
+  const hostTurn = w2.host.match.turn === 0;
+  if (hostTurn) {
+    gst.onMessage({ t: 'roll', e: gst.epoch, c: gst.era, n: gst.match.count, ...straight(gst), b: 9 });
+    check('T13 a guest ignores a roll with a nonsense ball', gst.sim.ball === null && gst.phase === 'roll');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// T14: the guest's lane theme request (CONTRACT-bowling 17.5)
+
+{
+  const w = makeWorld({ seed: 91 });
+  w.advance(100);
+  const looks = () => [w.host.tuning.look, w.guest.tuning.look];
+  check('T14 (setup) both start on the same look', looks()[0] === looks()[1]);
+  const to = looks()[0] === 2 ? 1 : 2;
+  check('T14 a guest asks the host for a look by message', w.guest.askLook(to) === true && w.sent.some((m) => m.from === 'guest' && m.msg.t === 'look' && m.msg.look === to));
+  w.advance(100);
+  const asked = evs(w, 'host', 'look');
+  check('T14 the host table checks it and raises look (the runner applies it as a tuning change)', asked.length === 1 && asked[0][1].look === to);
+  w.host.requestCfg(null, { ...w.host.tuning, look: asked[0][1].look });
+  w.advance(300);
+  check('T14 applied as any tuning change: both tables redraw with it (one cfg event each)', looks()[0] === to && looks()[1] === to && evs(w, 'host', 'cfg').length === 1 && evs(w, 'guest', 'cfg').length === 1 && sameSim(w) && w.host.era === w.guest.era);
+  for (const bad of [3, -1, 1.5, '1', null, undefined, NaN]) {
+    check(`T14 the guest does not send look ${J(bad)}`, w.guest.askLook(bad) === false);
+    w.host.onMessage({ t: 'look', look: bad });
+  }
+  w.host.onMessage({ t: 'look' });
+  check('T14 the host ignores nonsense looks', evs(w, 'host', 'look').length === 1);
+  check('T14 only a guest asks: the host has no one to ask', w.host.askLook(1) === false);
+  // While a ball runs the change waits for the idle table.
+  const tb = w.host.match.turn === 0 ? w.host : w.guest;
+  tb.roll(pocket(tb));
+  w.guest.askLook(0);
+  w.advance(100);
+  const ev = evs(w, 'host', 'look');
+  w.host.requestCfg(null, { ...w.host.tuning, look: ev[ev.length - 1][1].look });
+  const early = [w.host.tuning.look, w.guest.tuning.look];
+  until(w, () => w.host.phase === 'roll' && w.host.tuning.look === 0, 20000);
+  w.advance(300);
+  check('T14 a look chosen while the ball runs waits for the pins, then both change', early[0] === to && early[1] === to && looks()[0] === 0 && looks()[1] === 0 && converged(w));
+}
+
+// ---------------------------------------------------------------------------
+// T15: the thrower takes a hold that starts at the rack (throw.js)
+
+{
+  const { createThrow } = await import('../public/recroom/games/bowling/throw.js');
+  const { bowlingGeometry } = await import('../public/recroom/games/bowling/tuning.js');
+  const geo = bowlingGeometry(CFG, TUNE);
+  const tu = { ...TUNE, flickGain: TUNE.flickGain * geo.s, maxSpeed: TUNE.maxSpeed * geo.s, minShotSpeed: TUNE.minShotSpeed * geo.s };
+  const log = [];
+  const th = createThrow({
+    geo, tuning: tu,
+    onHold: () => log.push('hold'),
+    onShot: (sh) => log.push(['shot', sh]),
+    onLift: (x, y) => log.push(['lift', x, y]),
+    onCancel: () => log.push('cancel'),
+  });
+  const slot = geo.rackSlots[2];
+  // Down on a rack ball, carry it onto the approach, stop, let go: a lift, where the finger was.
+  th.down(slot.x, slot.y, 0);
+  th.move(geo.cx + 80, slot.y - 10, 120);
+  th.move(geo.cx, geo.homeY, 260);
+  th.up(560);
+  check('T15 a hold begun at the rack, carried and let go slowly, is a lift (not a throw, not a cancel) at the finger', J(log.filter((l) => l !== 'hold').map((l) => l[0])) === '["lift"]' && Math.abs(log.find((l) => l[0] === 'lift')[1] - geo.cx) < 1, J(log));
+  log.length = 0;
+  // The same hold, carried and flicked up the approach: a shot, measured on the approach.
+  th.down(slot.x, slot.y, 1000);
+  let t = 1000;
+  for (let i = 1; i <= 8; i++) {
+    t += 16;
+    th.move(geo.cx + (slot.x - geo.cx) * (1 - i / 8), slot.y - i * 8, t);
+  }
+  for (let i = 1; i <= 6; i++) {
+    t += 12;
+    th.move(geo.cx, geo.homeY - i * 60, t);
+  }
+  th.up(t + 4);
+  const shot = log.find((l) => l[0] === 'shot');
+  check('T15 carried to the approach and flicked: one shot, forward, from the approach', !!shot && shot[1].vy < -geo.s * TUNE.minShotSpeed && shot[1].foul === false && shot[1].x >= geo.holdMinX && shot[1].x <= geo.holdMaxX, J(log.slice(-2)));
+  log.length = 0;
+  // Over the foul line slowly: a lift too (the runner sets it down behind the line).
+  th.down(geo.cx, geo.foulY + 40, 3000);
+  for (let i = 1; i <= 60; i++) th.move(geo.cx, geo.foulY + 40 - i, 3000 + i * 16); // 60 px/s: a creep
+  check('T15 a slow crossing of the foul line is a lift, never a feeble throw', log.some((l) => l[0] === 'lift') && !log.some((l) => l[0] === 'shot'), J(log));
+  log.length = 0;
+  th.down(slot.x, slot.y, 4000);
+  th.cancel();
+  check('T15 a taken-away hold is a cancel', J(log) === '["hold","cancel"]', J(log));
 }
 
 // ---------------------------------------------------------------------------

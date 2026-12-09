@@ -312,9 +312,9 @@ function startRunner(s, cfgMsg) {
   show(el.mGap, s.mode === 'host');
   // The saved best belongs to a game played alone on one iPad.
   show(el.mBest, isSolo() && !s.bot && !s.pass);
-  // Bowling's three looks are the host's (or the only iPad's) to change.
-  show(el.mLook, !!play.cycleLook && isAuthority());
-  if (el.mLook && play.cycleLook) el.mLook.textContent = `Look: ${play.lookName}`;
+  // Bowling's lane theme: either iPad may choose (a guest asks the host).
+  show(el.mLook, !!play.setLook);
+  markLook();
   if (el.mClear) el.mClear.textContent = 'New game';
   if (el.mLeave) el.mLeave.textContent = isSolo() ? 'Leave game' : 'Leave table';
   if (el.mCode) el.mCode.textContent = s.code ? `Table ${s.code}` : 'One iPad';
@@ -790,6 +790,7 @@ function updateHud() {
 
 function openMenu() {
   menuOpen = true;
+  markLook();
   if (flick && flick.held) flick.cancel();
   show(el.menu, true);
 }
@@ -834,16 +835,29 @@ el.mGap.addEventListener('click', () => {
   closeMenu();
   setCalib(true);
 });
+/** Mark the lane theme in use on the menu's row (bowling). */
+function markLook() {
+  if (!el.mLook || !play || !play.setLook) return;
+  const cur = play.look;
+  for (const b of el.mLook.querySelectorAll('[data-look]')) {
+    const on = Number(b.dataset.look) === cur;
+    b.classList.toggle('selected', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
 if (el.mLook) {
-  // The menu closes so the lane can be seen in its new look; the toast names it.
-  el.mLook.addEventListener('click', () => {
-    closeMenu();
-    if (!running || !play || !play.cycleLook) return;
-    const name = play.cycleLook();
-    if (!name) return;
-    el.mLook.textContent = `Look: ${name}`;
-    toast(`Look: ${name}`);
-  });
+  // The menu closes so the lane can be seen in its new theme; the toast names it. A guest's choice
+  // goes to the host, which applies it and tells both tables.
+  for (const b of el.mLook.querySelectorAll('[data-look]')) {
+    b.addEventListener('click', () => {
+      closeMenu();
+      if (!running || !play || !play.setLook) return;
+      const name = play.setLook(Number(b.dataset.look));
+      if (!name) return;
+      for (const o of el.mLook.querySelectorAll('[data-look]')) o.classList.toggle('selected', o === b);
+      toast(`Lane theme: ${name}`);
+    });
+  }
 }
 if (el.mBest) {
   el.mBest.addEventListener('click', () => {

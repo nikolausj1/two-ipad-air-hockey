@@ -2,7 +2,7 @@
 // Run: node tools/recroom-bowling-test.mjs            (all checks, exit 1 on a failure)
 //      node tools/recroom-bowling-test.mjs --sweep    (also print the pinfall tables)
 import { readFileSync } from 'node:fs';
-import { TUNING, sanitizeTuning, bowlingGeometry } from '../public/recroom/games/bowling/tuning.js';
+import { TUNING, sanitizeTuning, bowlingGeometry, BALLS, ballSpec } from '../public/recroom/games/bowling/tuning.js';
 import { createSim, DT, DROP_S, SETTLE_MAX_S, PIN, BALL } from '../public/recroom/games/bowling/sim.js';
 
 // ---- the tuned defaults under test ------------------------------------------
@@ -40,14 +40,14 @@ function lcg(seed) {
  * speed and its angle (sideways speed over forward speed), all at reference scale: `s` scales them.
  * Returns what happened, with the sim.
  */
-function roll(cfg, t, { aim, v, ang = 0, spin = 0, ids = null, maxS = 20, watch = false }) {
+function roll(cfg, t, { aim, v, ang = 0, spin = 0, ball, ids = null, maxS = 20, watch = false }) {
   const sim = createSim(cfg, t);
   if (ids) sim.rack(ids);
   const geo = sim.geo;
   const vy = -v * geo.s;
   const vx = -vy * ang;
   const x0 = aim - ang * (geo.foulY - geo.headY);
-  sim.shoot({ x: x0, y: geo.foulY, vx, vy, spin });
+  sim.shoot({ x: x0, y: geo.foulY, vx, vy, spin, ball });
   const before = sim.standing();
   const out = { sim, geo, before, steps: 0, restAt: -1, bad: null, wallOut: false, lean: new Array(11).fill(0), leanMax: new Array(11).fill(0), ev: {}, gutterSide: 0 };
   const lim = Math.round(maxS / DT);
@@ -206,6 +206,151 @@ for (const cfg of CFGS) {
     }
     same = same && JSON.stringify(s1.getState()) === JSON.stringify(s2.getState());
     check(same && !s1.moving && k > 20, `G=${cfg.G}: getState / setState in mid-roll continues bit-identically (${k} more steps)`);
+  }
+}
+
+// ---- 2b. house balls (contract 17.1) -----------------------------------------
+{
+  const cfg = CFGS[0];
+  // BALLS and ballSpec.
+  check(BALLS.length === 6 && BALLS.map((b) => b.lb).join() === '8,8,12,12,16,16', 'BALLS: two 8 lb, two 12 lb, two 16 lb');
+  const s12 = ballSpec(2, tune);
+  check(s12.lb === 12 && s12.mass === 1 && s12.speed === 1 && s12.hook === 1, 'ballSpec: the 12 lb ball is exactly 1, 1, 1');
+  check([undefined, -1, 6, 99, 1.5, NaN, null].every((i) => JSON.stringify(ballSpec(i, tune)) === JSON.stringify(s12)), 'ballSpec: a missing or out-of-range index is the 12 lb ball');
+  check(ballSpec(0, tune).lb === 8 && ballSpec(1, tune).lb === 8 && ballSpec(4, tune).lb === 16 && ballSpec(5, tune).lb === 16 && ballSpec(3, tune).lb === 12, 'ballSpec: the weight by index');
+  const l = ballSpec(0, tune);
+  const hv = ballSpec(5, tune);
+  check(l.mass < 1 && l.speed > 1 && l.hook > 1 && hv.mass > 1 && hv.speed < 1 && hv.hook < 1, 'ballSpec: light is thrown faster and hooks more but weighs less, heavy the other way');
+
+  // A 12 lb ball is the old ball: no `ball`, ball 2 and ball 3 end in the same state (bar the index kept on the ball).
+  const shots = [
+    { aim: 410 + 30, v: 1800, ang: 0.01, spin: 0.4 },
+    { aim: 410 - 20, v: 1500, ang: 0, spin: 0 },
+    { aim: 410 + 160, v: 2200, ang: -0.02, spin: -0.3 },
+  ];
+  const finish = (shot, ball) => {
+    const sim = createSim(cfg, tune);
+    const geo = sim.geo;
+    const o = { x: shot.aim - shot.ang * (geo.foulY - geo.headY), y: geo.foulY, vx: shot.v * shot.ang * geo.s, vy: -shot.v * geo.s, spin: shot.spin };
+    if (ball !== undefined) o.ball = ball;
+    sim.shoot(o);
+    const trail = [];
+    let n = 0;
+    while (sim.moving && n++ < 20 / DT) {
+      sim.step();
+      if (n % 50 === 0) trail.push(sim.ball ? [sim.ball.x, sim.ball.y] : 0);
+    }
+    return JSON.stringify({ pins: sim.getState().pins, trail, tick: sim.getState().tick });
+  };
+  let same = true;
+  for (const sh of shots) if (finish(sh) !== finish(sh, 2) || finish(sh) !== finish(sh, 3)) same = false;
+  check(same, 'a 12 lb ball (or none) plays identically: pins, path and ticks');
+  const kept = createSim(cfg, tune);
+  kept.shoot({ x: 410, y: kept.geo.foulY, vx: 0, vy: -1500, spin: 0, ball: 4 });
+  check(kept.ball.ball === 4 && JSON.parse(JSON.stringify(kept.getState())).ball.ball === 4, 'the ball keeps its index on the ball object and in getState');
+
+  // Determinism per ball, and a state round trip with the ball in the pins.
+  let det = true;
+  for (let b = 0; b < 6; b++) {
+    const a = finish(shots[0], b);
+    if (a !== finish(shots[0], b)) det = false;
+    const s1 = createSim(cfg, tune);
+    const geo = s1.geo;
+    s1.shoot({ x: 410 - 30, y: geo.foulY, vx: 0, vy: -1600 * geo.s * ballSpec(b, tune).speed, spin: 0.3, ball: b });
+    let n = 0;
+    while (n++ < 3000 && !(s1.ball && s1.ball.y < geo.headY + 20)) s1.step();
+    const s2 = createSim(cfg, tune);
+    s2.setState(JSON.parse(JSON.stringify(s1.getState())));
+    let k = 0;
+    while ((s1.moving || s2.moving) && k++ < 3000) {
+      if (JSON.stringify(s1.step()) !== JSON.stringify(s2.step())) det = false;
+    }
+    if (JSON.stringify(s1.getState()) !== JSON.stringify(s2.getState())) det = false;
+  }
+  check(det, 'every ball: the same shot twice, and a mid-roll state round trip, end bit-identically');
+
+  // Hook: the same release, no pins. The light ball bends more and, thrown at its own faster speed, arrives sooner.
+  const free = (ball, speedK) => {
+    const sim = createSim(cfg, tune);
+    sim.rack([]);
+    const geo = sim.geo;
+    sim.shoot({ x: geo.cx, y: geo.foulY, vx: 0, vy: -1700 * speedK * geo.s, spin: 0.35, ball });
+    let n = 0;
+    while (sim.ball && sim.ball.y > geo.headY && n++ < 20 / DT) sim.step();
+    return { dx: sim.ball ? sim.ball.x - geo.cx : NaN, t: n * DT };
+  };
+  const h8 = free(0, 1);
+  const h12 = free(2, 1);
+  const h16 = free(4, 1);
+  check(h8.dx > h12.dx && h12.dx > h16.dx && h16.dx > 0, `hook at the same flick: 8 lb ${h8.dx.toFixed(0)} > 12 lb ${h12.dx.toFixed(0)} > 16 lb ${h16.dx.toFixed(0)} px`);
+  const f8 = free(0, ballSpec(0, tune).speed);
+  const f16 = free(4, ballSpec(4, tune).speed);
+  check(f8.t < h12.t && f16.t > h12.t, `at each ball's own speed the light ball arrives sooner (${f8.t.toFixed(2)} s) and the heavy later (${f16.t.toFixed(2)} s) than the 12 lb (${h12.t.toFixed(2)} s)`);
+}
+
+// ---- 2c. what each weight does at the pins -----------------------------------
+// A pocket hit from either side, straight and with a hook put on, at a finger's usual flick
+// (1500 to 1900 reference px/s for the 12 lb ball, scaled by the ball's own speed). `ballTable`
+// is the table printed by --sweep and checked below.
+function ballTable(cfg, t, spin) {
+  const rows = [];
+  for (const [label, ball] of [['8 lb', 0], ['12 lb', 2], ['16 lb', 4]]) {
+    let n = 0;
+    let st = 0;
+    let sum = 0;
+    let weak = 0;
+    const spec = ballSpec(ball, t);
+    for (const side of [-1, 1]) {
+      for (let a = 0.2; a <= 0.701; a += 0.025) {
+        for (let v = 1500; v <= 1900; v += 50) {
+          const probe = createSim(cfg, t);
+          const geo = probe.geo;
+          const target = geo.cx + side * a * (geo.r + geo.pr);
+          let x0 = target;
+          if (spin) {
+            // Where must it let go to be at `target` as it reaches the head pin? (A few passes of the free ball.)
+            for (let k = 0; k < 6; k++) {
+              const f = createSim(cfg, t);
+              f.rack([]);
+              f.shoot({ x: x0, y: geo.foulY, vx: 0, vy: -v * spec.speed * geo.s, spin, ball });
+              let m = 0;
+              let xa = null;
+              while (f.ball && m++ < 20 / DT) {
+                f.step();
+                if (f.ball && f.ball.y <= geo.headY) {
+                  xa = f.ball.x;
+                  break;
+                }
+              }
+              if (xa === null) break;
+              x0 += target - xa;
+            }
+          }
+          const r = roll(cfg, t, { aim: x0, v: v * spec.speed, spin, ball });
+          n++;
+          sum += r.fell;
+          if (r.fell === 10) st++;
+          if (r.fell <= 7 || isSplit(r.after, r.geo)) weak++;
+        }
+      }
+    }
+    rows.push({ label, ball, n, strike: st / n, mean: sum / n, weak: weak / n, spec });
+  }
+  return rows;
+}
+{
+  const cfg = CFGS[0];
+  for (const spin of [0, 0.25]) {
+    const rows = ballTable(cfg, tune, spin);
+    const [r8, r12, r16] = rows;
+    if (SWEEP) {
+      console.log(`\nBalls: pocket hits, ${spin ? 'hook put on (spin 0.25)' : 'straight'}`);
+      for (const r of rows) console.log(`${r.label.padEnd(6)} mass ${r.spec.mass} speed ${r.spec.speed} hook ${r.spec.hook}  n ${r.n}  strikes ${(100 * r.strike).toFixed(0)}%  first ball ${r.mean.toFixed(2)}  weak or split ${(100 * r.weak).toFixed(0)}%`);
+    }
+    const tag = spin ? 'with a hook' : 'straight';
+    check(r16.strike > r12.strike + 0.03 && r12.strike > r8.strike + 0.08, `pocket hits ${tag}: 16 lb strikes clearly more than 12, 8 clearly less (${(100 * r16.strike).toFixed(0)}, ${(100 * r12.strike).toFixed(0)}, ${(100 * r8.strike).toFixed(0)}%)`);
+    check(rows.every((r) => r.strike <= 0.55 && r.strike >= 0.15), `pocket hits ${tag}: no weight strikes over 55% or under 15% of the time`);
+    check(r16.mean > r12.mean && r12.mean > r8.mean, `pocket hits ${tag}: the pins on a first ball rise with the weight (${r8.mean.toFixed(2)}, ${r12.mean.toFixed(2)}, ${r16.mean.toFixed(2)})`);
   }
 }
 

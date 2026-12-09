@@ -665,3 +665,111 @@ drawing and the touch mapping know about any of this.
   (`trueX`), so the ball in the hand is under the finger. It applies only when perspective is on.
 - The floor of each screen is baked flat and warped once, row by row, into a layer per screen.
 - It is drawn for the bowler. The watcher at the far end sees the same picture upside down.
+
+## 17. House balls, the early turn, calls for both readers (2026-12-09)
+
+Asked for by the owner after playing the perspective build. Files and owners are in 17.7.
+
+### 17.1 The balls are house balls with weights
+- `tuning.js` exports `BALLS`, one entry per ball index 0..5 (the index is also the colour index
+  everything already uses): `[{lb: 8}, {lb: 8}, {lb: 12}, {lb: 12}, {lb: 16}, {lb: 16}]`, and
+  `ballSpec(i, tuning)` returning `{ lb, mass, speed, hook }`, three multipliers of what the
+  12 lb ball does: `mass` multiplies `tuning.ballMass` wherever the ball meets a pin, `speed`
+  multiplies the flick gain and the speed caps (a lighter ball is thrown faster), `hook`
+  multiplies `tuning.hookAccel`. The 12 lb ball is exactly 1, 1, 1: today's ball. An index out of
+  range is the 12 lb ball.
+- The trade: light is fast and hooks most but deflects and carries worst; heavy is slow, hooks
+  least and carries best. All three must be playable; none is simply best.
+- `sim.shoot({ x, y, vx, vy, spin, ball })`: `ball` is the index (missing: 12 lb). The sim keeps
+  `ball` on the ball object and applies `mass` and `hook`. It does not apply `speed`: the runner
+  (finger) and the bot scale their own release speed. Still deterministic.
+- The seat's current ball is `match.colors[seat]`, as before. The roll message carries it (`b`),
+  and the receiver sets `match.colors[seat]` before it shoots, so both sims use the same ball.
+- The bot chooses a ball as well as a shot.
+
+### 17.2 The bowler takes a ball from the rack
+- There is no ball waiting on the approach at the start of a turn or after a throw. The bowler
+  puts a finger on a ball in the rack: it is then in the hand, under the finger (17.1's index
+  becomes `match.colors[seat]`, by `table.setBall`). Without lifting, the finger can carry it to
+  the approach and flick: one gesture. Lifting without a flick sets the ball down where it is, if
+  that is on the approach; anywhere else it goes back to its place on the rack. A ball set down on
+  the approach is picked up again by a touch on the approach, as before. A touch on another rack
+  ball swaps: the one set down goes back to its place.
+- A ball may be taken as soon as it is this bowler's turn and the table faces them, also while
+  the pinsetter runs; it can only be thrown in the roll phase (a flick before that sets it down).
+- Each throw needs a ball taken again. A thrown ball is not on the rack until it has come home.
+- The rack stays a queue (section 15). A ball that is out leaves its place empty; on a throw it
+  moves to the last place as before.
+- Model for the view (replaces `rack.away` and the meaning of `canRoll` for drawing):
+  `model.rack = { colors: number[6], out: number[], pick: number }`: `out` lists the ball indices
+  not on the rack (in the hand, set down, on the lane, coming home).
+  `model.hand = { x, y } | null` (in a hand, the finger's or the computer's), `model.placed =
+  { x, y } | null` (set down on the approach); both are ball `model.ballColor`.
+  `model.pickHint` true: the bowler on this screen must take a ball; the view points at the rack.
+  `model.canRoll` true now only means "a set-down ball may be flicked": the view's touch hint.
+  When a ball that was in the hand or set down is on the rack again, the view eases it from where
+  it last drew it to its place.
+- Every ball at rest (rack, hand, set down) shows its weight as a number on the ball.
+
+### 17.3 The call, for each reader
+- The view no longer draws the call in the lane when `model.callOverlay` is true. The runner
+  calls `view.drawCallAt(ctx, cx, cy, width, turned, call)` after the lane is drawn, with the
+  transform reset to canvas pixels: `cx, cy` the panel's centre and `width` its width in canvas
+  pixels, `turned` true to draw it rotated 180 degrees, `call` = `{ kind, t }`. Same panel art and
+  animation per look as today, complete at any size from 300 canvas px wide up.
+- Where: two iPads: one panel on each device, upright for the person sitting at it. Pass and
+  play: one panel in the lower half upright and one in the upper half turned. One player: one
+  panel, upright, in the upper half. Panels are in screen space, so they stay put while the table
+  turns.
+
+### 17.4 The table turns while the pins are set
+- When a counted ball ends the bowler's frame and the other seat is up (and the match is not
+  over), the spin starts `TURN_LEAD_MS` (900) after the count, plus the usual half round trip on
+  two iPads, and runs during the pinsetter's cycle. The roll phase starts when both are done.
+  The pinsetter's sim calls (`sweep`, `rack`) still happen at their plan times. A guest that
+  joins or resyncs mid-way adopts both.
+
+### 17.5 The lane theme in the game
+- The menu's "Look" row becomes "Lane theme" with the three looks as direct choices, on either
+  iPad: a guest asks the host (`{t: 'look', look}`), the host applies and tells both as it does
+  for any tuning change.
+
+### 17.6 Sounds
+- Same `sfx` function names. Each is rebuilt to sound like the real thing (17.6 in the sound
+  worker's brief), plus `sfx.take(lb)` (a ball lifted off the rack), `sfx.put()` (set down on
+  the approach), `sfx.rackKnock(level)` (a ball rolling back into the others). A dev page
+  `dev/bowling-sounds.html` plays every sound for the owner to judge. Recordings are a separate,
+  later decision (the owner must approve any file).
+
+### 17.7 Files and owners
+- Sim worker: `sim.js`, `tuning.js`, `bot.js`, `tools/recroom-bowling-test.mjs`,
+  `tools/recroom-bowling-bot-test.mjs`.
+- View worker: `view.js`, `theme.js`, `scorer.js`, `dev/bowling-art.*`,
+  `tools/recroom-bowling-view-check.mjs`.
+- Sound worker: `sounds.js`, `dev/bowling-sounds.*`, `tools/recroom-bowling-sound-check.mjs`.
+- Runner worker (after the three above): `play.js`, `table.js`, `throw.js`, `main.js`,
+  `index.html`, `hud.css`, `tools/recroom-bowling-duo-test.mjs`.
+
+### 17.8 As built (runner worker)
+- **Roll message** carries `b` (the seat's ball). The host and guest refuse a `b` that is present but not an
+  integer 0..5 (the host answers with a `state`); a roll with no `b` uses the seat's own ball.
+- **Early turn.** `TURN_LEAD_MS = 900` is exported from `table.js`. `table.spinning` now means "the table is
+  turning right now"; the new `table.turnPending` means a turn is planned or under way. Phase stays `'cycle'`
+  while the table turns; `'spin'` is used only by `again` (and if the pinsetter ever finished first). The
+  `spin` event is raised at the count, with `delayMs` = 900 + the half round trip. `state.spin.elapsed` is
+  measured from the host's planned start without its half-round-trip delay (negative until the turn begins),
+  so a guest starts at `rx - elapsed`. A guest's `adopt` raises `cancelInput` only when the state makes a hold
+  wrong (new match, another bowler up, a ball thrown, over, calibration), so a bowler who has taken a ball
+  during the pinsetter's cycle keeps it when the cycle's closing `state` arrives.
+- **Event order** per delivery on both devices: `result`, `cycle`, `spin` (only when the other seat is up),
+  `cleared`, `set` (rack), `turn` or `over`.
+- **Rack.** No thrower change was needed for a hold that starts at the rack (`flick.down` already accepts any
+  touch on the near half); `throw.js` gained `onLift(x, y)` (a release or foul-line crossing under the minimum
+  speed: a set-down) and keeps `onCancel` for a taken-away hold. The ball in the hand follows the raw finger
+  over the rack; a release over the rack (not between the gutters' outer edges) puts it back.
+- **Help** lines: first ball "Touch a ball on the rack, carry it to the approach and flick. ..."; a set-down ball
+  that has waited 3.5 s in the roll phase "Touch the approach and flick."; a flick during the cycle "The pins are
+  still being set.". The old "Player N: your frame." and "Tap a ball on the rack" lines are gone.
+- **Lane theme.** A guest's `{ t: 'look', look }` is validated by the host table, which raises a `look` event;
+  the runner applies it as a tuning change (saved, applied when the table is idle, sent to both). `table.askLook(i)`
+  sends it. `play.setLook(i)`, `play.look` and `play.looks` replace `cycleLook()`; `lookName` stays.

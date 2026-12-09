@@ -185,6 +185,39 @@ function scenes(geo, look) {
     c.callFlip = flip;
     out.push(['call', c]);
   }
+  // the new model (contract 17.2/17.3): out, hand, placed, pickHint, callOverlay
+  const nb = () => ({ ...base(), rack: { colors: [3, 1, 0, 5, 2, 4], out: [], pick: 3 } });
+  const pk = nb();
+  pk.pickHint = true;
+  pk.placed = null;
+  out.push(['pick hint', pk]);
+  const hd = nb();
+  hd.rack.out = [1];
+  hd.hand = { x: geo.homeX + 40, y: geo.homeY + 30 };
+  hd.placed = null;
+  out.push(['new hand', hd]);
+  const pl2 = nb();
+  pl2.rack.out = [1];
+  pl2.placed = { x: geo.homeX - 50, y: geo.homeY + 20 };
+  pl2.canRoll = true;
+  out.push(['placed', pl2]);
+  const back = nb(); // the ball that was set down is on the rack again: it eases home
+  back.rack.out = [];
+  back.placed = null;
+  back.nowMs = 1000 + 100;
+  out.push(['homing', back]);
+  const lane = nb(); // thrown: out, on the lane
+  lane.rack.out = [1];
+  lane.ball = { x: geo.cx, y: geo.foulY - 200, vx: 0, vy: -1500, spin: 0, st: BALLS_ST.LANE, t: 0, side: 0 };
+  out.push(['thrown, out', lane]);
+  const ov = nb();
+  ov.call = { kind: 'spare', t: 500 };
+  ov.callOverlay = true;
+  out.push(['call overlay', ov]);
+  const mid = base(); // a mixed one: old fields with a pick hint
+  mid.rack.away = 2;
+  mid.pickHint = true;
+  out.push(['old fields, pick hint', mid]);
   const nul = base();
   nul.rack = undefined;
   nul.scorer = undefined;
@@ -230,6 +263,86 @@ try {
   msg = e && e.stack ? e.stack.split('\n').slice(0, 5).join(' | ') : String(e);
 }
 check(`createView / drawBackdrop / draw / setGeo / dispose run without throwing (${drawn} frames: 3 looks x 3 geometries x 7 drawings, flat and in perspective, near lean 0 to 0.25, x 3 scales)`, ok, msg);
+// ---- the weights, the overlay and the call for each reader
+{
+  const tuning = { ...TUNING, look: 0 };
+  const geo = bowlingGeometry({ W: 820, H: 1180, G: 83 }, tuning);
+  const view = createView({ geo, tuning, scorer: stubScorer });
+  const cv = { width: 820, height: 1180, __scale: 1, getContext() { return (this.__ctx ||= makeCtx(this)); } };
+  const ctx = cv.getContext('2d');
+  const sc = scenes(geo, 0);
+  const model = (n) => sc.find((e) => e[0] === n)[1];
+  stubScorer.calls = 0;
+  view.draw(ctx, model('call overlay'));
+  check('callOverlay true: the view does not draw the call in the lane', stubScorer.calls === 0);
+  view.draw(ctx, model('call'));
+  check('no callOverlay: the in-lane call is drawn as before', stubScorer.calls > 0);
+  let heights = [];
+  const before = calls.bad.length;
+  for (const look of [0, 1, 2]) {
+    const t2 = { ...TUNING, look };
+    const g2 = bowlingGeometry({ W: 820, H: 1180, G: 83 }, t2);
+    const v2 = createView({ geo: g2, tuning: t2, scorer: stubScorer });
+    for (const width of [300, 640, 1100, 1600]) {
+      for (const turned of [false, true]) {
+        stubScorer.calls = 0;
+        const h = v2.drawCallAt(ctx, 500, 400, width, turned, { kind: 'strike', t: 700 });
+        heights.push(h);
+        if (stubScorer.calls !== 1 || !(h > 0)) heights.push(NaN);
+      }
+    }
+  }
+  check('drawCallAt draws one panel and returns a height, both ways up, 300 to 1600 wide', heights.every((h) => h > 0) && calls.bad.length === before, heights.slice(0, 4).join(','));
+  // with the real scorer the transform stays balanced and the panel is drawn turned about its centre
+  let turnedOk = true;
+  {
+    const recT = [];
+    const rctx = new Proxy(ctx, {
+      get(t, k) {
+        if (k === 'rotate') return (a) => { recT.push(a); };
+        const v = t[k];
+        return typeof v === 'function' ? v.bind(t) : v;
+      },
+      set(t, k, v) { t[k] = v; return true; },
+    });
+    const v3 = createView({ geo, tuning, scorer: stubScorer });
+    v3.drawCallAt(rctx, 300, 300, 400, true, { kind: 'gutter', t: 100 });
+    turnedOk = recT.some((a) => Math.abs(a - Math.PI) < 1e-9);
+    recT.length = 0;
+    v3.drawCallAt(rctx, 300, 300, 400, false, { kind: 'gutter', t: 100 });
+    turnedOk = turnedOk && recT.length === 0;
+  }
+  check('drawCallAt turned rotates half a turn, upright does not', turnedOk);
+  // weights: a baked rest ball carries its number (the sprite is drawn with text), a rolling one does not
+  const w0 = calls.total;
+  const v4 = createView({ geo, tuning, scorer: stubScorer });
+  const cv4 = { width: 820, height: 1180, __scale: 1, getContext() { return (this.__ctx ||= makeCtx(this)); } };
+  const c4 = cv4.getContext('2d');
+  v4.dev.prepare(c4);
+  v4.dev.drawRestBall(c4, 4, 0, 100, 100, 1);
+  check('a resting ball is baked with its weight text (once per sprite)', calls.total > w0 + 3, `${calls.total - w0} calls`);
+  // a ball put back eases home over about 250 ms: halfway it is drawn between where it was and its place
+  {
+    const spots = (m, now) => {
+      calls.rec = [];
+      view.draw(ctx, { ...m, nowMs: now });
+      const r = calls.rec;
+      calls.rec = null;
+      return r.filter((a) => a.length === 5 && a[3] === a[4]).map((a) => [a[1], a[2]]);
+    };
+    const mp = model('placed');
+    const mb = model('homing');
+    spots(mp, 2000);
+    const early = spots(mb, 2010).length;
+    const late = spots(mb, 2400).length;
+    check('a ball put back is drawn the same number of times (no flicker) while it eases and after', early === late, `${early} / ${late}`);
+  }
+  // the same sprite twice is a cache hit: no new canvas
+  const cn = calls.canvases;
+  v4.dev.drawRestBall(c4, 4, 0, 100, 100, 1);
+  check('a resting ball is baked once (cached per ball, pose and size)', calls.canvases === cn);
+}
+
 check('no NaN or infinite number reached the canvas', calls.bad.length === 0, calls.bad.join('; '));
 check('the scorer was drawn and its calls were made', stubScorer.draws > 0 && stubScorer.calls > 0);
 check('a given scorer is not disposed by the view', !stubScorer.disposed);

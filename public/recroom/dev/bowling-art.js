@@ -1,6 +1,7 @@
 // Dev page for the bowling view: the three looks on hand-made fake states.
 // Options (URL): look=0|1|2|all, scene=<name>, t=<ms>, screen=far|near, mode=two|solo,
-// zoom=deck|ball|rack|1, dpr=1|2, shot=1 (no controls), play=1, w=<css width of one canvas>.
+// zoom=deck|ball|rack|rackclose|1, kind=strike|spare|gutter (scene=call), overlay=1 (the call as a panel in screen space),
+// pick=1 (the rack hint on in any scene),  dpr=1|2, shot=1 (no controls), play=1, w=<css width of one canvas>.
 import { bowlingGeometry, TUNING } from '../games/bowling/tuning.js';
 import { cyclePlan, returnPlan } from '../games/bowling/cycle.js';
 import { createView } from '../games/bowling/view.js';
@@ -9,7 +10,7 @@ const PIN = { GONE: 0, UP: 1, DOWN: 2 };
 const BALL = { LANE: 1, GUTTER: 2, PIT: 3 };
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
-const SCENES = ['full', 'mid', 'hit', 'spare', 'rackcycle', 'return', 'gutter', 'pit', 'foul', 'call', 'wobble'];
+const SCENES = ['full', 'mid', 'hit', 'spare', 'rackcycle', 'return', 'gutter', 'pit', 'foul', 'call', 'wobble', 'pick', 'hand', 'placed'];
 
 const state = {
   look: qs.get('look') || 'all',
@@ -121,25 +122,26 @@ function makeModel(rig, now) {
   const t = state.t;
   const m = {
     nowMs: now, ball: null, ballColor: 1, hand: null, pins: pinsFull(g), cycle: null, ret: null,
-    rack: { colors: [0, 1, 2, 3, 4, 5], away: -1, pick: 1 }, canRoll: false, foulT: -1,
+    rack: { colors: qs.has('order') ? qs.get('order').split(',').map(Number) : [0, 1, 2, 3, 4, 5], out: [], pick: 1 }, canRoll: false, foulT: -1,
+    pickHint: qs.get('pick') === '1', placed: null, callOverlay: qs.get('overlay') === '1',
     scorer: scorerModel(rig.look, now, null), call: null, callFlip: false,
   };
   switch (state.scene) {
     case 'full':
       m.hand = { x: g.homeX + 30, y: g.homeY };
-      m.rack.away = 1;
+      m.rack.out = [1];
       m.canRoll = true;
       break;
     case 'mid':
       m.ball = { x: g.cx - 60 + t * 0.03, y: qs.has('by') ? Number(qs.get('by')) : g.foulY - 0.62 * (g.foulY - g.headY), vx: 40, vy: -1800, spin: 0.55, st: BALL.LANE, t: 0, side: 0 };
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     case 'wobble':
       m.pins = pinsFull(g);
       m.pins[2].lx = 0.1; m.pins[2].ly = -0.09;
       m.pins[4].lx = -0.12; m.pins[4].ly = 0.05;
       m.pins[6].lx = 0.05; m.pins[6].ly = -0.15;
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     case 'hit': {
       const P = m.pins;
@@ -153,7 +155,7 @@ function makeModel(rig, now) {
       set(7, -52, -14, -0.99, 0.12, PIN.DOWN);
       set(8, 16, -30, 0.28, -0.3, PIN.UP);
       m.ball = { x: g.cx + 6, y: g.headY + 36, vx: 0, vy: -1700, spin: 0.2, st: BALL.LANE, t: 0, side: 0 };
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     }
     case 'spare': {
@@ -167,7 +169,7 @@ function makeModel(rig, now) {
         const a = (i * 2.3) % 6.28;
         return { ...p, x: p.x + ((i * 37) % 70) - 35, y: p.y - 30 - ((i * 23) % 60), lx: Math.cos(a), ly: Math.sin(a) * 0.8, st: PIN.DOWN };
       });
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     }
     case 'rackcycle': {
@@ -182,34 +184,50 @@ function makeModel(rig, now) {
         const a = (i * 2.3) % 6.28;
         return { ...p, x: p.x + ((i * 37) % 70) - 35, y: p.y - 30 - ((i * 23) % 60), lx: Math.cos(a), ly: Math.sin(a) * 0.8, st: PIN.DOWN };
       });
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     }
     case 'return': {
       const plan = returnPlan();
       // rt=<ms> puts the ball's trip at that time (900 to 2300 it is under the lane: the glow travels the track)
       m.ret = { t: qs.has('rt') ? Number(qs.get('rt')) : Math.min(plan.total, 1800 + t * 0.55), plan, color: 1 };
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     }
     case 'gutter': {
       m.ball = { x: (g.gx0 + g.x0) / 2, y: qs.has('by') ? Number(qs.get('by')) : g.foulY - 0.4 * (g.foulY - g.headY) - t * 0.1, vx: 0, vy: -1500, spin: 0, st: BALL.GUTTER, t: 0.2, side: -1 };
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     }
     case 'pit':
       m.ball = { x: g.cx + 10, y: g.deckY0 - 26, vx: 0, vy: -1200, spin: 0, st: BALL.PIT, t: Math.min(0.3, t / 3000 * 0.3), side: 0 };
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     case 'foul':
       m.hand = { x: g.cx + 40, y: g.foulY + 18 };
       m.foulT = t % 1200;
-      m.rack.away = 1;
+      m.rack.out = [1];
       break;
     case 'call':
-      m.call = { kind: 'strike', t: t % 2200 };
+      m.call = { kind: qs.get('kind') || 'strike', t: t % 2200 };
       m.scorer.call = m.call;
-      m.rack.away = 1;
+      m.rack.out = [1];
+      m.placed = { x: g.homeX, y: g.homeY };
+      m.canRoll = true;
+      break;
+    case 'pick':
+      // nothing in a hand: the bowler must take a ball
+      m.rack.pick = 3;
+      m.pickHint = true;
+      break;
+    case 'hand':
+      // ball 1 in a hand over the approach, its place on the rack empty
+      m.hand = { x: g.homeX + 60, y: g.homeY + 40 };
+      m.rack.out = [1];
+      break;
+    case 'placed':
+      m.placed = { x: g.homeX - 70, y: g.homeY + 30 };
+      m.rack.out = [1];
       m.canRoll = true;
       break;
     default:
@@ -241,10 +259,22 @@ function frame(now) {
       if (state.zoom === 'deck') { z = 2.3; cx = g.cx; cy = g.headY - 1.4 * g.rowGap; }
       else if (state.zoom === 'ball') { z = 2.2; cx = g.homeX; cy = g.homeY - off; }
       else if (state.zoom === 'rack') { z = 2.2; cx = g.rackSlots[3].x; cy = g.rackSlots[3].y - off; }
+      else if (state.zoom === 'rackclose') { z = 4.2; cx = g.rackSlots[2].x - 10; cy = (g.rackSlots[1].y + g.rackSlots[3].y) / 2 - off + 6; }
       ctx.setTransform(dpr * z, 0, 0, dpr * z, (410 - cx * z) * dpr, (590 - cy * z - off * z) * dpr);
       if (state.zoom === 'deck') ctx.setTransform(dpr * z, 0, 0, dpr * z, (410 - cx * z) * dpr, (590 - cy * z) * dpr);
     }
     rig.view.draw(ctx, model);
+    if (model.callOverlay && model.call) {
+      // the call as a panel in screen space (contract 17.3): one upright, and with mode=solo one turned in the upper half
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const cw = rig.cv.width;
+      const ch = rig.cv.height;
+      const pw = cw * Number(qs.get('cw') || 0.8);
+      if (state.mode === 'solo') {
+        rig.view.drawCallAt(ctx, cw / 2, ch * 0.75, pw, false, model.call);
+        rig.view.drawCallAt(ctx, cw / 2, ch * 0.25, pw, true, model.call);
+      } else rig.view.drawCallAt(ctx, cw / 2, ch * 0.5, pw, qs.get('turned') === '1', model.call);
+    }
   }
   requestAnimationFrame(frame);
 }

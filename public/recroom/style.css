@@ -119,6 +119,11 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   transform: none;
 }
 
+/* The bowling menu's lane theme: a labelled row of three finger-sized choices. */
+.menu-look { display: flex; flex-direction: column; gap: 8px; }
+.menu-look .seg { gap: 8px; }
+.menu-look .seg .btn { font-size: 17px; padding: 10px 4px; min-height: 52px; }
+
 /* ---------- Lobby ---------- */
 #lobby {
   position: fixed;

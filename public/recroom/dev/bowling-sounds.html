@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Bowling sounds (for listening)</title>
+<style>
+  :root { --deep: #14202a; --amber: #d89a3a; --amber-dark: #7a5416; --cream: #f1ead6; --dim: #a9a08a; }
+  html, body { margin: 0; background: #000; color: var(--cream); font: 14px/1.35 system-ui, sans-serif; }
+  main { max-width: 900px; padding: 10px; }
+  h2 { margin: 16px 0 6px; font-size: 14px; color: var(--amber); font-weight: 600; }
+  p.note { margin: 2px 0 8px; color: var(--dim); }
+  #status { padding: 6px 8px; background: var(--deep); border-radius: 6px; color: var(--dim); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, select { font: inherit; padding: 8px 12px; background: #1d2d3a; color: var(--cream); border: 1px solid var(--amber-dark); border-radius: 6px; }
+  button:active, button.on { background: var(--amber-dark); color: #000; }
+  #stop { border-color: #a33; }
+  input[type=range] { width: 200px; vertical-align: middle; }
+  table { border-collapse: collapse; }
+  td, th { padding: 3px 4px; font-weight: 400; color: var(--dim); text-align: left; }
+  pre { background: #0b1218; color: #cfd8dc; padding: 8px; border-radius: 6px; overflow: auto; max-height: 420px; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <div id="status">Audio: not started. Press any button to unlock.</div>
+
+  <h2>Sounds, volume</h2>
+  <div class="row">
+    <button data-engine="new" class="on">New sounds</button>
+    <button data-engine="old">Old sounds (committed)</button>
+    <label>Volume <input type="range" id="vol" min="0" max="1.5" step="0.05" value="1"> <output id="volOut">1.00</output></label>
+    <button id="stop">Stop everything</button>
+  </div>
+  <p class="note">Old has no rackKnock, take or put (they stay silent in Old). The ball landing, the pins, the rolling and the return are the ones to compare.</p>
+
+  <h2>Whole moments, as the game plays them</h2>
+  <div class="row" id="moments"></div>
+
+  <h2>The rolling ball</h2>
+  <div class="row">
+    <label>Speed <input type="range" id="lvl" min="0" max="1" step="0.01" value="0.6"> <output id="lvlOut">0.60</output></label>
+    <label><input type="checkbox" id="farAuto" checked> far: automatic (grows over the roll)</label>
+    <label>Far <input type="range" id="far" min="0" max="1" step="0.01" value="0"> <output id="farOut">0.00</output></label>
+    <label>Ball <select id="lb"><option>8</option><option>10</option><option>12</option><option selected>14</option><option>16</option></select> lb</label>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="hold">Hold to roll</button>
+    <button id="toggle">Roll on / off</button>
+  </div>
+  <div class="row lane" id="lane" style="margin-top:6px"></div>
+
+  <h2>Ball into pins, pins on pins, wall, fall, pit</h2>
+  <div class="row" id="pins"></div>
+
+  <h2>Ball return, the rack, picking and putting</h2>
+  <div class="row" id="return"></div>
+
+  <h2>Pinsetter and the buzzer</h2>
+  <div class="row" id="machine"></div>
+
+  <h2>Calls (look 0 mechanical, 1 arcade, 2 synth)</h2>
+  <div class="row"><label>Look <select id="look"><option value="0">0 mechanical</option><option value="1">1 arcade</option><option value="2">2 synth</option></select></label><span id="callsrow" class="row"></span></div>
+  <table id="calls"></table>
+
+  <h2>Match</h2>
+  <div class="row" id="match"></div>
+
+  <h2>Measure (offline, the new sounds)</h2>
+  <p class="note">Renders each sound through an OfflineAudioContext (dry, no room, for the shapes; the moments with the room) and prints the numbers. A measurement shows a sound has the right shape, not that it sounds real.</p>
+  <div class="row"><button id="measure">Render and measure</button></div>
+  <pre id="measureOut"></pre>
+</main>
+<script type="module" src="./bowling-sounds.js"></script>
+</body>
+</html>

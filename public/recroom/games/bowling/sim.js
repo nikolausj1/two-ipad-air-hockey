@@ -5,7 +5,7 @@
 // A pin is a base point that slides on the deck plus a lean vector for its top. Standing pins
 // are circles at the base; leaning and fallen pins are capsules from the base to the head. A
 // fallen pin is a rigid body in the plane (it slides and turns about its middle).
-import { bowlingGeometry, sanitizeTuning } from './tuning.js';
+import { bowlingGeometry, sanitizeTuning, ballSpec } from './tuning.js';
 
 export const DT = 1 / 120; // fixed step, seconds
 export const DROP_S = 0.3; // how long a pin or ball is shown falling into the pit
@@ -109,7 +109,7 @@ export function createSim(cfg, tuning) {
     },
 
     /** Put the ball down. Speed is capped, spin clamped. Ignored while a ball exists. */
-    shoot({ x, y, vx, vy, spin }) {
+    shoot({ x, y, vx, vy, spin, ball }) {
       if (sim.ball) return null;
       const cap = tune.maxSpeed * sim.geo.s;
       const sp = Math.sqrt(vx * vx + vy * vy);
@@ -121,7 +121,9 @@ export function createSim(cfg, tuning) {
       let sn = spin || 0;
       if (sn > 1) sn = 1;
       else if (sn < -1) sn = -1;
-      sim.ball = { x, y, vx, vy, spin: sn, st: BALL.LANE, t: 0, side: 0 };
+      const bi = Number.isInteger(ball) && ball >= 0 ? ball : 2;
+      const spec = ballSpec(bi, tune);
+      sim.ball = { x, y, vx, vy, spin: sn, st: BALL.LANE, t: 0, side: 0, ball: bi, mk: spec.mass, hk: spec.hook };
       sim.since = 0;
       sim.still = 0;
       sim.active = true;
@@ -236,7 +238,7 @@ export function createSim(cfg, tuning) {
         since: sim.since,
         still: sim.still,
         active: sim.active,
-        ball: b ? { x: b.x, y: b.y, vx: b.vx, vy: b.vy, spin: b.spin, st: b.st, t: b.t, side: b.side } : null,
+        ball: b ? { x: b.x, y: b.y, vx: b.vx, vy: b.vy, spin: b.spin, st: b.st, t: b.t, side: b.side, ball: b.ball } : null,
         pins: sim.pins.map((p) => ({
           id: p.id, x: p.x, y: p.y, vx: p.vx, vy: p.vy, lx: p.lx, ly: p.ly, lvx: p.lvx, lvy: p.lvy, w: p.w, st: p.st, off: p.off,
         })),
@@ -249,7 +251,12 @@ export function createSim(cfg, tuning) {
       sim.still = s.still;
       sim.active = s.active;
       const b = s.ball;
-      sim.ball = b ? { x: b.x, y: b.y, vx: b.vx, vy: b.vy, spin: b.spin, st: b.st, t: b.t, side: b.side } : null;
+      sim.ball = null;
+      if (b) {
+        const bi = Number.isInteger(b.ball) && b.ball >= 0 ? b.ball : 2;
+        const spec = ballSpec(bi, tune);
+        sim.ball = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, spin: b.spin, st: b.st, t: b.t, side: b.side, ball: bi, mk: spec.mass, hk: spec.hook };
+      }
       sim.pins.length = 0;
       for (const p of s.pins) {
         const q = makePin(p.id, p.x, p.y);
@@ -394,7 +401,7 @@ export function createSim(cfg, tuning) {
       if (u < 0) u = 0;
       else if (u > 1) u = 1;
       const grip = tune.hookEarly + (1 - tune.hookEarly) * u * u;
-      b.vx += tune.hookAccel * S * b.spin * grip * h;
+      b.vx += tune.hookAccel * b.hk * S * b.spin * grip * h;
       let f = 1 - tune.hookDecay * grip * h;
       if (f < 0) f = 0;
       b.spin *= f;
@@ -593,7 +600,7 @@ export function createSim(cfg, tuning) {
     const S = geo.s;
     const ph = geo.ph;
     const r = geo.r;
-    const mb = tune.ballMass;
+    const mb = tune.ballMass * b.mk;
     const pins = sim.pins;
     const wb = 1 / (1 + mb); // share of an overlap the ball gives way by
     const inertiaP = inertia();

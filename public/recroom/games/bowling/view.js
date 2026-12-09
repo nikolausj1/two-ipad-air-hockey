@@ -21,6 +21,14 @@ import { LOOK, BALLS } from './theme.js';
 import { createScorer as createRealScorer } from './scorer.js';
 import { createPin3d, pinView } from './pin3d.js';
 import { nearScale } from './tuning.js';
+import * as TUN from './tuning.js';
+
+/** The house balls' weights by ball index, the same as tuning.js `BALLS` (read from there when it exports it). */
+const LB_FALLBACK = [8, 8, 12, 12, 16, 16];
+function weightOf(i) {
+  const b = TUN.BALLS && TUN.BALLS[i];
+  return b && Number.isFinite(b.lb) ? b.lb : LB_FALLBACK[i] || 12;
+}
 
 /** The sim's states, duplicated so the view never imports the sim. */
 const PIN = { GONE: 0, UP: 1, DOWN: 2 };
@@ -35,6 +43,7 @@ const MAX_BAND_PX = 3400; // tallest band canvas, device px (iPad Safari: no sid
 const BAND_OVERLAP = 2; // world px shared by neighbouring bands, so no join shows at any rotation
 const SCALES = [0.5, 0.75, 1, 1.5, 2, 3];
 const N_BOARDS = 39;
+const CALL_ASPECT = 0.5; // a call panel is 400 wide by 200 high in the scorer's own units
 
 // ---------------------------------------------------------------- helpers
 
@@ -2258,7 +2267,64 @@ export function createView(opts) {
     return balls.tex[i];
   }
 
-  /** A baked ball of colour ci at rest, in a pose that depends on `pose`. */
+  /**
+   * The weight, printed on the upper part of a resting ball like a house ball's engraving. R is the ball's turn
+   * (object to view); the number goes where the three holes leave the most room, high on the ball, and is
+   * foreshortened with the sphere there. Baked with the sprite: no text layout per frame.
+   */
+  function printWeight(cx, ci, R, pal) {
+    const S = balls.gfx.S;
+    const rpx = balls.rpx;
+    const txt = String(weightOf(ci));
+    const fs = rpx * 0.6; // digits are about 0.72 em tall: a cap height of 0.43 of the radius
+    const hw = 0.17 * txt.length + 0.02; // half extents of the print, in radii
+    const hh = 0.23;
+    // the holes as the view sees them
+    const seen = [];
+    for (const h of HOLES) {
+      const vx = R[0] * h.d[0] + R[1] * h.d[1] + R[2] * h.d[2];
+      const vy = R[3] * h.d[0] + R[4] * h.d[1] + R[5] * h.d[2];
+      const vz = R[6] * h.d[0] + R[7] * h.d[1] + R[8] * h.d[2];
+      if (vz > -0.25) seen.push([vx, vy, h.r * 1.15]);
+    }
+    let best = null;
+    for (let gx = -0.5; gx <= 0.501; gx += 0.1) {
+      for (let gy = -0.62; gy <= -0.2; gy += 0.06) {
+        if (Math.hypot(Math.abs(gx) + hw, Math.abs(gy) + hh) > 0.97) continue;
+        let clr = 9;
+        for (const [hx, hy, hr] of seen) {
+          const dx = Math.max(Math.abs(gx - hx) - hw, 0);
+          const dy = Math.max(Math.abs(gy - hy) - hh, 0);
+          clr = Math.min(clr, Math.hypot(dx, dy) - hr);
+        }
+        const score = Math.min(clr, 0.1) * 5 - Math.abs(gx) * 0.5 - (gy + 0.45) * (gy + 0.45) * 0.8;
+        if (!best || score > best.score) best = { gx, gy, score };
+      }
+    }
+    if (!best) best = { gx: 0, gy: -0.45, score: 0 };
+    const b = hex(pal.base);
+    const lum = (0.299 * b[0] + 0.587 * b[1] + 0.114 * b[2]) / 255;
+    const ink = lum > 0.5 ? mixc(hex(pal.dark), [0, 0, 0], 0.5) : [255, 255, 255];
+    const halo = lum > 0.5 ? [255, 255, 255] : mixc(hex(pal.dark), [0, 0, 0], 0.6);
+    cx.save();
+    cx.translate(S / 2 + best.gx * rpx, S / 2 + best.gy * rpx);
+    cx.rotate(best.gx * 0.4);
+    cx.scale(Math.sqrt(Math.max(0.2, 1 - best.gx * best.gx)), Math.sqrt(Math.max(0.2, 1 - best.gy * best.gy)));
+    cx.font = `700 ${fs}px ${th.font}`;
+    cx.textAlign = 'center';
+    cx.textBaseline = 'middle';
+    cx.lineJoin = 'round';
+    cx.globalAlpha = 0.9;
+    // a thin edge in the opposite tone so the print reads on a swirl, then the print
+    cx.strokeStyle = rgba(halo, 0.45);
+    cx.lineWidth = Math.max(1, rpx * 0.07);
+    cx.strokeText(txt, 0, 0);
+    cx.fillStyle = rgba(ink, 1);
+    cx.fillText(txt, 0, 0);
+    cx.restore();
+  }
+
+  /** A baked ball of colour ci at rest, in a pose that depends on `pose`, with its weight printed on it. */
   function restBall(ci, pose) {
     const i = clamp(Math.round(ci) || 0, 0, 5);
     const key = i * 4 + (pose & 3);
@@ -2274,6 +2340,7 @@ export function createView(opts) {
       const img = cx.createImageData(balls.gfx.S, balls.gfx.S);
       rasterBall(balls.gfx, ballTex(i), R, img);
       cx.putImageData(img, 0, 0);
+      printWeight(cx, i, R, BALLS[look][i]);
       balls.rack2[key] = cv;
     }
     return balls.rack2[key];
@@ -2936,20 +3003,158 @@ export function createView(opts) {
 
   const rackY = []; // by colour: where its ball is drawn along the rack
   let rackNow = 0;
+  let frameNo = 0;
+  // The ball last drawn in a hand or set down: { ci, x, y, off (the sprite's height above the ground), k (size), frame }.
+  // When it is on the rack again it eases home from there (HOME_MS).
+  let handBall = null;
+  const homing = []; // by colour: { x, y, off, k, t0 }
+  const HOME_MS = 250;
+
+  function outOf(rack) {
+    if (rack && Array.isArray(rack.out)) return rack.out;
+    return rack && rack.away >= 0 ? [rack.away] : [];
+  }
+  /** Is a ball of `model.ballColor` in a hand or set down on the approach (new model fields, or the old waiting ball)? */
+  function heldNow(model) {
+    if (model.ball) return false;
+    if (model.hand || model.placed) return true;
+    return model.placed === undefined && !!(model.canRoll || model.ballWaiting);
+  }
+  /** A resting ball's pose: the same as on the rack, so lifting one off or putting it back shows the same ball. */
+  function poseOf(model, ci) {
+    const colors = model.rack && model.rack.colors;
+    const at = colors ? colors.indexOf(ci) : -1;
+    return at >= 0 ? at : ci;
+  }
+
+  /** A closed path round the rack housing, in lane coordinates, as the screen shows it (leaning with the bowler's screen). */
+  function traceRackOutline(c, pad) {
+    const hw = 1.32 * g.r + pad;
+    const cx = g.rackSlots[0].x;
+    const ya = g.ret.y0 + 0.2 * g.r - 4 - pad;
+    const yb = g.rackSlots[0].y + 1.6 * g.r + pad;
+    const cr = 9 + pad;
+    const pts = [];
+    const side = (x0, y0, x1, y1) => {
+      const n = 10;
+      for (let i = 0; i < n; i++) pts.push([x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
+    };
+    const corner = (ccx, ccy, a0) => {
+      for (let i = 0; i <= 4; i++) {
+        const a = a0 + (i / 4) * (Math.PI / 2);
+        pts.push([ccx + Math.cos(a) * cr, ccy + Math.sin(a) * cr]);
+      }
+    };
+    corner(cx - hw + cr, ya + cr, Math.PI);
+    side(cx - hw + cr, ya, cx + hw - cr, ya);
+    corner(cx + hw - cr, ya + cr, -Math.PI / 2);
+    side(cx + hw, ya + cr, cx + hw, yb - cr);
+    corner(cx + hw - cr, yb - cr, 0);
+    side(cx + hw - cr, yb, cx - hw + cr, yb);
+    corner(cx - hw + cr, yb - cr, Math.PI / 2);
+    side(cx - hw, yb - cr, cx - hw, ya + cr);
+    for (let i = 0; i < pts.length; i++) {
+      project(pts[i][0], pts[i][1], pt);
+      if (i === 0) c.moveTo(pt.X, pt.Y);
+      else c.lineTo(pt.X, pt.Y);
+    }
+  }
+
+  /**
+   * "Take a ball": a soft pulsing glow round the rack housing and chevrons walking from the approach toward the
+   * rack. Drawn on the leaned floor (through project()), under the balls.
+   */
+  function drawPickHint(c, now) {
+    const r = g.r;
+    const R = th.ret;
+    const pulse = 0.5 + 0.5 * Math.sin(now / 330);
+    const col = th.dark ? '#fff0b8' : look === 0 ? '#fff6d0' : '#ffe9a8'; // warm, so it stands out from the housing's own neon
+    c.save();
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    // glow: wide faint strokes, then a bright thin one
+    const outline = (pad) => {
+      c.beginPath();
+      traceRackOutline(c, pad);
+      c.closePath();
+    };
+    if (th.dark) {
+      c.globalCompositeOperation = 'lighter';
+      for (const [pad, lw, al] of [[8, 16, 0.09], [5, 10, 0.16], [3, 5.5, 0.3], [1.5, 2.6, 0.7 + 0.3 * pulse]]) {
+        outline(pad);
+        c.strokeStyle = rgba(hex(col), al * (0.55 + 0.45 * pulse));
+        c.lineWidth = lw;
+        c.stroke();
+      }
+    } else {
+      // on a light floor: a dark halo under a cream line reads on either
+      outline(5);
+      c.strokeStyle = 'rgba(30,14,4,0.22)';
+      c.lineWidth = 9;
+      c.stroke();
+      outline(2.5);
+      c.strokeStyle = rgba(hex(col), 0.55 + 0.4 * pulse);
+      c.lineWidth = 4;
+      c.stroke();
+      outline(2.5);
+      c.strokeStyle = 'rgba(30,14,4,0.35)';
+      c.lineWidth = 1;
+      c.stroke();
+    }
+    // chevrons from the approach toward the rack, three of them walking right; the rack sits right of the lane
+    const cy = g.rackSlots[Math.min(1, g.rackSlots.length - 1)].y - r * nearTilt * 0.9;
+    const xa = g.homeX + 1.2 * r;
+    const xb = g.rackSlots[0].x - 1.32 * r - 0.5 * r;
+    const span = Math.max(1, xb - xa);
+    const ph0 = (now % 1200) / 1200;
+    for (let i = 0; i < 3; i++) {
+      const ph = (ph0 + i / 3) % 1;
+      const x = xa + span * ph;
+      const a = Math.sin(ph * Math.PI);
+      project(x, cy, pt);
+      const sc = pt.s;
+      const hx = 0.34 * r * sc;
+      const hy = 0.5 * r * sc;
+      c.beginPath();
+      c.moveTo(pt.X - hx, pt.Y - hy);
+      c.lineTo(pt.X + hx, pt.Y);
+      c.lineTo(pt.X - hx, pt.Y + hy);
+      if (th.dark) {
+        c.strokeStyle = rgba(hex(col), a * 0.85);
+        c.lineWidth = Math.max(2, 0.2 * r * sc);
+        c.stroke();
+      } else {
+        c.strokeStyle = `rgba(30,14,4,${0.3 * a})`;
+        c.lineWidth = Math.max(2, 0.2 * r * sc) + 3;
+        c.stroke();
+        c.strokeStyle = rgba(hex(col), a * 0.95);
+        c.lineWidth = Math.max(2, 0.2 * r * sc);
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
 
   function drawRack(c, model, now) {
-    const rack = model.rack || { colors: [0, 1, 2, 3, 4, 5], away: -1, pick: -1 };
-    const R = th.ret;
+    const rack = model.rack || { colors: [0, 1, 2, 3, 4, 5], out: [], pick: -1 };
     const colors = rack.colors || [0, 1, 2, 3, 4, 5];
+    const outSet = outOf(rack);
     const r = g.r;
     // The rack is a queue: when the order changes each ball rolls along to its new place.
     const dt = rackNow ? Math.min(0.1, Math.max(0, (now - rackNow) / 1000)) : 0;
     rackNow = now;
-    // the pick marker sits to the left of the rack
+    // a ball that was in a hand and is on the rack again goes home
+    const held0 = heldNow(model);
+    if (handBall && handBall.frame === frameNo - 1 && (!held0 || handBall.ci !== (model.ballColor | 0))) {
+      if (!outSet.includes(handBall.ci) && !model.ball) homing[handBall.ci] = { x: handBall.x, y: handBall.y, off: handBall.off, k: handBall.k, t0: now };
+      handBall = null;
+    } else if (handBall && handBall.frame < frameNo - 1) handBall = null;
+    for (const ci of outSet) homing[ci] = undefined;
+    if (model.pickHint) drawPickHint(c, now);
     for (let i = 0; i < g.rackSlots.length; i++) {
       const slot = g.rackSlots[i];
       const ci = colors[i];
-      const empty = ci === rack.away;
+      const empty = outSet.includes(ci);
       let ry = rackY[ci];
       const gap = ry === undefined ? 0 : slot.y - ry;
       if (empty || ry === undefined || dt === 0 || Math.abs(gap) > 2.5 * g.ret.step) ry = slot.y;
@@ -2958,7 +3163,7 @@ export function createView(opts) {
       const s = { x: slot.x, y: ry };
       c.save();
       nearXf(c, s.x, s.y);
-      if (ci === rack.pick) {
+      if (ci === rack.pick && (model.pickHint || model.pickHint === undefined) && !empty) {
         const pulse = 0.65 + 0.35 * Math.sin(now / 260);
         c.save();
         c.strokeStyle = th.mask.accent;
@@ -2967,16 +3172,37 @@ export function createView(opts) {
         c.beginPath();
         c.arc(s.x, s.y - r * nearTilt * 0.9, r * 1.12, 0, TAU);
         c.stroke();
-        c.fillStyle = th.mask.accent;
-        c.beginPath();
-        const mx = s.x - 1.5 * r;
-        const my = s.y - r * nearTilt * 0.9;
-        c.moveTo(mx - 7, my - 8);
-        c.lineTo(mx + 3, my);
-        c.lineTo(mx - 7, my + 8);
-        c.closePath();
-        c.fill();
+        if (model.pickHint === undefined) {
+          c.fillStyle = th.mask.accent;
+          c.beginPath();
+          const mx = s.x - 1.5 * r;
+          const my = s.y - r * nearTilt * 0.9;
+          c.moveTo(mx - 7, my - 8);
+          c.lineTo(mx + 3, my);
+          c.lineTo(mx - 7, my + 8);
+          c.closePath();
+          c.fill();
+        }
         c.restore();
+      }
+      const hm = homing[ci];
+      if (!empty && hm) {
+        // on its way home from where it was last drawn: out of the hand, onto the rack
+        const p = (now - hm.t0) / HOME_MS;
+        if (p >= 1 || p < 0) homing[ci] = undefined;
+        else {
+          const q = 1 - Math.pow(1 - p, 3);
+          const gx = lerp(hm.x, s.x, q);
+          const gy = lerp(hm.y, s.y, q);
+          c.restore();
+          c.save();
+          nearXf(c, gx, gy);
+          const off = lerp(hm.off, r * nearTilt * 0.9, q);
+          shade(c, gx + r * 0.2, gy + r * 0.05, r * 1.05, r * 0.9, 0.45);
+          drawBallSprite(c, restBall(ci, i), gx, gy - off, lerp(hm.k, 1, q));
+          c.restore();
+          continue;
+        }
       }
       if (!empty) {
         // a ball resting in its cup
@@ -2985,7 +3211,6 @@ export function createView(opts) {
       }
       c.restore();
     }
-    void R;
   }
 
   function drawReturning(c, model, now) {
@@ -3033,7 +3258,8 @@ export function createView(opts) {
     const x = target.x;
     if (!retSt) retSt = newOrient(x, y);
     rollOrient(retSt, x, y, 0);
-    const cvs = ballRaster(retSt, ret.color);
+    // once it has stopped on the rack it is a resting ball again, with its weight on it
+    const cvs = p >= 1 ? restBall(ret.color, slot) : ballRaster(retSt, ret.color);
     c.save();
     // the ball comes out of the hood: nothing above its mouth shows
     const sn = nsc(y);
@@ -3131,8 +3357,10 @@ export function createView(opts) {
 
   function drawHint(c, model, now) {
     if (!model.canRoll || model.ball || model.hand) return;
-    const x = g.homeX;
-    const y = g.homeY;
+    // at the ball that was set down; the old callers have it waiting at the home spot
+    if (model.placed === null) return;
+    const x = model.placed ? model.placed.x : g.homeX;
+    const y = model.placed ? model.placed.y : g.homeY;
     const r = g.r;
     const pulse = (now % 1500) / 1500;
     c.save();
@@ -3677,6 +3905,7 @@ export function createView(opts) {
     const r = g.r;
     if (model.ball) return;
     const ci = model.ballColor || 0;
+    const pose = poseOf(model, ci);
     if (model.hand) {
       const hx = model.hand.x;
       const hy = model.hand.y;
@@ -3684,16 +3913,22 @@ export function createView(opts) {
       c.save();
       nearXf(c, hx, hy);
       ballShadow(c, hx, hy, 0.5, 0.9, 1);
-      const cvs = restBall(ci, 0);
-      drawBallSprite(c, cvs, hx, hy - r * ballTilt(hy) - r * 0.38, 1.05);
+      const off = r * ballTilt(hy) + r * 0.38;
+      drawBallSprite(c, restBall(ci, pose), hx, hy - off, 1.05);
       c.restore();
-    } else if (model.canRoll || model.ballWaiting) {
+      handBall = { ci, x: hx, y: hy, off, k: 1.05, frame: frameNo };
+    } else if (model.placed || (model.placed === undefined && (model.canRoll || model.ballWaiting))) {
+      // set down on the approach (the old callers: waiting at the home spot)
+      const px = model.placed ? model.placed.x : g.homeX;
+      const py = model.placed ? model.placed.y : g.homeY;
       const bob = 0.5 + 0.5 * Math.sin(now / 520);
       c.save();
-      nearXf(c, g.homeX, g.homeY);
-      ballShadow(c, g.homeX, g.homeY, 0, 1, 1);
-      drawBallSprite(c, restBall(ci, 1), g.homeX, g.homeY - r * nearTilt - bob * 1.2, 1);
+      nearXf(c, px, py);
+      ballShadow(c, px, py, 0, 1, 1);
+      const off = r * nearTilt + bob * 1.2;
+      drawBallSprite(c, restBall(ci, pose), px, py - off, 1);
       c.restore();
+      handBall = { ci, x: px, y: py, off, k: 1, frame: frameNo };
     }
   }
 
@@ -3844,6 +4079,7 @@ export function createView(opts) {
       prepare(ctx);
       const now = model.nowMs || 0;
       ballColorOf = model.ballColor || 0;
+      frameNo++;
       if (pin3) pin3.beginFrame(); // (the pins' sprite budget is per frame)
       ctx.save();
       drawStatic(ctx);
@@ -3856,7 +4092,7 @@ export function createView(opts) {
       // the masking unit overhangs the pit: it is painted after everything that stands or rolls in it
       drawMaskUnit(ctx, model);
       drawHint(ctx, model, now);
-      if (scorer && model.call && typeof scorer.drawCall === 'function') {
+      if (scorer && model.call && !model.callOverlay && typeof scorer.drawCall === 'function') {
         // (in perspective the lane's pins stand further down: the panel sits clear below them)
         const rect = { x: g.W * 0.05, y: g.H * (pj.on ? 0.72 : 0.68) - g.H * 0.15, w: g.W * 0.9, h: g.H * 0.3 };
         ctx.save();
@@ -3869,6 +4105,32 @@ export function createView(opts) {
         ctx.restore();
       }
       ctx.restore();
+    },
+
+    /**
+     * The strike / spare / gutter call for one reader, in screen space (contract 17.3). The caller has reset the
+     * transform to canvas pixels (as for drawBackdrop). Same panel art and animation per look as the in-lane call.
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {number} cx centre x, canvas px
+     * @param {number} cy centre y, canvas px
+     * @param {number} width the panel's width, canvas px (300 and up looks complete)
+     * @param {boolean} turned true: rotated 180 degrees about its centre (for the reader across the table)
+     * @param {{kind:string,t:number}} call t in ms since the call started
+     * @returns {number} the panel's height, canvas px
+     */
+    drawCallAt(ctx, cx, cy, width, turned, call) {
+      const w = Math.max(1, Number(width) || 0);
+      const h = w * CALL_ASPECT;
+      if (!scorer || !call || typeof scorer.drawCall !== 'function' || !(cx === cx) || !(cy === cy)) return h;
+      if (clamp(Math.round(tn.look || 0), 0, 2) !== look) view.setGeo(g, tn);
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (turned) ctx.rotate(Math.PI);
+      // the scorer centres a panel of 0.92 of the rect's width, or 1.9 times its height, whichever is less
+      const rect = { x: -w / 1.84, y: -w / 3.8, w: w / 0.92, h: w / 1.9 };
+      scorer.drawCall(ctx, rect, { kind: call.kind, t: call.t, look, nowMs: call.nowMs || call.t || 0 });
+      ctx.restore();
+      return h;
     },
 
     /**

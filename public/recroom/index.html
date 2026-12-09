@@ -213,7 +213,14 @@
       <button id="m-clear" class="btn" type="button">Restart match</button>
       <button id="m-sound" class="btn" type="button">Sound: on</button>
       <button id="m-tune" class="btn" type="button">Tuning</button>
-      <button id="m-look" class="btn hidden" type="button">Look</button>
+      <div id="m-look" class="menu-look hidden" role="group" aria-labelledby="m-look-label">
+        <div class="field-label" id="m-look-label">Lane theme</div>
+        <div class="seg">
+          <button class="btn" type="button" data-look="0">Fifties</button>
+          <button class="btn" type="button" data-look="1">Seventies</button>
+          <button class="btn" type="button" data-look="2">Cosmic</button>
+        </div>
+      </div>
       <button id="m-gap" class="btn" type="button">Seam gap</button>
       <button id="m-best" class="btn hidden" type="button">Clear high score</button>
       <button id="m-leave" class="btn" type="button">Leave table</button>

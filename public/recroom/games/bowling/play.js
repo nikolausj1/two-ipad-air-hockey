@@ -3,7 +3,7 @@
 // See docs/rec-room/CONTRACT-bowling.md section 14.
 
 import { bindFlickPointer } from '../../flick.js';
-import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, BALL_COLORS, sanitizeTuning, nearScale } from './tuning.js';
+import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, BALL_COLORS, sanitizeTuning, nearScale, ballSpec } from './tuning.js';
 import { returnPlan, CALL_MS } from './cycle.js';
 import { createBowlingTable } from './table.js';
 import { createThrow } from './throw.js';
@@ -14,7 +14,6 @@ import { BALL } from './sim.js';
 
 const TUNING_KEY = 'recRoom.bowling.tuning.v1';
 const BEST_KEY = 'recRoom.bowling.best.v1'; // one iPad, one player: the best game on this device, per length
-const BALL_KEY = 'recRoom.bowling.ball.v1'; // the ball colour this device's player last chose
 const OVER_CARD_MS = 500; // pause between the last pins being cleared and the result card
 const TUNE_REST_MS = 250; // a slider must rest this long before the lane is rebuilt
 const HINT_MS = 4200;
@@ -27,6 +26,8 @@ const ONE_IPAD_FLICK = 0.7;
 const BOT_THINK_MIN_MS = 900; // the computer waits a moment before it moves, like a person
 const BOT_THINK_MAX_MS = 1700;
 const BOT_WIND_MS = 800; // carrying the ball across, drawing back and swinging through
+const BOT_CARRY_MS = 500; // the computer's ball travels from its place on the rack to its starting spot
+const PLACED_HINT_MS = 3500; // a ball set down this long without a flick gets a line of help
 
 function loadJson(key) {
   try {
@@ -59,11 +60,6 @@ function loadBest() {
   return out;
 }
 
-function loadColor() {
-  const v = Math.floor(Number(loadJson(BALL_KEY)));
-  return Number.isFinite(v) && v >= 0 && v < BALL_COLORS ? v : 0;
-}
-
 /**
  * The world on one iPad: as tall as the screen and always the reference shape, so the game is
  * the same lane on any window (a browser tab, landscape). The lane view fits and centres it.
@@ -71,6 +67,8 @@ function loadColor() {
 function worldFor(h) {
   return { W: (h * REF_W) / REF_H, H: h, G: 0 };
 }
+
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /** What the scorer and the bell call a result, or null for a plain count. */
 function callFor(res) {
@@ -118,7 +116,11 @@ export function createPlay(o) {
   let saved = authority ? loadBowlingTuning() : null; // what the sliders show and store
 
   let hand = null; // { x, y } while a ball is under a finger (or the computer's hand)
-  let thrownColor = 0; // the colour of the ball out on the lane or on its way home
+  let carry = null; // { ball } the ball under this device's finger (it came off the rack or off the approach)
+  let placed = null; // { ball, x, y, at } a ball set down on the approach, waiting for a touch
+  const lastThrown = [-1, -1]; // by seat: the ball that seat threw last (rung on the rack while it must take one)
+  const raw = { x: 0, y: 0 }; // the finger in lane coordinates, not clamped to the approach
+  let thrownColor = 0; // the ball out on the lane or on its way home
   let ret = null; // { t0, plan, color } while the ball comes home
   let call = null; // { kind, t0 } while a strike, spare... is called
   let foulAt = -1e9;
@@ -131,10 +133,8 @@ export function createPlay(o) {
   let boardKey = '';
   let helpKey = '';
   const rolled = [false, false]; // by seat: has thrown a ball this match
-  let rackTold = false; // the line about choosing a ball has been shown
-  let myColor = loadColor();
-  let colorSent = authority; // a guest sends its colour once it has the host's state
-  let botPlan = null; // { thinkUntil, shot, t0 }
+  let blockedNow = false; // a menu or sheet is up: the finger does nothing
+  let botPlan = null; // { thinkUntil, shot, t0, slot }
   let sheetKey = '';
   let view = null;
   let thrower = null;
@@ -162,45 +162,30 @@ export function createPlay(o) {
   const me = table.localSeat();
   view = createView({ geo: sim.geo, tuning: table.tuning });
 
-  // Each player's ball. The computer takes one a few along the rack from the person's.
-  if (authority) {
-    table.setBall(myColor, 0);
-    if (bot) table.setBall((myColor + 3) % BALL_COLORS, BOT_SEAT);
-    else if (pass) table.setBall((myColor + 1) % BALL_COLORS, 1);
-  }
-
   /** The seat a finger on this device throws for right now. */
   const fingerSeat = () => (solo ? match.turn : me);
-  /** May a finger on this device throw now? Never on the computer's turn. */
-  const fingerCanRoll = () => table.canRoll(fingerSeat()) && !(bot && match.turn === BOT_SEAT);
   const look = () => table.tuning.look | 0;
+  const isBotTurn = () => !!bot && match.turn === BOT_SEAT;
 
-  /** flick.js compares finger speed with the caps, so the caps scale with the screen too. */
-  function throwTuning() {
+  /** The ball this device's player has now (in the hand, set down, or the seat's last). */
+  const curBall = () => (carry ? carry.ball : placed ? placed.ball : match.colors[fingerSeat()] | 0);
+
+  /**
+   * flick.js compares finger speed with the caps, so the caps scale with the screen too. A lighter
+   * ball is thrown faster: the weight's `speed` multiplies the flick gain and the caps (the sim does
+   * not apply it, the finger does).
+   */
+  function throwTuning(ball = curBall()) {
     const t = table.tuning;
     const s = sim.geo.s;
-    return { ...t, flickGain: t.flickGain * s * (solo ? ONE_IPAD_FLICK : 1), maxSpeed: t.maxSpeed * s, minShotSpeed: t.minShotSpeed * s };
+    const k = ballSpec(ball, t).speed;
+    return {
+      ...t,
+      flickGain: t.flickGain * s * (solo ? ONE_IPAD_FLICK : 1) * k,
+      maxSpeed: t.maxSpeed * s * k,
+      minShotSpeed: t.minShotSpeed * s,
+    };
   }
-
-  thrower = createThrow({
-    geo: sim.geo,
-    tuning: throwTuning(),
-    onHold: (x, y) => {
-      if (!hand) hand = { x, y };
-      hand.x = x;
-      hand.y = y;
-    },
-    onShot: (shot) => {
-      hand = null;
-      // The help goes before the throw, not after: a foul puts its own line up during `roll`.
-      const was = hint.textContent;
-      setHint('');
-      if (!table.roll(shot, fingerSeat())) setHint(was);
-    },
-    onCancel: () => {
-      hand = null;
-    },
-  });
 
   /** Which rack slot a touch is on, or -1. */
   function slotAt(x, y) {
@@ -215,7 +200,126 @@ export function createPlay(o) {
     return -1;
   }
 
-  // A touch beside the approach (the rack, the seats) never picks the ball up.
+  /** Is ball `i` off the rack: in a hand, set down, on the lane, or coming home? */
+  const isOut = (i) =>
+    (carry && carry.ball === i) || (placed && placed.ball === i) ||
+    (botPlan && botPlan.shot && botPlan.shot.ball === i) || ((!!sim.ball || !!ret) && thrownColor === i);
+
+  /** The balls on the rack right now, as indices. */
+  const onRack = () => {
+    const out = [];
+    for (let i = 0; i < BALL_COLORS; i++) if (!isOut(i)) out.push(i);
+    return out;
+  };
+
+  /**
+   * May a ball be taken on this screen now (17.2)? This bowler's turn, the table facing them and
+   * not turning, in the roll phase or while the pinsetter works (a flick before the roll phase only
+   * sets the ball down). Never on the computer's turn.
+   */
+  function takeContext() {
+    if (disposed || overShown || match.over || table.calibOn || isBotTurn()) return false;
+    if (table.phase !== 'roll' && table.phase !== 'cycle') return false;
+    if (match.turn !== fingerSeat()) return false;
+    if (table.turns && (table.facing !== match.turn || table.turnPending)) return false;
+    return true;
+  }
+  const canTake = () => !blockedNow && takeContext();
+
+  // A ball in a hand, a ball set down: where it went and what it sounds like.
+  const quietRack = () => !rackHere();
+
+  /** Put the ball back in its place on the rack (the view eases it there from where it was drawn). */
+  function backToRack(quiet) {
+    const had = carry || placed;
+    carry = null;
+    placed = null;
+    hand = null;
+    if (had && !quiet && !quietRack() && sfx.rackKnock) sfx.rackKnock(0.5);
+  }
+
+  /** Set a ball down on the approach near (x, y): between the gutters, behind the foul line, on screen. */
+  function setDown(ball, x, y) {
+    const g = sim.geo;
+    placed = {
+      ball,
+      x: clamp(x, g.gx0 + g.r, g.gx1 - g.r),
+      y: clamp(y, g.foulY + g.r, g.holdMaxY),
+      at: clockMs,
+    };
+    carry = null;
+    hand = null;
+    if (here(g.homeY) && sfx.put) sfx.put();
+  }
+
+  /** The ball in the hand follows the finger, even over the rack; on the approach it is where a throw would start. */
+  function syncHand() {
+    if (!carry || !hand) return;
+    const g = sim.geo;
+    const onAp = raw.x >= g.gx0 && raw.x <= g.gx1;
+    hand.x = onAp ? clamp(raw.x, g.holdMinX, g.holdMaxX) : clamp(raw.x, g.r, g.W - g.r);
+    hand.y = Math.min(raw.y, g.holdMaxY);
+  }
+
+  thrower = createThrow({
+    geo: sim.geo,
+    tuning: throwTuning(),
+    onHold: (x, y) => {
+      if (!hand) hand = { x, y };
+      hand.x = x;
+      hand.y = y;
+    },
+    onShot: (shot) => {
+      const c = carry;
+      carry = null;
+      hand = null;
+      if (!c) return;
+      const g = sim.geo;
+      const seat = fingerSeat();
+      // Let go over the rack, not over the approach: it is put back.
+      if (raw.x < g.gx0 || raw.x > g.gx1) {
+        carry = c;
+        backToRack(false);
+        return;
+      }
+      if (!table.canRoll(seat)) {
+        // The pinsetter is not done: the ball is set down and the line says why.
+        setDown(c.ball, shot.x, shot.y);
+        if (table.phase === 'cycle' || table.phase === 'spin') setHint('The pins are still being set.', HINT_MS);
+        return;
+      }
+      // The help goes before the throw, not after: a foul puts its own line up during `roll`.
+      const was = hint.textContent;
+      setHint('');
+      lastThrown[seat] = c.ball;
+      if (!table.roll(shot, seat)) {
+        setDown(c.ball, shot.x, shot.y);
+        setHint(was);
+      }
+    },
+    // The finger let go too slowly to throw (or ran over the line slowly): set down where it is if
+    // that is on the approach, otherwise back where it came from.
+    onLift: () => {
+      const c = carry;
+      hand = null;
+      if (!c) return;
+      const g = sim.geo;
+      if (raw.x >= g.gx0 && raw.x <= g.gx1) setDown(c.ball, raw.x, raw.y);
+      else {
+        carry = c;
+        backToRack(false);
+      }
+    },
+    onCancel: () => {
+      // A hold taken away (a menu, a resize, a new match): the ball goes back quietly.
+      if (carry) {
+        backToRack(true);
+      }
+      hand = null;
+    },
+  });
+
+  // A touch beside the approach (the seats) never picks a ball up; the rack does, by its balls.
   const onApproach = (x) => {
     const g = sim.geo;
     return x >= g.x0 - g.gw && x <= g.x1 + 0.4 * g.gw;
@@ -228,11 +332,45 @@ export function createPlay(o) {
     return g.cx + (x - g.cx) / nearScale(g, table.tuning, y);
   };
   const laneThrow = {
+    // One gesture: a finger on a rack ball (or on the approach, where a ball was set down) takes the
+    // ball, carries it, and a flick throws it.
     down: (x, y, t) => {
+      if (!canTake()) return false;
       const tx = trueX(x, y);
-      return onApproach(tx) ? thrower.down(tx, y, t) : false;
+      raw.x = tx;
+      raw.y = y;
+      const slot = slotAt(tx, y);
+      let ball = -1;
+      let fromRack = false;
+      if (slot >= 0) {
+        ball = rackModel.colors[slot];
+        if (isOut(ball)) return false;
+        fromRack = true;
+      } else if (placed && onApproach(tx)) {
+        ball = placed.ball;
+      } else {
+        return false;
+      }
+      thrower.setGeo(sim.geo, throwTuning(ball));
+      if (!thrower.down(tx, y, t)) return false;
+      const swapped = fromRack && placed ? placed : null;
+      placed = null;
+      carry = { ball };
+      if (fromRack) {
+        table.setBall(ball, fingerSeat());
+        if (swapped && sfx.rackKnock && rackHere()) sfx.rackKnock(0.4);
+        if (sfx.take && rackHere()) sfx.take(ballSpec(ball, table.tuning).lb);
+      }
+      syncHand();
+      return true;
     },
-    move: (x, y, t) => thrower.move(trueX(x, y), y, t),
+    move: (x, y, t) => {
+      const tx = trueX(x, y);
+      raw.x = tx;
+      raw.y = y;
+      thrower.move(tx, y, t);
+      syncHand();
+    },
     up: (t) => thrower.up(t),
     cancel: () => thrower.cancel(),
     get held() {
@@ -240,26 +378,6 @@ export function createPlay(o) {
     },
   };
   const unbind = bindFlickPointer(canvas, lane, laneThrow);
-
-  // Choosing a ball: a tap on the rack, on this bowler's own turn, before the throw.
-  function onRackDown(e) {
-    if (disposed || overShown || !fingerCanRoll() || thrower.held) return;
-    const r = canvas.getBoundingClientRect();
-    const p = lane.screenToLane(e.clientX - r.left, e.clientY - r.top, spot);
-    const slot = slotAt(trueX(p.x, p.y), p.y);
-    if (slot < 0) return;
-    const i = rackModel.colors[slot];
-    const seat = fingerSeat();
-    if (match.colors[seat] === i) return;
-    table.setBall(i, seat);
-    // The choice is remembered for this device's own player (pass and play: the first player).
-    if (seat === (solo ? 0 : me)) {
-      myColor = i;
-      saveJson(BALL_KEY, i);
-    }
-    rackTold = true;
-  }
-  canvas.addEventListener('pointerdown', onRackDown);
 
   // --- DOM: one line of help over the lane, the totals, the result card ----------------------
   const hint = document.createElement('div');
@@ -492,23 +610,24 @@ export function createPlay(o) {
   // --- help -----------------------------------------------------------------------------------
   /** Which line of help is due on this screen, or ''. */
   function helpDue() {
-    if (overShown || table.phase !== 'roll' || !showsLane()) return '';
-    if (bot && match.turn === BOT_SEAT) return 'bot';
-    if (!fingerCanRoll()) return '';
-    const mine = !rolled[fingerSeat()]; // each person's first ball
-    if (mine) return pass ? `first${match.turn}` : 'first';
-    if (!rackTold && match.ball === 1) return 'rack';
-    return pass && match.ball === 1 ? `turn${match.turn}` : '';
+    if (overShown || !showsLane()) return '';
+    if (bot && match.turn === BOT_SEAT) return table.phase === 'roll' ? 'bot' : '';
+    if (!takeContext()) return '';
+    // A ball set down that has waited a few seconds: the touch is what is missing.
+    if (placed && clockMs - placed.at >= PLACED_HINT_MS && table.phase === 'roll') return 'placed';
+    if (carry || placed) return '';
+    // The first ball of each person's game; after that the ringed ball on the rack says enough.
+    if (!rolled[fingerSeat()]) return pass ? `first${match.turn}` : 'first';
+    return '';
   }
 
   function helpText(key) {
     if (key === 'bot') return 'The computer is bowling.';
-    if (key === 'rack') return 'Tap a ball on the rack to bowl with that one.';
+    if (key === 'placed') return 'Touch the approach and flick.';
     if (key.startsWith('first')) {
       const who = pass ? `Player ${Number(key.slice(5)) + 1}: t` : 'T';
-      return `${who}ouch the approach and flick. Curl your finger as you let go to hook the ball.`;
+      return `${who}ouch a ball on the rack, carry it to the approach and flick. Curl your finger as you let go to hook the ball.`;
     }
-    if (key.startsWith('turn')) return `Player ${Number(key.slice(4)) + 1}: your frame.`;
     return '';
   }
 
@@ -539,27 +658,26 @@ export function createPlay(o) {
       case 'cfg':
         view.setGeo(sim.geo, table.tuning);
         thrower.setGeo(sim.geo, throwTuning());
+        // The lane changed under a ball in the hand or set down: it goes back to the rack.
+        if (thrower.held) thrower.cancel();
+        backToRack(true);
         placeHint();
         boardKey = '';
         sheetKey = '';
         break;
       case 'cancelInput':
         if (thrower.held) thrower.cancel();
-        hand = null;
+        backToRack(true);
         botPlan = null;
+        break;
+      case 'look':
+        // A guest asked for a lane theme (the table checked it): applied as the host's own choice.
+        if (authority) applyLook(data.look);
         break;
       case 'notice':
         if (o.onNotice) o.onNotice(data.text);
         break;
       case 'adopt':
-        // A guest tells the host its ball once it knows which match it is in.
-        if (!colorSent) {
-          colorSent = true;
-          // Two balls of one colour would be hard to tell apart on the rack: the guest takes the
-          // next one along for this game (its saved choice is kept for next time).
-          const mine = myColor === match.colors[1 - me] ? (myColor + 1) % BALL_COLORS : myColor;
-          if (match.colors[me] !== mine) table.setBall(mine, me);
-        }
         sheetKey = '';
         boardKey = '';
         break;
@@ -568,6 +686,10 @@ export function createPlay(o) {
         helpKey = '';
         rolled[0] = rolled[1] = false;
         for (let i = 0; i < BALL_COLORS; i++) rackModel.colors[i] = i;
+        carry = null;
+        placed = null;
+        hand = null;
+        lastThrown[0] = lastThrown[1] = -1;
         call = null;
         ret = null;
         botPlan = null;
@@ -575,12 +697,14 @@ export function createPlay(o) {
         sheetKey = '';
         sfx.quiet();
         break;
-      case 'ball':
-        if (data && (solo || data.seat === me)) sfx.pick();
-        break;
       case 'roll':
         thrownColor = match.colors[data.seat] | 0;
         rolled[data.seat] = true;
+        lastThrown[data.seat] = thrownColor;
+        if (data.seat === fingerSeat() || solo) {
+          carry = null;
+          placed = null;
+        }
         // The rack is a queue: the balls behind the thrown one roll down a place toward the
         // bowler, and the thrown one comes home to the place by the hood.
         {
@@ -661,47 +785,66 @@ export function createPlay(o) {
   // --- the computer -----------------------------------------------------------------------------
   function planBotShot() {
     const g = sim.geo;
+    const rack = onRack();
     try {
       const up = sim.standing();
       const standing = [];
       for (const p of sim.pins) if (up.includes(p.id)) standing.push({ id: p.id, x: p.x, y: p.y });
-      const s = chooseShot({ geo: g, tuning: table.tuning, standing, level: bot, random: Math.random });
-      if (s && [s.x, s.y, s.vx, s.vy].every((n) => Number.isFinite(n)) && s.vy < 0) return { ...s, spin: Number.isFinite(s.spin) ? s.spin : 0, foul: false };
+      const s = chooseShot({ geo: g, tuning: table.tuning, standing, level: bot, random: Math.random, balls: rack });
+      if (s && [s.x, s.y, s.vx, s.vy].every((n) => Number.isFinite(n)) && s.vy < 0) {
+        const ball = rack.includes(s.ball) ? s.ball : rack[0];
+        return { ...s, ball, spin: Number.isFinite(s.spin) ? s.spin : 0, foul: false };
+      }
     } catch (err) {
       console.error(err);
     }
-    return { x: g.cx, y: g.foulY + 0.5 * g.r, vx: 0, vy: -0.6 * table.tuning.maxSpeed * g.s, spin: 0, foul: false };
+    const ball = rack.length ? rack[0] : 2;
+    return { x: g.cx, y: g.foulY + 0.5 * g.r, vx: 0, vy: -0.6 * table.tuning.maxSpeed * g.s * ballSpec(ball, table.tuning).speed, spin: 0, foul: false, ball };
   }
 
-  /** The computer takes its turn like a person: it waits, carries the ball across, swings and lets go. */
+  /**
+   * The computer takes its turn like a person: it waits, takes a ball off the rack, carries it to its
+   * starting spot, goes across, draws back and lets go.
+   */
   function botTick(now, blocked) {
     if (!bot) return;
-    if (match.turn !== BOT_SEAT || !table.canRoll(BOT_SEAT)) {
+    const reset = () => {
       if (botPlan && botPlan.shot) hand = null;
       botPlan = null;
-      return;
-    }
-    if (blocked) {
-      if (botPlan && botPlan.shot) hand = null;
-      botPlan = null;
-      return;
-    }
+    };
+    if (match.turn !== BOT_SEAT || !table.canRoll(BOT_SEAT) || blocked) return reset();
     if (!botPlan) {
-      botPlan = { thinkUntil: now + BOT_THINK_MIN_MS + Math.random() * (BOT_THINK_MAX_MS - BOT_THINK_MIN_MS), shot: null, t0: 0 };
+      botPlan = { thinkUntil: now + BOT_THINK_MIN_MS + Math.random() * (BOT_THINK_MAX_MS - BOT_THINK_MIN_MS), shot: null, t0: 0, slot: 0 };
       return;
     }
     if (!botPlan.shot) {
       if (now < botPlan.thinkUntil) return;
-      botPlan.shot = planBotShot();
+      const shot = planBotShot();
+      botPlan.slot = Math.max(0, rackModel.colors.indexOf(shot.ball));
+      botPlan.shot = shot;
       botPlan.t0 = now;
+      table.setBall(shot.ball, BOT_SEAT);
+      if (sfx.take && rackHere()) sfx.take(ballSpec(shot.ball, table.tuning).lb);
       return;
     }
     const g = sim.geo;
     const shot = botPlan.shot;
-    const u = (now - botPlan.t0) / BOT_WIND_MS;
+    const el = now - botPlan.t0;
+    if (!hand) hand = { x: g.rackSlots[botPlan.slot].x, y: g.rackSlots[botPlan.slot].y };
+    if (el < BOT_CARRY_MS) {
+      // Off the rack, lifted and carried to where a person would stand to start.
+      const a = el / BOT_CARRY_MS;
+      const e = a * a * (3 - 2 * a);
+      const from = g.rackSlots[botPlan.slot];
+      hand.x = from.x + (g.homeX - from.x) * e;
+      hand.y = Math.min(g.holdMaxY, from.y + (g.homeY - from.y) * e);
+      return;
+    }
+    const u = (el - BOT_CARRY_MS) / BOT_WIND_MS;
     if (u >= 1) {
       botPlan = null;
       hand = null;
+      lastThrown[BOT_SEAT] = shot.ball;
       table.roll(shot, BOT_SEAT);
       return;
     }
@@ -711,21 +854,20 @@ export function createPlay(o) {
     const swing = u > 0.4 ? (u - 0.4) / 0.6 : 0;
     const back = Math.sin(swing * Math.PI) * 1.6 * g.r * (1 - swing);
     const y = g.homeY + (shot.y - g.homeY) * swing * swing + back;
-    if (!hand) hand = { x: g.homeX, y: g.homeY };
     hand.x = g.homeX + (shot.x - g.homeX) * across;
     hand.y = Math.min(g.holdMaxY, y);
   }
 
   // --- drawing ----------------------------------------------------------------------------------
   const scorerModel = { look: 0, nowMs: 0, frames: 10, players, sheets: [], names: [], scores: [0, 0], turn: 0, frame: 1, ball: 1, call: null, max: 300 };
-  const callModel = { kind: '', t: 0 };
+  const callModel = { kind: '', t: 0, nowMs: 0 };
   const cycleModel = { kind: '', t: 0, plan: null };
   const retModel = { t: 0, plan: null, color: 0 };
-  const rackModel = { colors: [], away: -1, pick: 0 };
+  const rackModel = { colors: [], out: [], pick: -1 };
   for (let i = 0; i < BALL_COLORS; i++) rackModel.colors.push(i);
   const frameModel = {
-    nowMs: 0, ball: null, ballColor: 0, hand: null, pins: null, cycle: null, ret: null, rack: rackModel,
-    canRoll: false, foulT: -1, scorer: scorerModel, call: null, callFlip: false,
+    nowMs: 0, ball: null, ballColor: 0, hand: null, placed: null, pins: null, cycle: null, ret: null, rack: rackModel,
+    canRoll: false, pickHint: false, foulT: -1, scorer: scorerModel, call: null, callOverlay: true,
   };
 
   function fillScorer(now) {
@@ -750,6 +892,35 @@ export function createPlay(o) {
     m.call = frameModel.call;
   }
 
+  /**
+   * The call (strike, spare...) for each reader, in screen space: the panels do not move while the
+   * table turns (17.3). Two iPads: one, upright, on each device. Pass and play: one upright in the
+   * lower half and one turned in the upper. One player: one upright, near the top.
+   */
+  function drawCalls() {
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const g = sim.geo;
+    const laneW = g.lw * lane.scale * pixelRatio;
+    const w = Math.min(0.86 * cw, Math.max(300, 1.15 * laneW));
+    const h = w / 2;
+    // The panel drops in from above it (turned: from below), about 0.65 of its width.
+    const lead = 0.3 * w;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const put = (frac, turned) => {
+      const lo = turned ? h / 2 : h / 2 + lead;
+      const hi = turned ? ch - h / 2 - lead : ch - h / 2;
+      const cy = lo <= hi ? clamp(frac * ch, lo, hi) : ch / 2;
+      view.drawCallAt(ctx, cw / 2, cy, w, turned, callModel);
+    };
+    if (pass) {
+      put(0.38, true);
+      put(0.62, false);
+    } else {
+      put(solo ? 0.34 : 0.36, false);
+    }
+  }
+
   function draw(now) {
     const m = frameModel;
     if (call && now - call.t0 > CALL_MS) call = null;
@@ -757,9 +928,12 @@ export function createPlay(o) {
     m.nowMs = now;
     m.ball = sim.ball;
     m.hand = hand;
+    m.placed = placed;
     m.pins = sim.pins;
-    const turnColor = match.colors[match.turn] | 0;
-    m.ballColor = sim.ball ? thrownColor : turnColor;
+    // The ball the view draws in a hand or set down (or rolling, while one is on the lane).
+    m.ballColor = sim.ball
+      ? thrownColor
+      : carry ? carry.ball : placed ? placed.ball : botPlan && botPlan.shot ? botPlan.shot.ball : match.colors[match.turn] | 0;
     if (table.cycle) {
       cycleModel.kind = table.cycle.kind;
       cycleModel.plan = table.cycle.plan;
@@ -776,11 +950,15 @@ export function createPlay(o) {
     } else {
       m.ret = null;
     }
-    m.canRoll = !overShown && fingerCanRoll() && !hand;
-    rackModel.pick = turnColor;
-    // The bowler's ball is off the rack while it is out on the lane, on its way home, in the hand,
-    // or waiting on the approach for a touch (the view draws it there while `canRoll`).
-    rackModel.away = sim.ball || ret ? thrownColor : hand || m.canRoll ? turnColor : -1;
+    // The touch hint at the ball that was set down: it may be flicked now.
+    m.canRoll = !!placed && !carry && !blockedNow && takeContext() && table.canRoll(fingerSeat());
+    // The balls not on the rack: in the hand, set down, on the lane, coming home.
+    const out = rackModel.out;
+    out.length = 0;
+    for (let i = 0; i < BALL_COLORS; i++) if (isOut(i)) out.push(i);
+    // This screen's bowler must take a ball now: the view points at the rack and rings the last one thrown.
+    m.pickHint = canTake() && !carry && !placed && !sim.ball && !ret && showsLane();
+    rackModel.pick = lastThrown[fingerSeat()];
     m.foulT = now - foulAt <= FOUL_LAMP_MS ? now - foulAt : -1;
     if (call) {
       callModel.kind = call.kind;
@@ -789,13 +967,14 @@ export function createPlay(o) {
     } else {
       m.call = null;
     }
-    m.callFlip = !solo && !showsLane();
+    callModel.nowMs = now;
     fillScorer(now);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     view.drawBackdrop(ctx, canvas.width, canvas.height);
     lane.applyLaneTransform(ctx, pixelRatio);
     view.draw(ctx, m);
+    if (call) drawCalls();
     if (table.calibOn) {
       // A ring and a cross centred on the seam. They line up when the gap is right.
       lane.applyRoomTransform(ctx, pixelRatio);
@@ -814,14 +993,19 @@ export function createPlay(o) {
     } else if (overShown || overAt) {
       hideOver(); // a new match started from the other iPad
     }
+    // Watchdog: a ball in a hand or set down belongs to a bowler's turn at a table facing them. When
+    // the turn, the table or the match moves on, it goes back to the rack (quietly).
+    if ((carry || placed) && !takeContext()) {
+      if (thrower.held) thrower.cancel();
+      backToRack(true);
+    }
     const due = helpDue();
     if (due !== helpKey) {
       const text = helpText(due);
       if (text) {
         setHint(text, due === 'bot' ? 0 : HINT_MS * (due.startsWith('first') ? 2 : 1));
-        if (due === 'rack') rackTold = true;
-      } else if (helpKey === 'bot') {
-        setHint('');
+      } else if (helpKey && hint.textContent === helpText(helpKey)) {
+        setHint(''); // the line that was up has done its work
       }
       helpKey = due;
     }
@@ -835,8 +1019,23 @@ export function createPlay(o) {
     return Math.min(1, Math.hypot(b.vx, b.vy) / (table.tuning.maxSpeed * sim.geo.s));
   }
 
+  /** Authority: take a lane theme as a tuning change (saved, applied when the table is idle, sent to the guest). */
+  function applyLook(v) {
+    saved = sanitizeTuning({ ...saved, look: v });
+    saveJson(TUNING_KEY, saved);
+    clearTimeout(tuneTimer);
+    table.requestCfg(null, saved);
+  }
+
+  /** How far down the lane the ball is: 0 at the foul line, 1 at the pins. */
+  function rollFar() {
+    const g = sim.geo;
+    const b = sim.ball;
+    return b ? clamp((g.foulY - b.y) / (g.foulY - g.headY), 0, 1) : 0;
+  }
+
   placeHint();
-  if (authority && o.onNotice) o.onNotice(`Look: ${LOOKS[look()]}. Three looks to compare: Menu, then Look.`);
+  if (o.onNotice) o.onNotice(`Lane theme: ${LOOKS[look()]}. To compare the three: Menu, then Lane theme.`);
 
   return {
     table,
@@ -861,16 +1060,27 @@ export function createPlay(o) {
     get lookName() {
       return LOOKS[look()] || LOOKS[0];
     },
+    /** The look in use, 0..2, and the names of the three (the menu's "Lane theme" row). */
+    get look() {
+      return look();
+    },
+    looks: LOOKS,
 
     /** One animation frame. `blocked`: a menu or sheet is open, so the finger does nothing. */
     frame(now, blocked) {
       if (disposed) return;
       const stop = blocked || overShown;
-      if (stop && thrower.held) thrower.cancel();
-      thrower.enabled = !stop && fingerCanRoll();
+      blockedNow = stop;
+      clockMs = now;
+      // A hold that is no longer allowed is dropped by `cancel` (the ball goes back), never by
+      // switching the thrower off under the finger, which would lose it without a word.
+      const may = !stop && takeContext();
+      if (!may && thrower.held) thrower.cancel();
+      thrower.enabled = may;
       botTick(now, stop || document.hidden);
       step(now);
-      sfx.rolling(blocked ? 0 : rollLevel());
+      const level = blocked ? 0 : rollLevel();
+      sfx.rolling(level, level > 0 ? { far: rollFar(), lb: ballSpec(thrownColor, table.tuning).lb } : undefined);
       draw(now);
     },
 
@@ -917,14 +1127,19 @@ export function createPlay(o) {
       this.setTuning({ ...TUNING, look: saved ? saved.look : 0 });
     },
 
-    /** The next of the three looks (the host's, or the only iPad's). Returns its name, or '' on a guest. */
-    cycleLook() {
-      if (!authority) return '';
-      saved = sanitizeTuning({ ...saved, look: (saved.look + 1) % LOOKS.length });
-      saveJson(TUNING_KEY, saved);
-      clearTimeout(tuneTimer);
-      table.requestCfg(null, saved);
-      return LOOKS[saved.look];
+    /**
+     * Choose a lane theme (0..2). The host (or the only iPad) applies it as it applies any tuning
+     * change; a guest asks the host, which tells both tables. Returns the name, or '' if refused.
+     */
+    setLook(i) {
+      const v = Number(i);
+      if (!Number.isInteger(v) || v < 0 || v >= LOOKS.length) return '';
+      if (authority) {
+        applyLook(v);
+      } else if (!table.askLook(v)) {
+        return '';
+      }
+      return LOOKS[v];
     },
 
     /** Host: a new world (the gap changed). */
@@ -961,14 +1176,23 @@ export function createPlay(o) {
       return best ? best[match.frames] || 0 : 0;
     },
 
-    /** For the console and for tests: throw a ball without a finger. */
+    /** For the console and for tests: throw a ball without a finger. The seat's current ball (or `shot.ball`). */
     roll(shot) {
       const g = sim.geo;
-      const s = { x: g.cx, y: g.foulY, vx: 0, vy: -0.6 * table.tuning.maxSpeed * g.s, spin: 0, foul: false, ...shot };
+      const seat = solo ? match.turn : me;
+      if (shot && Number.isInteger(shot.ball)) table.setBall(shot.ball, seat);
+      const ball = match.colors[seat] | 0;
+      const s = { x: g.cx, y: g.foulY, vx: 0, vy: -0.6 * table.tuning.maxSpeed * g.s * ballSpec(ball, table.tuning).speed, spin: 0, foul: false, ...shot };
       const was = hint.textContent;
       setHint('');
-      const b = table.roll(s, solo ? match.turn : me);
+      const b = table.roll(s, seat);
       if (!b) setHint(was);
+      else {
+        lastThrown[seat] = ball;
+        carry = null;
+        placed = null;
+        hand = null;
+      }
       return b;
     },
 
@@ -977,7 +1201,6 @@ export function createPlay(o) {
       clearTimeout(tuneTimer);
       clearTimeout(hintTimer);
       unbind();
-      canvas.removeEventListener('pointerdown', onRackDown);
       sfx.quiet();
       view.dispose();
       hint.remove();

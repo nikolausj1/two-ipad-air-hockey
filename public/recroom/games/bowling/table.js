@@ -17,7 +17,7 @@
 import { createLane } from '../../lane.js';
 import { createSim, DT } from './sim.js';
 import { createMatch, DEFAULT_FRAMES } from './rules.js';
-import { sanitizeTuning } from './tuning.js';
+import { sanitizeTuning, BALL_COLORS, LOOKS } from './tuning.js';
 import { cyclePlan, SPIN_MS } from './cycle.js';
 
 const MAX_CATCHUP_S = 3; // longest stretch of sim time made up in one tick (the tab was hidden)
@@ -25,6 +25,12 @@ const STATE_HOLD_MS = 1500; // guest: longest a `state` waits for its own pins t
 const SYNC_AFTER_MS = 1500; // guest: no `state` this long after its sim rested: ask
 const SYNC_EVERY_MS = 1000; // ...and again this often
 const SPIN_DELAY_MAX_MS = 150;
+/**
+ * When a counted ball ends the bowler's frame, the table starts to turn this long after the count
+ * (plus the host's half round trip on two iPads) while the pinsetter is still working.
+ * CONTRACT-bowling section 17.4.
+ */
+export const TURN_LEAD_MS = 900;
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const defaultNow = () => performance.now();
@@ -155,7 +161,9 @@ export function createBowlingTable(o) {
       cycle: cycle
         ? { kind: cycle.kind, elapsed: now - cycle.t0, cleared: cyc.cleared, set: cyc.set }
         : null,
-      spin: spin ? { from: spin.from, to: spin.to, elapsed: now - spin.startMs, dur: spin.durMs } : null,
+      // `elapsed` is measured from the host's planned start without its half-round-trip delay, so a
+      // guest that sets it off at `rx - elapsed` starts when the host does (negative: not yet).
+      spin: spin ? { from: spin.from, to: spin.to, elapsed: now - spin.startMs + spin.delay, dur: spin.durMs } : null,
       calib: calibOn ? 1 : 0,
     };
   }
@@ -181,10 +189,17 @@ export function createBowlingTable(o) {
     return true;
   }
 
+  /** A ball index a message may carry: an integer 0..5. Missing is fine (the seat's own ball). */
+  const validBall = (b) => Number.isInteger(b) && b >= 0 && b < BALL_COLORS;
+  const okBall = (b) => b === undefined || validBall(b);
+
   /** Put the ball in this device's sim and start running it. Null when the sim will not take it. */
   function startBall(s, seat, local) {
+    // The seat's ball is `match.colors[seat]`. A roll that came over the link says which one (`b`):
+    // it is set before the shot, so both sims roll the same ball.
+    if (!local && validBall(s.b)) match.setColor(seat, s.b);
     const before = sim.standing();
-    const ball = sim.shoot({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, spin: finite(s.spin) ? s.spin : 0 });
+    const ball = sim.shoot({ x: s.x, y: s.y, vx: s.vx, vy: s.vy, spin: finite(s.spin) ? s.spin : 0, ball: match.colors[seat] });
     if (!ball) return null;
     runInfo = { seat, foul: !!s.foul, gutter: false, before };
     runN = match.count;
@@ -215,6 +230,7 @@ export function createBowlingTable(o) {
     send({
       t: 'roll', e: epoch, c: era, n,
       x: shot.x, y: shot.y, vx: shot.vx, vy: shot.vy, spin: finite(shot.spin) ? shot.spin : 0, foul: !!shot.foul,
+      b: match.colors[seat],
     });
     return ball;
   }
@@ -258,6 +274,11 @@ export function createBowlingTable(o) {
     lastN = last.n;
     startCycle(kind, now);
     emit('cycle', { kind, plan: cycle.plan });
+    // The frame is over and the other bowler is up: the table starts to turn while the pins are set.
+    if (turns && !match.over && facing !== match.turn) {
+      const d = spinDelay();
+      beginSpin(now + TURN_LEAD_MS + d, d);
+    }
     send(stateMsg());
   }
 
@@ -305,9 +326,9 @@ export function createBowlingTable(o) {
       emit('over', { winner: match.winner, tie: match.tie, scores: [match.scores[0], match.scores[1]] });
       return;
     }
-    if (turns && facing !== match.turn) {
+    if (spin) {
+      // The pinsetter is done before the table is (only a slow link or a very short plan).
       phase = 'spin';
-      beginSpin(now + spinDelay());
       send(stateMsg());
     } else {
       phase = 'roll';
@@ -326,9 +347,9 @@ export function createBowlingTable(o) {
     return rtt == null ? 0 : clamp(rtt / 2, 0, SPIN_DELAY_MAX_MS);
   }
 
-  function beginSpin(startMs) {
+  function beginSpin(startMs, delay = 0) {
     const from = angleFor(facing);
-    spin = { from, to: from + Math.PI, startMs, durMs: SPIN_MS };
+    spin = { from, to: from + Math.PI, startMs, durMs: SPIN_MS, delay };
     lane.startSpin(from, spin.to, startMs, SPIN_MS);
     emit('spin', { durMs: SPIN_MS, delayMs: Math.max(0, startMs - clock()) });
   }
@@ -339,9 +360,13 @@ export function createBowlingTable(o) {
     if (!going && now >= spin.startMs + spin.durMs) {
       spin = null;
       facing = turns ? match.turn : 0;
-      phase = 'roll';
       lane.setAngle(angleFor(facing));
-      emit('turn', { seat: match.turn });
+      // While the pinsetter still works the table only faces the new bowler; the roll phase
+      // starts when both are done.
+      if (phase === 'spin') {
+        phase = 'roll';
+        emit('turn', { seat: match.turn });
+      }
     }
   }
 
@@ -375,7 +400,8 @@ export function createBowlingTable(o) {
     emit('restart');
     if (turns && facing !== match.turn) {
       phase = 'spin';
-      beginSpin(now + spinDelay());
+      const d = spinDelay();
+      beginSpin(now + d, d);
     } else {
       phase = 'roll';
       lane.setAngle(angleFor(facing));
@@ -404,7 +430,7 @@ export function createBowlingTable(o) {
         // Only the guest's own turn, in this match, at this count, on this lane. Anything else is
         // put right with the whole state, and the guest's ball goes back to its hand.
         if (
-          !validShot(msg) || msg.e !== epoch || msg.n !== match.count || msg.c !== era ||
+          !validShot(msg) || !okBall(msg.b) || msg.e !== epoch || msg.n !== match.count || msg.c !== era ||
           phase !== 'roll' || match.turn !== 1 || match.over || calibOn
         ) {
           send(stateMsg());
@@ -418,6 +444,11 @@ export function createBowlingTable(o) {
           match.setColor(1, msg.c);
           if (match.colors[1] !== before) emit('ball', { seat: 1, c: match.colors[1] });
         }
+        break;
+      case 'look':
+        // A guest's choice of lane theme: validated here, applied by the runner as its own would be
+        // (it owns the saved tuning), which then sends the new lane to both tables.
+        if (Number.isInteger(msg.look) && msg.look >= 0 && msg.look < LOOKS.length) emit('look', { look: msg.look });
         break;
       case 'again':
         // A second press, or one that crossed the host's own restart, is stale.
@@ -443,7 +474,7 @@ export function createBowlingTable(o) {
       case 'roll':
         // The host's ball: run the same one, if this copy stands where the host's did.
         if (
-          validShot(msg) && msg.e === epoch && msg.n === match.count && msg.c === era &&
+          validShot(msg) && okBall(msg.b) && msg.e === epoch && msg.n === match.count && msg.c === era &&
           phase === 'roll' && match.turn === 0 && !sim.moving && !pendingState
         ) {
           startBall(msg, 0, false);
@@ -504,7 +535,7 @@ export function createBowlingTable(o) {
   /** Guest: take the host's full state (a result, a new match, a join, a refusal). `rx` is when it arrived. */
   function adopt(msg, rx = clock()) {
     const now = clock();
-    const was = { phase, epoch };
+    const was = { phase, epoch, turn: match.turn, spin: spin !== null };
     pendingState = null;
     waitFrom = 0;
     applyHeldCfg(true);
@@ -527,7 +558,12 @@ export function createBowlingTable(o) {
     const calibWas = calibOn;
     calibOn = !!msg.calib;
     if (calibOn !== calibWas) emit('calib', { on: calibOn });
-    emit('cancelInput');
+    // A finger holding a ball is cancelled only when this state makes the hold wrong: a new match,
+    // another bowler up, a ball just thrown, the table gone over, the calibration target. The
+    // host's state at the end of the pinsetter's cycle leaves a bowler who already has a ball alone.
+    if (msg.epoch !== was.epoch || match.turn !== was.turn || was.phase === 'run' || phase === 'over' || phase === 'run' || (calibOn && !calibWas)) {
+      emit('cancelInput');
+    }
 
     const c = msg.cycle;
     if (c && phase === 'cycle') {
@@ -538,13 +574,14 @@ export function createBowlingTable(o) {
       cycle = null;
       cyc = { cleared: false, set: false };
     }
-    if (phase === 'spin') {
-      const s = msg.spin;
+    const s = msg.spin;
+    if (turns && (phase === 'spin' || phase === 'cycle') && (phase === 'spin' || (s && finite(s.from, s.to, s.dur)))) {
       const from = s ? s.from : angleFor(facing);
-      // A host that sets its spin off after a delay sends a negative `elapsed`; the message took
-      // about that long to arrive, so the guest starts now, as the host starts.
-      const elapsed = s ? Math.max(0, s.elapsed) : 0;
-      spin = { from, to: s ? s.to : from + Math.PI, startMs: rx - elapsed, durMs: s ? s.dur : SPIN_MS };
+      // `elapsed` already leaves out the host's half-round-trip delay (see stateMsg), so the guest
+      // starts when the host does. Negative: the table has not started to turn yet (the early turn
+      // waits TURN_LEAD_MS after the count).
+      const elapsed = s && finite(s.elapsed) ? s.elapsed : 0;
+      spin = { from, to: s ? s.to : from + Math.PI, startMs: rx - elapsed, durMs: s ? s.dur : SPIN_MS, delay: 0 };
       lane.startSpin(spin.from, spin.to, spin.startMs, spin.durMs);
     } else {
       spin = null;
@@ -557,11 +594,10 @@ export function createBowlingTable(o) {
     if (phase === 'cycle' && fresh) emit('result', last);
     if (last) lastN = last.n;
     if (cycle && (was.phase !== 'cycle' || fresh)) emit('cycle', { kind: cycle.kind, plan: cycle.plan });
+    if (spin && !was.spin) emit('spin', { durMs: spin.durMs, delayMs: Math.max(0, spin.startMs - now) });
     cycleTick(now); // whatever the host had not yet done and is already due
     if (phase === 'over' && was.phase !== 'over') {
       emit('over', { winner: match.winner, tie: match.tie, scores: [match.scores[0], match.scores[1]] });
-    } else if (phase === 'spin' && was.phase !== 'spin') {
-      emit('spin', { durMs: spin.durMs, delayMs: Math.max(0, spin.startMs - now) });
     } else if (phase === 'roll' && (was.phase !== 'roll' || epoch !== was.epoch)) {
       emit('turn', { seat: match.turn });
     }
@@ -609,8 +645,9 @@ export function createBowlingTable(o) {
     } else {
       guestTick(now);
     }
-    if (phase === 'cycle') cycleTick(now);
+    // The table first: when both end in one tick the roll phase starts from the pinsetter's end.
     spinTick(now);
+    if (phase === 'cycle') cycleTick(now);
   }
 
   return {
@@ -639,7 +676,12 @@ export function createBowlingTable(o) {
     get facing() {
       return facing;
     },
+    /** The table is turning right now (the early turn counts from its start, not from the count). */
     get spinning() {
+      return spin !== null && lastTick >= spin.startMs;
+    },
+    /** A turn is planned (it may not have started: it waits TURN_LEAD_MS after the count) or under way. */
+    get turnPending() {
       return spin !== null;
     },
     get calibOn() {
@@ -684,6 +726,12 @@ export function createBowlingTable(o) {
       emit('ball', { seat, c });
       send({ t: 'ball', e: epoch, seat, c });
       return true;
+    },
+
+    /** Guest: ask the host for a lane theme (0..2). True when it was sent. */
+    askLook(look) {
+      if (mode !== 'guest' || !Number.isInteger(look) || look < 0 || look >= LOOKS.length) return false;
+      return send({ t: 'look', look });
     },
 
     /** Guest: take a `state` message kept from before the table existed. */
