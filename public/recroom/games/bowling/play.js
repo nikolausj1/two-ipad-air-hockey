@@ -3,7 +3,7 @@
 // See docs/rec-room/CONTRACT-bowling.md section 14.
 
 import { bindFlickPointer } from '../../flick.js';
-import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, BALL_COLORS, sanitizeTuning } from './tuning.js';
+import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, BALL_COLORS, sanitizeTuning, nearScale } from './tuning.js';
 import { returnPlan, CALL_MS } from './cycle.js';
 import { createBowlingTable } from './table.js';
 import { createThrow } from './throw.js';
@@ -220,9 +220,19 @@ export function createPlay(o) {
     const g = sim.geo;
     return x >= g.x0 - g.gw && x <= g.x1 + 0.4 * g.gw;
   };
+  // The bowler's screen is drawn leaning toward the bowler (tuning.js, nearScale), wider than the
+  // lane is played. A touch is turned back to the lane as played, so the ball in the hand sits
+  // under the finger and the ball goes where the finger sent it on the glass.
+  const trueX = (x, y) => {
+    const g = sim.geo;
+    return g.cx + (x - g.cx) / nearScale(g, table.tuning, y);
+  };
   const laneThrow = {
-    down: (x, y, t) => (onApproach(x) ? thrower.down(x, y, t) : false),
-    move: (x, y, t) => thrower.move(x, y, t),
+    down: (x, y, t) => {
+      const tx = trueX(x, y);
+      return onApproach(tx) ? thrower.down(tx, y, t) : false;
+    },
+    move: (x, y, t) => thrower.move(trueX(x, y), y, t),
     up: (t) => thrower.up(t),
     cancel: () => thrower.cancel(),
     get held() {
@@ -236,7 +246,7 @@ export function createPlay(o) {
     if (disposed || overShown || !fingerCanRoll() || thrower.held) return;
     const r = canvas.getBoundingClientRect();
     const p = lane.screenToLane(e.clientX - r.left, e.clientY - r.top, spot);
-    const slot = slotAt(p.x, p.y);
+    const slot = slotAt(trueX(p.x, p.y), p.y);
     if (slot < 0) return;
     const i = rackModel.colors[slot];
     const seat = fingerSeat();

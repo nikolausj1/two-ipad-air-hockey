@@ -24,13 +24,21 @@ export const TUNING = {
   pinSpaceK: 0.289, // distance between neighbouring pin spots / lane width
   pinHK: 0.361, // pin height / lane width
   maskFrac: 0.12, // depth of the masking unit (the scorer) at the far end / H
-  deckFrac: 0.19, // back edge of the pin deck, from the far end / H. The pit is between the mask and this.
+  deckFrac: 0.235, // back edge of the pin deck, from the far end / H. The pit is between the mask and this.
   deckTailK: 0.075, // back edge of the deck to the back row of pins / lane width
   nearFoulFrac: 0.42, // foul line: this fraction of H from the seam, on the bowler's screen
-  viewTilt: 0.55, // how far up the screen a unit of height is drawn (pins lean away from the bowler)
+  viewTilt: 0.9, // how far up the screen a unit of height is drawn: 0 is straight down, 1 is the bowler's eye
+  deckDepth: 0.62, // flat lane only: the pin deck's depth as drawn / as played (under 1 the rows close up)
+  // The far screen in perspective (the user's choice of 2026-12-08, concept B): the lane runs away
+  // into the second iPad. The bowler's screen stays flat, and the game underneath stays top-down.
+  perspTaper: 0.62, // the lane's width at the back row of pins / its width at the seam. 1 is the flat lane.
+  perspStretch: 1.3, // how much the lane is drawn out just past the seam (1 is a true camera; more lifts the pins up the screen)
+  nearLean: 0.12, // perspective only: how much wider the lane is drawn at the foul line than at the seam (0 is the flat bowler's screen)
+  scoreFrac: 0.17, // perspective only: height of the scoreboard across the top of the far screen / H
+  pinHero: 1.1, // perspective only: pins drawn this much larger than true, so the hit reads at a distance
   // --- ball ----------------------------------------------------------------
   laneFriction: 40, // the ball slowing on the lane, px/s^2
-  hookAccel: 1900, // sideways pull of a full-spin ball on the dry back end, px/s^2
+  hookAccel: 2100, // sideways pull of a full-spin ball on the dry back end, px/s^2
   hookDecay: 1.2, // how fast spin is used up at full grip, 1/s
   hookEarly: 0.05, // grip on the oiled front of the lane, as a share of the back end's
   gutterDrag: 0.3, // linear drag on a ball in the gutter, 1/s
@@ -73,7 +81,13 @@ const RANGES = {
   deckFrac: [0.14, 0.24, 0.005],
   deckTailK: [0.04, 0.15, 0.005],
   nearFoulFrac: [0.25, 0.7, 0.01],
-  viewTilt: [0, 0.9, 0.01],
+  viewTilt: [0, 1.1, 0.01],
+  deckDepth: [0.4, 1, 0.01],
+  perspTaper: [0.4, 1, 0.01],
+  perspStretch: [1, 1.6, 0.01],
+  nearLean: [0, 0.25, 0.01],
+  scoreFrac: [0.12, 0.3, 0.01],
+  pinHero: [1, 1.4, 0.01],
   laneFriction: [0, 400, 5],
   hookAccel: [0, 6000, 50],
   hookDecay: [0, 6, 0.05],
@@ -130,7 +144,13 @@ const LABELS = {
   ballK: 'Ball size',
   pinK: 'Pin size',
   nearFoulFrac: 'Foul line',
-  viewTilt: 'Pin lean (view)',
+  perspTaper: 'Lane taper at the pins (1 is flat)',
+  perspStretch: 'Lane stretch past the seam',
+  nearLean: 'Near lane lean (0 is flat)',
+  scoreFrac: 'Scoreboard height',
+  pinHero: 'Pin size boost',
+  viewTilt: 'Flat lane: pin height',
+  deckDepth: 'Flat lane: pin deck depth',
   foulOn: 'Foul line counts (0 off, 1 on)',
 };
 
@@ -250,4 +270,24 @@ export function bowlingGeometry(cfg, tuning) {
     homeX: cx,
     homeY: foulY + 0.55 * approach,
   };
+}
+
+/** Is the far screen drawn in perspective? At a taper of 1 the lane is the flat one. */
+export function perspOn(tuning) {
+  return Number(tuning && tuning.perspTaper) < 0.995;
+}
+
+/**
+ * The bowler's screen leans toward the bowler: a point of the lane at (x, y) is drawn at
+ * cx + (x - cx) * nearScale(geo, tuning, y), with y where it is. The scale is 1 from the seam
+ * up the lane, grows in a straight line to 1 + nearLean at the foul line, and holds that across
+ * the approach, so a ball in the hand stays under the finger. The view draws with it and the
+ * runner turns touches back with it: one rule for both.
+ */
+export function nearScale(geo, tuning, y) {
+  if (!perspOn(tuning)) return 1;
+  const lean = Number(tuning.nearLean) || 0;
+  if (lean <= 0 || y <= geo.H) return 1;
+  if (y >= geo.foulY) return 1 + lean;
+  return 1 + (lean * (y - geo.H)) / (geo.foulY - geo.H);
 }

@@ -643,3 +643,25 @@ in the repo.
 - With two iPads a guest whose saved ball colour is the host's takes the next one along.
 - Pins in the pit stay between the kickbacks (both ends).
 
+
+## 16. The lane in perspective (2026-12-08)
+
+The game underneath is unchanged: top-down, lane coordinates, the same sim and netcode. Only the
+drawing and the touch mapping know about any of this.
+
+- **Far screen.** With `perspTaper` under 1 the view draws lane y in [0, H] through one projection
+  (`project()` in view.js): `t = H - y`, `s = 1 / (1 + t / D)`, `X = cx + (x - cx) * s`,
+  `Y = Yh + (H - Yh) * s`, where `D = tB * sB / (1 - sB)`, `Yh = H - k0 * D`, `sB = perspTaper`,
+  `k0 = perspStretch`, `tB = H - geo.backY`. At the seam it is the identity. `perspTaper = 1` is
+  the flat lane, drawn exactly as before (`viewTilt` and `deckDepth` apply only there).
+- **Above the floor's far edge** come the pit, a wall of masking units and the scorer across the
+  top (`scoreFrac` of H), none of them warped.
+- **Pins** are `pin3d.js`: a solid of revolution drawn for the camera's pitch at that row
+  (`pinView('pitched', k0, s)`), `pinHero` larger than true. A pin in motion gets a cheaper
+  drawing; at most two new resting poses are built per frame (`beginFrame`).
+- **Bowler's screen.** `nearLean` widens the lane toward the bowler: a lane point (x, y), y > H,
+  is drawn at `cx + (x - cx) * nearScale(geo, tuning, y)` with y unchanged. `nearScale` lives in
+  tuning.js and is the one rule: the view draws with it and play.js turns touches back with it
+  (`trueX`), so the ball in the hand is under the finger. It applies only when perspective is on.
+- The floor of each screen is baked flat and warped once, row by row, into a layer per screen.
+- It is drawn for the bowler. The watcher at the far end sees the same picture upside down.

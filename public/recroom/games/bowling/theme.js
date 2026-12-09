@@ -48,6 +48,7 @@ export const LOOK = [
     wood: { fibre: 0.5, ring: 0.55, knot: 0.0 },
     room: { a: '#17383b', b: '#0e2426', c: '#e8dcc0', d: '#33b4ad', e: '#c8261f' },
     sheen: 'rgba(255,248,230,',
+    wall: { top: '#0b2022', bottom: '#17383b', starRed: '#c8261f', starTeal: '#13706f', starDot: '#ffffff', unitDeep: '#d8cdb0' },
   },
   {
     name: 'Seventies',
@@ -80,6 +81,7 @@ export const LOOK = [
     wood: { fibre: 0.65, ring: 0.7, knot: 0.35 },
     room: { a: '#5a2f14', b: '#3e1f0c', c: '#d9a521', d: '#d4641c', e: '#7c8a2c' },
     sheen: 'rgba(255,236,200,',
+    wall: { top: '#25120a', bottom: '#4a2410', brown: '#5a2f12', orange: '#d4641c', gold: '#d9a521', avocado: '#7c8a2c', cream: '#f1e1b0', grainDark: '#140800', grainLight: '#ffd29a' },
   },
   {
     name: 'Cosmic',
@@ -112,6 +114,7 @@ export const LOOK = [
     wood: { fibre: 0.2, ring: 0.2, knot: 0.0 },
     room: { a: '#08051a', b: '#030210', c: '#ff3fd0', d: '#38f0ff', e: '#a6ff3a' },
     sheen: 'rgba(160,140,255,',
+    wall: { top: '#010007', bottom: '#08051a', pink: '#ff3fd0', cyan: '#38f0ff', lime: '#a6ff3a', violet: '#9a5cff', star: '#bfefff' },
   },
 ];
 

@@ -83,8 +83,12 @@ function build() {
   cfg = state.mode === 'solo' ? { W: 820, H: 1180, G: 0 } : { W: 820, H: 1180, G: 83 };
   for (const lk of looks) {
     const tuning = { ...TUNING, look: lk };
+    // any tuning key can be tried from the URL, e.g. &viewTilt=0.85&deckFrac=0.22
+    for (const key of Object.keys(TUNING)) if (key !== 'look' && qs.has(key) && Number.isFinite(Number(qs.get(key)))) tuning[key] = Number(qs.get(key));
     geo = bowlingGeometry(cfg, tuning);
     const view = createView({ geo, tuning, scorer: standIn || undefined });
+    // a still picture builds every pin sprite at once; bench=1 keeps the game's per-frame budget
+    if (qs.get('bench') !== '1') view.dev.budget(0);
     const cv = document.createElement('canvas');
     cv.width = Math.round(820 * state.dpr);
     cv.height = Math.round(1180 * state.dpr);
@@ -127,7 +131,7 @@ function makeModel(rig, now) {
       m.canRoll = true;
       break;
     case 'mid':
-      m.ball = { x: g.cx - 60 + t * 0.03, y: g.foulY - 0.62 * (g.foulY - g.headY), vx: 40, vy: -1800, spin: 0.55, st: BALL.LANE, t: 0, side: 0 };
+      m.ball = { x: g.cx - 60 + t * 0.03, y: qs.has('by') ? Number(qs.get('by')) : g.foulY - 0.62 * (g.foulY - g.headY), vx: 40, vy: -1800, spin: 0.55, st: BALL.LANE, t: 0, side: 0 };
       m.rack.away = 1;
       break;
     case 'wobble':
@@ -183,12 +187,13 @@ function makeModel(rig, now) {
     }
     case 'return': {
       const plan = returnPlan();
-      m.ret = { t: Math.min(plan.total, 1800 + t * 0.55), plan, color: 1 };
+      // rt=<ms> puts the ball's trip at that time (900 to 2300 it is under the lane: the glow travels the track)
+      m.ret = { t: qs.has('rt') ? Number(qs.get('rt')) : Math.min(plan.total, 1800 + t * 0.55), plan, color: 1 };
       m.rack.away = 1;
       break;
     }
     case 'gutter': {
-      m.ball = { x: (g.gx0 + g.x0) / 2, y: g.foulY - 0.4 * (g.foulY - g.headY) - t * 0.1, vx: 0, vy: -1500, spin: 0, st: BALL.GUTTER, t: 0.2, side: -1 };
+      m.ball = { x: (g.gx0 + g.x0) / 2, y: qs.has('by') ? Number(qs.get('by')) : g.foulY - 0.4 * (g.foulY - g.headY) - t * 0.1, vx: 0, vy: -1500, spin: 0, st: BALL.GUTTER, t: 0.2, side: -1 };
       m.rack.away = 1;
       break;
     }

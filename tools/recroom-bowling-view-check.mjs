@@ -200,8 +200,10 @@ let msg = '';
 let drawn = 0;
 try {
   for (const look of [0, 1, 2]) {
-    for (const cfg of cfgs) {
-      const tuning = { ...TUNING, look };
+    // the flat far screen at three deck depths, and the far screen in perspective (the deck depth is ignored
+    // there) at the default taper and stretch, a strong one and a mild one
+    for (const cfg of cfgs) for (const [perspTaper, deckDepth, perspStretch, nearLean] of [[1, TUNING.deckDepth, 1.3, 0.12], [1, 1, 1.3, 0], [1, 0.4, 1.3, 0.12], [TUNING.perspTaper, TUNING.deckDepth, TUNING.perspStretch, 0], [TUNING.perspTaper, TUNING.deckDepth, TUNING.perspStretch, 0.12], [0.45, 1, 1.6, 0.25], [0.85, 0.62, 1, 0.12]]) {
+      const tuning = { ...TUNING, look, deckDepth, perspTaper, perspStretch, nearLean };
       const geo = bowlingGeometry(cfg, tuning);
       const view = createView({ geo, tuning, scorer: stubScorer });
       for (const scale of [0.5, 1, 2]) {
@@ -227,7 +229,7 @@ try {
   ok = false;
   msg = e && e.stack ? e.stack.split('\n').slice(0, 5).join(' | ') : String(e);
 }
-check(`createView / drawBackdrop / draw / setGeo / dispose run without throwing (${drawn} frames: 3 looks x 3 geometries x 3 scales)`, ok, msg);
+check(`createView / drawBackdrop / draw / setGeo / dispose run without throwing (${drawn} frames: 3 looks x 3 geometries x 7 drawings, flat and in perspective, near lean 0 to 0.25, x 3 scales)`, ok, msg);
 check('no NaN or infinite number reached the canvas', calls.bad.length === 0, calls.bad.join('; '));
 check('the scorer was drawn and its calls were made', stubScorer.draws > 0 && stubScorer.calls > 0);
 check('a given scorer is not disposed by the view', !stubScorer.disposed);
@@ -308,10 +310,39 @@ for (const scale of [2, 3]) {
   const cv = { width: 1640, height: 2360, __matrix: { a: 2, b: 0, c: 0, d: 2, e: 0, f: 0 }, getContext() { return (this.__ctx ||= makeCtx(this)); } };
   view.draw(cv.getContext('2d'), scenes(geo, 0)[0][1]);
   const info = view.info();
-  const baked = info.bands.filter(Boolean).length;
+  // (the far screen in perspective is one baked layer of its own, and then no flat band is wanted at all)
+  const baked = info.bands.filter(Boolean).length + (info.persp ? 1 : 0);
   const all = Math.ceil(geo.L / Math.floor(3400 / info.bakeScale));
-  check('a frame shows only the bands in view (the far screen of two bakes fewer than all)', baked >= 1 && baked < all, `${baked} of ${all}`);
+  check('a frame shows only the bands in view (the far screen of two bakes fewer than all)', baked >= 1 && baked < all + (info.persp ? 1 : 0), `${baked} of ${all}`);
+  check('in perspective the far screen is the layer and no flat band is baked for it', !!info.persp && info.bands.filter(Boolean).length === 0, JSON.stringify(info.persp));
   view.dispose();
+}
+
+// ---- the bowler's screen leans: one baked layer, warm() bakes what the screen it is given needs
+
+{
+  const mkCv = (offY) => ({ width: 1640, height: 2360, __matrix: { a: 2, b: 0, c: 0, d: 2, e: 0, f: -2 * offY }, getContext() { return (this.__ctx ||= makeCtx(this)); } });
+  for (const lean of [0, 0.12]) {
+    const tuning = { ...TUNING, look: 0, nearLean: lean };
+    const geo = bowlingGeometry(cfgs[1], tuning);
+    const nearView = createView({ geo, tuning, scorer: stubScorer });
+    const nearCv = mkCv(geo.H + geo.G);
+    nearView.draw(nearCv.getContext('2d'), scenes(geo, 0)[0][1]);
+    const ni = nearView.info();
+    if (lean > 0) check('a leaning bowler\'s screen is one baked layer and no flat band', !!ni.near && !ni.persp && ni.bands.filter(Boolean).length === 0, JSON.stringify(ni.near));
+    else check('without lean the bowler\'s screen is flat bands, as it always was', !ni.near && ni.bands.filter(Boolean).length >= 1);
+    nearView.dispose();
+    const w1 = createView({ geo, tuning, scorer: stubScorer });
+    w1.warm(mkCv(geo.H + geo.G).getContext('2d'));
+    const wn = w1.info();
+    check(`warm() on the bowler's screen bakes it (lean ${lean})`, lean > 0 ? !!wn.near && !wn.persp : !wn.near && !wn.persp && wn.bands.filter(Boolean).length >= 1);
+    w1.dispose();
+    const w2 = createView({ geo, tuning, scorer: stubScorer });
+    w2.warm(mkCv(0).getContext('2d'));
+    const wf = w2.info();
+    check(`warm() on the far screen bakes the perspective layer, not the near floor (lean ${lean})`, !!wf.persp && !wf.near);
+    w2.dispose();
+  }
 }
 
 // ---- a turned lane (the table spins) draws, and a missing getTransform is survived
@@ -319,6 +350,8 @@ for (const scale of [2, 3]) {
 {
   const geo = bowlingGeometry(cfgs[1], { ...TUNING, look: 2 });
   const view = createView({ geo, tuning: { ...TUNING, look: 2 }, scorer: stubScorer });
+  // (the pin renderer of the perspective far screen needs getTransform, which every browser has: the bare context is drawn flat)
+  const flatView = createView({ geo, tuning: { ...TUNING, look: 2, perspTaper: 1 }, scorer: stubScorer });
   let okT = true;
   let m2 = '';
   try {
@@ -329,13 +362,14 @@ for (const scale of [2, 3]) {
     }
     const bare = { canvas: null };
     const ctx = new Proxy(bare, { get: (t, k) => (k === 'getTransform' ? undefined : k === 'canvas' ? undefined : () => undefined), set: () => true });
-    view.draw(ctx, scenes(geo, 2)[0][1]);
+    flatView.draw(ctx, scenes(geo, 2)[0][1]);
   } catch (e) {
     okT = false;
     m2 = String(e && e.stack).split('\n').slice(0, 3).join(' | ');
   }
   check('rotated and flipped lane transforms draw; a context with no getTransform too', okT, m2);
   view.dispose();
+  flatView.dispose();
 }
 
 // ---- the ball turns as it rolls, and is steady at rest
