@@ -119,6 +119,10 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   transform: none;
 }
 
+/* Six choices (darts' game row) wrap to two rows of three; the other rows are untouched. */
+.seg.seg-wrap { flex-wrap: wrap; }
+.seg.seg-wrap .btn { flex: 0 0 calc((100% - 20px) / 3); font-size: 20px; padding-left: 6px; padding-right: 6px; }
+
 /* The bowling menu's lane theme: a labelled row of three finger-sized choices. */
 .menu-look { display: flex; flex-direction: column; gap: 8px; }
 .menu-look .seg { gap: 8px; }

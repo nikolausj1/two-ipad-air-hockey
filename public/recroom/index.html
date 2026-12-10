@@ -90,7 +90,7 @@
             <span class="game-sub">Slide pucks down the table</span>
             <span class="stamp hidden"></span>
           </button>
-          <button class="game-card" type="button" data-game="darts" disabled aria-disabled="true">
+          <button class="game-card" type="button" data-game="darts" aria-pressed="false">
             <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="48" cy="28" r="23" stroke="#e6c877" stroke-width="2"/>
               <circle cx="48" cy="28" r="15" stroke="#f3e6c8" stroke-width="1.4"/>
@@ -100,8 +100,8 @@
               <path d="M74 6l7-1-1 7z" fill="#e6c877" stroke="#e6c877" stroke-width="1"/>
             </svg>
             <span class="game-name">Darts</span>
-            <span class="game-sub">Three throws a turn</span>
-            <span class="stamp">Coming soon</span>
+            <span class="game-sub">501, Cricket and more</span>
+            <span class="stamp hidden"></span>
           </button>
           <button class="game-card" type="button" data-game="bowling" aria-pressed="false">
             <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
@@ -150,6 +150,38 @@
         <div id="setup-frames" class="seg hidden" role="group" aria-labelledby="setup-frames-label">
           <button class="btn seg-btn" type="button" data-frames="5" aria-pressed="false">5</button>
           <button class="btn seg-btn" type="button" data-frames="10" aria-pressed="true">10</button>
+        </div>
+        <div id="setup-dgame-row" class="setup-row hidden">
+          <div class="field-label" id="setup-dgame-label">Game</div>
+          <div id="setup-dgame" class="seg seg-wrap" role="group" aria-labelledby="setup-dgame-label">
+            <button class="btn seg-btn" type="button" data-dgame="301" aria-pressed="false">301</button>
+            <button class="btn seg-btn" type="button" data-dgame="501" aria-pressed="true">501</button>
+            <button class="btn seg-btn" type="button" data-dgame="701" aria-pressed="false">701</button>
+            <button class="btn seg-btn" type="button" data-dgame="cricket" aria-pressed="false">Cricket</button>
+            <button class="btn seg-btn" type="button" data-dgame="clock" aria-pressed="false">Round the Clock</button>
+            <button class="btn seg-btn" type="button" data-dgame="countup" aria-pressed="false">Count-Up</button>
+          </div>
+        </div>
+        <div id="setup-dout-row" class="setup-row hidden">
+          <div class="field-label" id="setup-dout-label">Finish</div>
+          <div id="setup-dout" class="seg" role="group" aria-labelledby="setup-dout-label">
+            <button class="btn seg-btn" type="button" data-dout="double" aria-pressed="true">Double out</button>
+            <button class="btn seg-btn" type="button" data-dout="straight" aria-pressed="false">Straight out</button>
+          </div>
+        </div>
+        <div id="setup-dlegs-row" class="setup-row hidden">
+          <div class="field-label" id="setup-dlegs-label">Length</div>
+          <div id="setup-dlegs" class="seg" role="group" aria-labelledby="setup-dlegs-label">
+            <button class="btn seg-btn" type="button" data-dlegs="1" aria-pressed="true">One leg</button>
+            <button class="btn seg-btn" type="button" data-dlegs="3" aria-pressed="false">Best of 3</button>
+          </div>
+        </div>
+        <div id="setup-dcricket-row" class="setup-row hidden">
+          <div class="field-label" id="setup-dcricket-label">Scoring</div>
+          <div id="setup-dcricket" class="seg" role="group" aria-labelledby="setup-dcricket-label">
+            <button class="btn seg-btn" type="button" data-dcricket="points" aria-pressed="true">With points</button>
+            <button class="btn seg-btn" type="button" data-dcricket="quick" aria-pressed="false">Quick: no points</button>
+          </div>
         </div>
         <div id="setup-solo-row" class="setup-row hidden">
           <div class="field-label" id="setup-solo-label">Play</div>
@@ -219,6 +251,13 @@
           <button class="btn" type="button" data-look="0">Fifties</button>
           <button class="btn" type="button" data-look="1">Seventies</button>
           <button class="btn" type="button" data-look="2">Cosmic</button>
+        </div>
+      </div>
+      <div id="m-throw" class="menu-look hidden" role="group" aria-labelledby="m-throw-label">
+        <div class="field-label" id="m-throw-label">Throw</div>
+        <div class="seg">
+          <button class="btn" type="button" data-throw="aim">Aim, then flick</button>
+          <button class="btn" type="button" data-throw="flick">Pure flick</button>
         </div>
       </div>
       <button id="m-gap" class="btn" type="button">Seam gap</button>

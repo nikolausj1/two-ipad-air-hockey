@@ -6,17 +6,17 @@ const DOUBLE_PREF = [20, 16, 18, 12, 8, 10, 14, 4, 2, 6, 19, 17, 15, 13, 11, 9, 
 /** The ones worth setting up for: miss into the single and another double is left. */
 const GOOD_DOUBLES = [20, 16, 18, 12, 8, 10];
 
-// `hard`: a narrow bed (anything but the fat single). `cls`: how good a dart is to finish on
-// (0 best), filled in per way of finishing below.
+// `hard`: how narrow a bed is to set up with: 0 the fat single, 1 a treble, 1.5 a double or the
+// 25 ring, 2 the bull. `cls`: how good a dart is to finish on (0 best), filled in below.
 const dart = (label, value, hard) => ({ label, value, hard });
 
 /** Every dart that scores: what the darts before the last one are chosen from. */
 const ORDER = (() => {
   const list = [];
-  for (let n = 20; n >= 1; n--) list.push(dart(`T${n}`, 3 * n, true));
-  for (let n = 20; n >= 1; n--) list.push(dart(String(n), n, false));
-  for (const n of DOUBLE_PREF) list.push(dart(`D${n}`, 2 * n, true));
-  list.push(dart('25', 25, true), dart('BULL', 50, true));
+  for (let n = 20; n >= 1; n--) list.push(dart(`T${n}`, 3 * n, 1));
+  for (let n = 20; n >= 1; n--) list.push(dart(String(n), n, 0));
+  for (const n of DOUBLE_PREF) list.push(dart(`D${n}`, 2 * n, 1.5));
+  list.push(dart('25', 25, 1.5), dart('BULL', 50, 2));
   return list;
 })();
 
@@ -32,8 +32,8 @@ function lastTable(out) {
     pool = ORDER.map((d) => ({ ...d, cls: cls(d) })).sort((a, b) => a.cls - b.cls);
   } else {
     const cls = (n) => (GOOD_DOUBLES.includes(n) ? 0 : n % 2 === 0 ? 1 : 2);
-    pool = DOUBLE_PREF.map((n) => ({ ...dart(`D${n}`, 2 * n, true), cls: cls(n) }));
-    pool.push({ ...dart('BULL', 50, true), cls: 3 });
+    pool = DOUBLE_PREF.map((n) => ({ ...dart(`D${n}`, 2 * n, 1.5), cls: cls(n) }));
+    pool.push({ ...dart('BULL', 50, 2), cls: 3 });
   }
   const t = new Map();
   pool.forEach((d, rank) => {
@@ -45,7 +45,7 @@ const LAST = { double: lastTable('double'), straight: lastTable('straight') };
 
 /**
  * How a finish ranks among those of the same length, lowest first: the best dart to end on, then
- * the fewest narrow beds on the way (a single sets up a double better than a treble does), then
+ * the easiest beds on the way (a single sets up a double better than a treble does), then
  * the biggest first dart (T20 where it works), the biggest second, and the last dart's own rank.
  */
 function better(a, b) {
@@ -67,7 +67,7 @@ function find(rem, n, out) {
   const consider = (ds) => {
     const end = ds[ds.length - 1];
     let hard = 0;
-    for (let i = 0; i < ds.length - 1; i++) hard += ds[i].hard ? 1 : 0;
+    for (let i = 0; i < ds.length - 1; i++) hard += ds[i].hard;
     const key = [end.cls, hard, -ds[0].value, ds.length === 3 ? -ds[1].value : 0, end.rank];
     if (!best || better(key, bestKey)) {
       best = ds;

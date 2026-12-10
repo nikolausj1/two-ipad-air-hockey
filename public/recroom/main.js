@@ -24,7 +24,8 @@
 // sections 8 and 15.
 //
 // Bowling has a runner of the same shape, games/bowling/play.js, started the
-// same way (docs/rec-room/CONTRACT-bowling.md section 14).
+// same way (docs/rec-room/CONTRACT-bowling.md section 14), and so has darts,
+// games/darts/play.js (docs/rec-room/CONTRACT-darts.md section 12).
 
 import { createLobby } from './lobby.js';
 import { createTable } from './table.js';
@@ -39,6 +40,7 @@ import { createAudio } from './audio.js';
 import { chooseShot } from './games/shuffleboard/bot.js';
 import { createPlay as createAlleyPlay } from './games/alley/play.js';
 import { createPlay as createBowlingPlay } from './games/bowling/play.js';
+import { createPlay as createDartsPlay } from './games/darts/play.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -65,6 +67,7 @@ const el = {
   mSound: $('m-sound'),
   mTune: $('m-tune'),
   mLook: $('m-look'),
+  mThrow: $('m-throw'),
   mGap: $('m-gap'),
   mBest: $('m-best'),
   mLeave: $('m-leave'),
@@ -133,7 +136,7 @@ const hasBot = () => !!(session && session.mode === 'solo' && session.bot);
 const mySeat = () => (session && session.mode === 'guest' ? 1 : 0);
 
 /** The games that bring their own runner, and how each is made. */
-const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay };
+const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay, darts: createDartsPlay };
 
 const audio = createAudio();
 const hud = createHud();
@@ -297,6 +300,8 @@ function startRunner(s, cfgMsg) {
       frames: s.frames,
       bot: s.mode === 'solo' ? s.bot : null,
       pass: s.mode === 'solo' && !!s.pass,
+      // Darts: which game and its options (the host's or the only iPad's; a guest takes the host's).
+      darts: s.darts,
     });
   } catch (err) {
     console.error(err);
@@ -312,9 +317,13 @@ function startRunner(s, cfgMsg) {
   show(el.mGap, s.mode === 'host');
   // The saved best belongs to a game played alone on one iPad.
   show(el.mBest, isSolo() && !s.bot && !s.pass);
-  // Bowling's lane theme: either iPad may choose (a guest asks the host).
+  // The theme (bowling's lane, the darts room): either iPad may choose (a guest asks the host).
   show(el.mLook, !!play.setLook);
+  wordLook();
   markLook();
+  // Darts: this iPad's own way of throwing.
+  show(el.mThrow, !!play.setThrowMode);
+  markThrow();
   if (el.mClear) el.mClear.textContent = 'New game';
   if (el.mLeave) el.mLeave.textContent = isSolo() ? 'Leave game' : 'Leave table';
   if (el.mCode) el.mCode.textContent = s.code ? `Table ${s.code}` : 'One iPad';
@@ -414,6 +423,7 @@ function stop(message) {
   play = null;
   show(el.mBest, false);
   show(el.mLook, false);
+  show(el.mThrow, false);
   if (gone) {
     try {
       gone.leave();
@@ -791,6 +801,7 @@ function updateHud() {
 function openMenu() {
   menuOpen = true;
   markLook();
+  markThrow();
   if (flick && flick.held) flick.cancel();
   show(el.menu, true);
 }
@@ -835,7 +846,42 @@ el.mGap.addEventListener('click', () => {
   closeMenu();
   setCalib(true);
 });
-/** Mark the lane theme in use on the menu's row (bowling). */
+/** The theme row in the game's own words: its label and the names of its three looks. */
+function wordLook() {
+  if (!el.mLook || !play || !play.setLook) return;
+  const label = el.mLook.querySelector('.field-label');
+  if (label) label.textContent = play.lookLabel || 'Lane theme';
+  const names = play.looks || [];
+  for (const b of el.mLook.querySelectorAll('[data-look]')) {
+    const name = names[Number(b.dataset.look)];
+    if (name) b.textContent = name;
+  }
+}
+
+/** Mark the way of throwing in use on the menu's row (darts). */
+function markThrow() {
+  if (!el.mThrow || !play || !play.setThrowMode) return;
+  const cur = play.throwMode;
+  for (const b of el.mThrow.querySelectorAll('[data-throw]')) {
+    const on = b.dataset.throw === cur;
+    b.classList.toggle('selected', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+if (el.mThrow) {
+  // The choice is this iPad's own: nothing is sent to the other one.
+  for (const b of el.mThrow.querySelectorAll('[data-throw]')) {
+    b.addEventListener('click', () => {
+      closeMenu();
+      if (!running || !play || !play.setThrowMode) return;
+      const now = play.setThrowMode(b.dataset.throw);
+      markThrow();
+      toast(now === 'flick' ? 'Pure flick: direction steers, a harder flick lands higher.' : 'Aim, then flick: rest a finger on the mat to aim.');
+    });
+  }
+}
+
+/** Mark the theme in use on the menu's row (bowling, darts). */
 function markLook() {
   if (!el.mLook || !play || !play.setLook) return;
   const cur = play.look;
@@ -855,7 +901,7 @@ if (el.mLook) {
       const name = play.setLook(Number(b.dataset.look));
       if (!name) return;
       for (const o of el.mLook.querySelectorAll('[data-look]')) o.classList.toggle('selected', o === b);
-      toast(`Lane theme: ${name}`);
+      toast(`${play.lookLabel || 'Lane theme'}: ${name}`);
     });
   }
 }
