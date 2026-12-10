@@ -14,6 +14,7 @@ function check(name, ok, extra) {
 
 const calls = { drawImage: 0, putImageData: 0, canvases: 0, bad: [], total: 0, fillText: [] };
 const allCanvases = [];
+let nullContexts = false; // true: every canvas the view makes says it has no 2d context (canvas memory is tight)
 function bad(what, v) {
   if (calls.bad.length < 8) calls.bad.push(`${what}: ${String(v)}${process.env.DBG ? ` @ ${new Error().stack.split('\n').slice(3, 6).join(' < ')}` : ''}`);
 }
@@ -28,6 +29,16 @@ function makeCtx(canvas) {
   const target = {
     canvas,
     globalAlpha: 1, // (read by the view: a stub would hand back a function)
+    globalCompositeOperation: 'source-over',
+    __depth: 0, // save() calls not yet undone by restore()
+    save: () => {
+      calls.total++;
+      target.__depth++;
+    },
+    restore: () => {
+      calls.total++;
+      target.__depth--;
+    },
     getTransform: () => canvas.__matrix || ({ a: canvas.__scale || 1, b: 0, c: 0, d: canvas.__scale || 1, e: 0, f: 0 }),
     createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
     getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
@@ -76,7 +87,7 @@ function makeCtx(canvas) {
 globalThis.document = {
   createElement(tag) {
     calls.canvases++;
-    const cv = { tag, width: 300, height: 150, getContext() { return (this.__ctx ||= makeCtx(this)); } };
+    const cv = { tag, width: 300, height: 150, getContext() { return nullContexts ? null : (this.__ctx ||= makeCtx(this)); } };
     allCanvases.push(cv);
     return cv;
   },
@@ -431,6 +442,303 @@ check(`createView / drawBackdrop / draw / setGeo / dispose run without throwing 
   const c1 = calls.canvases;
   view.drawBackdrop(ctx, 820, 1180);
   check('the backdrop is baked once per size', c1 > c0 && calls.canvases === c1);
+}
+
+// ---- the other iPad's half of the table: nothing is drawn or baked for it
+
+const nearM = (W, H, G, s) => ({ a: s, b: 0, c: 0, d: s, e: 0, f: -(H + G) * s });
+function halfCanvas(cfg, scale, near) {
+  const cv = makeCanvasFor(cfg.W, cfg.H, scale);
+  cv.__matrix = near ? nearM(cfg.W, cfg.H, cfg.G, scale) : { a: scale, b: 0, c: 0, d: scale, e: 0, f: 0 };
+  return cv;
+}
+{
+  const cfg = { W: 820, H: 1180, G: 83 };
+  const tuning = { ...TUNING, look: 0 };
+  const geo = dartsGeometry(cfg, tuning);
+  const m = models(geo, 0)[0][1];
+  const ghostsMade = (from, sc = 1) => allCanvases.slice(from).filter((c) => c.width === Math.ceil(2 * geo.pad.half * sc) && c.height === Math.ceil(2 * geo.pad.half * sc)).length;
+  const mk = () => createView({ geo, tuning, scorer: stubScorer, art: stubArt });
+  // the thrower's iPad: the scoreboard is off screen, the mat is on it
+  let v = mk();
+  let d0 = stubScorer.draws;
+  let c0 = allCanvases.length;
+  const nearCtx = halfCanvas(cfg, 1, true).getContext('2d');
+  v.draw(nearCtx, m);
+  check('the thrower\'s iPad does not draw the scoreboard (its band is off screen)', stubScorer.draws === d0);
+  check('the thrower\'s iPad bakes the mat\'s marking', ghostsMade(c0) === 1, `${ghostsMade(c0)} ghosts`);
+  // the far iPad: the scoreboard is drawn, the mat is not baked or drawn
+  v = mk();
+  d0 = stubScorer.draws;
+  c0 = allCanvases.length;
+  const farCtx = halfCanvas(cfg, 1, false).getContext('2d');
+  v.draw(farCtx, m);
+  check('the far iPad draws the scoreboard', stubScorer.draws === d0 + 1);
+  check('the far iPad bakes no aim ghost (the mat is off screen)', ghostsMade(c0) === 0, `${ghostsMade(c0)} ghosts`);
+  v.draw(farCtx, { ...m, mat: 'flick' });
+  check('nor a flick ghost', ghostsMade(c0) === 0);
+  // warm follows the same rule
+  v = mk();
+  c0 = allCanvases.length;
+  v.warm(halfCanvas(cfg, 1, false).getContext('2d'));
+  check('warm on the far iPad bakes no ghost', ghostsMade(c0) === 0);
+  v = mk();
+  c0 = allCanvases.length;
+  v.warm(halfCanvas(cfg, 1, true).getContext('2d'));
+  check('warm on the thrower\'s iPad bakes both ghosts and nothing it cannot show (no doors)', ghostsMade(c0) === 2 && allCanvases.slice(c0).every((c) => c.width !== Math.ceil(cfg.W / 2) || c.height < 1000));
+  // one iPad (the whole table at half size) shows everything
+  v = mk();
+  d0 = stubScorer.draws;
+  c0 = allCanvases.length;
+  const all = makeCanvasFor(cfg.W, 2 * cfg.H + cfg.G, 0.5);
+  v.draw(all.getContext('2d'), m);
+  check('one iPad draws the scoreboard and bakes the mat', stubScorer.draws === d0 + 1 && ghostsMade(c0, 0.5) === 1);
+}
+
+// ---- the cabinet doors live for the intro only
+
+{
+  const cfg = { W: 820, H: 1180, G: 83 };
+  const tuning = { ...TUNING, look: 0 };
+  const geo = dartsGeometry(cfg, tuning);
+  const dw = Math.ceil(cfg.W / 2);
+  const dh = Math.ceil(geo.H - geo.scorer.h);
+  const live = () => allCanvases.filter((c) => c.width === dw && c.height === dh).length;
+  const base = live();
+  const view = createView({ geo, tuning, scorer: stubScorer, art: stubArt });
+  const far = halfCanvas(cfg, 1, false).getContext('2d');
+  const near = halfCanvas(cfg, 1, true).getContext('2d');
+  const m0 = models(geo, 0)[0][1];
+  const withIntro = (t) => ({ ...m0, intro: { t, dur: INTRO_MS } });
+  view.warm(far);
+  check('warm on the far iPad bakes the doors ahead', live() - base === 2, `${live() - base}`);
+  view.draw(far, withIntro(100));
+  view.draw(far, withIntro(900));
+  check('the doors stay for the whole intro', live() - base === 2);
+  view.draw(far, withIntro(INTRO_MS - 1));
+  check('still there on the last frame of it', live() - base === 2);
+  view.draw(far, withIntro(INTRO_MS));
+  check('the doors are freed when the intro time is past its length', live() - base === 0, `${live() - base} live`);
+  view.draw(far, withIntro(INTRO_MS));
+  view.draw(far, m0);
+  check('and stay freed without an intro', live() - base === 0);
+  view.draw(far, withIntro(50));
+  check('a second intro (a rematch) bakes them again', live() - base === 2, `${live() - base}`);
+  view.draw(far, m0);
+  check('and frees them again at its end', live() - base === 0);
+  const before = allCanvases.length;
+  view.draw(near, withIntro(300));
+  check('the thrower\'s iPad never bakes the doors it cannot see', allCanvases.slice(before).every((c) => !(c.width === dw && c.height === dh)));
+  view.draw(far, withIntro(60));
+  view.dispose();
+  check('dispose frees the doors too', live() - base === 0);
+  // the doors stay inside the canvas limit at every scale
+  const sides = [];
+  for (const sc of [1, 2, 2.5, 3]) {
+    const v2 = createView({ geo, tuning, scorer: stubScorer, art: stubArt });
+    const c0 = allCanvases.length;
+    const cx = halfCanvas(cfg, sc, false).getContext('2d');
+    v2.draw(cx, withIntro(200));
+    for (const c of allCanvases.slice(c0)) if (c.width > 4096 || c.height > 4096 || c.width * c.height > 16e6) sides.push(`${sc}: ${c.width}x${c.height}`);
+    v2.dispose();
+  }
+  check('with the doors baked, no canvas passes 4096 a side or 16 million pixels at 1, 2, 2.5 and 3', sides.length === 0, sides.slice(0, 3).join(' '));
+}
+
+// ---- the bake scale buckets
+
+{
+  const cfg = { W: 820, H: 1180, G: 83 };
+  const tuning = { ...TUNING, look: 1 };
+  const geo = dartsGeometry(cfg, tuning);
+  const m = models(geo, 1)[0][1];
+  const scaleFor = (sc, c = cfg, gg = geo) => {
+    const v = createView({ geo: gg, tuning, scorer: stubScorer, art: stubArt });
+    v.draw(halfCanvas(c, sc, false).getContext('2d'), m);
+    const b = v.info().bakeScale;
+    v.dispose();
+    return b;
+  };
+  const got = [1.5, 1.6, 2, 2.05, 2.1, 2.2, 2.5, 2.6, 3].map((s2) => scaleFor(s2));
+  check('device scale to bake scale: 2.1 and under bakes at 2, then 2.5, then 3', got.join() === '1.5,2,2,2,2,2.5,2.5,3,3', got.join());
+  const big = [];
+  for (const sc of [2.5, 2.6, 3]) {
+    const v = createView({ geo, tuning, scorer: stubScorer, art: stubArt });
+    const c0 = allCanvases.length;
+    const cx = halfCanvas(cfg, sc, true).getContext('2d');
+    v.draw(cx, m);
+    v.warm(cx);
+    v.drawBackdrop(cx, Math.round(cfg.W * sc), Math.round(cfg.H * sc));
+    for (const c of allCanvases.slice(c0)) if (c.width > 4096 || c.height > 4096 || c.width * c.height > 16e6) big.push(`${sc}: ${c.width}x${c.height}`);
+    v.dispose();
+  }
+  check('at 2.5 and 3 no baked canvas passes 4096 a side or 16 million pixels', big.length === 0, big.slice(0, 3).join(' '));
+  // a wide table: the band's width is held to 4096
+  const wide = { W: 1366, H: 1024, G: 60 };
+  const gw = dartsGeometry(wide, tuning);
+  const v = createView({ geo: gw, tuning, scorer: stubScorer, art: stubArt });
+  const c0 = allCanvases.length;
+  v.draw(halfCanvas(wide, 3, false).getContext('2d'), models(gw, 1)[0][1]);
+  const over = allCanvases.slice(c0).filter((c) => c.width > 4096 || c.height > 4096);
+  check('a table 1366 wide at device scale 3 is baked at a scale that keeps a band within 4096', over.length === 0 && v.info().bakeScale === 2.5, `${v.info().bakeScale}, ${over.length} over`);
+}
+
+// ---- the backdrop is baked at half size and drawn stretched
+
+{
+  const tuning = { ...TUNING, look: 0 };
+  const geo = dartsGeometry({ W: 820, H: 1180, G: 83 }, tuning);
+  const cx = makeCanvasFor(820, 1180, 1).getContext('2d');
+  for (const look of [0, 1, 2]) {
+    const t2 = { ...TUNING, look };
+    const v = createView({ geo: dartsGeometry({ W: 820, H: 1180, G: 83 }, t2), tuning: t2, scorer: stubScorer, art: stubArt });
+    const c0 = allCanvases.length;
+    calls.rec = [];
+    v.drawBackdrop(cx, 2000, 1400);
+    const rec = calls.rec;
+    calls.rec = null;
+    const bd = allCanvases.slice(c0).find((c) => c.width === 1000 && c.height === 700);
+    const last = rec[rec.length - 1];
+    check(`look ${look}: the backdrop is baked at 1000 x 700 for a 2000 x 1400 canvas and drawn stretched to it`, !!bd && last[0] === bd && last[3] === 2000 && last[4] === 1400, bd ? '' : allCanvases.slice(c0).map((c) => `${c.width}x${c.height}`).join(' '));
+    v.dispose();
+  }
+  void geo;
+}
+
+// ---- a flying dart ends in the pose the stuck dart holds
+
+{
+  const tuning = { ...TUNING, look: 0 };
+  const geo = dartsGeometry({ W: 820, H: 1180, G: 83 }, tuning);
+  const view = createView({ geo, tuning, scorer: stubScorer, art: stubArt });
+  const ctx = makeCanvasFor(820, 2443, 1).getContext('2d');
+  const base = models(geo, 0)[0][1];
+  const tg = targetPoint(geo, 'treble', 19);
+  const lastPose = (m) => {
+    stubArt.poses.length = 0;
+    view.draw(ctx, m);
+    return { ...stubArt.poses[stubArt.poses.length - 1] };
+  };
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const bad2 = [];
+  for (const seed of [1, 90, 121, 777, 123456]) {
+    const stuck = lastPose({ ...base, darts: [{ x: tg.x, y: tg.y, seat: 0, set: 1, seed, bounce: false, off: false }], holder: { left: 0, set: 1 }, chips: undefined });
+    const fl = lastPose({ ...base, holder: { left: 0, set: 1 }, chips: undefined, flight: { x0: geo.pad.cx, y0: geo.pad.cy, x: tg.x, y: tg.y, t: 520, dur: 520, set: 1, seed } });
+    const dr = Math.abs(wrap(fl.roll - stuck.roll));
+    if (Math.abs(fl.yaw - stuck.yaw) > 1e-9 || Math.abs(fl.pitch - stuck.pitch) > 1e-9 || dr > 1e-9 || Math.abs(fl.x - stuck.x) > 1e-6 || Math.abs(fl.y - stuck.y) > 1e-6 || Math.abs(fl.len - stuck.len) > 1e-6) bad2.push(`${seed}: yaw ${fl.yaw - stuck.yaw}, pitch ${fl.pitch - stuck.pitch}, roll ${dr}`);
+  }
+  check('a flight with the dart\'s seed lands in exactly the pose the stuck dart holds (lean, pitch, roll)', bad2.length === 0, bad2.join('; '));
+  const mid = lastPose({ ...base, holder: { left: 0, set: 1 }, chips: undefined, flight: { x0: geo.pad.cx, y0: geo.pad.cy, x: tg.x, y: tg.y, t: 260, dur: 520, set: 1, seed: 90 } });
+  check('mid flight with a seed is finite and in range', Number.isFinite(mid.yaw) && Number.isFinite(mid.roll) && mid.pitch > 0.5 && mid.pitch < 1.3);
+  const old = lastPose({ ...base, holder: { left: 0, set: 1 }, chips: undefined, flight: { x0: geo.pad.cx, y0: geo.pad.cy, x: tg.x, y: tg.y, t: 520, dur: 520, set: 1 } });
+  check('a flight with no seed ends as it always did (square on, pitch 1.12)', Math.abs(old.yaw - Math.PI / 2) < 1e-9 && Math.abs(old.pitch - 1.12) < 1e-9 && Math.abs(old.roll - 9.5) < 1e-9);
+}
+
+// ---- a draw that throws leaves the context as it found it
+
+{
+  const tuning = { ...TUNING, look: 2 };
+  const geo = dartsGeometry({ W: 820, H: 1180, G: 83 }, tuning);
+  const ctx = makeCanvasFor(820, 2443, 1).getContext('2d');
+  const m = { ...models(geo, 2)[0][1], intro: { t: 500, dur: INTRO_MS } };
+  let mode = 'scorer';
+  const bomb = {
+    ...stubScorer,
+    draw(c) {
+      if (mode === 'scorer') {
+        c.globalAlpha = 0.3;
+        c.globalCompositeOperation = 'lighter';
+        throw new Error('scorer down');
+      }
+    },
+  };
+  const art2 = { ...stubArt, draw(c, p, st) { if (mode === 'art') throw new Error('art down'); return stubArt.draw(c, p, st); } };
+  const view = createView({ geo, tuning, scorer: bomb, art: art2 });
+  for (const which of ['scorer', 'art']) {
+    mode = which;
+    const mm = which === 'art' ? { ...m, darts: models(geo, 2)[4][1].darts } : m;
+    const raw = ctx.__depth;
+    let threw = false;
+    for (let i = 0; i < 3; i++) {
+      try {
+        view.draw(ctx, mm);
+      } catch (e) {
+        threw = true;
+      }
+    }
+    check(`a draw that throws in the ${which} rethrows and leaves save depth, alpha and composite mode as they were (3 frames)`, threw && ctx.__depth === raw && ctx.globalAlpha === 1 && ctx.globalCompositeOperation === 'source-over', `depth ${ctx.__depth - raw}, alpha ${ctx.globalAlpha}, ${ctx.globalCompositeOperation}`);
+  }
+  mode = 'none';
+  const raw = ctx.__depth;
+  view.draw(ctx, m);
+  check('and the next good draw balances its saves', ctx.__depth === raw);
+  // drawCallAt too
+  const bombCall = { ...stubScorer, drawCall() { throw new Error('call down'); } };
+  const v2 = createView({ geo, tuning, scorer: bombCall, art: stubArt });
+  const r2 = ctx.__depth;
+  let t2 = false;
+  try {
+    v2.drawCallAt(ctx, 300, 300, 400, true, { kind: 'x', text: 'x', t: 1 });
+  } catch (e) {
+    t2 = true;
+  }
+  check('a call that throws leaves the save depth as it was', t2 && ctx.__depth === r2);
+}
+
+// ---- no 2d context (canvas memory tight): no throw, nothing cached as done, a retry about once a second
+
+{
+  const realPerf = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+  let fake = 5000;
+  Object.defineProperty(globalThis, 'performance', { value: { now: () => fake }, configurable: true, writable: true });
+  try {
+    for (const look of [0, 1, 2]) {
+      const tuning = { ...TUNING, look };
+      const geo = dartsGeometry({ W: 820, H: 1180, G: 83 }, tuning);
+      const view = createView({ geo, tuning, scorer: stubScorer, art: stubArt });
+      const far = halfCanvas({ W: 820, H: 1180, G: 83 }, 1, false).getContext('2d');
+      const near = halfCanvas({ W: 820, H: 1180, G: 83 }, 1, true).getContext('2d');
+      const m = { ...models(geo, look)[0][1], intro: { t: 400, dur: INTRO_MS } };
+      const filled = () => view.info().far.concat(view.info().near, view.info().over).filter(Boolean).length;
+      nullContexts = true;
+      let threw = '';
+      const frame = () => {
+        try {
+          view.drawBackdrop(far, 1640, 1180);
+          view.warm(far);
+          view.draw(far, m);
+          view.warm(near);
+          view.draw(near, m);
+        } catch (e) {
+          threw = e.message;
+        }
+      };
+      const depth0 = far.__depth + near.__depth;
+      fake = 5000;
+      frame();
+      const made = calls.canvases;
+      for (let i = 1; i <= 8; i++) {
+        fake = 5000 + i * 100;
+        frame();
+      }
+      check(`look ${look}: no 2d context: no throw, nothing cached, and no new canvas for 800 ms`, !threw && filled() === 0 && calls.canvases === made && far.__depth + near.__depth === depth0, threw);
+      fake = 6200;
+      frame();
+      check(`look ${look}: ... and a retry once a second has passed`, calls.canvases > made && filled() === 0);
+      nullContexts = false;
+      fake = 7500;
+      frame();
+      const ok1 = filled() > 0;
+      const made2 = calls.canvases;
+      fake = 7516;
+      frame();
+      check(`look ${look}: when contexts come back the bands bake, and then it caches as usual`, !threw && ok1 && calls.canvases === made2, threw);
+      view.dispose();
+    }
+  } finally {
+    nullContexts = false;
+    if (realPerf) Object.defineProperty(globalThis, 'performance', realPerf);
+  }
 }
 
 check('no NaN or infinite number reached the canvas', calls.bad.length === 0, calls.bad.join('; '));

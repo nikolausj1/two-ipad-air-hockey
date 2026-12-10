@@ -453,7 +453,9 @@ export function createDartsTable(o) {
           !t || msg.e !== epoch || msg.n !== match.count || msg.c !== era ||
           phase !== 'throw' || flight || spin || match.turn !== 1 || match.over || calibOn || players !== 2
         ) {
-          send(stateMsg());
+          // `refused` tells the guest this state is the answer to its throw, not an older one that
+          // crossed it on the way.
+          send({ ...stateMsg(), refused: 1 });
           break;
         }
         startFlight(t, 1, msg.n, false);
@@ -471,8 +473,10 @@ export function createDartsTable(o) {
         if (Number.isInteger(msg.look) && msg.look >= 0 && msg.look < LOOKS.length) emit('look', { look: msg.look });
         break;
       case 'again':
-        // A second press, or one that crossed the host's own restart, is stale.
+        // A second press, or one that crossed the host's own restart, is stale: the guest is on an
+        // old match, so it is shown the present one.
         if (msg.e === epoch) again({ game: msg.game, opts: msg.opts });
+        else send(stateMsg());
         break;
       default:
     }
@@ -548,16 +552,22 @@ export function createDartsTable(o) {
   }
 
   /**
-   * Guest: a `state` from the host. It is taken at once, except the state that scores a dart this
-   * device is still flying (its count is ahead of that dart's): that waits for the dart to land, at
-   * most STATE_HOLD_MS, so nothing visibly snaps.
+   * Guest: a `state` from the host. It is taken at once, with two exceptions while a dart is in the
+   * air here. The state that scores that dart (its count is ahead of the dart's) waits for it to
+   * land, at most STATE_HOLD_MS, so nothing visibly snaps. And a state the host sent before it heard
+   * of this device's own dart (its answer to a `sync`, say: same match, same count, no refusal) is
+   * dropped: taking it would pull the dart out of the air and let a second one be thrown. The host's
+   * answer to the throw itself follows, a result or a state marked `refused`.
    */
   function receiveState(msg) {
     if (!okState(msg) || msg.epoch < epoch) return;
     const rx = clock();
-    if (flight && msg.epoch === epoch && finite(msg.match.count) && msg.match.count > flight.n) {
-      pendingState = { msg, at: pendingState ? pendingState.at : rx, rx };
-      return;
+    if (flight && msg.epoch === epoch && !msg.refused && finite(msg.match.count)) {
+      if (msg.match.count > flight.n) {
+        pendingState = { msg, at: pendingState ? pendingState.at : rx, rx };
+        return;
+      }
+      if (flight.seat === ownSeat && msg.match.count === flight.n) return;
     }
     adopt(msg, rx);
   }
@@ -682,8 +692,9 @@ export function createDartsTable(o) {
       send({ t: 'sync' });
     }
     // A throw and its state may both have been lost: the guest would wait for a turn that is not
-    // coming. A long silence on an idle table is worth one question.
-    if (phase === 'throw' && peerHere() && now - Math.max(heardAt, lastSyncAt) >= IDLE_SYNC_MS) {
+    // coming. So may a rematch or a new board while it sits on a finished match. A long silence is
+    // worth one question, whatever the table is doing.
+    if (peerHere() && now - Math.max(heardAt, lastSyncAt) >= IDLE_SYNC_MS) {
       lastSyncAt = now;
       send({ t: 'sync' });
     }

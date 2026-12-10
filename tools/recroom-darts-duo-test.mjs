@@ -1298,6 +1298,78 @@ function finishMatch(w, seed, p = 0.3) {
 }
 
 // ---------------------------------------------------------------------------
+// T14: what an independent review found.
+{
+  // A state the host sent before it heard of the guest's dart (its answer to a `sync`) arrives while
+  // that dart is in the air: it must not take the dart out of the air or let a second one be thrown.
+  const w = makeWorld({ seed: 31, latHG: 60, latGH: 60, game: 'countup' });
+  w.run(60000, () => {
+    if (w.host.canThrow() && !w.host.flight) throwAt(w.host, 'T20');
+  }, () => w.guest.canThrow());
+  w.advance(100);
+  const n0 = w.host.match.count;
+  const states0 = w.sent.filter((m) => m.from === 'host' && m.msg.t === 'state').length;
+  w.guest.resync(); // as on coming back to the tab
+  check('T14 (setup) the guest throws right after asking for the state', throwAt(w.guest, 'T20') && w.guest.phase === 'fly');
+  w.advance(200); // the host's answer to the sync has arrived, mid-flight
+  const answered = w.sent.filter((m) => m.from === 'host' && m.msg.t === 'state').length > states0;
+  check('T14 a stale state mid-flight leaves the guest\'s own dart in the air', answered && w.guest.flight !== null && w.guest.phase === 'fly' && w.guest.canThrow() === false, `${answered} ${w.guest.phase}`);
+  until(w, () => converged(w) && w.host.match.count === n0 + 1, 8000);
+  check('T14 and the dart counts once, the same on both', w.host.match.count === n0 + 1 && w.guest.match.count === n0 + 1 && converged(w), `${w.host.match.count} ${w.guest.match.count}`);
+}
+{
+  // A refusal is taken at once, dart in the air or not: it is marked, so it cannot be mistaken for
+  // a stale state.
+  const w = makeWorld({ seed: 32, latHG: 40, latGH: 40 });
+  w.run(60000, () => {
+    if (w.host.canThrow() && !w.host.flight) throwAt(w.host, 'T20');
+  }, () => w.guest.canThrow());
+  w.advance(100);
+  const count = w.host.match.count;
+  w.host.setCalib(true); // the host will refuse what is on its way
+  w.mute.toGuest = true; // ...and the guest has not heard of the target yet
+  w.advance(10);
+  w.mute.toGuest = false;
+  const thrown = throwAt(w.guest, 'T20');
+  w.advance(150);
+  const refusal = w.sent.filter((m) => m.from === 'host' && m.msg.t === 'state' && m.msg.refused).length;
+  check('T14 a refused throw comes back to the hand before it would have landed', thrown && refusal === 1 && w.guest.flight === null && w.guest.phase === 'throw' && w.guest.match.count === count, `${thrown} ${refusal} ${w.guest.phase}`);
+}
+{
+  // The guest sits on a finished match; the host starts another and the news is lost. A long
+  // silence makes the guest ask, in any phase.
+  const w = makeWorld({ seed: 33, game: 'countup', opts: { rounds: 1 } });
+  w.run(120000, () => {
+    for (const r of ['host', 'guest']) if (w[r].canThrow() && !w[r].flight) throwAt(w[r], 'T20');
+  }, () => bothOver(w));
+  w.advance(500);
+  check('T14 (setup) the match is over on both', bothOver(w) && converged(w));
+  w.mute.toGuest = true;
+  w.host.again();
+  w.advance(300);
+  w.mute.toGuest = false;
+  check('T14 (setup) the host began a new match and the guest never heard', w.host.phase !== 'over' && w.guest.phase === 'over' && w.host.epoch === w.guest.epoch + 1);
+  until(w, () => w.guest.epoch === w.host.epoch, 9000);
+  check('T14 a guest left on a finished match finds the new one by itself', w.guest.epoch === w.host.epoch && w.guest.phase === w.host.phase && sameMatch(w), `${w.guest.phase} ${w.host.phase}`);
+}
+{
+  // The same, but the guest presses Play again on the old match: the host shows it the present one.
+  const w = makeWorld({ seed: 34, game: 'countup', opts: { rounds: 1 } });
+  w.run(120000, () => {
+    for (const r of ['host', 'guest']) if (w[r].canThrow() && !w[r].flight) throwAt(w[r], 'T20');
+  }, () => bothOver(w));
+  w.advance(500);
+  w.mute.toGuest = true;
+  w.host.again();
+  w.advance(300);
+  w.mute.toGuest = false;
+  const e = w.host.epoch;
+  w.guest.again();
+  w.advance(400);
+  check('T14 a stale Play again from the guest starts nothing new and brings the guest up to date', w.host.epoch === e && w.guest.epoch === e && w.guest.phase === w.host.phase && sameMatch(w), `${w.host.epoch} ${w.guest.epoch} ${w.guest.phase}`);
+}
+
+// ---------------------------------------------------------------------------
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) {
   console.log(`${failures} FAILED`);

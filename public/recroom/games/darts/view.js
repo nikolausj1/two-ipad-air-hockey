@@ -24,7 +24,10 @@ const TAU = Math.PI * 2;
 const SEAM_INK = '#1a0f08'; // the shuffleboard's ink, so every game's seam target matches
 const MAX_BAND_PX = 3400; // tallest band canvas, device px (iPad Safari: no side over 4096)
 const BAND_OVERLAP = 2; // world px shared by neighbouring bands, so no join shows at any rotation
-const SCALES = [0.5, 0.75, 1, 1.5, 2, 3];
+const SCALES = [0.5, 0.75, 1, 1.5, 2, 2.5, 3];
+const MAX_SIDE_PX = 4096; // no baked canvas may be longer than this on a side (iPad Safari)
+const RETRY_MS = 1000; // after a bake failed (no 2d context: memory is tight), try again no sooner than this
+const BACKDROP_K = 0.5; // the room beyond the table is soft and dark: baked at half size, drawn stretched
 const CALL_ASPECT = 0.5; // a call panel is 400 wide by 200 high in the scorer's own units
 const A0 = -Math.PI / 2; // canvas angle of the 20's centre (the top of the board)
 const WEDGE = TAU / 20;
@@ -108,6 +111,14 @@ function dropCanvas(cv) {
     cv.height = 1;
   }
 }
+/** The 2d context of a baked canvas, or null when the browser will not give one (memory tight). */
+function ctx2d(cv) {
+  try {
+    return cv.getContext('2d') || null;
+  } catch (e) {
+    return null;
+  }
+}
 
 // ---------------------------------------------------------------- noise
 
@@ -169,7 +180,8 @@ const GRAIN_H = 512; // texels along the grain: 256 world px, periodic
  */
 function bakeGrain(pal, o, seed) {
   const cv = makeCanvas(GRAIN_W, GRAIN_H);
-  const cx = cv.getContext('2d');
+  const cx = ctx2d(cv);
+  if (!cx) return null;
   const img = cx.createImageData(GRAIN_W, GRAIN_H);
   const d = img.data;
   const cb = hex(pal.base);
@@ -216,7 +228,8 @@ function bakeGrain(pal, o, seed) {
  */
 function bakeSpeckle(size, seed, dark, light, grainK) {
   const cv = makeCanvas(size, size);
-  const cx = cv.getContext('2d');
+  const cx = ctx2d(cv);
+  if (!cx) return null;
   const img = cx.createImageData(size, size);
   const d = img.data;
   const p1 = Math.max(2, Math.round(size / 5));
@@ -263,7 +276,8 @@ function bakeCarpet(pal, seed) {
   const T = 192;
   const k = 2;
   const cv = makeCanvas(T * k, T * k);
-  const c = cv.getContext('2d');
+  const c = ctx2d(cv);
+  if (!c) return null;
   c.scale(k, k);
   c.fillStyle = pal.base;
   c.fillRect(0, 0, T, T);
@@ -346,6 +360,22 @@ export function createView(opts) {
   let backdrop = null;
   let builds = 0;
   let lastBuildMs = 0;
+  let retryAt = 0; // a bake that found no 2d context waits until this time before the next try
+  let introSeen = false; // an intro has been drawn: warm() no longer bakes the doors ahead
+  let saveDepth = 0; // ctx.save() calls the view has made and not yet undone (draw unwinds them on a throw)
+  const sv = (c) => {
+    c.save();
+    saveDepth++;
+  };
+  const rs = (c) => {
+    c.restore();
+    saveDepth--;
+  };
+  const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const canBake = () => retryAt === 0 || clock() >= retryAt;
+  const failBake = () => {
+    retryAt = clock() + RETRY_MS;
+  };
 
   /** True inside the watcher's score strip (130 x 150, centred on hudFar) grown by `m`: detail stays out of it. */
   const inFarHud = (x, y, m) => Math.abs(x - g.hudFar.x) < 65 + m && Math.abs(y - g.hudFar.y) < 75 + m;
@@ -373,8 +403,10 @@ export function createView(opts) {
 
   // ------------------------------------------------------------ tiles
 
+  /** True when the tiles exist; false when a tile could not be baked (nothing is cached then). */
   function ensureTiles() {
-    if (tiles) return;
+    if (tiles) return true;
+    if (!canBake()) return false;
     const t = { speck: bakeSpeckle(256, 3, 0.75, look === 0 ? 0.38 : 0.55, 1) };
     if (look === 0) {
       t.oak = bakeGrain(th.oak, { ring: 0.85, fibre: 0.7, freq: 1.25, pore: 1 }, 2.1);
@@ -387,7 +419,13 @@ export function createView(opts) {
     } else {
       t.floorFleck = bakeSpeckle(256, 44, 0.0, 0.5, 1.2);
     }
+    if (Object.keys(t).some((k) => !t[k])) {
+      for (const k of Object.keys(t)) dropCanvas(t[k]);
+      failBake();
+      return false;
+    }
     tiles = t;
+    return true;
   }
 
   /** Fill a rectangle with grain, shifted by (ox, oy); horizontal puts the grain along x. */
@@ -2066,15 +2104,24 @@ export function createView(opts) {
 
   // ------------------------------------------------------------ the cabinet door (look 0, intro)
 
+  /** The doors' bake scale: the bake scale, held down so neither side of a door canvas passes MAX_SIDE_PX. */
+  function doorScale() {
+    return Math.min(bs, (MAX_SIDE_PX - 96) / Math.max(1, g.H - g.scorer.h, g.W / 2));
+  }
+
   /** One door, closed, as the left hand door. The right one is the same drawn flipped, so its stencil is baked back to front. */
-  function bakeDoor(right) {
+  function bakeDoor(right, k) {
     const W = g.W;
     const sy = g.scorer.h;
     const dw = W / 2;
     const dh = g.H - sy;
-    const cv = makeCanvas(dw * bs, dh * bs);
-    const c = cv.getContext('2d');
-    c.setTransform(bs, 0, 0, bs, 0, 0);
+    const cv = makeCanvas(dw * k, dh * k);
+    const c = ctx2d(cv);
+    if (!c) {
+      dropCanvas(cv);
+      return null;
+    }
+    c.setTransform(k, 0, 0, k, 0, 0);
     const O = th.oak;
     const T = tiles;
     const frame = 30;
@@ -2160,6 +2207,28 @@ export function createView(opts) {
     return cv;
   }
 
+  /** Both doors, or null (and nothing kept) when either could not be baked. */
+  function bakeDoors() {
+    if (!canBake() || !ensureTiles()) return null;
+    const k = doorScale();
+    const l = bakeDoor(false, k);
+    const r = l ? bakeDoor(true, k) : null;
+    if (!l || !r) {
+      dropCanvas(l);
+      dropCanvas(r);
+      failBake();
+      return null;
+    }
+    return { l, r, k };
+  }
+
+  function freeDoors() {
+    if (!doors) return;
+    dropCanvas(doors.l);
+    dropCanvas(doors.r);
+    doors = null;
+  }
+
   // ------------------------------------------------------------ baking and blitting
 
   function ctmScale(ctx) {
@@ -2172,11 +2241,26 @@ export function createView(opts) {
     return 1;
   }
   function bucketScale(sc) {
-    for (const b of SCALES) if (b >= sc * 0.97) return b;
+    // up to 5 percent undersampled is not seen: a scale of 2.1 bakes at 2, not at 2.5
+    for (const b of SCALES) if (b >= sc * 0.97 || (b === 2 && sc <= 2.1)) return b;
     return SCALES[SCALES.length - 1];
+  }
+  /** The bake scale for a device scale: the bucket, held so a band (the full width W) fits MAX_SIDE_PX. */
+  function fitScale(sc) {
+    const cap = MAX_SIDE_PX / Math.max(1, g.W);
+    let b = bucketScale(sc);
+    if (b > cap) {
+      b = SCALES[0];
+      for (const v of SCALES) if (v <= cap) b = v;
+    }
+    return b;
   }
   const bandHeight = () => Math.floor(MAX_BAND_PX / bs);
   function bandVisible(ctx, y0, y1) {
+    return rectVisible(ctx, 0, y0, g.W, y1);
+  }
+  /** Whether the world rectangle (x0, y0)-(x1, y1) reaches the canvas, under the context's transform (16 device px of slack). */
+  function rectVisible(ctx, x0, y0, x1, y1) {
     let m = null;
     try {
       m = ctx.getTransform && ctx.getTransform();
@@ -2190,7 +2274,7 @@ export function createView(opts) {
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    for (const [x, y] of [[0, y0], [g.W, y0], [0, y1], [g.W, y1]]) {
+    for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
       const dx = m.a * x + m.c * y + m.e;
       const dy = m.b * x + m.d * y + m.f;
       if (dx < minX) minX = dx;
@@ -2213,11 +2297,7 @@ export function createView(opts) {
       dropCanvas(ghosts.flick);
     }
     ghosts = null;
-    if (doors) {
-      dropCanvas(doors.l);
-      dropCanvas(doors.r);
-    }
-    doors = null;
+    freeDoors();
     bs = 0;
   }
   function dropTiles() {
@@ -2226,7 +2306,7 @@ export function createView(opts) {
   }
 
   function ensureScale(ctx) {
-    const want = bucketScale(ctmScale(ctx));
+    const want = fitScale(ctmScale(ctx));
     if (bs !== want) {
       dropStatics();
       bs = want;
@@ -2238,16 +2318,28 @@ export function createView(opts) {
     }
   }
 
+  /** One band of a layer, or null when it cannot be baked now (no 2d context): nothing is cached, a later frame tries again. */
   function bakeBand(L, y0, y1) {
+    if (!canBake() || !ensureTiles()) return null;
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    ensureTiles();
     const cv = makeCanvas(g.W * bs, (y1 - y0 + BAND_OVERLAP) * bs);
-    const c = cv.getContext('2d');
+    const c = ctx2d(cv);
+    if (!c) {
+      dropCanvas(cv);
+      failBake();
+      return null;
+    }
     c.setTransform(bs, 0, 0, bs, 0, -y0 * bs);
     c.beginPath();
     c.rect(0, y0, g.W, y1 - y0 + BAND_OVERLAP);
     c.clip();
-    L.painter(c);
+    try {
+      L.painter(c);
+    } catch (e) {
+      dropCanvas(cv);
+      failBake();
+      throw e;
+    }
     builds++;
     lastBuildMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
     return { cv, y0, y1 };
@@ -2262,30 +2354,49 @@ export function createView(opts) {
       if (!bandVisible(ctx, y0, y1 + BAND_OVERLAP)) continue;
       if (!L.bands[i]) L.bands[i] = bakeBand(L, y0, y1);
       const b = L.bands[i];
+      if (!b) continue;
       ctx.drawImage(b.cv, 0, b.y0, g.W, b.cv.height / bs);
     }
   }
 
+  /** The mat's marking for `mode`, baked on first use; null when it cannot be baked now (nothing cached, retried later). */
   function ghost(mode) {
     if (!ghosts) ghosts = { aim: null, flick: null };
     if (!ghosts[mode]) {
-      ensureTiles();
+      if (!canBake() || !ensureTiles()) return null;
       const side = 2 * g.pad.half;
       const cv = makeCanvas(side * bs, side * bs);
-      const c = cv.getContext('2d');
+      const c = ctx2d(cv);
+      if (!c) {
+        dropCanvas(cv);
+        failBake();
+        return null;
+      }
       c.setTransform(bs, 0, 0, bs, 0, 0);
       paintGhost(c, mode);
       ghosts[mode] = cv;
     }
     return ghosts[mode];
   }
+  /** The mat's square, as the lane transform of this context shows it. */
+  function matVisible(ctx) {
+    const p = g.pad;
+    return rectVisible(ctx, p.cx - p.half, p.cy - p.half, p.cx + p.half, p.cy + p.half);
+  }
 
   // ------------------------------------------------------------ the backdrop (the room beyond the table)
 
+  /** The room at w x h device px, baked at BACKDROP_K of that size (its coordinates are still w x h); null if it cannot be baked now. */
   function bakeBackdrop(w, h) {
-    ensureTiles();
-    const cv = makeCanvas(w, h);
-    const c = cv.getContext('2d');
+    if (!canBake() || !ensureTiles()) return null;
+    const cv = makeCanvas(w * BACKDROP_K, h * BACKDROP_K);
+    const c = ctx2d(cv);
+    if (!c) {
+      dropCanvas(cv);
+      failBake();
+      return null;
+    }
+    c.scale(cv.width / w, cv.height / h);
     const k = Math.max(0.5, Math.min(w, h) / 900);
     if (look === 0) {
       c.fillStyle = '#120a04';
@@ -2334,11 +2445,18 @@ export function createView(opts) {
   }
 
   /** The pose of a dart standing in the board, the wall, or lying on the shelf. */
+  const lean = { h1: 0, h2: 0, h3: 0 };
+  /** The three numbers a seed gives a dart's lean and roll: the stuck dart and the flying one with the same seed agree. */
+  function leanOf(seed) {
+    const s = (Number(seed) | 0) >>> 0;
+    lean.h1 = hash3(s, 3, 11);
+    lean.h2 = hash3(s, 5, 17);
+    lean.h3 = hash3(s, 7, 23);
+    return lean;
+  }
+
   function restPose(d) {
-    const s = (Number(d.seed) | 0) >>> 0;
-    const h1 = hash3(s, 3, 11);
-    const h2 = hash3(s, 5, 17);
-    const h3 = hash3(s, 7, 23);
+    const { h1, h2, h3 } = leanOf(d.seed);
     const len = stuckLen();
     pose.len = len;
     pose.alpha = 1;
@@ -2399,25 +2517,23 @@ export function createView(opts) {
     const ry = 0.15 * pose.len + lift * 0.1;
     const a = k * (1 - lift * 0.004) * (pose.alpha == null ? 1 : pose.alpha);
     if (!(a > 0.01)) return;
-    ctx.save();
+    sv(ctx);
     ctx.translate(cx, cy);
     ctx.scale(1, ry / rx);
     ctx.fillStyle = rad(ctx, 0, 0, 0, 0, 0, rx, [[0, `rgba(${th.shadowRgb},${a})`], [1, `rgba(${th.shadowRgb},0)`]]);
     ctx.fillRect(-rx, -rx, 2 * rx, 2 * rx);
-    ctx.restore();
+    rs(ctx);
   }
 
   function drawStuck(ctx, darts, pull) {
     const n = darts.length;
     if (!n) return;
-    const lifts = [];
     // shadows first, so no dart's shadow lies over another dart
     for (let k = 0; k < n; k++) {
       const d = darts[k];
       setStyle(d.set);
       restPose(d);
       const lift = pull ? pullDart(k, n, pull) : 0;
-      lifts[k] = lift;
       if (!d.bounce && !pull) {
         // the point's dent in the board
         ctx.fillStyle = look === 1 ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0.7)';
@@ -2484,7 +2600,7 @@ export function createView(opts) {
     const ch = g.chips[pick];
     if (ch) {
       const pulse = 0.75 + 0.25 * Math.sin(now / 380);
-      ctx.save();
+      sv(ctx);
       ctx.lineWidth = 7;
       ctx.strokeStyle = `rgba(${th.pulseRgb},${0.18 * pulse})`;
       ctx.beginPath();
@@ -2495,7 +2611,7 @@ export function createView(opts) {
       ctx.beginPath();
       ctx.arc(ch.x, ch.y, ch.r + 5, 0, TAU);
       ctx.stroke();
-      ctx.restore();
+      rs(ctx);
     }
   }
 
@@ -2544,9 +2660,22 @@ export function createView(opts) {
     dy = clamp(dy, -0.7, 0.7);
     setStyle(f.set);
     pose.len = lerp(L0, Lb, ease(Math.pow(p, 0.8))) * (1 + 0.16 * bell);
-    pose.pitch = lerp(HAND_PITCH, 1.12, smooth(0, 0.95, p));
-    pose.yaw = Math.PI / 2 + dy * Math.pow(bell, 0.8);
-    pose.roll = p * 9.5;
+    // With the seed the dart will carry once it sticks, the flight ends in exactly the pose the stuck dart holds
+    // (restPose): its lean, its pitch and its roll. Without one it ends square on, as it always did.
+    const seeded = f.seed != null && Number.isFinite(Number(f.seed));
+    let endPitch = 1.12;
+    let leanYaw = 0;
+    let spin = 9.5;
+    if (seeded) {
+      const { h1, h2, h3 } = leanOf(f.seed);
+      endPitch = 1.0 + h2 * 0.25;
+      leanYaw = (h1 - 0.5) * 0.22 * smooth(0, 1, p);
+      const rest = h3 * TAU;
+      spin = rest + TAU * Math.round((9.5 - rest) / TAU); // about as many turns as before, landing on the stuck roll
+    }
+    pose.pitch = lerp(HAND_PITCH, endPitch, smooth(0, 0.95, p));
+    pose.yaw = Math.PI / 2 + dy * Math.pow(bell, 0.8) + leanYaw;
+    pose.roll = p * spin;
     pose.alpha = 1;
     pose.x = gx;
     pose.y = gy;
@@ -2562,20 +2691,21 @@ export function createView(opts) {
     if (!aim || !(aim.x === aim.x) || !(aim.y === aim.y)) return;
     const r = 0.125 * g.Rd * (1 + 0.025 * Math.sin(now / 260));
     const R = th.ring;
-    ctx.save();
+    sv(ctx);
     ctx.lineCap = 'round';
     ctx.strokeStyle = R.halo;
-    ctx.lineWidth = 6;
+    // Bold enough to read at half size, on one iPad, over busy sisal.
+    ctx.lineWidth = 9;
     ctx.beginPath();
     ctx.arc(aim.x, aim.y, r, 0, TAU);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(aim.x, aim.y, 3.9, 0, TAU);
+    ctx.arc(aim.x, aim.y, 6, 0, TAU);
     ctx.fillStyle = R.halo;
     ctx.fill();
     ctx.strokeStyle = R.core;
-    ctx.globalAlpha = 0.9;
-    ctx.lineWidth = 2.3;
+    ctx.globalAlpha = 0.95;
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(aim.x, aim.y, r, 0, TAU);
     ctx.stroke();
@@ -2583,15 +2713,15 @@ export function createView(opts) {
     ctx.beginPath();
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
-      ctx.moveTo(aim.x + Math.cos(a) * (r + 3), aim.y + Math.sin(a) * (r + 3));
-      ctx.lineTo(aim.x + Math.cos(a) * (r + 9), aim.y + Math.sin(a) * (r + 9));
+      ctx.moveTo(aim.x + Math.cos(a) * (r + 5), aim.y + Math.sin(a) * (r + 5));
+      ctx.lineTo(aim.x + Math.cos(a) * (r + 15), aim.y + Math.sin(a) * (r + 15));
     }
     ctx.stroke();
     ctx.fillStyle = R.dot;
     ctx.beginPath();
-    ctx.arc(aim.x, aim.y, 2.4, 0, TAU);
+    ctx.arc(aim.x, aim.y, 3.8, 0, TAU);
     ctx.fill();
-    ctx.restore();
+    rs(ctx);
   }
 
   function drawLabel(ctx, lb) {
@@ -2611,7 +2741,7 @@ export function createView(opts) {
     let cy = num(lb.y, 0) - 34 * s - rise;
     cx = clamp(cx, w / 2 + 8, g.W - w / 2 - 8);
     cy = Math.max(h / 2 + 8, cy);
-    ctx.save();
+    sv(ctx);
     ctx.globalAlpha = a;
     ctx.fillStyle = L.plate;
     roundRectPath(ctx, cx - w / 2, cy - h / 2, w, h, h * 0.3);
@@ -2630,16 +2760,18 @@ export function createView(opts) {
     ctx.strokeText(text, cx, cy + fs * 0.04);
     ctx.fillStyle = L.fill;
     ctx.fillText(text, cx, cy + fs * 0.04);
-    ctx.restore();
+    rs(ctx);
   }
 
   function drawMat(ctx, m, now) {
+    if (!matVisible(ctx)) return; // the other iPad's half of the table: bake and draw nothing for it
     const p = g.pad;
     const mode = m.mat === 'aim' || m.mat === 'flick' ? m.mat : '';
-    if (mode) ctx.drawImage(ghost(mode), p.cx - p.half, p.cy - p.half, 2 * p.half, 2 * p.half);
+    const gh = mode ? ghost(mode) : null;
+    if (gh) ctx.drawImage(gh, p.cx - p.half, p.cy - p.half, 2 * p.half, 2 * p.half);
     if (m.canThrow && mode) {
       const k = 0.5 + 0.5 * Math.sin(now / 420);
-      ctx.save();
+      sv(ctx);
       ctx.lineWidth = 6;
       ctx.strokeStyle = `rgba(${th.pulseRgb},${0.08 + 0.2 * k})`;
       roundRectPath(ctx, p.cx - p.half + 8, p.cy - p.half + 8, 2 * p.half - 16, 2 * p.half - 16, 0.03 * 2 * p.half);
@@ -2647,7 +2779,7 @@ export function createView(opts) {
       ctx.lineWidth = 1.8;
       ctx.strokeStyle = `rgba(${th.pulseRgb},${0.2 + 0.5 * k})`;
       ctx.stroke();
-      ctx.restore();
+      rs(ctx);
     }
   }
 
@@ -2683,7 +2815,7 @@ export function createView(opts) {
     const lvl = introLevel(t);
     const dark = 1 - lvl;
     if (dark > 0.002) {
-      ctx.save();
+      sv(ctx);
       ctx.fillStyle = `rgba(2,3,8,${dark * 0.97})`;
       ctx.beginPath();
       ctx.rect(0, sy, W, g.H - sy);
@@ -2703,9 +2835,9 @@ export function createView(opts) {
       ctx.fill('evenodd');
       ctx.fillStyle = `rgba(2,3,8,${dark * 0.6})`;
       ctx.fillRect(0, 0, W, sy);
-      ctx.restore();
+      rs(ctx);
       // a flash as each segment comes on
-      ctx.save();
+      sv(ctx);
       ctx.globalCompositeOperation = 'lighter';
       for (const [i, age] of lit) {
         if (age > 260) continue;
@@ -2722,7 +2854,7 @@ export function createView(opts) {
         ctx.fillStyle = rad(ctx, cx0, cy0, 1, cx0, cy0, 44, [[0, `rgba(255,182,46,${on ? 0.75 : 0.1})`], [1, 'rgba(255,182,46,0)']]);
         ctx.fillRect(cx0 - 44, cy0 - 44, 88, 88);
       }
-      ctx.restore();
+      rs(ctx);
     }
   }
 
@@ -2736,11 +2868,13 @@ export function createView(opts) {
     const th0 = open * 1.52;
     const sliver = 8;
     const wd = Math.max(sliver, half * Math.cos(th0));
-    if (!doors) doors = { l: bakeDoor(false), r: bakeDoor(true) };
+    if (!doors) doors = bakeDoors();
+    if (!doors) return;
+    const dk = doors.k;
     const N = 18;
     const grow = 1 + 0.075 * Math.sin(th0);
     for (const left of [true, false]) {
-      ctx.save();
+      sv(ctx);
       if (!left) {
         ctx.translate(W, 0);
         ctx.scale(-1, 1);
@@ -2751,7 +2885,7 @@ export function createView(opts) {
         const sc = lerp(1, grow, (j + 0.5) / N);
         const hh = dh * sc;
         const img = left ? doors.l : doors.r;
-        ctx.drawImage(img, (sx * bs) | 0, 0, Math.ceil((half / N) * bs), img.height, dx, sy + (dh - hh) / 2, wd / N + 0.7, hh);
+        ctx.drawImage(img, (sx * dk) | 0, 0, Math.ceil((half / N) * dk), img.height, dx, sy + (dh - hh) / 2, wd / N + 0.7, hh);
       }
       // the door turns from the lamp: its face darkens, and it throws a shadow on what it uncovers
       const sh = 0.5 * Math.sin(th0);
@@ -2767,7 +2901,7 @@ export function createView(opts) {
         ctx.fillStyle = lin(ctx, wd, 0, wd + 46, 0, [[0, `rgba(0,0,0,${0.55 * Math.sin(th0)})`], [1, 'rgba(0,0,0,0)']]);
         ctx.fillRect(wd, sy, 46, dh);
       }
-      ctx.restore();
+      rs(ctx);
     }
   }
 
@@ -2780,6 +2914,68 @@ export function createView(opts) {
 
   function syncLook() {
     if (clamp(Math.round(num(tn.look, 0)), 0, 2) !== look) view.setGeo(g, tn);
+  }
+
+  /** The body of draw, between its save and its restore. */
+  function drawAll(ctx, m, now, intro, it) {
+    const W = g.W;
+    // ---- the far screen
+    if (look === 2 && intro && it < INTRO_MS) {
+      ctx.fillStyle = '#010103';
+      ctx.fillRect(0, 0, W, g.H);
+      ctx.globalAlpha = introLevel(it);
+    }
+    drawLayer(ctx, far);
+    ctx.globalAlpha = 1;
+    // the scoreboard, kept inside its frame, then the frame over its edges
+    const sc = g.scorer;
+    const f = frameInset();
+    if (bandVisible(ctx, sc.y, sc.y + sc.h + BAND_OVERLAP)) {
+      sv(ctx);
+      ctx.beginPath();
+      ctx.rect(sc.x + f.s, sc.y + f.t, sc.w - 2 * f.s, sc.h - f.t - f.b);
+      ctx.clip();
+      scorer.draw(ctx, sc, m.scorer || { look, nowMs: now });
+      rs(ctx);
+    }
+    drawLayer(ctx, over);
+    if (look === 2 && intro && it < INTRO_MS) {
+      ctx.fillStyle = `rgba(1,1,3,${1 - introLevel(it)})`;
+      ctx.fillRect(sc.x, sc.y, sc.w, sc.h);
+    }
+    // the darts in the board, the wall, the shelf
+    const darts = m.darts || [];
+    drawStuck(ctx, darts, m.pull && m.pull.dur > 0 ? m.pull : null);
+    drawLabel(ctx, m.label);
+    drawRing(ctx, m.aim, now);
+    if (intro && it < INTRO_MS) {
+      introSeen = true;
+      if (look === 0) {
+        if (bandVisible(ctx, g.scorer.h, g.H)) drawDoors(ctx, it);
+      } else if (look === 1) drawWake(ctx, it);
+    } else {
+      freeDoors(); // the intro is over: the doors' bitmaps (about 12 MB) are not needed until the next one
+    }
+    // ---- the thrower's screen
+    if (look === 2 && intro && it < INTRO_MS) {
+      ctx.fillStyle = '#010103';
+      ctx.fillRect(0, g.H + g.G, W, g.L - g.H - g.G);
+      ctx.globalAlpha = introLevel(it);
+    }
+    drawLayer(ctx, near);
+    ctx.globalAlpha = 1;
+    if (look === 1 && intro && it < INTRO_MS) {
+      const dark = 1 - introLevel(it);
+      if (dark > 0.002) {
+        ctx.fillStyle = `rgba(2,3,8,${dark * 0.9})`;
+        ctx.fillRect(0, g.H + g.G, W, g.L - g.H - g.G);
+      }
+    }
+    drawMat(ctx, m, now);
+    drawChips(ctx, m.chips, now);
+    drawHolder(ctx, m.holder);
+    drawHandDart(ctx, m.hand);
+    drawFlight(ctx, m.flight);
   }
 
   const view = {
@@ -2813,60 +3009,20 @@ export function createView(opts) {
       const now = num(m.nowMs, 0);
       const intro = m.intro && num(m.intro.dur, 0) > 0 ? m.intro : null;
       const it = intro ? clamp(num(intro.t, 0), 0, intro.dur) : -1;
-      const W = g.W;
-      ctx.save();
-      // ---- the far screen
-      if (look === 2 && intro && it < INTRO_MS) {
-        ctx.fillStyle = '#010103';
-        ctx.fillRect(0, 0, W, g.H);
-        ctx.globalAlpha = introLevel(it);
+      // Whatever throws below (a bake with no 2d context, a scorer), the context goes back as it came: every
+      // save the view made is undone and the alpha and composite mode are what they were.
+      const base = saveDepth;
+      const alpha0 = ctx.globalAlpha;
+      const comp0 = ctx.globalCompositeOperation;
+      try {
+        sv(ctx);
+        drawAll(ctx, m, now, intro, it);
+        rs(ctx);
+      } finally {
+        while (saveDepth > base) rs(ctx);
+        if (typeof alpha0 === 'number') ctx.globalAlpha = alpha0;
+        if (typeof comp0 === 'string') ctx.globalCompositeOperation = comp0;
       }
-      drawLayer(ctx, far);
-      ctx.globalAlpha = 1;
-      // the scoreboard, kept inside its frame, then the frame over its edges
-      const sc = g.scorer;
-      const f = frameInset();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(sc.x + f.s, sc.y + f.t, sc.w - 2 * f.s, sc.h - f.t - f.b);
-      ctx.clip();
-      scorer.draw(ctx, sc, m.scorer || { look, nowMs: now });
-      ctx.restore();
-      drawLayer(ctx, over);
-      if (look === 2 && intro && it < INTRO_MS) {
-        ctx.fillStyle = `rgba(1,1,3,${1 - introLevel(it)})`;
-        ctx.fillRect(sc.x, sc.y, sc.w, sc.h);
-      }
-      // the darts in the board, the wall, the shelf
-      const darts = m.darts || [];
-      drawStuck(ctx, darts, m.pull && m.pull.dur > 0 ? m.pull : null);
-      drawLabel(ctx, m.label);
-      drawRing(ctx, m.aim, now);
-      if (intro && it < INTRO_MS) {
-        if (look === 0) drawDoors(ctx, it);
-        else if (look === 1) drawWake(ctx, it);
-      }
-      // ---- the thrower's screen
-      if (look === 2 && intro && it < INTRO_MS) {
-        ctx.fillStyle = '#010103';
-        ctx.fillRect(0, g.H + g.G, W, g.L - g.H - g.G);
-        ctx.globalAlpha = introLevel(it);
-      }
-      drawLayer(ctx, near);
-      ctx.globalAlpha = 1;
-      if (look === 1 && intro && it < INTRO_MS) {
-        const dark = 1 - introLevel(it);
-        if (dark > 0.002) {
-          ctx.fillStyle = `rgba(2,3,8,${dark * 0.9})`;
-          ctx.fillRect(0, g.H + g.G, W, g.L - g.H - g.G);
-        }
-      }
-      drawMat(ctx, m, now);
-      drawChips(ctx, m.chips, now);
-      drawHolder(ctx, m.holder);
-      drawHandDart(ctx, m.hand);
-      drawFlight(ctx, m.flight);
-      ctx.restore();
     },
 
     /**
@@ -2885,13 +3041,17 @@ export function createView(opts) {
       const h = w * CALL_ASPECT;
       if (!scorer || !call || typeof scorer.drawCall !== 'function' || !(cx === cx) || !(cy === cy)) return h;
       syncLook();
-      ctx.save();
-      ctx.translate(cx, cy);
-      if (turned) ctx.rotate(Math.PI);
-      // the scorer centres a panel of 0.92 of the rect's width, or 1.9 times its height, whichever is less
-      const rect = { x: -w / 1.84, y: -w / 3.8, w: w / 0.92, h: w / 1.9 };
-      scorer.drawCall(ctx, rect, { kind: call.kind, text: call.text, t: call.t, look, nowMs: call.nowMs || call.t || 0 });
-      ctx.restore();
+      const base = saveDepth;
+      sv(ctx);
+      try {
+        ctx.translate(cx, cy);
+        if (turned) ctx.rotate(Math.PI);
+        // the scorer centres a panel of 0.92 of the rect's width, or 1.9 times its height, whichever is less
+        const rect = { x: -w / 1.84, y: -w / 3.8, w: w / 0.92, h: w / 1.9 };
+        scorer.drawCall(ctx, rect, { kind: call.kind, text: call.text, t: call.t, look, nowMs: call.nowMs || call.t || 0 });
+      } finally {
+        while (saveDepth > base) rs(ctx);
+      }
       return h;
     },
 
@@ -2908,9 +3068,11 @@ export function createView(opts) {
       const key = `${w}x${h}x${look}`;
       if (!backdrop || backdrop.key !== key) {
         if (backdrop) dropCanvas(backdrop.cv);
-        backdrop = { key, cv: bakeBackdrop(w, h) };
+        backdrop = null;
+        const cv = bakeBackdrop(w, h);
+        if (cv) backdrop = { key, cv };
       }
-      ctx.drawImage(backdrop.cv, 0, 0, w, h);
+      if (backdrop) ctx.drawImage(backdrop.cv, 0, 0, w, h);
     },
 
     /**
@@ -2933,7 +3095,7 @@ export function createView(opts) {
         ctx.moveTo(cx + d, cy - d);
         ctx.lineTo(cx - d, cy + d);
       };
-      ctx.save();
+      sv(ctx);
       ctx.lineCap = 'butt';
       ctx.strokeStyle = SEAM_INK;
       ctx.lineWidth = lw + 5;
@@ -2943,7 +3105,7 @@ export function createView(opts) {
       ctx.lineWidth = lw;
       trace();
       ctx.stroke();
-      ctx.restore();
+      rs(ctx);
     },
 
     /**
@@ -2956,9 +3118,12 @@ export function createView(opts) {
       drawLayer(ctx, far);
       drawLayer(ctx, over);
       drawLayer(ctx, near);
-      ghost('aim');
-      ghost('flick');
-      if (look === 0 && bandVisible(ctx, g.scorer.h, g.H) && !doors) doors = { l: bakeDoor(false), r: bakeDoor(true) };
+      // only what this context can show: the far iPad has no use for the mat's markings, the thrower's none for the doors
+      if (matVisible(ctx)) {
+        ghost('aim');
+        ghost('flick');
+      }
+      if (look === 0 && !introSeen && !doors && bandVisible(ctx, g.scorer.h, g.H)) doors = bakeDoors();
     },
 
     /** Free every cached bitmap. The view bakes again if it is drawn after this. */
@@ -2968,6 +3133,8 @@ export function createView(opts) {
       if (backdrop) dropCanvas(backdrop.cv);
       backdrop = null;
       sig = '';
+      introSeen = false;
+      retryAt = 0;
       if (!givenScorer && scorer && typeof scorer.dispose === 'function') scorer.dispose();
       if (!givenArt && art && typeof art.dispose === 'function') art.dispose();
     },

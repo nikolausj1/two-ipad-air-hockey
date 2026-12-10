@@ -62,12 +62,52 @@ function makeCanvas(w, h) {
   return cv;
 }
 
+/**
+ * Give a canvas's backing store back at once (iPad Safari counts canvas memory against a hard limit
+ * and collects slowly): a 1 x 1 canvas is all a dropped cache may leave behind.
+ */
+function dropCanvas(cv) {
+  if (cv) {
+    cv.width = 1;
+    cv.height = 1;
+  }
+}
+
 /** How many device pixels one unit of the context's coordinates covers (for caches). */
 function ctxScale(ctx) {
   if (!ctx.getTransform) return 1;
   const m = ctx.getTransform();
   if (!m || !(m.a === m.a) || !(m.b === m.b)) return 1;
   return clamp(Math.round(Math.hypot(m.a, m.b) * 2) / 2, 1, 3);
+}
+
+/**
+ * The context's plain scale and offset when it has no rotation or skew, else null; caches use it to
+ * land a baked picture on whole device pixels, so it stays as crisp as drawing it live.
+ */
+function snapTM(ctx) {
+  if (!ctx.getTransform) return null;
+  const m = ctx.getTransform();
+  if (!m || !(m.a > 0) || !(m.d > 0) || !(Math.abs(m.b) < 1e-6) || !(Math.abs(m.c) < 1e-6) || !Number.isFinite(m.e) || !Number.isFinite(m.f)) return null;
+  return { a: m.a, d: m.d, e: m.e, f: m.f };
+}
+
+/** Draw `cv` (a w x h unit picture) with its corner at the context's origin, on whole device pixels. */
+function blit(ctx, cv, w, h) {
+  const tm = env.tm;
+  if (tm) ctx.drawImage(cv, (Math.round(tm.e) - tm.e) / tm.a, (Math.round(tm.f) - tm.f) / tm.d, w, h);
+  else ctx.drawImage(cv, 0, 0, w, h);
+}
+
+/** `rgb.join(',')` for the colour constants that end up in cache keys, made once each. */
+const rgbKeys = new WeakMap();
+function rgbKey(rgb) {
+  let k = rgbKeys.get(rgb);
+  if (k === undefined) {
+    k = rgb.join(',');
+    rgbKeys.set(rgb, k);
+  }
+  return k;
 }
 
 const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${clamp(a, 0, 1).toFixed(3)})`;
@@ -83,6 +123,8 @@ const env = {
   sprites: null, // cached finished texts (per scorer)
   sc: 1, // device pixels per unit
   look: 0,
+  tm: null, // the context's plain scale and offset (snapTM), for landing sprites on whole device pixels
+  anim: false, // set by track() when something is still animating (a still board may be cached whole)
 };
 const ANIM_MS = 1000; // after this long past changedAt everything is still
 
@@ -103,13 +145,41 @@ function track(key, value) {
     e.val = value;
     e.at = env.changedAt;
   }
+  if (!(env.now - e.at >= ANIM_MS)) env.anim = true;
   return e;
+}
+
+// The sprite store: finished pieces baked to small canvases. Bounded in count, in device pixels
+// per sprite and in device pixels in all; the oldest go first, and every canvas that leaves the
+// store is shrunk to 1 x 1 on the spot instead of waiting for the garbage collector.
+const SPRITE_MAX_PX = 4e6; // one sprite, device pixels (Safari's own canvas limit is 16.7 million)
+const SPRITE_STORE_PX = 12e6; // all sprites of one scorer, device pixels
+const SPRITE_STORE_N = 700;
+
+function clearStore(store) {
+  for (const cv of store.values()) dropCanvas(cv);
+  store.clear();
+  store.px = 0;
+}
+
+/** Make room for a sprite of `addPx` device pixels: evict the oldest down to 70% of the bounds. */
+function trimStore(store, addPx) {
+  const px = store.px || 0;
+  if (store.size < SPRITE_STORE_N && px + addPx <= SPRITE_STORE_PX) return;
+  const goalN = SPRITE_STORE_N * 0.7;
+  const goalPx = SPRITE_STORE_PX * 0.7 - addPx;
+  for (const [k, cv] of store) {
+    if (store.size <= goalN && store.px <= goalPx) break;
+    store.px -= cv.width * cv.height;
+    dropCanvas(cv);
+    store.delete(k);
+  }
 }
 
 /**
  * Draw a finished piece from a cache when there is one: `fn(c, x, y)` paints with its anchor at
- * (x, y) on context c. The cached canvas has the anchor at (ax, ay). Without a DOM it paints
- * straight on ctx.
+ * (x, y) on context c. The cached canvas has the anchor at (ax, ay) and is bw x bh units. Without a
+ * DOM, or when the piece would be over SPRITE_MAX_PX device pixels, it paints straight on ctx.
  */
 function sprite(ctx, id, x, y, bw, bh, ax, ay, fn) {
   const store = env.sprites;
@@ -118,19 +188,30 @@ function sprite(ctx, id, x, y, bw, bh, ax, ay, fn) {
     bh = Math.ceil(bh);
     const key = `${env.sc}|${id}`;
     let sp = store.get(key);
-    if (!sp) {
-      const cv = bw > 0 && bh > 0 && bw < 4000 && bh < 2000 ? makeCanvas(bw * env.sc, bh * env.sc) : null;
+    if (!sp && bw > 0 && bh > 0 && bw * bh * env.sc * env.sc <= SPRITE_MAX_PX) {
+      const cv = makeCanvas(bw * env.sc, bh * env.sc);
       const c = cv && cv.getContext('2d');
       if (c) {
-        c.scale(env.sc, env.sc);
-        fn(c, ax, ay);
+        let ok = false;
+        try {
+          c.scale(env.sc, env.sc);
+          fn(c, ax, ay);
+          ok = true;
+        } finally {
+          if (!ok) dropCanvas(cv);
+        }
+        trimStore(store, cv.width * cv.height);
+        store.set(key, cv);
+        store.px = (store.px || 0) + cv.width * cv.height;
         sp = cv;
-        if (store.size > 700) store.clear();
-        store.set(key, sp);
-      }
+      } else dropCanvas(cv);
     }
     if (sp) {
-      ctx.drawImage(sp, x - ax, y - ay, bw, bh);
+      const tm = env.tm;
+      if (tm) {
+        // whole device pixels, one canvas pixel to one device pixel
+        ctx.drawImage(sp, (Math.round((x - ax) * tm.a + tm.e) - tm.e) / tm.a, (Math.round((y - ay) * tm.d + tm.f) - tm.f) / tm.d, sp.width / env.sc, sp.height / env.sc);
+      } else ctx.drawImage(sp, x - ax, y - ay, bw, bh);
       return;
     }
   }
@@ -404,7 +485,7 @@ function chalkPut(ctx, s, left, yc, hh, rgb, alpha, seed, prog) {
   }
   const W = strUnits(s) * hh;
   const pad = Math.ceil(hh * 0.25 + 4);
-  sprite(ctx, `ch|${s}|${hh.toFixed(1)}|${rgb.join(',')}|${alpha.toFixed(2)}|${seed}`, left, yc, W + pad * 2, hh * 1.5 + pad * 2, pad, hh * 0.75 + pad, (c, x, y) => {
+  sprite(ctx, `ch|${s}|${hh.toFixed(1)}|${rgbKey(rgb)}|${alpha.toFixed(2)}|${seed}`, left, yc, W + pad * 2, hh * 1.5 + pad * 2, pad, hh * 0.75 + pad, (c, x, y) => {
     chalkRun(c, s, x, y, hh, rgb, alpha, seed, 1);
   });
 }
@@ -422,7 +503,7 @@ function chalkLines(ctx, id, strokes, ox, oy, bx, by, bw, bh, lw, rgb, alpha, se
     return;
   }
   const pad = Math.ceil(lw * 2 + 4);
-  sprite(ctx, `cl|${id}|${lw.toFixed(1)}|${rgb.join(',')}|${alpha.toFixed(2)}|${seed}`, ox, oy, bw + pad * 2, bh + pad * 2, pad - bx, pad - by, (c, x, y) => {
+  sprite(ctx, `cl|${id}|${lw.toFixed(1)}|${rgbKey(rgb)}|${alpha.toFixed(2)}|${seed}`, ox, oy, bw + pad * 2, bh + pad * 2, pad - bx, pad - by, (c, x, y) => {
     c.save();
     c.translate(x, y);
     chalkStrokes(c, strokes, lw, rgb, alpha, seed, 1);
@@ -611,6 +692,8 @@ const CH = {
     woodFrame(c, w, h, f, 4242);
   },
 
+  hasOver: false, // nothing goes over the writing: no overlay canvas is made
+
   over() {},
 
   /** Chalk text: numbers and words alike are written from the stroke font. */
@@ -767,7 +850,7 @@ function segPoly(name, dw, hh, t) {
 }
 
 /** One seven segment digit with its unlit segments faintly there. (x, y) top left. */
-function led7(c, ch, x, y, dw, hh, col, k) {
+function led7Draw(c, ch, x, y, dw, hh, col, k) {
   const t = Math.max(1.6, hh * 0.115);
   const on = SEG7[ch] || '';
   c.save();
@@ -805,14 +888,21 @@ function led7(c, ch, x, y, dw, hh, col, k) {
     c.fillStyle = rgba(col, 0.96 * k);
     c.fill();
     c.lineWidth = Math.max(0.6, t * 0.16);
-    c.strokeStyle = rgba(mix(col, [255, 235, 215], 0.6), 0.55 * k);
+    c.strokeStyle = rgba(mix(col, [255, 255, 255], 0.6), 0.55 * k);
     c.stroke();
   }
   c.restore();
 }
 
+/** A digit from the cache: one picture per character, size and colour, so a ticking number costs nothing new. */
+function led7(c, ch, x, y, dw, hh, col, k) {
+  const t = Math.max(1.6, hh * 0.115);
+  const pad = Math.ceil(t * 1.1 + hh * 0.06 + 2); // the glow, and the lean of the digit
+  sprite(c, `l7|${ch}|${dw.toFixed(2)}|${hh.toFixed(2)}|${rgbKey(col)}|${k}`, x, y, dw + pad * 2, hh + pad * 2, pad, pad, (cc, ax, ay) => led7Draw(cc, ch, ax, ay, dw, hh, col, k));
+}
+
 /** A round lamp in a socket: a glass dome that glows when lit. */
-function ledLamp(c, cx, cy, r, on, col, k) {
+function ledLampDraw(c, cx, cy, r, on, col, k) {
   c.beginPath();
   c.arc(cx, cy, r * 1.2, 0, TAU);
   c.fillStyle = '#040404';
@@ -849,6 +939,29 @@ function ledLamp(c, cx, cy, r, on, col, k) {
   c.beginPath();
   c.ellipse(cx - r * 0.32, cy - r * 0.4, r * 0.26, r * 0.15, -0.6, 0, TAU);
   c.fill();
+}
+
+/** A lamp from the cache: one picture per size, state and colour. */
+function ledLamp(c, cx, cy, r, on, col, k) {
+  const pad = Math.ceil(r * (on ? 2.8 : 1.3) + 2);
+  const id = on ? `lm|1|${r.toFixed(2)}|${rgbKey(col)}|${k}` : `lm|0|${r.toFixed(2)}`;
+  sprite(c, id, cx, cy, pad * 2, pad * 2, pad, pad, (cc, ax, ay) => ledLampDraw(cc, ax, ay, r, on, col, k));
+}
+
+const textWidths = new Map();
+/** Width of `t` in the arcade's lettering at `px` (measured once per text and size). */
+function textWidth(c, wt, px, t) {
+  const key = `${wt}|${px}|${t}`;
+  let w = textWidths.get(key);
+  if (w === undefined) {
+    if (textWidths.size > 400) textWidths.clear();
+    c.save();
+    c.font = `${wt} ${px}px ${SANS}`;
+    w = c.measureText(t).width;
+    c.restore();
+    textWidths.set(key, w);
+  }
+  return w;
 }
 
 const LEDK = (o) => (o.dim ? 0.5 : 1);
@@ -997,37 +1110,43 @@ const AR = {
       }
       return;
     }
-    // words: printed (legend), backlit (name) or lit (word)
-    c.save();
-    c.font = `${o.kind === 'legend' ? 600 : 700} ${Math.round(hh * 0.95)}px ${SANS}`;
-    c.textAlign = align;
-    c.textBaseline = 'middle';
-    let t = s.toUpperCase();
-    let W = c.measureText(t).width;
-    if (o.maxW && W > o.maxW) {
-      c.font = `${o.kind === 'legend' ? 600 : 700} ${Math.max(5, Math.round(hh * 0.95 * (o.maxW / W)))}px ${SANS}`;
-      W = o.maxW;
-    }
-    if (o.kind === 'legend') {
-      c.fillStyle = `rgba(214,206,182,${o.dim ? 0.5 : 0.72})`;
-      c.fillText(t, x, y + hh * 0.04);
-    } else {
-      const lit = o.kind === 'name' ? !o.dim : true;
-      const cc = o.kind === 'name' ? LED.y : col;
-      if (lit) {
-        c.shadowColor = rgba(cc, 0.8);
-        c.shadowBlur = hh * 0.55;
-        c.fillStyle = rgba(mix(cc, [255, 255, 255], 0.25), 1);
-        c.fillText(t, x, y + hh * 0.04);
-        c.shadowBlur = 0;
-        c.fillStyle = rgba(mix(cc, [255, 255, 255], 0.3), 1);
-        c.fillText(t, x, y + hh * 0.04);
+    // words: printed (legend), backlit (name) or lit (word); each is baked once
+    const wt = o.kind === 'legend' ? 600 : 700;
+    const t = s.toUpperCase();
+    let px = Math.round(hh * 0.95);
+    const W0 = textWidth(c, wt, px, t);
+    if (o.maxW && W0 > o.maxW) px = Math.max(5, Math.round(hh * 0.95 * (o.maxW / W0)));
+    const W = px === Math.round(hh * 0.95) ? W0 : textWidth(c, wt, px, t);
+    const legend = o.kind === 'legend';
+    const lit = !legend && (o.kind === 'name' ? !o.dim : true);
+    const cc = o.kind === 'name' ? LED.y : col;
+    const pad = Math.ceil(hh * 0.55 + 4); // room for the glow
+    const ax = align === 'left' ? pad : align === 'right' ? pad + W : pad + W / 2;
+    const ay = pad + px * 0.75;
+    const id = `lt|${wt}|${px}|${align}|${hh.toFixed(1)}|${legend ? (o.dim ? 'p0' : 'p1') : lit ? rgbKey(cc) : 'u'}|${t}`;
+    sprite(c, id, x, y, W + pad * 2, px * 1.5 + pad * 2, ax, ay, (g, gx, gy) => {
+      g.save();
+      g.font = `${wt} ${px}px ${SANS}`;
+      g.textAlign = align;
+      g.textBaseline = 'middle';
+      if (legend) {
+        g.fillStyle = `rgba(214,206,182,${o.dim ? 0.5 : 0.72})`;
+        g.fillText(t, gx, gy + hh * 0.04);
+      } else if (lit) {
+        // canvas shadows ignore the transform: the blur is in device pixels, so it takes the device scale
+        g.shadowColor = rgba(cc, 0.8);
+        g.shadowBlur = hh * 0.55 * env.sc;
+        g.fillStyle = rgba(mix(cc, [255, 255, 255], 0.25), 1);
+        g.fillText(t, gx, gy + hh * 0.04);
+        g.shadowBlur = 0;
+        g.fillStyle = rgba(mix(cc, [255, 255, 255], 0.3), 1);
+        g.fillText(t, gx, gy + hh * 0.04);
       } else {
-        c.fillStyle = 'rgba(190,184,166,0.62)';
-        c.fillText(t, x, y + hh * 0.04);
+        g.fillStyle = 'rgba(190,184,166,0.62)';
+        g.fillText(t, gx, gy + hh * 0.04);
       }
-    }
-    c.restore();
+      g.restore();
+    });
   },
 
   strike(c, x0, y0, x1, y1, o) {
@@ -1091,13 +1210,18 @@ const AR = {
     const r = Math.min(w, h) * 0.2;
     const ly = cy - h * 0.16;
     ledLamp(c, cx, ly, r, state !== 'todo', state === 'done' ? LED.g : LED.y, 1);
-    c.save();
-    c.font = `700 ${Math.max(5, Math.round(h * 0.34))}px ${SANS}`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillStyle = state === 'next' ? 'rgba(255,214,120,0.95)' : `rgba(214,206,182,${state === 'done' ? 0.4 : 0.7})`;
-    c.fillText(label, cx, cy + h * 0.27);
-    c.restore();
+    const px = Math.max(5, Math.round(h * 0.34));
+    const W = textWidth(c, 700, px, label);
+    const pad = 3;
+    sprite(c, `lc|${px}|${state}|${label}`, cx, cy + h * 0.27, W + pad * 2, px * 1.5 + pad * 2, pad + W / 2, pad + px * 0.75, (g, gx, gy) => {
+      g.save();
+      g.font = `700 ${px}px ${SANS}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = state === 'next' ? 'rgba(255,214,120,0.95)' : `rgba(214,206,182,${state === 'done' ? 0.4 : 0.7})`;
+      g.fillText(label, gx, gy);
+      g.restore();
+    });
     void o;
   },
 };
@@ -1107,6 +1231,11 @@ const AR = {
 const NEON = {
   a: [58, 226, 255], b: [255, 78, 214], w: [150, 176, 255], y: [255, 214, 70], r: [255, 74, 58], g: [88, 255, 150], p: [255, 140, 200],
 };
+
+const NEON_TODO = [74, 80, 150]; // a tube not yet lit
+const NEON_OFF = [60, 66, 140];
+const NEON_RULE = [70, 80, 230];
+const NEON_GLASS = [60, 70, 120];
 
 /** Tubes: a wide faint reflection on the wall, a halo, a coloured glass, and a hot white core. */
 function neonStrokes(c, strokes, lw, rgb, a) {
@@ -1145,11 +1274,37 @@ function neonPut(ctx, s, left, yc, hh, rgb, a) {
   const pad = Math.ceil(hh * 0.7 + 8);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  sprite(ctx, `ne|${s}|${hh.toFixed(1)}|${rgb.join(',')}`, left, yc, W + pad * 2, hh * 1.3 + pad * 2, pad, hh * 0.65 + pad, (c, x, y) => {
+  sprite(ctx, `ne|${s}|${hh.toFixed(1)}|${rgbKey(rgb)}`, left, yc, W + pad * 2, hh * 1.3 + pad * 2, pad, hh * 0.65 + pad, (c, x, y) => {
     neonRun(c, s, x, y, hh, rgb, 1);
   });
   ctx.restore();
   void a;
+}
+
+/**
+ * Neon strokes given relative to a local origin that sits at (ox, oy) on ctx; (bx, by, bw, bh) is
+ * their box in local coordinates. `cache` false draws them live (a flicker changes `a` every frame);
+ * true bakes them once per shape, width, colour and glow and adds the picture back as light.
+ */
+function neonLines(ctx, id, strokes, ox, oy, bx, by, bw, bh, lw, rgb, a, cache) {
+  if (!(a > 0.01)) return;
+  if (!cache) {
+    ctx.save();
+    ctx.translate(ox, oy);
+    neonStrokes(ctx, strokes, lw, rgb, a);
+    ctx.restore();
+    return;
+  }
+  const pad = Math.ceil(lw * 7.5 + 3);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  sprite(ctx, `nl|${id}|${lw.toFixed(2)}|${rgbKey(rgb)}|${a.toFixed(2)}`, ox, oy, bw + pad * 2, bh + pad * 2, pad - bx, pad - by, (c, x, y) => {
+    c.save();
+    c.translate(x, y);
+    neonStrokes(c, strokes, lw, rgb, a);
+    c.restore();
+  });
+  ctx.restore();
 }
 
 /** A rounded rectangle as a px run. */
@@ -1246,7 +1401,9 @@ const NE = {
   },
 
   strike(c, x0, y0, x1, y1, o) {
-    neonStrokes(c, [[x0, y0, x1, y1]], Math.max(1.2, (o.hh || 8) * 0.07), NEON.r, 1);
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    neonLines(c, `ns|${dx.toFixed(1)}|${dy.toFixed(1)}`, [[0, 0, dx, dy]], x0, y0, Math.min(0, dx), Math.min(0, dy), Math.abs(dx), Math.abs(dy), Math.max(1.2, (o.hh || 8) * 0.07), NEON.r, 1, true);
   },
 
   mark(c, n, cx, cy, r, o) {
@@ -1254,9 +1411,9 @@ const NE = {
     const rgb = NEON[o.tone || 'a'];
     const a = o.dim ? 0.55 : 1;
     const S = [
-      [cx - r * 0.62, cy + r * 0.68, cx + r * 0.66, cy - r * 0.7],
-      [cx - r * 0.64, cy - r * 0.66, cx + r * 0.62, cy + r * 0.7],
-      arc(cx, cy, r * 1.0, r * 1.0, -60, -420, 22),
+      [-r * 0.62, r * 0.68, r * 0.66, -r * 0.7],
+      [-r * 0.64, -r * 0.66, r * 0.62, r * 0.7],
+      arc(0, 0, r * 1.0, r * 1.0, -60, -420, 22),
     ];
     const e = track(o.key, String(n));
     const prevN = e.prev === null ? n : clamp(Number(e.prev) | 0, 0, 3);
@@ -1265,11 +1422,11 @@ const NE = {
     for (let i = 0; i < n; i++) {
       let al = a;
       if (age < ANIM_MS && i >= prevN) al *= flicker(age - 100 - (i - prevN) * 90, i + (strHash(o.key) & 0xff));
-      if (al > 0) neonStrokes(c, [S[i]], lw, n >= 3 ? NEON.g : rgb, al);
+      neonLines(c, `mk|${i}|${r.toFixed(1)}`, [S[i]], cx, cy, -r * 1.1, -r * 1.1, r * 2.2, r * 2.2, lw, n >= 3 ? NEON.g : rgb, al, al === a);
     }
     if (n === 0) {
       // an unlit tube: just the glass
-      neonStrokes(c, [[cx - r * 0.2, cy, cx + r * 0.2, cy]], lw * 0.7, [60, 70, 120], 0.3);
+      neonLines(c, `mk0|${r.toFixed(1)}`, [[-r * 0.2, 0, r * 0.2, 0]], cx, cy, -r * 0.3, -2, r * 0.6, 4, lw * 0.7, NEON_GLASS, 0.3, true);
     }
   },
 
@@ -1298,19 +1455,21 @@ const NE = {
   },
 
   rule(c, x0, y0, x1, y1, o) {
-    neonStrokes(c, [[x0, y0, x1, y1]], 1.2, o.rgb || [70, 80, 230], 0.55);
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    neonLines(c, `nr|${dx.toFixed(1)}|${dy.toFixed(1)}`, [[0, 0, dx, dy]], x0, y0, Math.min(0, dx), Math.min(0, dy), Math.abs(dx), Math.abs(dy), 1.2, o.rgb || NEON_RULE, 0.55, true);
   },
 
   plate(c, x, y, w, h, o) {
-    const rgb = o.on ? NEON[o.tone || 'a'] : [60, 66, 140];
-    neonStrokes(c, [rrectRun(x, y, w, h, Math.min(10, h * 0.12))], Math.max(1.1, h * 0.012), rgb, o.on ? 0.55 : 0.4);
+    const rgb = o.on ? NEON[o.tone || 'a'] : NEON_OFF;
+    neonLines(c, `np|${w.toFixed(1)}|${h.toFixed(1)}`, [rrectRun(0, 0, w, h, Math.min(10, h * 0.12))], x, y, 0, 0, w, h, Math.max(1.1, h * 0.012), rgb, o.on ? 0.55 : 0.4, true);
   },
 
   cell(c, cx, cy, w, h, label, state, o) {
     const hh = Math.min(h * 0.62, w * 0.62);
     if (state === 'todo') {
       const W = strUnits(label) * hh;
-      neonStrokes(c, buildStrokes(label, cx - W / 2, cy, hh, 0, 0, 0.06), Math.max(1, hh * 0.04), [74, 80, 150], 0.55);
+      neonLines(c, `nc|${label}|${hh.toFixed(1)}`, buildStrokes(label, -W / 2, 0, hh, 0, 0, 0.06), cx, cy, -W / 2, -hh * 0.6, W, hh * 1.2, Math.max(1, hh * 0.04), NEON_TODO, 0.55, true);
     } else NE.text(c, label, cx, cy, hh, 'center', { key: o.key, tone: state === 'next' ? 'y' : 'g', maxW: w * 0.9 });
   },
 };
@@ -1663,8 +1822,8 @@ function callChalk(c, kind, text, t) {
     cc.save();
     cc.translate(x - 0, y + 0);
     cc.shadowColor = 'rgba(0,0,0,0.5)';
-    cc.shadowBlur = 8;
-    cc.shadowOffsetY = 4;
+    cc.shadowBlur = 8 * env.sc; // shadows ignore the transform: blur and offset are device pixels
+    cc.shadowOffsetY = 4 * env.sc;
     cc.fillStyle = '#5a3718';
     cc.fillRect(0, 0, PW, PH);
     cc.shadowColor = 'transparent';
@@ -1979,31 +2138,81 @@ function callNeon(c, kind, text, t) {
 export function createScorer() {
   const mem = new Map();
   const sprites = new Map();
-  /** per look: the cached frame, slate or glass (base) and what goes over the writing (over) */
+  sprites.px = 0;
+  /**
+   * per look: the cached frame, slate or glass (base), what goes over the writing (over) and, once
+   * the numbers have been still for a moment, the whole finished scoreboard (frame, for the model
+   * whose JSON is `sig`), so a board at rest costs a single picture.
+   */
   let layers = [null, null, null];
+
+  function freeLayer(L) {
+    if (!L) return;
+    dropCanvas(L.base);
+    dropCanvas(L.over);
+    dropCanvas(L.frame);
+    L.base = L.over = L.frame = null;
+    L.sig = null;
+  }
 
   function layer(ctx, look, w, h) {
     const sc = ctxScale(ctx);
     let L = layers[look];
     if (L && L.w === w && L.h === h && L.sc === sc) return L;
+    freeLayer(L);
     const R = RENDERERS[look];
-    L = { w, h, sc, base: null, over: null, inset: R.insetOf(w, h) };
+    L = { w, h, sc, base: null, over: null, frame: null, sig: null, inset: R.insetOf(w, h) };
     const b = makeCanvas(w * sc, h * sc);
-    const o = makeCanvas(w * sc, h * sc);
-    if (b && o) {
-      const bc = b.getContext('2d');
-      const oc = o.getContext('2d');
-      if (bc && oc) {
-        bc.scale(sc, sc);
+    const o = R.hasOver === false ? null : makeCanvas(w * sc, h * sc);
+    const bc = b && b.getContext('2d');
+    const oc = o && o.getContext('2d');
+    if (bc && (oc || !o)) {
+      bc.scale(sc, sc);
+      R.base(bc, w, h);
+      L.base = b;
+      if (oc) {
         oc.scale(sc, sc);
-        R.base(bc, w, h);
         R.over(oc, w, h);
-        L.base = b;
         L.over = o;
       }
+    } else {
+      dropCanvas(b);
+      dropCanvas(o);
     }
     layers[look] = L;
     return L;
+  }
+
+  /**
+   * Paint the finished scoreboard into the layer's own canvas. True when it is still (nothing was
+   * animating), so the picture can stand for every following frame with the same model.
+   */
+  function bakeFrame(L, R, m, sig) {
+    if (!L.frame && L.w * L.h * L.sc * L.sc <= SPRITE_MAX_PX) L.frame = makeCanvas(L.w * L.sc, L.h * L.sc);
+    const fc = L.frame && L.frame.getContext('2d');
+    if (!fc) {
+      dropCanvas(L.frame);
+      L.frame = null;
+      return false;
+    }
+    fc.setTransform(1, 0, 0, 1, 0, 0);
+    fc.clearRect(0, 0, L.frame.width, L.frame.height);
+    fc.scale(L.sc, L.sc);
+    const tm = env.tm;
+    env.tm = snapTM(fc);
+    env.anim = false;
+    fc.save();
+    try {
+      fc.drawImage(L.base, 0, 0, L.w, L.h);
+      LAYOUTS[m.game](R, fc, L.inset, m);
+      if (L.over) fc.drawImage(L.over, 0, 0, L.w, L.h);
+      else R.over(fc, L.w, L.h);
+    } finally {
+      fc.restore();
+      env.tm = tm;
+    }
+    L.sig = env.anim ? null : sig;
+    return !env.anim;
   }
 
   const api = {
@@ -2026,13 +2235,33 @@ export function createScorer() {
         const R = RENDERERS[m.look];
         const L = layer(ctx, m.look, w, h);
         ctx.translate(fin(rect.x, 0), fin(rect.y, 0));
+        env.tm = snapTM(ctx);
+        // still for a while: the whole board is one picture, painted again only when the numbers change
+        if (L.base && env.now - env.changedAt >= ANIM_MS) {
+          let sig = null;
+          try {
+            sig = JSON.stringify(m);
+          } catch (e) {
+            sig = null;
+          }
+          if (sig !== null) {
+            if (L.sig === sig && L.frame) {
+              blit(ctx, L.frame, w, h);
+              return;
+            }
+            if (bakeFrame(L, R, m, sig)) {
+              blit(ctx, L.frame, w, h);
+              return;
+            }
+          }
+        }
         ctx.beginPath();
         ctx.rect(0, 0, w, h);
         ctx.clip();
-        if (L.base) ctx.drawImage(L.base, 0, 0, w, h);
+        if (L.base) blit(ctx, L.base, w, h);
         else R.base(ctx, w, h);
         LAYOUTS[m.game](R, ctx, L.inset, m);
-        if (L.over) ctx.drawImage(L.over, 0, 0, w, h);
+        if (L.over) blit(ctx, L.over, w, h);
         else R.over(ctx, w, h);
       } catch (e) {
         if (api.debug) throw e;
@@ -2063,6 +2292,7 @@ export function createScorer() {
         ctx.scale(k, k);
         ctx.translate(-200, -100);
         env.sc = ctxScale(ctx);
+        env.tm = null; // the calls swing and shake: no snapping to the pixel grid
         ctx.beginPath();
         ctx.rect(0, 0, 400, 200);
         ctx.clip();
@@ -2078,8 +2308,11 @@ export function createScorer() {
 
     dispose() {
       mem.clear();
-      sprites.clear();
+      clearStore(sprites);
+      for (const L of layers) freeLayer(L);
       layers = [null, null, null];
+      if (env.sprites === sprites) env.sprites = null;
+      if (env.mem === mem) env.mem = null;
     },
   };
   return api;

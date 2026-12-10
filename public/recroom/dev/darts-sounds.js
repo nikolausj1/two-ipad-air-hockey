@@ -159,4 +159,6 @@ listVoices();
 if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener('voiceschanged', listVoices);
 
 $('stop').addEventListener('pointerdown', press(() => S.quiet()));
+$('prime').addEventListener('pointerdown', press(() => S.prime()));
+$('warm').addEventListener('pointerdown', press(() => S.warm()));
 refresh();

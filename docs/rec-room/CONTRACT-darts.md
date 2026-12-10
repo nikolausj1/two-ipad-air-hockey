@@ -440,7 +440,14 @@ the board, event `over`.
 calib`, `pull: { elapsed, dur } | null`, `spin` as in bowling, and `flight:
 null` (a state is never sent mid-flight by the authority except to refuse a
 throw or answer a `sync`; then it carries `flight: { ...the throw, elapsed }` so
-a joining guest can show the rest of it).
+a joining guest can show the rest of it). A state that refuses a throw is marked
+`refused: 1`. While the guest's own dart is in the air it drops a state of the
+same match and count that is not marked (it was sent before the host heard of
+the dart; taking it would pull the dart out of the air), holds one whose count
+is ahead until the dart lands, and takes a refusal at once. A guest that has
+heard nothing for 5 s asks with `sync`, in any phase (a rematch or a new board
+may have been lost while it sat on a finished match), and a stale `again` from
+it is answered with the present state.
 
 **Other messages.** `{ t: 'aim', x, y }` (or `x: null` when the hold ends):
 `table.aim(x, y)` sends it, at most one every 40 ms and always the null; the
@@ -512,7 +519,7 @@ The model (one object reused every frame):
 |---|---|
 | `nowMs` | the frame's time |
 | `darts` | `table.darts` (section 5): stuck in the board or the wall, or (`bounce`) lying at the foot of the board |
-| `flight` | null or `{ x0, y0, x, y, t, dur, set }`: a dart in the air, `t` ms since it left the hand |
+| `flight` | null or `{ x0, y0, x, y, t, dur, set, seed }`: a dart in the air, `t` ms since it left the hand; with `seed` (the stuck dart's) it ends its flight in the pose it keeps in the board |
 | `hand` | null or `{ x, y, set }`: a dart under a finger on the mat |
 | `aim` | null or `{ x, y }`: the aim ring on the board |
 | `mat` | `'aim'`, `'flick'` or `''`: which marking the mat shows (`''`: nobody throws from here now, draw it plain) |
@@ -698,6 +705,12 @@ shared room, never throws) and follow them.
 | `say(text)` | the caller: the device's own speech (`speechSynthesis`), a British voice if there is one, a little slow and low. A silent no-op with no speech, with sound off (`audio.enabled === false`) or before sound is unlocked; never throws; a new call replaces one still speaking |
 | `win()` / `lose()` | the end of a match |
 | `quiet()` | stop everything at once (the voice too) |
+| `prime()` | iOS only lets speech start inside a touch: the shell calls this from every pointerup / touchend / click / keydown. The first time, with sound on and nothing speaking, it speaks one silent utterance; after that a flag test. A refused one is tried again at the next touch |
+| `warm()` | bake every sound group and the reverb ahead of the first throw, one per timer tick. Idempotent, a no-op until sound is unlocked (call it again), cheap once done |
+
+With sound off no member builds a node. `say` cancels only a phrase that is
+speaking, then speaks the new one about 80 ms later (WebKit drops a `speak`
+that follows a `cancel` at once), and keeps the utterance until it ends.
 
 `dev/darts-sounds.html`: a button for each, per look, for the owner to judge by
 ear (see `dev/bowling-sounds.html`). `tools/recroom-darts-sound-check.mjs`:
@@ -748,7 +761,13 @@ scheduled value (see `tools/recroom-bowling-sound-check.mjs`); `say` with no
 `bowling/play.js` has, plus `throwMode` / `setThrowMode(mode)` and
 `lookLabel`. `o` is bowling's plus `darts: { game, opts }`. `main.js` starts it
 for `session.game === 'darts'`, words the look row from the runner's `looks`
-and `lookLabel`, and wires `#m-throw`.
+and `lookLabel`, and wires `#m-throw`. The runner also has `prime()`, which
+the shell calls from every touch iOS counts as one (it passes it to the
+sounds' `prime()` and `warm()`), and it calls the view's `warm(ctx)` in the
+first frame and after a new board, look or size, so nothing is baked mid-throw.
+The view draws only what the context can show (no scoreboard, mat markings or
+doors for the half of the table on the other iPad) and frees the doors when the
+intro ends.
 
 ## 13. Looking at your own drawing
 

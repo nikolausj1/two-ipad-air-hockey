@@ -132,6 +132,7 @@ export function createPlay(o) {
   let label = null; // { x, y, text, t0 } the last dart's score beside it
   let intro = null; // { t0 } while the match opens
   let introDue = true; // an intro starts at the next frame (the clock is the frame's)
+  let warmDue = true; // the view bakes ahead (the mat's markings, the doors) in the next frame drawn
   let changedAt = 0; // when the scorer's numbers last changed
   let scoreSoundAt = 0; // the scorer's own sound is due (chalk, digits), or 0
   let pullSound = null; // { at, n } the darts coming out are due to be heard
@@ -518,9 +519,11 @@ export function createPlay(o) {
       }
       overTitle.textContent = gameTitle(match);
       overScore.textContent = high ? String(got) : `${got} darts`;
+      // No best yet and nothing to keep (every dart missed): the line stays empty.
+      const kept = Number(best[key]) > 0 ? best[key] : 0;
       overNote.textContent = newBest
         ? 'A new best on this iPad.'
-        : `Best on this iPad: ${high ? best[key] : `${best[key]} darts`}.`;
+        : kept ? `Best on this iPad: ${high ? kept : `${kept} darts`}.` : '';
       sfx.win(look());
     } else {
       const w = match.winner;
@@ -581,6 +584,7 @@ export function createPlay(o) {
   function startIntro(now) {
     intro = { t0: now };
     introDue = false;
+    if (sfx.warm) sfx.warm(); // bake the sounds before the first dart needs them
     if (!boardHere()) return;
     const l = look();
     if (l === 0) sfx.doors();
@@ -594,6 +598,7 @@ export function createPlay(o) {
     switch (type) {
       case 'cfg':
         view.setGeo(geo(), table.tuning);
+        warmDue = true;
         if (thrower.held) thrower.cancel();
         thrower.setGeo(geo(), table.tuning);
         dropHand();
@@ -619,6 +624,7 @@ export function createPlay(o) {
       case 'restart':
         hideOver();
         helpKey = '';
+        setHint(''); // the last match's line does not stand over the new one's opening
         thrown[0] = thrown[1] = false;
         dropHand();
         call = null;
@@ -769,7 +775,7 @@ export function createPlay(o) {
     legs: [0, 0], over: false, winner: null, lastVisit: null, changedAt: 0,
   };
   const callModel = { kind: '', text: '', t: 0, look: 0, nowMs: 0 };
-  const flightModel = { x0: 0, y0: 0, x: 0, y: 0, t: 0, dur: 1, set: 1 };
+  const flightModel = { x0: 0, y0: 0, x: 0, y: 0, t: 0, dur: 1, set: 1, seed: 0 };
   const pullModel = { t: 0, dur: 1 };
   const introModel = { t: 0, dur: INTRO_MS };
   const labelModel = { x: 0, y: 0, text: '', t: 0 };
@@ -852,6 +858,7 @@ export function createPlay(o) {
       flightModel.t = Math.max(0, now - f.t0);
       flightModel.dur = f.dur;
       flightModel.set = f.set | 0;
+      flightModel.seed = Number.isFinite(f.seed) ? f.seed : 0; // the lean it will keep in the board
       m.flight = flightModel;
     } else {
       m.flight = null;
@@ -908,6 +915,11 @@ export function createPlay(o) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     view.drawBackdrop(ctx, canvas.width, canvas.height);
     lane.applyLaneTransform(ctx, pixelRatio);
+    if (warmDue) {
+      // In the frame that is slow anyway (the first, or one after a new look or size), not mid-throw.
+      warmDue = false;
+      if (view.warm) view.warm(ctx);
+    }
     view.draw(ctx, m);
     if (call) {
       callModel.kind = call.kind;
@@ -1067,6 +1079,8 @@ export function createPlay(o) {
       else if (authority && cfg) table.requestCfg(cfg, saved);
       placeHint();
       stripKey = '';
+      warmDue = true; // the pixel scale may have changed even if the world did not
+      if (call) call.spots = null; // the panels are placed again for the new screen
     },
 
     restart,
@@ -1138,6 +1152,16 @@ export function createPlay(o) {
     sync: () => table.sync(),
     resync: () => table.resync(),
     applyState: (msg) => table.applyState(msg),
+
+    /**
+     * The shell calls this inside every touch that iOS counts as one (not pointerdown): the caller's
+     * voice may only start from such a touch, and the sounds bake once sound is unlocked.
+     */
+    prime() {
+      if (disposed) return;
+      if (sfx.prime) sfx.prime();
+      if (sfx.warm) sfx.warm();
+    },
 
     /** One iPad, one player: forget the saved bests. */
     clearBest() {

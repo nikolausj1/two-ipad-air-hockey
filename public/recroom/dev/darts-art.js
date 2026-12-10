@@ -1,7 +1,7 @@
 // Dev page for the darts view: the three looks on hand-made fake states.
 // Options (URL): look=0|1|2|all, scene=<name>, t=<ms>, screen=far|near|both, half=1 (one iPad: the whole
 // table at half size) or mode=two|solo, dpr=1|2, shot=1 (no controls), play=1, w=<css width of a canvas>,
-// zoom=board|mat|holder|lamp|shelf (a 2.2x close view), set=0|1|2 (the thrower's house darts).
+// zoom=board|mat|holder|lamp|shelf (a 2.2x close view), set=0|1|2 (the thrower's house darts), now=<ms> (freeze the clock).
 import { dartsGeometry, TUNING } from '../games/darts/tuning.js';
 import { targetPoint } from '../games/darts/board.js';
 import { INTRO_MS, PULL_MS, LABEL_MS } from '../games/darts/cycle.js';
@@ -166,6 +166,7 @@ const ZOOMS = {
 };
 
 function frame(now) {
+  if (qs.has('now')) now = Number(qs.get('now')) || 0; // a fixed clock, so two screenshots can be compared pixel for pixel
   if (state.play) {
     state.t = (now * 0.5) % 3000;
     $('t').value = Math.round(state.t);

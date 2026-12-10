@@ -193,7 +193,15 @@ function setSound(on) {
 // iOS only starts audio inside a touch, and it counts pointerup / touchend /
 // click, not pointerdown. Listen for all of them: unlock() is cheap to repeat.
 for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
-  document.addEventListener(type, () => audio.unlock(), { capture: true, passive: true });
+  document.addEventListener(
+    type,
+    () => {
+      audio.unlock();
+      // A game with a spoken caller (darts) has the same rule for speech, so it is told too.
+      if (type !== 'pointerdown' && play && play.prime) play.prime();
+    },
+    { capture: true, passive: true },
+  );
 }
 document.addEventListener(
   'click',

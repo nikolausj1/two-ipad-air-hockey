@@ -343,7 +343,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (g === 'cricket') return { game: 'cricket', opts: { points: settings.dartCricket === 'points' } };
     if (g === 'clock') return { game: 'clock', opts: {} };
     if (g === 'countup') return { game: 'countup', opts: { rounds: 8 } };
-    return { game: 'x01', opts: { start: Number(g), out: settings.dartOut, legs: settings.dartLegs } };
+    const alone = way === 'bot' && settings.dartSolo === 'score';
+    return { game: 'x01', opts: { start: Number(g), out: settings.dartOut, legs: alone ? 1 : settings.dartLegs } };
   }
 
   function makeSession(mode, transport, code, game) {
@@ -586,7 +587,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('setup-frames').classList.toggle('hidden', !bowl);
     $('setup-dgame-row').classList.toggle('hidden', !dart);
     $('setup-dout-row').classList.toggle('hidden', !(dart && x01));
-    $('setup-dlegs-row').classList.toggle('hidden', !(dart && x01));
+    // Alone there is nobody to win a second leg from: a solo game is one leg, so the row goes.
+    const alone = way === 'bot' && settings.dartSolo === 'score';
+    $('setup-dlegs-row').classList.toggle('hidden', !(dart && x01 && !alone));
     $('setup-dcricket-row').classList.toggle('hidden', !(dart && settings.dartGame === 'cricket'));
     $('setup-solo-row').classList.toggle('hidden', !((bowl || dart) && way === 'bot'));
     $('setup-solo').querySelector('[data-solo="score"]').textContent = dart ? 'On my own' : 'For a high score';

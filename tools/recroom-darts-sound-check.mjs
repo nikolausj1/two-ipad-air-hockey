@@ -438,6 +438,33 @@ function lengthOf(fn, args) {
   noProblems('quiet and a rebuilt context put nothing bad on a param');
 }
 
+// manual timers, so delays and ticks can be stepped
+const realTimers = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+let timerQ = [];
+let timerId = 0;
+function fakeTimers() {
+  timerQ = [];
+  globalThis.setTimeout = (fn, ms) => {
+    const t = { id: ++timerId, fn, ms: ms || 0 };
+    timerQ.push(t);
+    return t.id;
+  };
+  globalThis.clearTimeout = (id) => {
+    timerQ = timerQ.filter((t) => t.id !== id);
+  };
+}
+function realTimersBack() {
+  globalThis.setTimeout = realTimers.setTimeout;
+  globalThis.clearTimeout = realTimers.clearTimeout;
+}
+// run the timers queued right now (not the ones they queue): one "tick"
+function tick() {
+  const q = timerQ;
+  timerQ = [];
+  for (const t of q) t.fn();
+  return q.length;
+}
+
 // ---- say: the caller's voice ----------------------------------------------------------------------
 {
   const g = globalThis;
@@ -483,34 +510,63 @@ function lengthOf(fn, args) {
   setG('SpeechSynthesisUtterance', Utt);
   const au = { output: { ctx, out: OUT }, enabled: true };
   const s2 = createDartsSounds(au);
+  fakeTimers();
 
   s2.say('one hundred and eighty');
   const speaks = log.filter((x) => x[0] === 'speak');
   check(speaks.length === 1 && speaks[0][1].text === 'one hundred and eighty', 'say() speaks once with the text');
   const u = speaks[0] && speaks[0][1];
   check(!!u && Math.abs(u.rate - 0.9) < 0.11 && Math.abs(u.pitch - 0.8) < 0.11 && u.lang === 'en-GB', 'rate about 0.9, pitch about 0.8, lang en-GB (' + (u && u.rate) + ', ' + (u && u.pitch) + ', ' + (u && u.lang) + ')');
-  check(log[0][0] === 'cancel' && log[log.length - 1][0] === 'speak', 'a new call cancels the one still speaking, then speaks');
+  check(log.map((x) => x[0]).join() === 'speak', 'say() when idle does not call cancel()');
+  check(typeof u.onend === 'function' && typeof u.onerror === 'function', 'the utterance has onend/onerror handlers (kept referenced until then)');
   log.length = 0;
   s2.say('bust');
-  check(log.map((x) => x[0]).join() === 'cancel,speak', 'a second say() cancels the first and speaks (' + log.map((x) => x[0]).join() + ')');
+  check(log.map((x) => x[0]).join() === 'cancel', 'a second say() while speaking cancels and waits (' + log.map((x) => x[0]).join() + ')');
+  check(timerQ.length === 1 && timerQ[0].ms >= 50 && timerQ[0].ms <= 150, 'the new phrase waits about 80 ms in one timer');
+  s2.say('treble twenty');
+  ss.speaking = false;
+  s2.say('game shot');
+  check(timerQ.length === 1, 'several phrases inside the delay leave one timer');
+  tick();
+  const spoken = log.filter((x) => x[0] === 'speak');
+  check(spoken.length === 1 && spoken[0][1].text === 'game shot', 'the newest phrase wins after the delay (' + spoken.map((x) => x[1].text).join('|') + ')');
+  // idle again after the utterance ends: no cancel
+  ss.speaking = false;
+  spoken[0][1].onend();
+  log.length = 0;
+  s2.say('bust');
+  check(log.map((x) => x[0]).join() === 'speak', 'after onend, say() is immediate again with no cancel');
+  // quiet() clears a pending phrase
+  s2.say('late phrase');
+  s2.quiet();
+  log.length = 0;
+  tick();
+  check(timerQ.length === 0 && log.length === 0, 'quiet() clears the pending phrase: nothing speaks later');
+  ss.speaking = false;
 
   // an en-GB voice is chosen when it is there, asked again on each call (voices load late)
   log.length = 0;
   voices = [{ name: 'A', lang: 'en-US' }, { name: 'B', lang: 'fr-FR' }];
+  ss.speaking = false;
   s2.say('game shot');
   check(log.find((x) => x[0] === 'speak')[1].voice === undefined, 'no en-GB voice: none is set (the device default speaks)');
   log.length = 0;
   voices = [{ name: 'A', lang: 'en-US' }, { name: 'Daniel', lang: 'en-GB' }, { name: 'Z', lang: 'en_GB', localService: true }];
+  ss.speaking = false;
   s2.say('game shot');
   const chosen = log.find((x) => x[0] === 'speak')[1].voice;
   check(chosen && /^en[-_]GB$/.test(chosen.lang), 'an en-GB voice is picked once voices have loaded (' + (chosen && chosen.name) + ')');
 
   // sound off, and before unlock
   log.length = 0;
+  ss.speaking = true;
   au.enabled = false;
   s2.say('nope');
-  check(log.length === 0, 'say() is silent when audio.enabled === false');
+  check(!log.some((x) => x[0] === 'speak'), 'say() is silent when audio.enabled === false');
+  check(log.some((x) => x[0] === 'cancel'), 'say() with sound off stops a phrase still speaking');
+  ss.speaking = false;
   au.enabled = true;
+  log.length = 0;
   au.output = null;
   s2.say('nope');
   check(log.length === 0, 'say() is silent before audio.output exists');
@@ -543,12 +599,180 @@ function lengthOf(fn, args) {
   }
   check(!t2, 'a throwing speechSynthesis never reaches the caller');
 
+  realTimersBack();
+  noProblems('say() puts nothing on an AudioParam (so far)');
+
+  // ---- prime(): the silent first utterance, from a gesture
+  {
+    const plog = [];
+    const pss = { speaking: false, pending: false, getVoices: () => [], speak(u) { plog.push(['speak', u]); }, cancel() { plog.push(['cancel']); } };
+    setG('speechSynthesis', pss);
+    const pau = { output: null, enabled: true };
+    fakeTimers();
+    const ps = createDartsSounds(pau);
+    check(typeof ps.prime === 'function' && typeof ps.warm === 'function', 'prime() and warm() exist');
+    pau.enabled = false;
+    for (let i = 0; i < 20; i++) ps.prime();
+    check(plog.length === 0, 'prime() does nothing with sound off');
+    pau.enabled = true;
+    for (let i = 0; i < 300; i++) ps.prime();
+    const sp1 = plog.filter((x) => x[0] === 'speak');
+    check(sp1.length === 1 && sp1[0][1].text === '' && sp1[0][1].volume === 0, 'prime() speaks one silent utterance (empty text, volume 0) across 300 calls');
+    // refused: onerror clears it, the next gesture tries again, and only once
+    sp1[0][1].onerror({ error: 'not-allowed' });
+    for (let i = 0; i < 50; i++) ps.prime();
+    const sp2 = plog.filter((x) => x[0] === 'speak');
+    check(sp2.length === 2, 'after an onerror the next prime() tries again, once (' + sp2.length + ')');
+    // started: primed for good
+    sp2[1][1].onstart();
+    sp2[1][1].onerror({ error: 'x' });
+    for (let i = 0; i < 50; i++) ps.prime();
+    check(plog.filter((x) => x[0] === 'speak').length === 2, 'after onstart/onend prime() never speaks again');
+
+    // never while a real phrase is speaking or pending; stays unprimed so a later gesture primes
+    plog.length = 0;
+    const pau2 = { output: { ctx: makeCtx(), out: OUT }, enabled: true };
+    const ps2 = createDartsSounds(pau2);
+    pss.speaking = true;
+    ps2.prime();
+    check(plog.length === 0, 'prime() does not speak while something is speaking');
+    pss.speaking = false;
+    pss.pending = true;
+    ps2.prime();
+    check(plog.length === 0, 'prime() does not speak while something is pending');
+    pss.pending = false;
+    ps2.say('bust');
+    ps2.prime();
+    check(plog.filter((x) => x[0] === 'speak').length === 1 && !plog.some((x) => x[0] === 'cancel'), 'prime() leaves a phrase just said alone');
+    // a real phrase that started counts as primed
+    plog.find((x) => x[0] === 'speak')[1].onstart();
+    pss.speaking = false;
+    plog.length = 0;
+    for (let i = 0; i < 10; i++) ps2.prime();
+    check(plog.length === 0, 'a real phrase that started counts as primed');
+    // pending delayed phrase blocks prime
+    const ps3 = createDartsSounds({ output: { ctx: makeCtx(), out: OUT }, enabled: true });
+    pss.speaking = true;
+    ps3.say('a');
+    ps3.say('b');
+    pss.speaking = false;
+    plog.length = 0;
+    ps3.prime();
+    check(plog.length === 0, 'prime() waits while a phrase is waiting out the cancel delay');
+    // a throwing synth never reaches the caller
+    pss.speak = () => { throw new Error('no'); };
+    let pt = false;
+    try { createDartsSounds(pau).prime(); } catch { pt = true; }
+    check(!pt, 'prime() never throws');
+    realTimersBack();
+  }
+
   // put the globals back
   delG('speechSynthesis');
   delG('SpeechSynthesisUtterance');
   if (keep.ss) Object.defineProperty(g, 'speechSynthesis', keep.ss);
   if (keep.U) Object.defineProperty(g, 'SpeechSynthesisUtterance', keep.U);
   noProblems('say() puts nothing on an AudioParam');
+}
+
+// ---- warm(): bake everything ahead, one group per tick -------------------------------------------------
+{
+  fakeTimers();
+  const wctx = makeCtx();
+  const wau = { output: null, enabled: true };
+  const ws = createDartsSounds(wau);
+  ws.warm();
+  check(timerQ.length === 0 && wctx.nodes === 0, 'warm() before unlock does nothing');
+  wau.output = { ctx: wctx, out: OUT };
+  const n0 = wctx.nodes;
+  ws.warm();
+  ws.warm();
+  check(timerQ.length === 1, 'warm() schedules one timer however often it is called');
+  const counts = [];
+  let ticks = 0;
+  while (timerQ.length && ticks < 20) {
+    tick();
+    ticks++;
+    counts.push(wctx.nodes);
+  }
+  check(ticks >= 4, 'warm() spreads its work over several ticks (' + ticks + ')');
+  check(wctx.allNodes.some((n) => n.kind === 'convolver'), 'warm() builds the bus and the reverb');
+  const nAfter = wctx.nodes;
+  ws.warm();
+  ws.warm();
+  check(timerQ.length === 0 && wctx.nodes === nAfter, 'warm() is idempotent once done (no timer, no node)');
+  // the groups are baked: first use of each sound takes no new bake (kit cache hit): count bakes via timing is
+  // unreliable, so check through a fresh sounds object at the same rate, which must find the kits cached.
+  const t0 = process.hrtime.bigint();
+  const ws2 = createDartsSounds({ output: { ctx: makeCtx(), out: OUT }, enabled: true });
+  wctx.advance(1);
+  ws2.thud(0.5, 0);
+  ws2.whoosh(0.5);
+  ws2.call('win', 0);
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  check(ms < 40, 'after warm() the three groups are cached for every sounds object (' + ms.toFixed(1) + ' ms)');
+  // ctx change and quiet() in the middle do not break it
+  const c2 = makeCtx();
+  const au2 = { output: { ctx: c2, out: OUT }, enabled: true };
+  const w2 = createDartsSounds(au2);
+  w2.warm();
+  tick();
+  w2.quiet();
+  au2.output = { ctx: makeCtx(), out: OUT };
+  tick();
+  w2.warm();
+  let guardTicks = 0;
+  while (timerQ.length && guardTicks++ < 20) tick();
+  check(au2.output.ctx.allNodes.some((n) => n.kind === 'convolver'), 'quiet() and a context change mid-warm do not break warm()');
+  // sound off in the middle: stops, later resumes
+  const au3 = { output: { ctx: makeCtx(), out: OUT }, enabled: true };
+  const w3 = createDartsSounds(au3);
+  w3.warm();
+  au3.enabled = false;
+  while (timerQ.length && guardTicks++ < 40) tick();
+  check(au3.output.ctx.nodes === 0, 'warm() with sound switched off builds nothing');
+  au3.enabled = true;
+  w3.warm();
+  while (timerQ.length && guardTicks++ < 60) tick();
+  check(au3.output.ctx.allNodes.some((n) => n.kind === 'convolver'), 'warm() resumes when sound is switched back on');
+  realTimersBack();
+  noProblems('warm() puts nothing bad on a param');
+}
+
+// ---- sound off: no member creates a node ------------------------------------------------------------
+{
+  const octx = makeCtx();
+  const oau = { output: { ctx: octx, out: OUT }, enabled: false };
+  const os = createDartsSounds(oau);
+  octx.advance(1);
+  fakeTimers();
+  for (const [n, a] of CALLS) os[n](...a);
+  os.prime();
+  os.warm();
+  tick();
+  check(octx.nodes === 0 && octx.sources.length === 0, 'with audio.enabled === false no member creates a node (' + octx.nodes + ')');
+  oau.enabled = true;
+  octx.advance(2);
+  os.thud(0.5, 0);
+  check(octx.nodes > 0, 'sound works again when switched back on');
+  realTimersBack();
+  // quiet() holds the value before fading (no jump to the envelope's peak)
+  const qctx = makeCtx();
+  const qs = createDartsSounds({ output: { ctx: qctx, out: OUT }, enabled: true });
+  qctx.advance(1);
+  qs.call('win', 0);
+  const evs = [];
+  for (const n of qctx.allNodes) if (n.gain && n.gain.setTargetAtTime) {
+    const orig = n.gain.setTargetAtTime;
+    n.gain.setTargetAtTime = (...a) => { evs.push(['target', a[2]]); return orig(...a); };
+    const orig2 = n.gain.setValueAtTime;
+    n.gain.setValueAtTime = (...a) => { evs.push(['set']); return orig2(...a); };
+  }
+  qs.quiet();
+  const tg = evs.filter((e) => e[0] === 'target');
+  check(tg.length > 0 && tg.every((e) => e[1] >= 0.02 && e[1] <= 0.03), 'quiet() fades with a 20 to 30 ms time constant');
+  check(evs.some((e) => e[0] === 'set'), 'quiet() holds the present value before fading');
+  noProblems('quiet() puts nothing bad on a param');
 }
 
 console.log(failures === 0 ? 'all darts sound checks passed' : failures + ' darts sound check(s) FAILED');
