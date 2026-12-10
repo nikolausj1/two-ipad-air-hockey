@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Darts: the dart</title>
+<style>
+  html, body { margin: 0; background: #111; color: #e8e0d0; font: 13px/1.3 system-ui, sans-serif; }
+  #bar { padding: 6px 8px; background: #1d2a26; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+  #bar select, #bar input { font: inherit; }
+  canvas { display: block; }
+  body.shot #bar { display: none; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <label>View <select id="view"></select></label>
+  <label>Ground <select id="ground"><option value="both">board + floor</option><option value="board">board</option><option value="floor">floor</option></select></label>
+  <label>Pixel ratio <select id="dpr"><option>1</option><option selected>2</option></select></label>
+  <label>Roll <input type="range" id="roll" min="0" max="6.28" step="0.01" value="0.4"></label>
+  <span>URL: ?view=sheet|sizes|shadow|spin &amp; look= set= pitch= yaw= len= for one large dart</span>
+</div>
+<canvas id="c"></canvas>
+<script type="module" src="darts-dart.js"></script>
+</body>
+</html>

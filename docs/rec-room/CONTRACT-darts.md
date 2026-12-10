@@ -1,0 +1,766 @@
+# Darts: interface contract
+
+Game four of Rec Room. There is no PRD: on 2026-12-09 the owner was asked ten
+questions and answered "use your picks and get started", so every choice in
+section 0 is the lead's recommendation, approved. This file fixes the names and
+shapes the separately written files share. If something here is wrong, say so
+in your report; do not quietly change a shared name.
+
+## 0. What was chosen
+
+1. **Two throws behind a switch.** `'aim'` (the default): hold a finger on the
+   mat to aim (a faint ring on the board follows), then flick; a clean flick
+   lands on the ring, a crooked or mistimed one drifts off. `'flick'`: no aim
+   mark; the flick's direction steers left and right and its speed sets height.
+   The switch is per device (each player may throw their own way).
+2. **A friendly board.** Trebles, doubles and the bull are about twice as wide
+   as on a real board, on sliders.
+3. **One table, as in Bowling.** The board is on the far iPad, face on and
+   upright for the thrower; the watcher reads it upside down and gets an upright
+   score strip. After each visit of three darts the darts are pulled out and the
+   table turns while they are. Against the computer and alone it never turns.
+4. **Games:** 301, 501, 701, Cricket, Around the Clock, Count-Up (8 rounds).
+5. **501 options** chosen at the start: finish double out (default) or straight
+   out; one leg (default) or best of three.
+6. **Cricket:** standard, with points; a "quick" switch plays it with no points.
+7. **Three looks**, switchable in the game from either iPad:
+   0 "Pub" (1960s-70s: bristle board with a wire spider in an oak cabinet, chalk
+   on slate, brass darts with feather flights), 1 "Arcade" (1980s-90s coin-op
+   soft-tip machine: plastic segments with holes, red LED digits, lamps),
+   2 "Blacklight" (glowing board and neon wire, like Bowling's Cosmic).
+8. **Seven retro touches:** the score chalked by hand (Pub) or LED digits
+   ticking down (Arcade); a caller's voice for the visit total (the iPad's
+   built-in speech); rare bounce-outs off the wire; darts pulled while the table
+   turns; finish hints at 170 and under; three sets of house darts (light,
+   medium, heavy); cabinet doors opening (Pub), a coin drop (Arcade), the
+   lights coming on (Blacklight) at the start of a match.
+9. **Four ways to play:** two iPads, pass and play, the computer (three
+   levels), alone (best kept on the device).
+
+Standing notes from the owner that apply: materials must "look realistic";
+things need depth, not flat top-down shapes; a result must be readable on both
+iPads.
+
+## Rules for everyone
+
+- Plain ES modules, no build step, no dependencies, no image files, no web
+  fonts. Code style as in `public/recroom/*.js` (2-space indent, single quotes,
+  semicolons, JSDoc on exports, comments that say why).
+- Only touch the files your package lists. Do not edit any shuffleboard, alley
+  or bowling file, any Air Hockey file (`public/*.js`, `public/index.html`,
+  `public/style.css`, `public/sw.js`, `server.js`), or the lead's files below.
+  Ask for a change in your report.
+- Do not commit, stage, or run any git command that changes anything.
+- Rules, board, throw, table, bot, cycle and tuning are pure: no DOM, run under
+  plain `node`. Tests are `node tools/<name>.mjs`, print `ok` / `FAIL` lines and
+  exit 1 on a failure (see `tools/recroom-bowling-rules-test.mjs` for the style).
+- Art and sound packages may look at their own dev page with headless Chrome
+  (section 13). Nobody uses the owner's browser or port 8080.
+- No trademark of any dart or dartboard maker, machine maker, league or
+  broadcaster, and no copy of a real machine's screen or a real maker's flight
+  print. The looks are of an era, not a brand.
+- The existing tests must keep passing untouched: `node tools/recroom-smoke.mjs`,
+  `recroom-lane-test.mjs`, `recroom-table-test.mjs`, `recroom-bot-test.mjs`,
+  `recroom-alley-test.mjs`, `recroom-alley-duo-test.mjs`,
+  `recroom-bowling-test.mjs`, `recroom-bowling-rules-test.mjs`,
+  `recroom-bowling-duo-test.mjs`, `recroom-bowling-bot-test.mjs`.
+
+## Files
+
+| File | Owner |
+|---|---|
+| `public/recroom/games/darts/tuning.js`, `cycle.js`, `board.js`, `tools/recroom-darts-board-test.mjs` | lead (written) |
+| `public/recroom/games/darts/rules.js`, `rules-x01.js`, `rules-cricket.js`, `rules-clock.js`, `rules-countup.js`, `checkout.js`, `tools/recroom-darts-rules-test.mjs` | package R |
+| `public/recroom/games/darts/throw.js`, `tools/recroom-darts-throw-test.mjs` | package A |
+| `public/recroom/games/darts/view.js`, `theme.js`, `public/recroom/dev/darts-art.html` (+ `darts-art.js`), `tools/recroom-darts-view-check.mjs` | package V |
+| `public/recroom/games/darts/dartart.js` (the lead wrote a stand-in; replace it), `public/recroom/dev/darts-dart.html` (+ `.js`) | package D |
+| `public/recroom/games/darts/scorer.js` (the lead wrote a stand-in; replace it), `public/recroom/dev/darts-scorer.html` (+ `.js`) | package S |
+| `public/recroom/games/darts/sounds.js`, `public/recroom/dev/darts-sounds.html` (+ `.js`), `tools/recroom-darts-sound-check.mjs` | package C |
+| `public/recroom/lobby.js`, `index.html`, `style.css` | package L |
+| `public/recroom/games/darts/table.js`, `tools/recroom-darts-duo-test.mjs` | package T (after R and A) |
+| `public/recroom/games/darts/bot.js`, `tools/recroom-darts-bot-test.mjs` | package B (after R) |
+| `public/recroom/games/darts/play.js`, `public/recroom/main.js` | lead |
+
+## 1. Frames and units
+
+As in `CONTRACT.md` section 1 and `lane.js`. Positions are **world pixels** in
+the **lane frame**: `x ∈ [0, W]`, `y ∈ [0, L]`, `L = 2H + G`. The thrower stands
+at `y = L` and throws toward `y = 0`; "forward" is `-y`; the thrower's left is
+the smaller `x`. The thrower's screen is `y ∈ [H + G, L]`, the far screen is
+`y ∈ [0, H]`. On one iPad `G = 0`, the world is the reference shape (820 x 1180
+per screen) and the whole table is drawn at half size.
+
+The board hangs on the far screen, **upright for the thrower**: the 20 is at
+the top, which is toward `-y`, and the 1 is to its right, toward `+x`. "Lower on
+the board" is a larger `y`. When the table turns for the other thrower the
+whole lane frame turns with it, so everything here is always written from the
+thrower's end.
+
+Tuning speeds are in reference px/s (`H = 1180`); multiply by `geo.s`.
+
+## 2. `tuning.js`, `cycle.js`, `board.js` (lead, written): read them
+
+```js
+// tuning.js
+export const REF_W, REF_H, LOOKS, SETS, THROW_MODES;
+export const TUNING, TUNING_META;
+export function sanitizeTuning(obj) -> full tuning object
+export function setSpec(i, tuning) -> { name, grams, sway, speed }
+export function dartsGeometry(cfg, tuning) -> geo
+```
+
+`geo` fields (world px): `W H G L s base cx`; the board `bx by` (centre), `R`
+(outer edge of the number ring), `Rd` (outer edge of the double ring, the
+scoring face), `rings: { bull, outer, t0, t1, d0, d1 }` (radii: inner bull, outer
+bull, treble inside and outside, double inside and outside; `d1 === Rd`),
+`wireW` (half the width of a wire for the bounce test); `scorer: {x, y, w, h}`
+(the scoreboard across the far end); `wall: {x0, y0, x1, y1}` (a dart can land
+nowhere else); `floorY` (far screen: a bounced dart lies around this `y`, at
+the foot of the board); `hudFar: {x, y}` (the watcher's score strip, a DOM box
+the runner places: keep the art plain there); thrower's screen: `ocheY` (the
+throw line), `pad: {cx, cy, half}` (the aim mat, a square), `aimGain` (board px
+per mat px), `holder: {x, y, step}` (the visit's darts stand at
+`(x, y + i * step)`, `i = 0..2`), `chips: [{x, y, r}]` (the three house sets),
+`hudNear: {x, y}`; and for `flick.js`: `nearFoulY` (= `ocheY`) `holdMinX
+holdMaxX holdMaxY homeX homeY`.
+
+`LOOKS = ['Pub', 'Arcade', 'Blacklight']`; `tuning.look` is an index.
+`SETS` are the three house sets, index 0 light, 1 medium, 2 heavy.
+`THROW_MODES = ['aim', 'flick']`.
+
+```js
+// cycle.js: timings shared by the table, the view and the sounds (ms)
+export const CALL_MS, SPIN_MS, PULL_LEAD_MS, PULL_MS, TURN_LEAD_MS, INTRO_MS, LABEL_MS;
+```
+
+```js
+// board.js
+export const NUMBERS;                       // clockwise from the top: 20, 1, 18, ...
+export function hitAt(geo, x, y) -> hit
+export function wireDist(geo, x, y) -> px to the nearest wire (Infinity off the face)
+export function resolveLanding(geo, tuning, x, y, seed) -> { x, y, hit, bounce, off }
+export function targetPoint(geo, ring, n) -> { x, y }      // the middle of a bed
+export function parseTarget(label) -> { ring, n } | null   // 'T20', 'D16', 'S5' or '5', '25', 'BULL'
+export function missHit() / bounceHit() -> hit
+```
+
+A **hit** is plain data: `{ ring, n, mult, score, label }`.
+
+| `ring` | `n` | `mult` | `score` | `label` |
+|---|---|---|---|---|
+| `'single'` | 1..20 | 1 | n | `'20'` |
+| `'double'` | 1..20 | 2 | 2n | `'D20'` |
+| `'treble'` | 1..20 | 3 | 3n | `'T20'` |
+| `'outer'` (the 25 ring) | 25 | 1 | 25 | `'25'` |
+| `'bull'` (the inner bull) | 25 | 2 | 50 | `'BULL'` |
+| `'miss'` (the number ring or the wall) | 0 | 0 | 0 | `'MISS'` |
+| `'bounce'` (hit a wire and fell out) | 0 | 0 | 0 | `'OUT'` |
+
+`resolveLanding` is where a thrown dart ends up: the same answer on both iPads
+for the same `(x, y, seed)`. A dart on a wire either bounces out
+(`bounce: true`, `hit.ring === 'bounce'`, chance `tuning.bounce`) or is pushed
+off the wire into the bed it is nearer; `off: true` is a dart outside the board
+altogether (it sticks in the wall).
+
+## 3. `rules.js` and the four games (package R)
+
+```js
+// rules.js
+export const GAMES = ['x01', 'cricket', 'clock', 'countup'];
+export const DARTS_PER_VISIT = 3;
+export function sanitizeOpts(game, opts) -> full opts for that game
+export function createMatch({ game, opts, players, firstSeat }) -> match
+```
+
+`opts` by game (anything else is dropped, anything missing gets the default):
+`x01`: `{ start: 301 | 501 | 701 (501), out: 'double' | 'straight' ('double'),
+legs: 1 | 3 (1) }`; `cricket`: `{ points: boolean (true) }`; `clock`: `{}`;
+`countup`: `{ rounds: 8 }`. An unknown `game` is `'x01'`.
+
+`rules.js` holds the match (seats, the visit, legs, state) and hands each dart
+to the game's own module (`rules-x01.js` and so on), one small pure module per
+game with the same shape, so a fifth game is one more file. Their shape is
+yours to choose; say what it is at the top of `rules.js`.
+
+### The match
+
+Read-only: `game`, `opts`, `players` (1 or 2), `turn` (the seat to throw),
+`first` (the seat that began the match), `starter` (the seat that began this
+leg), `dart` (1..3, the next dart of the visit), `dartsLeft` (3..1),
+`visit` (this visit's hits so far, an array of hit objects, emptied when the
+visit ends), `lastVisit` (`{ seat, hits: [hit...], total, bust }` of the visit
+that ended last, or null), `count` (darts thrown this match by everyone: both
+tables stamp a throw with it), `over`, `winner` (seat or null), `tie`,
+`legs: [a, b]` (legs won), `leg` (1-based), `scores: [a, b]` (the headline
+number of each seat: x01 what is left; cricket points; clock how many targets
+are done, 0..21; count-up the total), `thrown: [a, b]` (darts thrown by each
+seat this match).
+
+```js
+match.throwDart(hit) -> result | null     // null when the match is over
+match.summary(seat) -> plain data for the scorer (below)
+match.getState() -> plain JSON            match.setState(state)
+match.reset({ firstSeat?, game?, opts? }) // a new match on the same object
+```
+
+`result`: `{ seat, dart (1..3), hit, counted, bust, visitEnd, visitTotal,
+legEnd, legWinner (seat | null), matchEnd, turn (the seat to throw next),
+call: null | { kind, text } }`. `counted` is what the dart was worth to the
+game: a number for x01 (0 on a bust dart) and count-up; `{ marks, points }` for
+cricket (`marks` 0..3 that landed on a number still open for the thrower);
+`1` or `0` for the clock (the target was hit or not). `visitTotal` is the
+visit's score so far for x01 and count-up (0 after a bust), marks so far for
+cricket, targets hit so far for the clock.
+
+A visit ends after three darts, on a bust, and when a leg or the match ends.
+With two players the turn then passes to the other seat; with one it stays.
+
+### x01
+
+Each seat starts on `start`; a dart takes its score off. **Double out:** the
+dart that reaches exactly 0 must be a double or the inner bull. A dart that
+would leave less than 0, exactly 1, or 0 without a double is a **bust**: the
+visit ends and the seat goes back to what it had when the visit began.
+**Straight out:** any dart that reaches exactly 0 wins; only below 0 busts.
+Reaching 0 wins the leg. `legs` is "best of": with 3, two legs win the match.
+A new leg puts both seats back on `start` and is begun by the seat that did not
+begin the last one. One player: the match is over when the leg is; their
+result is `thrown[0]` (fewer is better).
+
+### Cricket
+
+Numbers 20, 19, 18, 17, 16, 15 and the bull (the 25 ring is 1 mark, the inner
+bull 2; a single 1, a double 2, a treble 3). Three marks close a number for a
+seat. Marks beyond three on a number the other seat has not closed score its
+value each (the bull 25), when `opts.points` and there are two players. A seat
+wins on the dart after which it has closed all seven and (with points) has at
+least as many points as the other. One player: over when all seven are closed;
+the result is `thrown[0]`.
+
+### Around the Clock
+
+Hit 1, 2, ... 20 in order, then the bull (either ring). Any ring of the number
+counts as one step. The first seat to hit the bull wins at once.
+
+### Count-Up
+
+`rounds` visits each; every dart adds its score; the higher total wins, equal
+totals are a tie. One player: the result is the total (higher is better).
+
+### Calls
+
+`result.call` is the one thing worth announcing about this dart, or null. The
+highest of these that applies:
+
+| `kind` | `text` | When |
+|---|---|---|
+| `'win'` | `'GAME SHOT'` (x01), `'WINNER'` (the others) | the dart that wins the match |
+| `'tie'` | `'A TIE'` | the dart that ends a match level |
+| `'leg'` | `'LEG'` | the dart that wins a leg but not the match |
+| `'bust'` | `'BUST'` | x01 |
+| `'180'` | `'180'` | x01 and count-up: the third dart of a visit worth 180 |
+| `'ton'` | the visit total, e.g. `'140'` | x01 and count-up: a visit of 100 to 179, on its last dart |
+| `'closed'` | e.g. `'20 CLOSED'`, `'BULL CLOSED'` | cricket: the dart that closes a number |
+| `'bull'` | `'BULLSEYE'` | an inner bull that counted |
+| `'bounce'` | `'BOUNCE OUT'` | `hit.ring === 'bounce'` |
+
+### `summary(seat)`
+
+Always: `{ game, seat, score (the headline number), legs, thrown }`, plus:
+
+- x01: `left`, `start`, `rows: [{ scored, left, bust }]` (this leg's finished
+  visits, oldest first), `avg` (three-dart average over the match, one decimal),
+  `hint` (the finish for what is left with the darts still in hand when the seat
+  is on turn, three darts otherwise: labels joined by spaces, e.g.
+  `'T20 T18 D8'`, or `''`).
+- cricket: `points`, `marks: { 20: 0..3, 19, 18, 17, 16, 15, 25 }`, `closed`
+  (how many of the seven).
+- clock: `next` (1..20, 25 for the bull, 0 when done), `done` (0..21).
+- count-up: `total`, `rounds: [n, ...]` (finished visits), `round` (1-based, the
+  one being thrown), `roundsMax`.
+
+### `checkout.js`
+
+```js
+export function checkout(left, darts, out) -> string[] | null
+```
+
+The labels of a finish for `left` with at most `darts` (1..3) darts, the
+shortest there is, or null. `out` `'double'`: the last label is a double or
+`'BULL'`; 170 is `['T20', 'T20', 'BULL']`; 169, 168, 166, 165, 163, 162 and 159
+have none. Among equal lengths prefer the ones a player would be told: start on
+T20 or T19 where that works, end on D20, D16, D18, D12, D8 or D10 before an odd
+double. `out` `'straight'`: any last dart. Nothing above 170 (double) or 180
+(straight).
+
+### The test (`tools/recroom-darts-rules-test.mjs`)
+
+Every rule above, each game with one and two players: a nine-dart 501, each
+kind of bust (below 0, on 1, 0 without a double) and the score going back, a
+straight-out finish on a single, best of three with the starter changing,
+cricket closing, scoring, the win needing the points, the quick game, a
+bounce-out and a miss scoring nothing in every game, the clock's order and its
+bull, count-up's eight rounds and a tie, every call, `getState` / `setState`
+giving a match that plays on the same from any point (mid-visit too),
+`reset`, `summary` for each game, and `checkout` for 170, 167, 164, 161, 160,
+100, 50, 40, 32, 3, 2, the seven with no finish, one and two darts in hand, and
+straight out.
+
+## 4. `throw.js` (package A)
+
+The finger to a thrown dart. Pure; wraps `createFlick` from `../../flick.js`
+the way `games/bowling/throw.js` does (read it).
+
+```js
+export function createDartThrow({ geo, tuning, mode, set, gain, random, onHold, onThrow, onLift, onCancel }) -> thrower
+thrower.down(x, y, tMs) -> boolean     thrower.move(x, y, tMs)     thrower.up(tMs)     thrower.cancel()
+thrower.enabled (get / set)            thrower.held                thrower.x, thrower.y
+thrower.setGeo(geo, tuning)            thrower.setMode('aim' | 'flick')      thrower.setSet(0 | 1 | 2)
+thrower.aimAt(tMs) -> { x, y } | null  // where the ring is now: only in 'aim' mode while held
+```
+
+`gain` multiplies the finger's velocity before anything else (the runner gives
+1 on two iPads and less on one). `random` is a `() => number` in 0..1 (default
+`Math.random`); the test passes its own. `onHold(x, y)` as in flick.js.
+`onLift(x, y)`: the finger let go too slowly to throw. `onCancel()`: the hold
+was taken away.
+
+`onThrow(th)`: `th = { x0, y0, x, y, speed, dur, mode, seed }`: where the dart
+left the hand, where it lands in the board's plane (lane px, clamped into
+`geo.wall`), the finger's speed (world px/s, after `gain`), the flight in ms,
+and a whole number `seed` in `0 .. 2^31 - 1` from `random` (the table gives it
+to `resolveLanding`).
+
+The flick itself is flick.js unchanged: give it a tuning whose `flickGain` is
+`tuning.flickGain * gain`, `maxSpeed` is `tuning.maxSpeed * geo.s`,
+`minShotSpeed` is `tuning.minThrowSpeed * geo.s` and `flickWindowMs` as it is.
+A finger carried over the oche (`geo.nearFoulY`) releases the dart there (no
+foul in darts).
+
+With `sweet = tuning.sweetSpeed * geo.s * setSpec(set, tuning).speed`,
+`q = speed / sweet`, `(ux, uy)` the unit direction of the flick (`uy < 0` is
+toward the board) and `Rd = geo.Rd`:
+
+**`'aim'`.** The mat is a map of the board: a finger at `geo.pad.cx, cy` aims
+at the middle of the board, and a finger `(dx, dy)` from there aims
+`(dx, dy) * geo.aimGain` from it. The aim follows a **settled point**, not the
+raw finger: it eases toward the finger (time constant `tuning.aimSettleMs`)
+only while the finger moves slower than `tuning.aimLockSpeed * geo.s`, and
+stands still while it moves faster, so the flick itself does not drag the aim
+forward. (Measure the finger's speed over its last 40 ms or so.) The hand also
+**sways**: a slow smooth wander of the ring, at most
+`tuning.sway * Rd * setSpec(set).sway` in each axis, from two or three sines of
+different periods between 1 and 4 seconds with phases drawn from `random` when
+the hold begins. `aimAt(t)` is the settled point mapped to the board plus the
+sway at `t`. At release the dart lands on `aimAt(release)` plus:
+
+- sideways drift: with `d = tuning.aimStraight`, 0 while `|ux| <= d`, else
+  `tuning.aimDrift * Rd * (ux - sign(ux) * d)` in `x`;
+- power: 0 while `1 - b <= q <= 1 + b` (`b = tuning.sweetBand`); a soft flick
+  drops, `+tuning.aimDrop * Rd * ((1 - b) - q)` in `y`; a hard one sails,
+  `-tuning.aimRise * Rd * (q - (1 + b))` in `y`;
+- scatter: a normal draw with sigma `tuning.scatter * Rd` in each axis.
+
+**`'flick'`.** No ring (`aimAt` is null). The dart lands at
+`x = geo.bx + (x0 - geo.pad.cx) * tuning.flickStand + (ux / -uy) * tuning.flickThrow * Rd`,
+`y = geo.by - ((q - 1) / tuning.flickSpan) * Rd`, plus the same scatter.
+
+Both: `dur = tuning.flightMs / q`, kept within 0.6 and 1.5 times
+`tuning.flightMs`. The landing point is clamped into `geo.wall`.
+
+`tools/recroom-darts-throw-test.mjs`: with a fixed `random`: a straight flick at
+the sweet speed in `'aim'` lands on the ring (within sway and scatter, and
+exactly on it with `sway` and `scatter` 0); the ring maps mat to board by
+`aimGain`; a flick does not move the settled point but a slow drag does; a
+crooked flick drifts to the side it leans, a soft one lands lower, a hard one
+higher, and inside the straight zone and the sweet band nothing moves; the
+sway stays within its bound and differs between holds; a heavier set sways
+less and needs a faster flick; `'flick'`: faster is higher, leaning right is
+further right, standing right is further right; a release under the minimum
+calls `onLift` and not `onThrow`; a finger over the oche throws; every number
+scales with `geo.s` (the same gesture on a half-size world lands at the same
+place on the board); `seed` is a whole number in range; `cancel` and
+`enabled = false` behave as in bowling's thrower.
+
+## 5. `table.js` (package T, after R and A)
+
+One device's copy of the game, with no DOM: turn flow, the host / guest
+messages, the pull and the spin. **Read `games/bowling/table.js` first and keep
+its shape**: the same modes, the same `cfg` / `state` / `sync` / `again` /
+`look` / `calib` messages, epochs and eras, the held `state`, the guest's
+`sync` when it has heard nothing, `requestCfg`, `setView`, `setCalib`, the
+spin with the host's half round trip. What differs is below.
+
+```js
+export function createDartsTable({ mode, cfg, tuning, view, players, game, opts, botSeat, turns,
+                                   send, rtt, peerPresent, random, now, on }) -> table
+```
+
+Members: `mode match lane players turns botSeat`; getters `cfg tuning geo epoch
+era phase facing spinning turnPending calibOn lastTick still last peerAway`;
+`darts` (this visit's darts in the board, on the wall or on the floor, oldest
+first: `{ x, y, seat, set, seed, bounce, off, hit, i }` with `i` 0..2);
+`flight` (null or `{ x0, y0, x, y, t0, dur, seat, set, seed }`: `t0` on this
+device's clock); `pull` (null or `{ t0, dur }` while the darts are pulled);
+`sets: [a, b]` (each seat's house set, 0..2, default 1); `remoteAim` (null or
+`{ x, y }`: the other device's aim ring, null when it has said nothing for
+400 ms); `localSeat() canThrow(seat) throwDart(th, seat) aim(x, y) setDarts(set,
+seat) tick(now) again(opts) onMessage(msg) sync() stateMsg() askLook(look)
+applyState(msg) resync() onPeer(ev) requestCfg(cfg, tuning) setView(w, h)
+setCalib(on)`.
+
+`phase`: `'throw'` (the seat on turn may throw), `'fly'` (a dart is in the
+air), `'pull'` (the visit is over: the darts are read, then pulled), `'spin'`
+(only the table is still turning), `'over'`.
+
+**A throw.** `throwDart(th, seat)` takes the thrower's `th` (section 4) when
+`canThrow(seat)`: the flight starts on this device at once (`flight`, phase
+`'fly'`, event `throw`) and the other device is sent `{ t: 'throw', e: epoch,
+c: era, n: match.count, x0, y0, x, y, dur, seed, set }`. Each device lands its
+own copy when `now >= flight.t0 + flight.dur`: `resolveLanding(geo, tuning, x,
+y, seed)` gives the dart (pushed onto `darts`, event `land`). The authority
+then gives `hit` to `match.throwDart`, raises `result` (the rules' result plus
+`n`, the dart's number in the match) and sends its `state`; a guest shows its
+own landed dart and waits for that `state`, as bowling's guest waits after its
+pins rest (hold a `state` that arrives before the local dart has landed, at
+most `STATE_HOLD_MS`). A throw the host cannot accept (wrong epoch, era, count,
+turn or phase) is answered with the whole `state`.
+
+**After the result.** Not the end of the visit: phase `'throw'` again. The
+visit ended and the match goes on: phase `'pull'`; the pull runs from
+`PULL_LEAD_MS` after the result for `PULL_MS` (`pull`, event `pull` with
+`{ durMs, delayMs }`), then `darts` is emptied (event `pulled`). When the table
+turns (`turns` and the next seat is the other one) the spin starts
+`TURN_LEAD_MS` after the result plus the host's half round trip, so the table
+turns while the darts come out; the `'throw'` phase and the `turn` event come
+when both are done. The match ended: phase `'over'` at once, the darts stay in
+the board, event `over`.
+
+**`state`** carries `epoch era phase facing match (getState) darts last sets
+calib`, `pull: { elapsed, dur } | null`, `spin` as in bowling, and `flight:
+null` (a state is never sent mid-flight by the authority except to refuse a
+throw or answer a `sync`; then it carries `flight: { ...the throw, elapsed }` so
+a joining guest can show the rest of it).
+
+**Other messages.** `{ t: 'aim', x, y }` (or `x: null` when the hold ends):
+`table.aim(x, y)` sends it, at most one every 40 ms and always the null; the
+receiver keeps `remoteAim`. `{ t: 'set', e, seat, set }`: a seat's house darts,
+with the rules bowling's `ball` message has (a guest's own choice survives an
+adoption). `look`, `again` (`again(opts)` may carry `{ game, opts }` for the
+next match; the authority sanitises them), `sync`, `cfg` (with `game: 'darts'`),
+`calib`: as in bowling.
+
+**Events** (`on(type, data)`): `cfg`, `cancelInput`, `look`, `notice`, `adopt`,
+`restart`, `throw` `{ seat, local, flight }`, `land` `{ seat, dart }` (`dart` is
+the entry pushed onto `darts`), `result`, `pull`, `pulled`, `spin`, `turn`,
+`over`, `set` `{ seat, set }`, `calib`.
+
+A new match (`again`): the seat that threw second begins; `darts` emptied;
+phase `'spin'` first if the table must turn to face it.
+
+`tools/recroom-darts-duo-test.mjs`: two tables wired to each other with a
+delayed, lossy fake link and a fake clock, as `recroom-bowling-duo-test.mjs`
+does: a whole 301 between host and guest with both ending in the same state; a
+visit's pull and spin timing on both; a throw out of turn refused and put
+right; a lost `state` recovered by `sync`; a guest joining mid-flight and
+mid-pull; `again` from either side with a new game and options; sets and the
+aim message; a tuning change (era) between visits; one iPad with the computer's
+seat (no turn) and pass and play (turns).
+
+## 6. `bot.js` (package B, after R)
+
+```js
+export function chooseThrow({ geo, tuning, match, seat, level, random }) -> { x0, y0, x, y, speed, dur, seed, target }
+```
+
+`match` is the live match (read `game`, `opts`, `dartsLeft`, `summary(seat)`
+and the other seat's). The computer picks a bed like a sensible player (x01:
+T20 until a finish is on, then `checkout`, and with double out it leaves an
+even number when it cannot finish; cricket: the highest number it has open, the
+ones worth points first when behind, the bull last; clock: the next number;
+count-up: T20), aims at `targetPoint` and misses by a normal scatter whose
+sigma is a share of `geo.Rd` by level (`'easy' | 'medium' | 'hard'`). `x0, y0`
+is a release point on the mat (near `geo.homeX, geo.homeY`), `dur`
+`tuning.flightMs`, `target` the label it went for (for the test). Tune the
+three sigmas so that over a few hundred simulated 501 double-out legs
+(`resolveLanding` with `tuning.bounce` as it is) the average darts to finish is
+about 60 (easy), 33 (medium) and 21 (hard), and say what you got.
+
+`tools/recroom-darts-bot-test.mjs`: those averages inside a sane band, hard
+beats medium beats easy over many legs, it finishes every game, never returns a
+NaN or a point outside `geo.wall`, and aims at a finish when one is on.
+
+## 7. `view.js`, `theme.js` (package V)
+
+```js
+export function createView({ geo, tuning }) -> view
+view.setGeo(geo, tuning)            // also when only tuning.look changed
+view.drawBackdrop(ctx, pxW, pxH)    // device pixels, identity transform: the room beyond the table
+view.draw(ctx, model)               // lane transform already applied by the caller
+view.drawCallAt(ctx, cx, cy, width, turned, call)  // canvas px, identity transform; `turned` draws it half round
+view.drawSeamTarget(ctx, cfg)       // room transform applied; copy bowling's
+view.dispose()
+```
+
+`theme.js` exports `LOOK[0..2]` (palettes, fonts from what an iPad has). The
+darts' own colours are not in it: they belong to `dartart.js` (section 8), and
+the view draws every dart, the chips' included, through `art.draw`.
+
+The model (one object reused every frame):
+
+| Field | Meaning |
+|---|---|
+| `nowMs` | the frame's time |
+| `darts` | `table.darts` (section 5): stuck in the board or the wall, or (`bounce`) lying at the foot of the board |
+| `flight` | null or `{ x0, y0, x, y, t, dur, set }`: a dart in the air, `t` ms since it left the hand |
+| `hand` | null or `{ x, y, set }`: a dart under a finger on the mat |
+| `aim` | null or `{ x, y }`: the aim ring on the board |
+| `mat` | `'aim'`, `'flick'` or `''`: which marking the mat shows (`''`: nobody throws from here now, draw it plain) |
+| `holder` | `{ left, set }`: darts standing in the holder (0..3, not counting one in the hand or in the air) |
+| `chips` | `{ pick, on }`: the three house sets beside the mat; `pick` is the thrower's (ringed); `on` false draws them dimmed (they cannot be changed now) |
+| `pull` | null or `{ t, dur }`: the darts coming out, `t` ms into it |
+| `intro` | null or `{ t, dur }`: the start of a match (below) |
+| `canThrow` | the mat invites a touch (a soft pulse) |
+| `label` | null or `{ x, y, text, t }`: what the dart that just landed scored (`'T20'`), by the dart, for `LABEL_MS` |
+| `scorer` | the scorer model of section 9, passed to `scorer.draw(ctx, geo.scorer, model.scorer)` |
+
+What it draws, far end to near. **Far screen:** the scoreboard's frame in the
+look's style, filled by `scorer.draw`; the wall; the board in what it hangs in
+(look 0 an open oak cabinet with its doors folded back, look 1 the face of a
+coin-op machine, look 2 a black wall with a glowing ring); the board itself
+from `geo.rings` and `NUMBERS` exactly (the beds a dart scores in must be the
+beds drawn): beds, the wire spider with highlights (look 1: moulded plastic
+dividers and a field of small holes), the number ring with its numerals; the
+darts in it, each with a soft shadow on the board; the aim ring (faint: a thin
+ring and a centre dot, never hiding the bed under it); a bounced dart lying
+near `floorY`. **Thrower's screen:** the floor (look 0 worn boards and a rubber
+mat, look 1 patterned arcade carpet, look 2 black with glowing tape); the oche
+at `ocheY` (a raised brass strip, a painted line, a strip of light); the mat
+at `geo.pad`: in `'aim'` a faint ghost of the board's rings and its 20 marker
+at `1 / aimGain` scale (it is a map: a finger on the ghost's treble 20 aims at
+the real one), in `'flick'` a centre line and an arrow; the holder with the
+darts left standing in it; the three house-set chips (a dart of each set and
+its weight in grams); the dart in the hand; and last, over everything, the dart
+in the air.
+
+**Depth.** The board has thickness and casts a shadow into its cabinet; the
+lamp above it lights the top of the board more than the bottom; a stuck dart
+points back out of the board toward the thrower and a little down, so it is
+seen mostly end on with its flights nearest; darts never look like flat
+stickers. **The flight.** From `(x0, y0)` to `(x, y)` over `dur`: it starts
+large in the hand, rises (drawn bigger, shadow further from it) and shrinks to
+board size as it goes away, turning from lying flat to end on. Everything about
+a dart's own shape is `dartart.js` (section 8): the view chooses poses.
+**The pull.** Over `pull.dur` the darts wobble, come straight out toward the
+viewer (larger, shadow away) and leave the screen toward the thrower one after
+another; a dart on the floor is picked up the same way. **The intro**
+(`INTRO_MS`): look 0 the cabinet doors swing open on the board; look 1 the
+machine wakes (dark, a coin lamp, the segments light in a chase, the board
+lights up); look 2 the black lights flicker on. When `intro` is null the room
+is as it is in play. **Readability.** Every look keeps the beds, the wires and
+a stuck dart's position readable at half size (one iPad).
+
+Keep these plain (the runner puts DOM boxes there): a 130 x 150 px box centred
+on `geo.hudFar` and a 300 x 70 px box centred on `geo.hudNear`.
+
+Static parts are cached per geometry, look and pixel scale (see how
+`bowling/view.js` and `alley/view.js` cache to offscreen canvases, and their
+limit: no canvas side over 4096 device px on an iPad). 60 fps on an iPad.
+
+`dev/darts-art.html`: the three looks side by side, both screens of each, on
+fake states (an empty board and a dart in the hand with the aim ring; three
+darts in the board; a flight scrubbed by a slider; a bounce-out on the floor;
+the pull and the intro scrubbed). `?look=N&scene=name&t=ms&half=1` shows one,
+for screenshots.
+
+`tools/recroom-darts-view-check.mjs`: every draw call against a recording fake
+context under node; fails on a throw or a NaN argument (see
+`tools/recroom-bowling-view-check.mjs`).
+
+Until packages D and S deliver, `dartart.js` and `scorer.js` are the lead's
+stand-ins (same exports, a plain dart and a plain slate): import both as they
+are and write against sections 8 and 9, not against what the stand-ins draw.
+
+## 8. `dartart.js` (package D)
+
+```js
+export function createDartArt() -> art
+art.draw(ctx, pose, style)          // one dart
+art.shadow(ctx, pose, style, lift)  // its soft shadow on the surface under it
+art.dispose()
+```
+
+`pose`: `{ x, y, len, yaw, pitch, roll, alpha }`. `(x, y)` is where the **tip**
+is, in the caller's current coordinates. `len` is the dart's whole length as
+drawn when seen side on. The dart's tail points away from the tip in the
+direction `yaw` in the drawing plane (radians; 0 is `+x`, `π / 2` is `+y`).
+`pitch` lifts the tail out of the plane toward the viewer: 0 is a dart lying
+in the plane (seen side on, full length), `π / 2` points straight at the
+viewer (seen end on: the flights' cross over a dot of barrel). So the drawn
+length is `len * cos(pitch)` and the parts nearer the viewer are drawn larger
+(perspective, about 1 + 0.35 * sin(pitch) at the flights). `roll` turns the
+dart about its own axis (the four flights come round). `alpha` 0..1.
+`style`: `{ look, set }`. `lift` (px) is how far the dart floats above the
+surface: the shadow moves away and softens with it.
+
+A dart is a point, a barrel (knurled rings; brass in look 0 with a heavier,
+darker tungsten-coloured set; moulded plastic and a soft tip in look 1; glowing
+in look 2), a shaft and four flights (look 0: feather, cut flights for the
+other sets), shaded as round things lit from above. It must read at `len` 30
+(a dart in the board on one iPad) and hold up at `len` 400 (in the hand on two
+iPads). The nine darts' colours are yours: keep them in this file as
+`export const DART_STYLES` (`DART_STYLES[look][set]`), so the file works alone.
+The three sets of a look must be told apart at a glance at `len` 30 (the flight
+colour does that) and get heavier-looking from set 0 to set 2.
+
+`dev/darts-dart.html`: the nine darts (three looks, three sets) at several
+pitches, yaws and sizes on a board-coloured and a floor-coloured ground;
+`?look=N&set=N&pitch=R&yaw=R&len=N` shows one large, for screenshots.
+
+## 9. `scorer.js` (package S)
+
+```js
+export function createScorer() -> scorer
+scorer.draw(ctx, rect, model)       // the scoreboard inside rect (lane coordinates, upright for the thrower)
+scorer.drawCall(ctx, rect, call)    // the big call centred in rect: { kind, text, t, look, nowMs }
+scorer.dispose()
+```
+
+`model`: `{ look, nowMs, game, opts, players, names: [string, string?], turn,
+dart (1..3), visit: [label, ...] (this visit's darts so far), sums: [summary0,
+summary1?] (section 3), legs: [a, b], over, winner, lastVisit, changedAt }`.
+`changedAt` is the `nowMs` at which the numbers last changed: animate from it
+(chalk being written, digits ticking down from the old value) and be still
+after about 900 ms.
+
+`rect` at full size is about 820 x 295 px, and half that on one iPad: it must
+read at half size (check it). Each game gets its own board:
+
+- **x01:** each seat's remainder large, its name, legs won (when best of
+  three), the last few visits as "scored, left" rows with a bust struck
+  through, the three-dart average small, this visit's darts as they land, and
+  the finish hint for the seat on turn (`summary.hint`, e.g. `T20 T18 D8`).
+- **Cricket:** the seven numbers down the middle, each seat's marks beside
+  them (one mark a slash, two a cross, three a circled cross), points on top.
+- **Around the Clock:** each seat's next number large and the 21 targets as a
+  row ticked off.
+- **Count-Up:** round n of 8, each seat's total large, the rounds' scores small.
+- One player: one column, centred, with the room used for the rows.
+
+Looks: 0 chalk on slate in a wooden frame (hand-written numerals, uneven, old
+chalk smeared underneath; new numbers are written stroke by stroke); 1 a
+coin-op machine's display: black glass, red seven-segment LED digits, small
+lamps for marks and for whose turn it is (segment digits tick down); 2 neon
+tubes and glowing dots on black. Text is drawn upright in the lane frame (it
+reads for the thrower).
+
+`drawCall` (about `CALL_MS` long, `t` ms since it began; after that nothing):
+a panel 2 wide by 1 high carrying `call.text`, animated in the look's way:
+look 0 a chalked flourish on a hanging slate (`'180'` gets the full treatment:
+underlined twice, stars), look 1 blocky lamp animations of the era with the
+text in segment or dot-matrix letters, look 2 a neon sign flickering on.
+`kind` chooses the mood (`'win'`, `'180'`, `'ton'`, `'leg'`, `'closed'`,
+`'bull'` are good news; `'bust'`, `'bounce'` are not; `'tie'` neither).
+Complete at any size from 300 px wide. Original drawings only.
+
+`dev/darts-scorer.html`: the three looks at full and half size on sample
+matches of each game (two players and one), and buttons that play each call.
+`?look=N&game=x01|cricket|clock|countup&call=kind&t=ms&half=1&players=1` shows
+one, for screenshots.
+
+## 10. `sounds.js` (package C)
+
+```js
+export function createDartsSounds(audio) -> sounds
+```
+
+`audio` is the shell's `createAudio()`: play into `audio.output` (`{ ctx, out }`,
+or null until sound is unlocked: then every call is a silent no-op). Read
+`bowling/sounds.js` for the house rules (baked modal synthesis, voice caps, a
+shared room, never throws) and follow them.
+
+| Call | Heard |
+|---|---|
+| `take()` | a dart lifted from the holder: a small metal tick |
+| `whoosh(level)` | the dart leaving the hand: a short soft whip of air |
+| `thud(level, look)` | the dart into the board. Looks 0 and 2: a steel point into sisal, a tight dry thump with the faintest ring of the barrel. Look 1: a soft tip into plastic, a hollow tock |
+| `wall(level)` | a dart into the surround: a duller knock |
+| `wire()` | a dart striking a wire and bouncing out: a bright tink |
+| `floor()` | a dart clattering on the floor, a beat after `wire()` |
+| `blip(score, look)` | look 1 only: the machine counting the dart, a short chirp whose pitch follows the score. Silent in the other looks |
+| `chalk(ms)` | look 0: chalk on slate for `ms` |
+| `tick(ms)` | look 1: digits counting down for `ms` |
+| `pull(n)` | `n` darts pulled out one after another over `PULL_MS` |
+| `doors()` | look 0: the cabinet doors opening |
+| `coin()` | look 1: a coin dropping and the machine starting up |
+| `power()` | look 2: the black lights humming on |
+| `call(kind, look)` | the kinds of section 3. Look 0: a pub (a counter bell, a short murmur or cheer built from noise, a groan for a bust); look 1: square-wave fanfares of the era; look 2: synth sweeps |
+| `say(text)` | the caller: the device's own speech (`speechSynthesis`), a British voice if there is one, a little slow and low. A silent no-op with no speech, with sound off (`audio.enabled === false`) or before sound is unlocked; never throws; a new call replaces one still speaking |
+| `win()` / `lose()` | the end of a match |
+| `quiet()` | stop everything at once (the voice too) |
+
+`dev/darts-sounds.html`: a button for each, per look, for the owner to judge by
+ear (see `dev/bowling-sounds.html`). `tools/recroom-darts-sound-check.mjs`:
+every call against a fake `AudioContext` under node, no throw, no NaN in a
+scheduled value (see `tools/recroom-bowling-sound-check.mjs`); `say` with no
+`speechSynthesis` does nothing.
+
+## 11. `lobby.js`, `index.html`, `style.css` (package L)
+
+- `GAMES` gains `'darts'`; its card is enabled, loses "Coming soon", and reads
+  "Darts" / "501, Cricket and more". Darts is offered for every way.
+- Setup for darts, instead of "First to" and "Frames":
+  - "Game" (`#setup-dgame`, buttons with `data-dgame`): `301`, `501`, `701`,
+    `cricket` "Cricket", `clock` "Round the Clock", `countup` "Count-Up". Six
+    buttons: let the row wrap to two lines of three.
+  - x01 only: "Finish" (`#setup-dout`, `data-dout`): `double` "Double out",
+    `straight` "Straight out"; "Length" (`#setup-dlegs`, `data-dlegs`): `1`
+    "One leg", `3` "Best of 3".
+  - cricket only: "Scoring" (`#setup-dcricket`, `data-dcricket`): `points`
+    "With points", `quick` "Quick: no points".
+  - On your own: the "Play" row as for bowling (`#setup-solo`), worded for
+    darts ("On my own" / "The computer"), stored as `dartSolo`; the level row
+    only for the computer.
+  - Two iPads: Host / Join as now; the note reads "The host's choice of game is
+    the one used."
+- Settings gain `dartGame` (`'301' | '501' | '701' | 'cricket' | 'clock' |
+  'countup'`, default `'501'`), `dartOut` (`'double' | 'straight'`, default
+  `'double'`), `dartLegs` (1 | 3, default 1), `dartCricket` (`'points' |
+  'quick'`, default `'points'`), `dartSolo` (`'score' | 'bot'`, default
+  `'score'`), sanitised and saved like the rest.
+- The session for darts is bowling's shape plus `darts`:
+  `{ mode, transport, code, gapMm, target, game: 'darts', bot: level | null,
+  pass: boolean, frames, darts: { game: 'x01' | 'cricket' | 'clock' | 'countup',
+  opts } }` with `opts` as in section 3 (`{ start, out, legs }`, `{ points }`,
+  `{}`, `{ rounds: 8 }`). `bot` only on your own against the computer; `pass`
+  only for one iPad, two players. A guest's session is as now (the host's `cfg`
+  names the game). The other games' sessions gain nothing and lose nothing.
+- `index.html`: the darts card; the setup controls above; in the pause menu,
+  after `#m-look`, a row `<div id="m-throw" class="menu-look hidden" role="group"
+  aria-labelledby="m-throw-label">` in the same markup as `#m-look`, labelled
+  "Throw", with two buttons `data-throw="aim"` "Aim, then flick" and
+  `data-throw="flick"` "Pure flick". Leave `#m-look` and its three buttons as
+  they are (the lead sets their words per game from `main.js`).
+
+## 12. `play.js` and `main.js` (lead)
+
+`games/darts/play.js` exports `createPlay(o)` with the members
+`bowling/play.js` has, plus `throwMode` / `setThrowMode(mode)` and
+`lookLabel`. `o` is bowling's plus `darts: { game, opts }`. `main.js` starts it
+for `session.game === 'darts'`, words the look row from the runner's `looks`
+and `lookLabel`, and wires `#m-throw`.
+
+## 13. Looking at your own drawing
+
+```bash
+cd public && python3 -m http.server <your port> >/dev/null 2>&1 &
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu --hide-scrollbars \
+  --window-size=820,1180 --virtual-time-budget=3000 \
+  --screenshot=<scratch>/shot.png "http://localhost:<your port>/recroom/dev/<page>.html?..."
+```
+
+Ports: V 8291, D 8292, S 8293, C 8294, L 8295. Then read the PNG and judge it
+as the owner would: does it look like the real thing, does it have depth, can
+it be read at half size. Stop your server (`pkill -f "http.server <your port>"`)
+before you report. Write screenshots under the scratch directory your brief
+names, never in the repo.
