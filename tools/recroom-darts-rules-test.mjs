@@ -26,18 +26,23 @@ function H(label) {
 /** Throw a list of labels, returning the results. */
 const play = (m, labels) => labels.map((l) => m.throwDart(H(l)));
 const last = (a) => a[a.length - 1];
-const mk = (game, opts, players = 2, firstSeat = 0) => createMatch({ game, opts, players, firstSeat });
+// The x01 checks below were written for double out, the old default: a test that names no finish
+// gets double out. The default itself (straight out) is checked under "options".
+const mk = (game, opts, players = 2, firstSeat = 0) => {
+  const o = game === 'x01' && !(opts && 'out' in opts) ? { ...(opts || {}), out: 'double' } : opts;
+  return createMatch({ game, opts: o, players, firstSeat });
+};
 
 // ---- options -------------------------------------------------------------------
 
 check(eq(GAMES, ['x01', 'cricket', 'clock', 'countup']) && DARTS_PER_VISIT === 3, 'games and darts per visit');
-check(eq(sanitizeOpts('x01'), { start: 501, out: 'double', legs: 1 }), 'x01 defaults: 501, double out, one leg');
+check(eq(sanitizeOpts('x01'), { start: 501, out: 'straight', legs: 1 }), 'x01 defaults: 501, straight out, one leg');
 check(eq(sanitizeOpts('x01', { start: 301, out: 'straight', legs: 3, junk: 1 }), { start: 301, out: 'straight', legs: 3 }), 'x01 opts kept, extras dropped');
-check(eq(sanitizeOpts('x01', { start: 401, out: 'x', legs: 2 }), { start: 501, out: 'double', legs: 1 }), 'x01 nonsense gets defaults');
+check(eq(sanitizeOpts('x01', { start: 401, out: 'x', legs: 2 }), { start: 501, out: 'straight', legs: 1 }), 'x01 nonsense gets defaults');
 check(eq(sanitizeOpts('cricket'), { points: true }) && eq(sanitizeOpts('cricket', { points: false }), { points: false }), 'cricket opts');
 check(eq(sanitizeOpts('clock', { a: 1 }), {}), 'clock has no opts');
 check(eq(sanitizeOpts('countup'), { rounds: 8 }) && eq(sanitizeOpts('countup', { rounds: 'x' }), { rounds: 8 }), 'count-up rounds 8');
-check(eq(sanitizeOpts('nonsense', { start: 301 }), { start: 301, out: 'double', legs: 1 }), 'an unknown game is x01');
+check(eq(sanitizeOpts('nonsense', { start: 301 }), { start: 301, out: 'straight', legs: 1 }), 'an unknown game is x01');
 {
   let threw = false;
   try {
@@ -92,16 +97,19 @@ check(eq(sanitizeOpts('nonsense', { start: 301 }), { start: 301, out: 'double', 
 }
 {
   // Busts, each kind. 301 double out, one player so the turn stays put.
-  const m = mk('x01', { start: 301 }, 1);
+  const m = mk('x01', { start: 301, out: 'double' }, 1);
   play(m, ['T20', 'T20', 'T20']); // 121
   check(m.summary(0).left === 121, 'x01: 301 less a 180 is 121');
-  play(m, ['T20', 'T20']); // 61, 1 left... 121 - 60 - 60 = 1
+  const one = play(m, ['T20', 'T20']); // 61, 1 left... 121 - 60 - 60 = 1
   check(m.summary(0).left === 121 && m.dart === 1, 'x01: leaving 1 on double out is a bust: back to 121, visit over');
+  check(last(one).why === 'one', 'x01: leaving 1 says why: one');
   check(eq(m.summary(0).rows[1], { scored: 0, left: 121, bust: true }) && m.lastVisit.bust && m.lastVisit.total === 0 && m.lastVisit.hits.length === 2, 'x01: a bust row is struck: scored 0, left unchanged');
   let r = play(m, ['T20', 'T19', 'T20']); // 121 -> 61 -> 4 -> -56: below zero
   check(r[2].bust && r[2].counted === 0 && r[2].visitEnd && r[2].visitTotal === 0 && r[2].call.kind === 'bust' && r[2].call.text === 'BUST' && m.summary(0).left === 121, 'x01: below zero is a bust and the score goes back');
+  check(r[2].why === 'over', 'x01: below zero says why: over');
   r = play(m, ['T20', 'T19', '4']); // 121 -> 61 -> 4 -> 0 on a single
   check(last(r).bust && !last(r).matchEnd && m.summary(0).left === 121 && !m.over, 'x01: 0 without a double is a bust');
+  check(last(r).why === 'double', 'x01: 0 without a double says why: double');
   r = play(m, ['T20', 'T19', 'D2']);
   check(last(r).matchEnd && last(r).call.text === 'GAME SHOT' && m.over, 'x01: 0 on a double wins');
 }
@@ -481,7 +489,8 @@ for (const game of GAMES) {
 {
   const m = mk('x01', {}, 2);
   const r = m.throwDart(H('T20'));
-  check(eq(Object.keys(r).sort(), ['bust', 'call', 'counted', 'dart', 'hit', 'legEnd', 'legWinner', 'matchEnd', 'seat', 'turn', 'visitEnd', 'visitTotal'].sort()), 'result has the contract keys');
+  check(eq(Object.keys(r).sort(), ['bust', 'call', 'counted', 'dart', 'hit', 'legEnd', 'legWinner', 'matchEnd', 'seat', 'turn', 'visitEnd', 'visitTotal', 'why'].sort()), 'result has the contract keys');
+  check(r.why === null, 'a dart that does not bust has no why');
   check(eq(m.visit.map((h) => h.label), ['T20']) && m.dart === 2 && m.dartsLeft === 2 && r.dart === 1 && r.seat === 0 && r.turn === 0 && !r.visitEnd && r.visitTotal === 60 && r.counted === 60 && !r.legEnd && r.legWinner === null && !r.matchEnd, 'result and visit mid-visit');
   const solo = mk('x01', {}, 1);
   play(solo, ['1', '1', '1', '1']);

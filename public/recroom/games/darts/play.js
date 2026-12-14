@@ -18,6 +18,12 @@ const BEST_KEY = 'recRoom.darts.best.v1'; // one iPad, one player: the best resu
 const OVER_CARD_MS = 1400; // pause between the winning dart and the result card (the call is read first)
 const TUNE_REST_MS = 250; // a slider must rest this long before the table is rebuilt
 const HINT_MS = 5200;
+/** What the floor says after a bust, by the rules' `why`: double out's rules are the usual surprise. */
+const BUST_WHY = {
+  over: 'that scored more than was left.',
+  one: '1 left can never be finished on a double.',
+  double: 'the last dart has to be a double (or the bull).',
+};
 // One iPad shows the table at half size, so a finger covers lane distance twice as fast as it
 // does on two iPads. As in the other games: the dart leaves a little slower than the finger.
 // A guess until it is tried on a real iPad; the Flick gain slider multiplies it.
@@ -147,6 +153,7 @@ export function createPlay(o) {
   const thrown = [false, false]; // by seat: has thrown a dart this match
   let blockedNow = false; // a menu or sheet is up: the finger does nothing
   let botPlan = null; // { thinkUntil, th, t0 }
+  let bustLine = ''; // the floor's line after a bust, while it may still be up
   let aimSent = false; // this device is streaming its aim ring
   let view = null;
   let thrower = null;
@@ -486,7 +493,7 @@ export function createPlay(o) {
   const btnLeave = document.createElement('button');
   btnLeave.type = 'button';
   btnLeave.className = 'btn';
-  btnLeave.textContent = solo ? 'Leave game' : 'Leave table';
+  btnLeave.textContent = 'Change game'; // main.js keeps the link to the other iPad and shows the games
   btnLeave.addEventListener('click', () => onLeave && onLeave());
   card.append(overTitle, overScore, overNote, btnAgain, btnLeave);
   over.append(card);
@@ -672,6 +679,13 @@ export function createPlay(o) {
           if (showsThrower()) sfx.call(data.call.kind, look());
         }
         if (showsThrower()) announce(data);
+        if (data.bust && showsThrower()) {
+          const why = BUST_WHY[data.why];
+          if (why) {
+            bustLine = `Bust: ${why} Back to ${match.summary(data.seat).left}.`;
+            setHint(bustLine, HINT_MS);
+          }
+        }
         break;
       }
       case 'pull':
@@ -685,6 +699,9 @@ export function createPlay(o) {
       case 'turn':
         stripKey = '';
         sumKey = '';
+        // The bust line was read over the pull; it would stand over the next thrower's board.
+        if (bustLine && hint.textContent === bustLine) setHint('');
+        bustLine = '';
         break;
       case 'set':
         stripKey = '';

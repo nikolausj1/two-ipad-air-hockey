@@ -165,7 +165,7 @@ export function createHud() {
   }
   const again = button('btn primary hud-again', 'Play again', 'hud-again', 'onAgain');
   const options = button('btn hud-options hidden', 'Change options', 'hud-options', 'onOptions');
-  const leave = button('btn quiet hud-leave', 'Leave table', 'hud-leave', 'onLeave');
+  const leave = button('btn quiet hud-leave', 'Change game', 'hud-leave', 'onLeave');
   overCard.append(overTitle, overScore, again, options, leave, overNote);
   over.append(overCard);
 

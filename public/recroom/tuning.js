@@ -3,7 +3,7 @@
 
 /** Default tuning values, shared by every module. */
 export const TUNING = {
-  puckRFrac: 0.055, // puck radius / W
+  puckRFrac: 0.055, // puck radius / W (on a portrait screen; see laneGeometry)
   // The gutters are a little wider than a puck (2 * puckRFrac of W), so a puck
   // that falls off the board can lie flat on the felt.
   gutterFrac: 0.115, // side gutter width / W
@@ -92,6 +92,9 @@ export function sanitizeTuning(obj) {
   return out;
 }
 
+/** Width / height of the widest portrait iPad (4:3). */
+const PORTRAIT_MAX = 0.75;
+
 /**
  * Lane geometry in the lane frame (shooter at y = L, shooting toward y = 0).
  * @param {{W:number,H:number,G:number}} cfg
@@ -101,7 +104,11 @@ export function laneGeometry(cfg, tuning) {
   const t = tuning || TUNING;
   const { W, H, G } = cfg;
   const L = 2 * H + G;
-  const r = t.puckRFrac * W;
+  // The puck follows the width, but on a screen wider than a portrait iPad (4:3, so every
+  // portrait iPad is unchanged) it follows the height instead. The scoring zones are fractions of
+  // the height, and a puck sized from a landscape width is nearly as deep as a zone: almost every
+  // puck would touch a line and score the lower value.
+  const r = t.puckRFrac * Math.min(W, PORTRAIT_MAX * H);
   const x0 = t.gutterFrac * W;
   const x1 = W - x0;
   const y0 = t.endFrac * H;

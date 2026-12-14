@@ -10,7 +10,7 @@ export const TARGETS = [11, 15, 21];
 /** Default match target. */
 export const DEFAULT_TARGET = 15;
 
-/** Two deepest pucks closer than this (px) are level and nobody scores. */
+/** Pucks closer than this (px) are level: two deepest that level score nothing, and a puck level with the other player's best does not count. */
 const LEVEL_PX = 0.5;
 
 /**
@@ -58,8 +58,10 @@ export function scoreRound(geo, pucks) {
     winner = deepest[0] < deepest[1] ? 0 : 1;
     cutY = deepest[1 - winner];
   }
+  // A puck level with the other player's best (within LEVEL_PX) is not deeper than it, the same
+  // test that decides a level round above.
   const counted = live
-    .filter((p) => p.owner === winner && (cutY === null || p.y < cutY))
+    .filter((p) => p.owner === winner && (cutY === null || p.y < cutY - LEVEL_PX))
     .sort((a, b) => a.y - b.y)
     .map((p) => ({ id: p.id, value: p.value }));
   let points = 0;

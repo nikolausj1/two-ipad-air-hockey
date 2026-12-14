@@ -3,7 +3,7 @@
 //
 // Each game is one small module with the same shape, so a fifth game is one more file:
 //   sanitize(opts) -> full opts                 init(opts, players) -> g (plain JSON, the game's own state)
-//   dart(g, c, hit) -> { counted, bust, visitTotal, visitEnd, legEnd, legWinner, matchEnd,
+//   dart(g, c, hit) -> { counted, bust, why?, visitTotal, visitEnd, legEnd, legWinner, matchEnd,
 //                        winner, tie, calls: [{ kind, text }] }   (mutates g)
 //   scores(g) -> [a, b]                         summary(g, c, seat) -> the game's extra summary fields
 //   newLeg(g, opts)                             (optional: only x01 has legs)
@@ -174,6 +174,7 @@ export function createMatch(o) {
         hit: h,
         counted: r.counted,
         bust: r.bust,
+        why: r.bust ? r.why || null : null,
         visitEnd,
         visitTotal: r.visitTotal,
         legEnd,

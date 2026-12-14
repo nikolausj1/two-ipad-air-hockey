@@ -524,7 +524,7 @@ export function createPlay(o) {
   const btnLeave = document.createElement('button');
   btnLeave.type = 'button';
   btnLeave.className = 'btn';
-  btnLeave.textContent = solo ? 'Leave game' : 'Leave table';
+  btnLeave.textContent = 'Change game'; // main.js keeps the link to the other iPad and shows the games
   btnLeave.addEventListener('click', () => onLeave && onLeave());
   card.append(overTitle, overScore, overNote, overSheets, btnAgain, btnLeave);
   over.append(card);

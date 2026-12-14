@@ -1,8 +1,11 @@
-// Rec Room lobby: Home (way to play, sound), Games (the game for that way), Setup
-// (match length, computer level, host / join / start), then Join and Wait for two iPads.
+// Rec Room lobby: Home (way to play, sound), then for one iPad Games (the game for that
+// way) and Setup (match length, computer level, start). Two iPads pair first: Pair (open
+// or join a table), Join and Wait; once they are linked both see the Room, the same Games
+// and Setup screens, where either iPad picks the game and starts it on both.
 //
-//   const lobby = createLobby({ appId, settingsKey, handlers, onStart, onSettings, features });
-//   lobby.show(message?)  lobby.settings  lobby.saveSettings()  lobby.refresh()
+//   const lobby = createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, features });
+//   lobby.show(message?, screen?)  lobby.showRoom({ code, status })  lobby.setRoomStatus(text)
+//   lobby.hide()  lobby.settings  lobby.saveSettings()  lobby.refresh()
 //
 // Pairing is copied and simplified from public/main.js (Air Hockey): P2P only, no
 // server probing, no connection-type choice. A guest that reloads rejoins its table.
@@ -52,7 +55,9 @@ function sanitize(s) {
     frames: FRAME_COUNTS.includes(Math.round(Number(src.frames))) ? Math.round(Number(src.frames)) : DEFAULT_FRAMES,
     bowlSolo: src.bowlSolo === 'bot' ? 'bot' : 'score',
     dartGame: DART_GAMES.includes(src.dartGame) ? src.dartGame : DEFAULT_DART_GAME,
-    dartOut: src.dartOut === 'straight' ? 'straight' : 'double',
+    // Straight out is the default. The setting was 'dartOut' while double out was, and every
+    // save wrote it, so it has a new name: an iPad's old saved 'double' does not carry over.
+    dartFinish: src.dartFinish === 'double' ? 'double' : 'straight',
     dartLegs: Math.round(Number(src.dartLegs)) === 3 ? 3 : 1,
     dartCricket: src.dartCricket === 'quick' ? 'quick' : 'points',
     dartSolo: src.dartSolo === 'bot' ? 'bot' : 'score',
@@ -63,12 +68,16 @@ function sanitize(s) {
  * Build the lobby and wire it to the elements in index.html.
  * @param {{appId: string, settingsKey: string,
  *          handlers: {onMessage?: Function, onPeer?: Function, onState?: Function},
- *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number, game: 'shuffleboard'|'alley'|'bowling'|'darts', bot: null|'easy'|'medium'|'hard', pass: boolean, frames: 5|10, darts?: {game: 'x01'|'cricket'|'clock'|'countup', opts: object}}) => void,
+ *          onStart: (session: {mode: 'host'|'guest'|'solo', transport: object|null, code: string|null, gapMm: number, target: number, game: null|'shuffleboard'|'alley'|'bowling'|'darts', bot: null|'easy'|'medium'|'hard', pass: boolean, frames: 5|10, darts?: {game: 'x01'|'cricket'|'clock'|'countup', opts: object}}) => void,
+ *            (two iPads: called once they are linked, with `game` null; the room picks games after)
  *          onSettings?: (settings: object) => void,
+ *          onPick?: (choice: {game: string, target: number, frames: number, darts?: object}) => void,
+ *            (the room's Start: the game and options set on this iPad, for both iPads)
+ *          onRoomLeave?: () => void,
  *          features?: {bot?: boolean}}} opts
  * @returns {{show: (message?: string) => void, settings: object, saveSettings: () => void, refresh: () => void}}
  */
-export function createLobby({ appId, settingsKey, handlers, onStart, onSettings, features }) {
+export function createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, features }) {
   const $ = (id) => document.getElementById(id);
   const h = handlers || {};
   const hasBot = !!(features && features.bot);
@@ -97,12 +106,13 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   let screen = 'home';
   let way = 'duo'; // setup way: 'duo' | 'pass' | 'bot'
   let pick = 'duo'; // way chosen on Home: 'duo' | 'one' | 'pass'
-  let joinFrom = 'games'; // screen that opened Join: 'games' | 'setup'
+  let room = false; // two linked iPads between games: Games and Setup pick for both
   let active = null; // { role: 'host'|'guest', code, ready, peer } while pairing
   let attempt = 0; // bumped to cancel a host()/join() still in flight
   let watching = false;
   let nearby = [];
   let announceKey = '';
+  let roomCode = ''; // the table's code, shown in the room
 
   const callSafe = (fn, arg) => {
     if (typeof fn !== 'function') return;
@@ -173,7 +183,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   // --- screens ----------------------------------------------------------------
   function showScreen(name) {
     screen = name;
-    for (const s of ['home', 'games', 'setup', 'join', 'wait']) $('screen-' + s).classList.toggle('hidden', s !== name);
+    for (const s of ['home', 'pair', 'games', 'setup', 'join', 'wait']) $('screen-' + s).classList.toggle('hidden', s !== name);
     syncNearby();
   }
   function setMessage(text) {
@@ -344,7 +354,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (g === 'clock') return { game: 'clock', opts: {} };
     if (g === 'countup') return { game: 'countup', opts: { rounds: 8 } };
     const alone = way === 'bot' && settings.dartSolo === 'score';
-    return { game: 'x01', opts: { start: Number(g), out: settings.dartOut, legs: alone ? 1 : settings.dartLegs } };
+    return { game: 'x01', opts: { start: Number(g), out: settings.dartFinish, legs: alone ? 1 : settings.dartLegs } };
   }
 
   function makeSession(mode, transport, code, game) {
@@ -356,7 +366,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       code,
       gapMm: settings.gap,
       target: settings.target,
-      game: game || 'shuffleboard', // a guest stays shuffleboard; the host passes its chosen game
+      game: game || null, // two iPads: none yet, the room picks it
       // Bowling: the computer only when asked for on your own; the others keep their old rule.
       bot: bowling || darts
         ? (mode === 'solo' && way === 'bot' && (bowling ? settings.bowlSolo : settings.dartSolo) === 'bot' ? settings.level : null)
@@ -364,8 +374,16 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       pass: (bowling || darts) && mode === 'solo' && way === 'pass', // bowling or darts, one iPad, two players
       frames: settings.frames, // a guest's is ignored: the host's cfg decides
     };
-    if (darts) session.darts = dartsConfig(); // a guest never gets here: the host's cfg names the game
+    if (darts) session.darts = dartsConfig();
     return session;
+  }
+
+  /** The game and its options as set on this iPad, for a start from the room. */
+  function roomChoice() {
+    way = 'duo';
+    const choice = { game: settings.game, target: settings.target, frames: settings.frames };
+    if (settings.game === 'darts') choice.darts = dartsConfig();
+    return choice;
   }
 
   function startSolo() {
@@ -392,9 +410,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     }
     announceKey = '';
     const code = active.code;
-    const game = active.game;
     active = null;
-    finish(makeSession('host', t, code, game));
+    finish(makeSession('host', t, code, null));
   }
 
   function syncAnnounce() {
@@ -441,7 +458,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     cancelPairing();
     setMessage('');
     const my = ++attempt;
-    active = { role: 'host', code: '', peer: false, connecting: true, started: false, game: settings.game };
+    active = { role: 'host', code: '', peer: false, connecting: true, started: false };
     showScreen('wait');
     renderQr('');
     renderWait();
@@ -477,7 +494,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       if (my !== attempt || t !== tr || !active) return;
       active = null;
       rememberRejoin(code);
-      finish(makeSession('guest', t, code, 'shuffleboard'));
+      finish(makeSession('guest', t, code, null));
     } catch (err) {
       if (my !== attempt || t !== tr) return;
       pairingFailed(err);
@@ -492,28 +509,54 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (role === 'guest') {
       forgetRejoin();
       let text;
-      if (/no table|not found|no longer/i.test(m)) text = tried ? `No table with code ${tried}. Check the code on the host iPad.` : 'No table found.';
+      if (/no table|not found|no longer/i.test(m)) text = tried ? `No table with code ${tried}. Check the code on the other iPad.` : 'No table found.';
       else if (/full/i.test(m)) text = 'That table already has two iPads.';
       else text = 'Could not connect. Check your internet connection and try again.';
       showScreen('join');
       showJoinError(text, tried);
       return;
     }
-    showScreen('home');
+    showScreen('pair');
     setMessage('Could not open a table. Check your internet connection and try again.');
   }
 
   // --- public show --------------------------------------------------------------
-  function show(message) {
+  /** Back from a game or a table: Home, or `screen` 'games' (one iPad: pick another game). */
+  function show(message, screen) {
     // The lead has already called transport.leave(); make sure nothing stays open.
     cancelPairing();
+    room = false;
     clearJoinError();
     $('code-input').value = '';
     forgetRejoin();
     $('lobby').classList.remove('hidden');
     setMessage(message || '');
     refresh();
-    showScreen('home');
+    showScreen(screen === 'games' && pick !== 'duo' ? 'games' : 'home');
+  }
+
+  /**
+   * Two linked iPads between games: the games list, where either iPad picks. The link stays
+   * open: the lead owns it now.
+   */
+  function showRoom({ code, status } = {}) {
+    room = true;
+    pick = 'duo';
+    way = 'duo';
+    roomCode = code || '';
+    clearJoinError();
+    setMessage('');
+    setRoomStatus(status || '');
+    $('lobby').classList.remove('hidden');
+    refresh();
+    showScreen('games');
+  }
+
+  /** The one line in the room that says how the link is. */
+  function setRoomStatus(text) {
+    const el = $('room-status');
+    el.textContent = text || '';
+    el.classList.toggle('hidden', !text);
   }
 
   // --- wiring -------------------------------------------------------------------
@@ -525,7 +568,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     }
   }
 
-  /** Which games each way offers: duo both; one the alley, and shuffleboard only against a bot; pass shuffleboard. */
+  /** Which games each way offers: two iPads all four; one the alley, and shuffleboard only against a bot; pass all but the alley. */
   function offered(g) {
     if (g === 'shuffleboard') return pick === 'one' ? hasBot : true;
     if (g === 'alley') return pick !== 'pass';
@@ -546,7 +589,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     markSeg('setup-level', 'level', settings.level);
     markSeg('setup-frames', 'frames', settings.frames);
     markSeg('setup-dgame', 'dgame', settings.dartGame);
-    markSeg('setup-dout', 'dout', settings.dartOut);
+    markSeg('setup-dout', 'dout', settings.dartFinish);
     markSeg('setup-dlegs', 'dlegs', settings.dartLegs);
     markSeg('setup-dcricket', 'dcricket', settings.dartCricket);
     markSeg('setup-solo', 'solo', settings.game === 'darts' ? settings.dartSolo : settings.bowlSolo);
@@ -557,8 +600,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     snd.setAttribute('aria-pressed', settings.sound ? 'true' : 'false');
     const alley = settings.game === 'alley';
     // Games screen: the title, which games this way offers, and Join a table.
-    $('games-title').textContent = PICKS[pick] || PICKS.duo;
-    $('games-join').classList.toggle('hidden', pick !== 'duo');
+    $('games-title').textContent = room ? (roomCode ? `Table ${roomCode} · pick a game` : 'Pick a game') : PICKS[pick] || PICKS.duo;
+    $('room-status').classList.toggle('hidden', !room || !$('room-status').textContent);
+    $('btn-games-back').textContent = room ? 'Leave table' : 'Back';
     for (const c of document.querySelectorAll('#game-picker .game-card')) {
       const g = c.dataset.game;
       if (!GAMES.includes(g)) continue;
@@ -593,8 +637,6 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('setup-dcricket-row').classList.toggle('hidden', !(dart && settings.dartGame === 'cricket'));
     $('setup-solo-row').classList.toggle('hidden', !((bowl || dart) && way === 'bot'));
     $('setup-solo').querySelector('[data-solo="score"]').textContent = dart ? 'On my own' : 'For a high score';
-    $('setup-duo-note').classList.toggle('hidden', alley);
-    $('setup-duo-note').textContent = dart ? "The host's choice of game is the one used." : bowl ? "The host's choice of frames is the one used." : "The host's match length is the one used.";
     $('btn-start').textContent = bowl ? 'Start bowling' : 'Start';
     const t = $('setup-title');
     const wayName = (bowl || dart) && way === 'bot' ? 'On your own' : WAYS[way] || WAYS.duo;
@@ -603,8 +645,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       'hidden',
       bowl || dart ? !(way === 'bot' && (bowl ? settings.bowlSolo : settings.dartSolo) === 'bot') : way !== 'bot' || alley,
     );
-    $('setup-duo').classList.toggle('hidden', way !== 'duo');
-    $('setup-one').classList.toggle('hidden', way === 'duo');
+    $('setup-duo').classList.toggle('hidden', !room);
+    $('setup-one').classList.toggle('hidden', room);
   }
 
   function changed() {
@@ -642,7 +684,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   }
   for (const [id, attr, key] of [
     ['setup-dgame', 'dgame', 'dartGame'],
-    ['setup-dout', 'dout', 'dartOut'],
+    ['setup-dout', 'dout', 'dartFinish'],
     ['setup-dlegs', 'dlegs', 'dartLegs'],
     ['setup-dcricket', 'dcricket', 'dartCricket'],
   ]) {
@@ -672,7 +714,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       settings.game = g;
       way = pick === 'one' ? 'bot' : pick; // 'one' at shuffleboard is the computer
       changed();
-      if (pick === 'one' && g === 'alley') startAlley();
+      // The alley has nothing to set: on its own it starts at once, and in the room it starts on both.
+      if (g === 'alley' && pick === 'one') startAlley();
+      else if (g === 'alley' && room) callSafe(onPick, roomChoice());
       else showScreen('setup');
     });
   }
@@ -683,45 +727,49 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     refresh();
     showScreen('games');
   }
-  $('way-duo').addEventListener('click', () => choosePick('duo'));
+  $('way-duo').addEventListener('click', () => {
+    pick = 'duo';
+    setMessage('');
+    showScreen('pair');
+  });
   $('way-one').addEventListener('click', () => choosePick('one'));
   $('way-pass').addEventListener('click', () => choosePick('pass'));
-  $('btn-games-back').addEventListener('click', () => showScreen('home'));
-  $('btn-games-join').addEventListener('click', () => {
-    joinFrom = 'games';
+  $('btn-games-back').addEventListener('click', () => {
+    if (room) callSafe(onRoomLeave);
+    else showScreen('home');
+  });
+  $('btn-pair-back').addEventListener('click', () => {
+    setMessage('');
+    showScreen('home');
+  });
+  $('btn-open').addEventListener('click', startHosting);
+  $('btn-pair-join').addEventListener('click', () => {
     setMessage('');
     clearJoinError();
     showScreen('join');
   });
+  $('btn-room-start').addEventListener('click', () => callSafe(onPick, roomChoice()));
   $('btn-setup-back').addEventListener('click', () => {
     refresh();
     showScreen('games');
   });
 
-  $('btn-host').addEventListener('click', startHosting);
   $('btn-start').addEventListener('click', startSolo);
-  $('btn-join').addEventListener('click', () => {
-    joinFrom = 'setup';
-    setMessage('');
-    clearJoinError();
-    showScreen('join');
-  });
   $('btn-join-back').addEventListener('click', () => {
     cancelPairing();
     clearJoinError();
-    refresh();
-    showScreen(joinFrom);
+    showScreen('pair');
   });
   $('btn-wait-cancel').addEventListener('click', () => {
     const wasGuest = active && active.role === 'guest';
     cancelPairing();
-    showScreen(wasGuest ? 'join' : 'setup');
+    showScreen(wasGuest ? 'join' : 'pair');
   });
 
   function submitCode() {
     const code = $('code-input').value.trim().toUpperCase();
     clearJoinError();
-    if (!/^[A-Z]{4}$/.test(code)) return showJoinError('Type the 4-letter code shown on the host iPad.');
+    if (!/^[A-Z]{4}$/.test(code)) return showJoinError('Type the 4-letter code shown on the other iPad.');
     $('code-input').blur();
     startJoining(code);
   }
@@ -759,5 +807,5 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     else showScreen('home');
   }
 
-  return { show, settings, saveSettings, refresh };
+  return { show, showRoom, setRoomStatus, hide: hideLobby, settings, saveSettings, refresh };
 }

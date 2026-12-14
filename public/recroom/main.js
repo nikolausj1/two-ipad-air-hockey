@@ -26,6 +26,11 @@
 // Bowling has a runner of the same shape, games/bowling/play.js, started the
 // same way (docs/rec-room/CONTRACT-bowling.md section 14), and so has darts,
 // games/darts/play.js (docs/rec-room/CONTRACT-darts.md section 12).
+//
+// Two iPads link once and keep the link between games (CONTRACT.md section 30):
+// the lobby's room lets either iPad pick the next game, `game` starts it on both,
+// `room` takes both back to the picker, and every message a game sends carries
+// its number (`gm`) so one from the game before is dropped on arrival.
 
 import { createLobby } from './lobby.js';
 import { createTable } from './table.js';
@@ -41,6 +46,7 @@ import { chooseShot } from './games/shuffleboard/bot.js';
 import { createPlay as createAlleyPlay } from './games/alley/play.js';
 import { createPlay as createBowlingPlay } from './games/bowling/play.js';
 import { createPlay as createDartsPlay } from './games/darts/play.js';
+import { NAME as ALLEY_NAME } from './games/alley/name.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -70,6 +76,7 @@ const el = {
   mThrow: $('m-throw'),
   mGap: $('m-gap'),
   mBest: $('m-best'),
+  mChange: $('m-change'),
   mLeave: $('m-leave'),
   mCode: $('m-code'),
   tune: $('tune'),
@@ -124,9 +131,18 @@ let botPlan = null; // the computer's turn in progress: { thinkUntil, shot, t0 }
 let raf = 0;
 let timer = 0;
 
-// A guest can receive these before the lobby says "start".
-let lastCfgMsg = null;
+// A guest's game: the host's `state` can come before its `cfg` has been built.
 let lastStateMsg = null;
+
+// The link between two iPads, which outlives each game on it.
+let gameSeq = 0; // the number of this device's game: the host counts them, a guest takes the host's
+let gameLive = false; // a game is on here (a guest's: or waiting for the host's `cfg`)
+let inRoom = false; // linked, between games: the lobby's room shows the games
+let pendingNote = ''; // a guest's "the other iPad picked ...", shown once its game is built
+/** Messages about the link itself; every other message belongs to a game. */
+const LINK_MSGS = new Set(['bye', 'sync', 'room', 'pick', 'game']);
+const PICK_WAIT_MS = 4000; // a guest's "Starting…" gives up after this if the host never answers
+let pickTimer = 0;
 
 const isAuthority = () => session && session.mode !== 'guest';
 const isSolo = () => session && session.mode === 'solo';
@@ -142,7 +158,7 @@ const audio = createAudio();
 const hud = createHud();
 hud.onAgain = () => again();
 hud.onOptions = () => openOptions();
-hud.onLeave = () => leave();
+hud.onLeave = () => changeGame();
 
 // ---------------------------------------------------------------------------
 // Tuning storage
@@ -172,6 +188,8 @@ const lobby = createLobby({
   handlers: { onMessage, onPeer, onState },
   onStart: start,
   onSettings: applySettings,
+  onPick: pickGame,
+  onRoomLeave: () => leave(),
   features: { bot: true },
 });
 applySettings();
@@ -213,7 +231,9 @@ document.addEventListener(
 );
 
 function send(msg) {
-  return !!(session && session.transport && session.transport.send(msg));
+  if (!session || !session.transport) return false;
+  // A game's message carries the game's number, so the other iPad can drop one from the game before.
+  return !!session.transport.send(gameLive ? { ...msg, gm: gameSeq } : msg);
 }
 
 function measure() {
@@ -234,34 +254,151 @@ function ownCfg() {
 }
 
 function start(s) {
-  if (RUNNERS[s.game]) return startRunner(s);
   session = s;
+  if (s.mode === 'solo') return launchGame();
+  // Two iPads: linked, no game yet. Either iPad picks one in the room.
+  gameSeq = 0;
+  gameLive = false;
+  peerSaidBye = false;
+  requestWakeLock();
+  enterRoom('');
+  // The host says where it is: the room (as here), or its game when a guest rejoins.
+  if (s.mode === 'host') send({ t: 'room', n: gameSeq });
+  else send({ t: 'sync' });
+}
+
+/** This device's game from `session` (the only iPad's, or the host's): built and, for the host, sent. */
+function launchGame() {
+  if (RUNNERS[session.game]) return startRunner(session);
   measure();
-  if (el.mClear) el.mClear.textContent = 'Restart match';
-  if (el.mLeave) el.mLeave.textContent = 'Leave table';
-  if (s.mode === 'guest') {
-    // The host answers `sync` with cfg and state. It may also have sent them
-    // already, before the lobby finished. (Not named `hello`: the transport
-    // keeps `hello`, `welcome` and `full` for its own handshake.)
-    send({ t: 'sync' });
-    if (lastCfgMsg) {
-      buildGuest(lastCfgMsg);
-    } else {
-      toast('Waiting for the host iPad…', 0);
-      show(el.btnMenu, true); // so there is a way out if the host never answers
-      show(el.mClear, false);
-      show(el.mTune, false);
-      show(el.mGap, false);
-      if (el.mCode) el.mCode.textContent = s.code ? `Table ${s.code}` : '';
-    }
-    return;
-  }
   build(ownCfg(), tuning);
-  if (s.mode === 'host') {
+  if (session.mode === 'host') {
     table.sync();
     // S4: the first table on this iPad starts with the seam lined up.
     if (!lobby.settings.calibrated) setCalib(true);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Two iPads: the room between games
+
+/** The game and its options from a room's Start, checked (a guest's arrive over the link). */
+function cleanChoice(c) {
+  if (!c || typeof c !== 'object') return null;
+  const game = c.game === 'shuffleboard' || RUNNERS[c.game] ? c.game : null;
+  if (!game) return null;
+  const target = [11, 15, 21].includes(Number(c.target)) ? Number(c.target) : DEFAULT_TARGET;
+  const frames = Number(c.frames) === 5 ? 5 : 10;
+  let darts;
+  if (game === 'darts') {
+    // The darts rules check the options themselves (createMatch sanitizes them).
+    const d = c.darts && typeof c.darts === 'object' ? c.darts : {};
+    const kind = ['x01', 'cricket', 'clock', 'countup'].includes(d.game) ? d.game : 'x01';
+    darts = { game: kind, opts: d.opts && typeof d.opts === 'object' ? { ...d.opts } : {} };
+  }
+  return { game, target, frames, darts };
+}
+
+/** A game and its options in a few words, for the other iPad's notice. */
+function describeChoice(c) {
+  if (c.game === 'shuffleboard') return `Shuffleboard, first to ${c.target}`;
+  if (c.game === 'bowling') return `Bowling, ${c.frames} frames`;
+  if (c.game === 'alley') return ALLEY_NAME;
+  const d = c.darts || {};
+  const o = d.opts || {};
+  if (d.game === 'cricket') return o.points === false ? 'Darts: Cricket, no points' : 'Darts: Cricket';
+  if (d.game === 'clock') return 'Darts: Round the Clock';
+  if (d.game === 'countup') return 'Darts: Count-Up';
+  const parts = [`Darts: ${Number(o.start) || 501}`, o.out === 'double' ? 'double out' : 'straight out'];
+  if (Number(o.legs) === 3) parts.push('best of 3');
+  return parts.join(', ');
+}
+
+/** The room's line about the link. */
+function linkText() {
+  if (!session || !session.transport) return '';
+  if (session.transport.state === 'reconnecting') return 'Reconnecting…';
+  if (!session.transport.peerPresent) return `Table ${session.code}: waiting for the other iPad…`;
+  return 'Both iPads are connected. Either of you can pick the game.';
+}
+
+/** Two iPads: back to the picker, the link kept. `note` says why, else the link's state. */
+function enterRoom(note) {
+  endGame();
+  inRoom = true;
+  lobby.showRoom({ code: session.code, status: note || linkText() });
+}
+
+/** The room's Start on this iPad. The host starts the game; a guest asks the host to. */
+function pickGame(choice) {
+  if (!session || isSolo() || !inRoom) return;
+  if (session.mode === 'host') return hostStartGame(choice, 'host');
+  if (!send({ t: 'pick', base: gameSeq, choice })) return lobby.setRoomStatus('The other iPad is not connected yet.');
+  lobby.setRoomStatus('Starting…');
+  // A pick lost on the way (the link dropping) must not leave "Starting…" up for good.
+  clearTimeout(pickTimer);
+  pickTimer = setTimeout(() => {
+    if (inRoom && session) lobby.setRoomStatus(linkText());
+  }, PICK_WAIT_MS);
+}
+
+/** The host: a new game on both iPads, picked here or on the guest (`by`). */
+function hostStartGame(choice, by) {
+  const c = cleanChoice(choice);
+  if (!c) return;
+  endGame();
+  inRoom = false;
+  lobby.hide();
+  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, bot: null, pass: false });
+  session.what = describeChoice(c);
+  gameSeq += 1;
+  // Ahead of the game's own `cfg` and `state`, which carry its number.
+  send({ t: 'game', n: gameSeq, game: c.game, what: session.what, by });
+  gameLive = true;
+  launchGame();
+  if (by === 'guest') toast(`The other iPad picked ${session.what}.`, 4000);
+}
+
+/** A guest: the host has started a game (or says which one it is in). Its `cfg` follows. */
+function guestGame(msg) {
+  const n = Number(msg.n);
+  if (!Number.isFinite(n)) return;
+  if (gameLive && n === gameSeq) return; // the one already on here: an answer to a resync
+  endGame();
+  inRoom = false;
+  lobby.hide();
+  gameSeq = n;
+  gameLive = true;
+  session.game = typeof msg.game === 'string' ? msg.game : 'shuffleboard';
+  pendingNote = msg.by === 'host' && typeof msg.what === 'string' ? `The other iPad picked ${msg.what}.` : '';
+  toast('Starting…', 0);
+  // A way out if the host never sends the game.
+  show(el.btnMenu, true);
+  for (const b of [el.mClear, el.mTune, el.mGap]) show(b, false);
+  markMenu();
+}
+
+/** Menu and match-over card: pick another game. Two iPads go back to the room together. */
+function changeGame() {
+  if (!session) return;
+  if (isSolo()) return stop('', 'games');
+  send({ t: 'room', n: gameSeq });
+  enterRoom('');
+}
+
+/** A game under way is worth one more tap before it is thrown away. */
+function underWay() {
+  if (play) return !!play.underWay;
+  const m = table && table.match;
+  return !!(m && !m.over && (m.round > 1 || m.left[0] + m.left[1] < 2 * PUCKS_EACH));
+}
+
+/** The menu's way-out rows for this session. */
+function markMenu() {
+  show(el.mChange, !!session);
+  // One iPad: Change game is the way out (Back on the games list goes Home).
+  show(el.mLeave, !!session && !isSolo());
+  if (el.mCode) el.mCode.textContent = session && session.code ? `Table ${session.code}` : 'One iPad';
 }
 
 /** A guest has the host's `cfg`: build the game it names (shuffleboard when it names none). */
@@ -270,10 +407,13 @@ function buildGuest(msg) {
     session.game = msg.game;
     startRunner(session, msg);
     if (play && lastStateMsg) play.applyState(lastStateMsg);
-    return;
+  } else {
+    build({ W: msg.W, H: msg.H, G: msg.G }, sanitizeTuning(msg.tuning));
+    if (lastStateMsg) table.applyState(lastStateMsg);
   }
-  build({ W: msg.W, H: msg.H, G: msg.G }, sanitizeTuning(msg.tuning));
-  if (lastStateMsg) table.applyState(lastStateMsg);
+  lastStateMsg = null;
+  if (pendingNote && running) toast(pendingNote, 4000);
+  pendingNote = '';
 }
 
 /**
@@ -295,7 +435,7 @@ function startRunner(s, cfgMsg) {
       cw,
       ch,
       dpr,
-      onLeave: leave,
+      onLeave: changeGame,
       mode: s.mode,
       cfg: guest ? { W: cfgMsg.W, H: cfgMsg.H, G: cfgMsg.G } : s.mode === 'host' ? ownCfg() : undefined,
       tuning: guest ? cfgMsg.tuning : undefined,
@@ -333,14 +473,13 @@ function startRunner(s, cfgMsg) {
   show(el.mThrow, !!play.setThrowMode);
   markThrow();
   if (el.mClear) el.mClear.textContent = 'New game';
-  if (el.mLeave) el.mLeave.textContent = isSolo() ? 'Leave game' : 'Leave table';
-  if (el.mCode) el.mCode.textContent = s.code ? `Table ${s.code}` : 'One iPad';
+  markMenu();
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(frameRunner);
   clearInterval(timer);
   timer = setInterval(backgroundTick, 250);
   requestWakeLock();
-  window.__rr = { play, table: play.table, sim: play.sim, match: play.match, lane: play.lane, flick: play.flick, session, get game() { return play && play.game; } };
+  window.__rr = { play, table: play.table, sim: play.sim, match: play.match, lane: play.lane, flick: play.flick, session, link, get game() { return play && play.game; } };
   if (s.mode === 'host') {
     play.sync();
     // The first table on this iPad starts with the seam lined up.
@@ -390,7 +529,8 @@ function build(newCfg, newTuning) {
   show(el.mClear, true);
   show(el.mTune, isAuthority());
   show(el.mGap, session.mode === 'host');
-  if (el.mCode) el.mCode.textContent = session.code ? `Table ${session.code}` : 'One iPad';
+  if (el.mClear) el.mClear.textContent = 'Restart match';
+  markMenu();
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(frame);
   clearInterval(timer);
@@ -404,6 +544,7 @@ function build(newCfg, newTuning) {
     lane: table.lane,
     flick,
     session,
+    link,
     fire: (shot, seat) => table.fire(shot, seat),
     again,
     get tuning() { return table.tuning; },
@@ -413,36 +554,29 @@ function build(newCfg, newTuning) {
   };
 }
 
-function stop(message) {
+/** The game on this device ends; the link to the other iPad (if any) stays. */
+function endGame() {
+  clearTimeout(pickTimer);
   running = false;
+  gameLive = false;
   cancelAnimationFrame(raf);
   clearInterval(timer);
   if (unbindPointer) unbindPointer();
   unbindPointer = null;
-  clearTimeout(leaveTimer);
   clearTimeout(tuneTimer);
-  leaving = false;
-  peerSaidBye = false;
-  const gone = session && session.transport;
-  session = null; // first, so a 'closed' from leave() finds nothing to stop
   if (view) view.dispose();
   view = null;
   if (play) play.dispose();
   play = null;
+  table = null;
+  flick = null;
+  lastStateMsg = null;
+  botPlan = null;
+  overModel = null;
+  pendingNote = '';
   show(el.mBest, false);
   show(el.mLook, false);
   show(el.mThrow, false);
-  if (gone) {
-    try {
-      gone.leave();
-    } catch {
-      /* already gone */
-    }
-  }
-  table = null;
-  lastCfgMsg = null;
-  lastStateMsg = null;
-  botPlan = null;
   closeMenu();
   closeOptions();
   closeConfirm();
@@ -454,8 +588,26 @@ function stop(message) {
   toast('');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+/** The game and the link both end: back to the lobby (Home, or `screen` 'games' on one iPad). */
+function stop(message, screen) {
+  endGame();
+  inRoom = false;
+  clearTimeout(leaveTimer);
+  leaving = false;
+  peerSaidBye = false;
+  const gone = session && session.transport;
+  session = null; // first, so a 'closed' from leave() finds nothing to stop
+  if (gone) {
+    try {
+      gone.leave();
+    } catch {
+      /* already gone */
+    }
+  }
   releaseWakeLock();
-  lobby.show(message || '');
+  lobby.show(message || '', screen);
 }
 
 /** What the table reports: see CONTRACT 18. */
@@ -526,7 +678,26 @@ function measureLane() {
 // Messages
 
 function onPeer(ev) {
-  if (!running) return;
+  if (!session || isSolo()) return;
+  if (!running) {
+    // In the room, or a guest waiting for its game's `cfg`.
+    if (ev === 'left') {
+      if (!peerSaidBye) {
+        if (inRoom) lobby.setRoomStatus('The other iPad dropped off. Waiting for it to come back…');
+        else toast('The other iPad dropped off. Waiting for it to come back…', 0);
+      }
+      return;
+    }
+    peerSaidBye = false;
+    // Whatever was missed while apart: the host says where it is, a guest asks.
+    if (session.mode === 'host') {
+      if (inRoom) send({ t: 'room', n: gameSeq });
+    } else {
+      send({ t: 'sync' });
+    }
+    if (inRoom) lobby.setRoomStatus(linkText());
+    return;
+  }
   if (ev === 'left') {
     // After a `bye` the drop is expected: keep the "left" notice on screen.
     if (!peerSaidBye) toast('The other iPad dropped off. Waiting for it to come back…', 0);
@@ -542,37 +713,85 @@ function onPeer(ev) {
 
 function onState(st) {
   if (!session || isSolo()) return;
+  if (st === 'closed') return stop('The table was closed.');
   if (!running) {
-    // A guest still waiting for the host's first answer.
-    if (st === 'closed') stop('The table was closed.');
+    if (inRoom) lobby.setRoomStatus(linkText());
     return;
   }
   if (st === 'reconnecting') toast('Reconnecting…', 0);
   else if (st === 'open') toast('');
-  else if (st === 'closed') stop('The table was closed.');
 }
 
 function onMessage(msg) {
-  if (!msg || typeof msg.t !== 'string') return;
-  // Before the lobby hands over, only remember what a guest will need.
+  if (!msg || typeof msg.t !== 'string' || !session || isSolo()) return;
+  if (LINK_MSGS.has(msg.t)) return linkMessage(msg);
+  // A game's own message: only for the game it was sent in.
+  if (!gameLive || msg.gm !== gameSeq) return;
   if (!running) {
-    if (msg.t === 'bye' && session && session.mode === 'guest') return stop('The host closed the table.');
-    if (msg.t === 'cfg') lastCfgMsg = msg;
+    // A guest waiting for its game: the host's `cfg` builds it.
+    if (session.mode !== 'guest') return;
+    if (msg.t === 'cfg') buildGuest(msg);
     else if (msg.t === 'state') lastStateMsg = msg;
-    if (session && session.mode === 'guest' && msg.t === 'cfg') buildGuest(msg);
-    return;
-  }
-  if (msg.t === 'bye') {
-    if (session.mode === 'guest') stop('The host closed the table.');
-    else {
-      peerSaidBye = true;
-      toast(`The other iPad left. Table ${session.code} is still open.`, 0);
-    }
     return;
   }
   if (play) play.onMessage(msg);
   else table.onMessage(msg);
 }
+
+/** `bye`, `sync`, `room`, `pick` and `game`: see CONTRACT.md section 30. */
+function linkMessage(msg) {
+  const host = session.mode === 'host';
+  switch (msg.t) {
+    case 'bye':
+      if (!host) return stop('The other iPad closed the table.');
+      peerSaidBye = true;
+      if (inRoom) lobby.setRoomStatus(`The other iPad left. Table ${session.code} is still open.`);
+      else toast(`The other iPad left. Table ${session.code} is still open.`, 0);
+      return;
+    case 'sync':
+      // A guest asks where the host is: its game (and that game's own answer), or the room.
+      if (!host) return;
+      if (!gameLive) return void send({ t: 'room', n: gameSeq });
+      send({ t: 'game', n: gameSeq, game: session.game, what: session.what || '' });
+      if (running) {
+        if (play) play.onMessage(msg);
+        else table.onMessage(msg);
+      }
+      return;
+    case 'room':
+      if (host) {
+        // The guest went back to the room from this game (not from one before it).
+        if (gameLive && msg.n === gameSeq) enterRoom('The other iPad went back to pick another game.');
+        else if (inRoom) lobby.setRoomStatus(linkText());
+        return;
+      }
+      // The host only says `room` from the room, so a guest always follows it.
+      if (Number.isFinite(msg.n)) gameSeq = msg.n;
+      if (gameLive || !inRoom) enterRoom('The other iPad went back to pick another game.');
+      else lobby.setRoomStatus(linkText());
+      return;
+    case 'pick':
+      // Only from the room: a pick that crosses the host's own start finds it in a game and is
+      // dropped (the guest follows the host's `game`). The channel is ordered, so the room here is
+      // the one the guest picked in, even if the guest's count is behind (just after a reload).
+      if (host && inRoom && !gameLive) hostStartGame(msg.choice, 'guest');
+      return;
+    case 'game':
+      if (!host) guestGame(msg);
+      return;
+    default:
+  }
+}
+
+/** For tests and the console: where the link is. */
+const link = {
+  get seq() { return gameSeq; },
+  get live() { return gameLive; },
+  get inRoom() { return inRoom; },
+  pick: (choice) => pickGame(choice),
+  change: () => changeGame(),
+};
+window.__link = link;
 
 /** A new match on the same table. Either device may ask; the host does it. */
 function again(opts) {
@@ -728,7 +947,7 @@ const LABELS_BOT = ['You', 'Computer'];
 function messageText() {
   const { turns, match } = table;
   const ph = turns.phase;
-  if (table.calibOn) return session.mode === 'host' ? 'Line up the ring across both iPads' : 'The host is lining up the seam';
+  if (table.calibOn) return session.mode === 'host' ? 'Line up the ring across both iPads' : 'The other iPad is lining up the seam';
   if (ph === PHASE.OVER) return '';
   if (ph === PHASE.PAUSE) return `Round ${match.round} scored`;
   // Against the computer the table stays put, so the beat between turns reads as the next turn.
@@ -767,7 +986,7 @@ function buildOver() {
     title = w === me ? 'You win' : hasBot() ? 'The computer wins' : 'You lose';
     score = `${match.scores[me]} – ${match.scores[1 - me]}`;
   }
-  return { title, score, canOptions: isAuthority(), note: isAuthority() ? '' : 'The host can change the options.' };
+  return { title, score, canOptions: isAuthority(), note: isAuthority() ? '' : 'The match options are on the other iPad.' };
 }
 
 const hudModel = { scores: [0, 0], left: [0, 0] };
@@ -834,16 +1053,13 @@ el.mClear.addEventListener('click', () => {
 el.mSound.addEventListener('click', () => setSound(lobby.settings.sound === false));
 el.mLeave.addEventListener('click', () => {
   closeMenu();
-  if (play) {
-    if (play.underWay) ask(isSolo() ? 'Leave this game?' : leaveQuestion(), 'Leave', leave);
-    else leave();
-    return;
-  }
-  // A match under way is worth one more tap before it is thrown away.
-  const m = table && table.match;
-  const under = m && !m.over && (m.round > 1 || m.left[0] + m.left[1] < 2 * PUCKS_EACH);
-  if (under) ask(leaveQuestion(), 'Leave', leave);
+  if (underWay()) ask(leaveQuestion(), 'Leave', leave);
   else leave();
+});
+el.mChange.addEventListener('click', () => {
+  closeMenu();
+  if (!underWay()) return changeGame();
+  ask(isSolo() ? 'Pick another game? This one ends.' : 'Pick another game? This one ends on both iPads.', 'Change game', changeGame);
 });
 el.mTune.addEventListener('click', () => {
   closeMenu();
@@ -925,7 +1141,7 @@ if (el.mBest) {
 function leaveQuestion() {
   if (isSolo()) return 'Leave this match?';
   // Only the host's leaving closes the table; a guest can come back to it.
-  return isAuthority() ? 'Leave the table? The match ends for both iPads.' : 'Leave the table?';
+  return isAuthority() ? 'Leave the table? It closes on both iPads.' : 'Leave the table?';
 }
 
 function leave() {
@@ -952,7 +1168,7 @@ el.confirmNo.addEventListener('click', closeConfirm);
 el.confirmYes.addEventListener('click', () => {
   const fn = confirmYes;
   closeConfirm();
-  if (fn && running) fn();
+  if (fn && session) fn();
 });
 
 // --- options after a match (S12): the host, or the only iPad -----------------
@@ -1195,10 +1411,15 @@ function releaseWakeLock() {
   wakeLock = null;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && running) {
+  if (document.visibilityState !== 'visible' || !session) return;
+  if (running) {
     requestWakeLock();
     if (play) play.resync();
     else if (table) table.resync();
+  } else if (session.mode === 'guest') {
+    // In the room, or waiting for a game: the host may have moved on while this tab slept.
+    requestWakeLock();
+    send({ t: 'sync' });
   }
 });
 

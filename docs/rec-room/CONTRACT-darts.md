@@ -20,7 +20,7 @@ in your report; do not quietly change a shared name.
    score strip. After each visit of three darts the darts are pulled out and the
    table turns while they are. Against the computer and alone it never turns.
 4. **Games:** 301, 501, 701, Cricket, Around the Clock, Count-Up (8 rounds).
-5. **501 options** chosen at the start: finish double out (default) or straight
+5. **501 options** chosen at the start: finish straight out (default) or double
    out; one leg (default) or best of three.
 6. **Cricket:** standard, with points; a "quick" switch plays it with no points.
 7. **Three looks**, switchable in the game from either iPad:
@@ -173,7 +173,7 @@ export function createMatch({ game, opts, players, firstSeat }) -> match
 ```
 
 `opts` by game (anything else is dropped, anything missing gets the default):
-`x01`: `{ start: 301 | 501 | 701 (501), out: 'double' | 'straight' ('double'),
+`x01`: `{ start: 301 | 501 | 701 (501), out: 'double' | 'straight' ('straight'),
 legs: 1 | 3 (1) }`; `cricket`: `{ points: boolean (true) }`; `clock`: `{}`;
 `countup`: `{ rounds: 8 }`. An unknown `game` is `'x01'`.
 
@@ -203,9 +203,11 @@ match.getState() -> plain JSON            match.setState(state)
 match.reset({ firstSeat?, game?, opts? }) // a new match on the same object
 ```
 
-`result`: `{ seat, dart (1..3), hit, counted, bust, visitEnd, visitTotal,
+`result`: `{ seat, dart (1..3), hit, counted, bust, why, visitEnd, visitTotal,
 legEnd, legWinner (seat | null), matchEnd, turn (the seat to throw next),
-call: null | { kind, text } }`. `counted` is what the dart was worth to the
+call: null | { kind, text } }`. `why` is null unless the dart busts in x01:
+then `'over'` (below 0), `'one'` (1 left on double out) or `'double'` (0 on a
+dart that is not a double), so the floor can say why. `counted` is what the dart was worth to the
 game: a number for x01 (0 on a bust dart) and count-up; `{ marks, points }` for
 cricket (`marks` 0..3 that landed on a number still open for the thrower);
 `1` or `0` for the clock (the target was hit or not). `visitTotal` is the
@@ -726,8 +728,8 @@ scheduled value (see `tools/recroom-bowling-sound-check.mjs`); `say` with no
   - "Game" (`#setup-dgame`, buttons with `data-dgame`): `301`, `501`, `701`,
     `cricket` "Cricket", `clock` "Round the Clock", `countup` "Count-Up". Six
     buttons: let the row wrap to two lines of three.
-  - x01 only: "Finish" (`#setup-dout`, `data-dout`): `double` "Double out",
-    `straight` "Straight out"; "Length" (`#setup-dlegs`, `data-dlegs`): `1`
+  - x01 only: "Finish" (`#setup-dout`, `data-dout`): `straight` "Straight out",
+    `double` "Double out"; "Length" (`#setup-dlegs`, `data-dlegs`): `1`
     "One leg", `3` "Best of 3".
   - cricket only: "Scoring" (`#setup-dcricket`, `data-dcricket`): `points`
     "With points", `quick` "Quick: no points".
@@ -737,8 +739,9 @@ scheduled value (see `tools/recroom-bowling-sound-check.mjs`); `say` with no
   - Two iPads: Host / Join as now; the note reads "The host's choice of game is
     the one used."
 - Settings gain `dartGame` (`'301' | '501' | '701' | 'cricket' | 'clock' |
-  'countup'`, default `'501'`), `dartOut` (`'double' | 'straight'`, default
-  `'double'`), `dartLegs` (1 | 3, default 1), `dartCricket` (`'points' |
+  'countup'`, default `'501'`), `dartFinish` (`'straight' | 'double'`, default
+  `'straight'`; it was `dartOut` while double out was the default, renamed so
+  an old saved `'double'` does not carry over), `dartLegs` (1 | 3, default 1), `dartCricket` (`'points' |
   'quick'`, default `'points'`), `dartSolo` (`'score' | 'bot'`, default
   `'score'`), sanitised and saved like the rest.
 - The session for darts is bowling's shape plus `darts`:

@@ -10,7 +10,7 @@ export function sanitize(o) {
   const start = Number(src.start);
   return {
     start: STARTS.includes(start) ? start : 501,
-    out: src.out === 'straight' ? 'straight' : 'double',
+    out: src.out === 'double' ? 'double' : 'straight',
     legs: Number(src.legs) === 3 ? 3 : 1,
   };
 }
@@ -40,8 +40,11 @@ export function dart(g, c, hit) {
   const before = g.left[seat];
   const after = before - hit.score;
   const isDouble = hit.ring === 'double' || hit.ring === 'bull';
-  let bust = after < 0;
-  if (!bust && c.opts.out === 'double') bust = after === 1 || (after === 0 && !isDouble);
+  // Why a dart busts, so the player can be told: 'over' scored more than was left, 'one' left 1
+  // (no double finishes it), 'double' reached 0 on a dart that is not a double.
+  let why = after < 0 ? 'over' : null;
+  if (!why && c.opts.out === 'double') why = after === 1 ? 'one' : after === 0 && !isDouble ? 'double' : null;
+  const bust = why !== null;
   let counted;
   let visitTotal;
   if (bust) {
@@ -65,7 +68,7 @@ export function dart(g, c, hit) {
   else if (visitEnd && visitTotal === 180 && c.dart === 3) calls.push({ kind: '180', text: '180' });
   else if (visitEnd && visitTotal >= 100 && visitTotal < 180) calls.push({ kind: 'ton', text: String(visitTotal) });
   if (!bust && hit.ring === 'bull') calls.push({ kind: 'bull', text: 'BULLSEYE' });
-  const out = { counted, bust, visitTotal, visitEnd, legEnd: false, legWinner: null, matchEnd: false, winner: null, tie: false, calls };
+  const out = { counted, bust, why, visitTotal, visitEnd, legEnd: false, legWinner: null, matchEnd: false, winner: null, tie: false, calls };
   if (win) {
     const need = Math.ceil(c.opts.legs / 2);
     out.legEnd = true;

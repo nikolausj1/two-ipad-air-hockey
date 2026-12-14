@@ -700,7 +700,7 @@ Settings (key `recRoom.settings.v1`, sanitised on load): `gap` mm 0..60
 (16), `target` 11 | 15 | 21 (15), `sound` boolean (true), `level` 'easy' |
 'medium' | 'hard' ('medium'), `calibrated` boolean (false).
 
-Lobby flow:
+Lobby flow (two iPads now pair first: see section 30):
 1. **Home**: the Rec Room sign, the game picker (four cards: Shuffleboard,
    selectable and selected; Darts, Bowling, Alley Roll marked "Coming soon"
    and not startable), then three ways to play: **Two iPads**, **Pass and
@@ -937,3 +937,59 @@ both ends. Against the computer nobody sits at the far end.
 - **Tests.** `recroom-table-test` scenario 14 plays a whole match against a
   bot seat and checks the angle stays 0 with no `spin` event, and that pass
   and play still turns.
+
+## 30. Pair first, change games without leaving (changes sections 8, 9 and 21)
+
+Two iPads used to pick a game, then host or join, and "Leave table" dropped the
+link, so switching games meant pairing again. Now the link comes first and
+outlives each game.
+
+**Lobby flow (two iPads).** Home > **Two iPads** > `#screen-pair`: **Open a
+table** (was Host) or **Join a table** (nearby list, code, QR link as before).
+Once linked, both iPads show the **room**: the same Games and Setup screens,
+titled "Table ABCD · pick a game", with `#room-status` saying how the link is.
+Either iPad picks a game and its options and presses **Start on both iPads**
+(`#btn-room-start`); Skee Ball has nothing to set and starts from its card. The
+picker's own options are the ones used. The room's **Leave table** (the Games
+screen's back button) ends the link. "Host" is no longer a word players see:
+whoever opened the table is the authority behind the scenes.
+
+```
+createLobby({ ..., onPick(choice), onRoomLeave() })
+lobby.showRoom({ code, status })   // the room; the link stays open (the lead owns it)
+lobby.setRoomStatus(text)
+lobby.hide()
+lobby.show(message?, screen?)      // 'games': one iPad, back to its games list
+choice = { game, target, frames, darts? }   // from this iPad's settings
+```
+
+`onStart` for two iPads now fires once they are linked, with `session.game`
+null. One iPad is unchanged.
+
+**Messages (lead).** Link messages, handled before any game sees them:
+
+| `t` | from | fields | meaning |
+|---|---|---|---|
+| `game` | host | `n, game, what, by` | game number `n` starts (or, after a `sync`, is the one running). A guest ends any other game and waits for that game's `cfg`. `by: 'host'` makes the guest say "The other iPad picked …" |
+| `room` | either | `n` | back to the picker. The host obeys only if `n` is its current game (a `room` from the game before is stale); a guest always obeys and takes `n` |
+| `pick` | guest | `base, choice` | start this game. The host starts it only from the room, so a pick that crosses the host's own start finds it in a game and is dropped (the guest follows the host's `game`). `base` (the guest's last known number) is informational. The guest's "Starting…" falls back to the link line after 4 s if nothing comes |
+| `sync` | guest | none | where is the host? It answers `game` (and passes the `sync` to the running game, which sends `cfg` and `state`) or `room` |
+| `bye` | either | none | as before; a guest that gets it goes back to Home |
+
+Every other message is a game's own. While a game is on, `send()` adds
+`gm: <game number>` to it, and a device drops a game message whose `gm` is not
+its current game's (or that arrives with no game on). So nothing from the last
+game reaches the next one. (`g` is taken: the alley's messages use it.)
+
+The host also says `room` when the link starts and whenever the guest comes
+back while it is in the room; a guest sends `sync` on start, on coming back and
+when its tab is shown again. A guest that reloads mid-game rejoins (as before)
+and lands back in the game in progress.
+
+**In the game.** The menu has **Change game** (asks first if a game is under
+way: "This one ends on both iPads"): both iPads go back to the room. The
+match-over cards' third button is now **Change game** too (Skee Ball's ticket
+front keeps its "Leave" key, which does the same). **Leave table** stays in the
+menu on two iPads. On one iPad the menu has Change game only, which goes back
+to that way's games list. The seam gap is still lined up once per iPad (the
+first game a host opens), not once per game.

@@ -853,7 +853,7 @@ function finishMatch(w, seed, p = 0.3) {
   check('T7 nonsense game and options are dropped (the game stays)', w.host.match.game === 'clock' && w.guest.match.game === 'clock');
   w.host.again({ game: 'x01', opts: { start: 9999, out: 'sideways', legs: 'many', extra: true } });
   w.advance(1500);
-  check('T7 options are sanitised by the rules', w.host.match.game === 'x01' && w.host.match.opts.start === 501 && w.host.match.opts.out === 'double' && w.host.match.opts.legs === 1 && !('extra' in w.host.match.opts) && J(w.host.match.opts) === J(w.guest.match.opts), J(w.host.match.opts));
+  check('T7 options are sanitised by the rules', w.host.match.game === 'x01' && w.host.match.opts.start === 501 && w.host.match.opts.out === 'straight' && w.host.match.opts.legs === 1 && !('extra' in w.host.match.opts) && J(w.host.match.opts) === J(w.guest.match.opts), J(w.host.match.opts));
   w.guest.onMessage({ t: 'noise' });
   check('T7 the two end level after all of that', converged(w), `${w.host.phase} ${w.guest.phase}`);
 }

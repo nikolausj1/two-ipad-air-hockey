@@ -334,6 +334,21 @@ function rest(sim, owner, x, y) {
   check(res.winner === null && res.points === 0, 'level deepest pucks (0.3 px apart): nobody scores');
   res = scoreRound(geo, [at(0, deep3, 1), at(1, deep3 + 0.6, 2)]);
   check(res.winner === 0 && res.points === 3, 'deepest pucks 0.6 px apart are not level: the deeper puck wins');
+  // Seat 0 wins on its 3; its second puck sits level with seat 1's best (0.06 px deeper, as two pucks
+  // that came to rest side by side do). Level is not deeper, so it does not count.
+  res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2 - 0.06, 2), at(1, mid2, 3)]);
+  check(res.winner === 0 && res.points === 3 && ids(res) === '1', 'a puck level with the other player\'s best (0.06 px deeper) does not count');
+  res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2 - 0.6, 2), at(1, mid2, 3)]);
+  check(res.winner === 0 && res.points === 5 && ids(res) === '1,2', '...but 0.6 px deeper it does (3 + 2)');
+
+  // A landscape screen: the puck follows the height, so a 3 is still a fair target.
+  {
+    const portrait = laneGeometry({ W: 820, H: 1180, G: 0 }, TUNING);
+    const land = laneGeometry({ W: 1180, H: 820, G: 0 }, TUNING);
+    check(portrait.r === TUNING.puckRFrac * 820, 'portrait iPad: the puck is sized from the width, as before');
+    const room = (g) => (g.zone3Y - g.y0 - 2 * g.r) / (g.zone3Y - g.y0); // share of the 3 zone a puck centre can score 3 in
+    check(room(land) > 0.4 && room(portrait) > 0.4, `landscape: a puck still fits well inside the 3 zone (room ${room(land).toFixed(2)}, portrait ${room(portrait).toFixed(2)})`);
+  }
 
   res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2, 2), at(1, deep3 + 400, 3)]);
   check(res.winner === 0 && res.counted[0].id === 1 && res.counted[1].id === 2, 'counted is listed deepest first');

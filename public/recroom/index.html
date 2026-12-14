@@ -72,9 +72,22 @@
         <button id="btn-sound" class="btn quiet sound-toggle" type="button" aria-pressed="true">Sound: on</button>
       </section>
 
-      <!-- Games: the second step, for the way chosen -->
+      <!-- Two iPads: link the two first; the game is picked afterwards, on either iPad -->
+      <section id="screen-pair" class="screen hidden">
+        <h2>Two iPads</h2>
+        <p class="note">Connect the iPads once. Then either of you can pick a game, and change it whenever you like.</p>
+        <div class="setup-actions">
+          <button id="btn-open" class="btn primary" type="button">Open a table</button>
+          <button id="btn-pair-join" class="btn" type="button">Join a table</button>
+          <p class="note">One iPad opens a table and the other joins it.</p>
+        </div>
+        <button id="btn-pair-back" class="btn quiet" type="button">Back</button>
+      </section>
+
+      <!-- Games: the second step, for the way chosen (two iPads: the room, once linked) -->
       <section id="screen-games" class="screen hidden">
         <h2 id="games-title">Two iPads</h2>
+        <p id="room-status" class="note hidden"></p>
         <div class="field-label" id="game-label">Tonight's game</div>
         <div id="game-picker" class="game-picker" role="group" aria-labelledby="game-label">
           <button class="game-card selected" type="button" data-game="shuffleboard" aria-pressed="true">
@@ -130,10 +143,6 @@
           </button>
         </div>
 
-        <div id="games-join" class="games-join hidden">
-          <button id="btn-games-join" class="btn" type="button">Join a table</button>
-          <p class="note">Is the other iPad hosting? Join its table: the host picks the game.</p>
-        </div>
         <button id="btn-games-back" class="btn quiet" type="button">Back</button>
       </section>
 
@@ -165,8 +174,8 @@
         <div id="setup-dout-row" class="setup-row hidden">
           <div class="field-label" id="setup-dout-label">Finish</div>
           <div id="setup-dout" class="seg" role="group" aria-labelledby="setup-dout-label">
-            <button class="btn seg-btn" type="button" data-dout="double" aria-pressed="true">Double out</button>
-            <button class="btn seg-btn" type="button" data-dout="straight" aria-pressed="false">Straight out</button>
+            <button class="btn seg-btn" type="button" data-dout="straight" aria-pressed="true">Straight out</button>
+            <button class="btn seg-btn" type="button" data-dout="double" aria-pressed="false">Double out</button>
           </div>
         </div>
         <div id="setup-dlegs-row" class="setup-row hidden">
@@ -198,12 +207,11 @@
             <button class="btn seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
           </div>
         </div>
-        <div id="setup-duo" class="setup-actions">
-          <button id="btn-host" class="btn primary" type="button">Host a table</button>
-          <button id="btn-join" class="btn" type="button">Join a table</button>
-          <p id="setup-duo-note" class="note">The host's match length is the one used.</p>
+        <div id="setup-duo" class="setup-actions hidden">
+          <button id="btn-room-start" class="btn primary" type="button">Start on both iPads</button>
+          <p class="note">These choices are the ones used on both iPads.</p>
         </div>
-        <div id="setup-one" class="setup-actions hidden">
+        <div id="setup-one" class="setup-actions">
           <button id="btn-start" class="btn primary" type="button">Start</button>
         </div>
         <button id="btn-setup-back" class="btn quiet" type="button">Back</button>
@@ -213,7 +221,7 @@
         <h2>Join a table</h2>
         <div class="field-label">Tables near you</div>
         <ul id="nearby-list" class="nearby-list"></ul>
-        <p id="nearby-empty" class="note">None found yet. Ask the host for the code.</p>
+        <p id="nearby-empty" class="note">None found yet. The code is on the iPad that opened the table.</p>
         <div class="field-label">Or type the 4-letter code</div>
         <div class="code-row">
           <input id="code-input" type="text" inputmode="text" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD" aria-label="Table code" />
@@ -262,6 +270,7 @@
       </div>
       <button id="m-gap" class="btn" type="button">Seam gap</button>
       <button id="m-best" class="btn hidden" type="button">Clear high score</button>
+      <button id="m-change" class="btn" type="button">Change game</button>
       <button id="m-leave" class="btn" type="button">Leave table</button>
     </div>
   </div>
