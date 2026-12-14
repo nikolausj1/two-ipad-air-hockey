@@ -1,7 +1,9 @@
 // Rec Room lobby: Home (way to play, sound), then for one iPad Games (the game for that
-// way) and Setup (match length, computer level, start). Two iPads pair first: Pair (open
-// or join a table), Join and Wait; once they are linked both see the Room, the same Games
-// and Setup screens, where either iPad picks the game and starts it on both.
+// way) and Setup (match length, computer level, start). Two iPads pair first, on one
+// screen: each opens its own table and looks for the other on the same network; one other
+// found connects by itself (the later code joins the earlier), and the code and QR come in
+// after a moment as the other way. Once linked both see the Room, the same Games and Setup
+// screens, where either iPad picks the game and starts it on both.
 //
 //   const lobby = createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, features });
 //   lobby.show(message?, screen?)  lobby.showRoom({ code, status })  lobby.setRoomStatus(text)
@@ -26,6 +28,10 @@ const LEVELS = ['easy', 'medium', 'hard'];
 const DEFAULT_LEVEL = 'medium';
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const REJOIN_KEY = 'recRoom.rejoin.v1';
+// Two iPads: each opens a table and looks for the other on the same network (CONTRACT.md section 31).
+const BACKUP_MS = 8000; // the code and QR wait this long, so finding each other can work first
+const WAIT_JOIN_MS = 15000; // the earlier code waits this long for the other iPad to join it, then offers a tap
+const GIVE_UP_MS = 120000; // nobody found: stop looking, so a forgotten iPad cannot connect later
 const WAYS = {
   duo: 'Two iPads',
   pass: 'Pass and play',
@@ -111,6 +117,14 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   let attempt = 0; // bumped to cancel a host()/join() still in flight
   let watching = false;
   let nearby = [];
+  // The Two iPads screen: 'looking' (own table open), 'joining' (another's), 'idle' (gave up),
+  // 'failed' (could not open a table), 'paused' (the page went into the background).
+  let pairPhase = 'idle';
+  let backupTimer = 0;
+  let giveUpTimer = 0;
+  let waitTimer = 0;
+  let waitFor = ''; // the code this iPad is waiting to be joined by
+  const tried = new Set(); // codes an automatic connect failed on or was cancelled from: not tried again by itself
   let announceKey = '';
   let roomCode = ''; // the table's code, shown in the room
 
@@ -183,7 +197,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   // --- screens ----------------------------------------------------------------
   function showScreen(name) {
     screen = name;
-    for (const s of ['home', 'pair', 'games', 'setup', 'join', 'wait']) $('screen-' + s).classList.toggle('hidden', s !== name);
+    for (const s of ['home', 'pair', 'games', 'setup']) $('screen-' + s).classList.toggle('hidden', s !== name);
     syncNearby();
   }
   function setMessage(text) {
@@ -206,9 +220,10 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     input.classList.add('invalid');
   }
 
-  // --- nearby tables ------------------------------------------------------------
+  // --- finding the other iPad ----------------------------------------------------
+  /** Watch the network for the other iPad while this one is looking, with its own table open. */
   function syncNearby() {
-    const want = screen === 'join' && !active && !$('lobby').classList.contains('hidden');
+    const want = screen === 'pair' && pairPhase === 'looking' && !!active && active.role === 'host' && !active.peer && !$('lobby').classList.contains('hidden');
     if (!want) {
       if (watching) {
         watching = false;
@@ -228,33 +243,69 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     try {
       ensureTransport().watchNearby(true);
     } catch {
-      /* no nearby support: the list stays empty */
+      /* no nearby support: the code and QR are the way */
     }
   }
 
+  /** Other iPads looking too: Rec Room tables announced with `looking`, never this iPad's own. */
   function setNearby(list) {
     const seen = new Set();
     nearby = [];
+    const own = active && active.role === 'host' ? active.code : '';
     for (const e of Array.isArray(list) ? list : []) {
       const code = e && typeof e.code === 'string' ? e.code.trim().toUpperCase() : '';
-      if (!/^[A-Z]{4}$/.test(code) || seen.has(code)) continue;
+      if (!e || e.looking !== true || !/^[A-Z]{4}$/.test(code) || code === own || seen.has(code)) continue;
       seen.add(code);
       nearby.push({ code, since: Number(e.since) || 0 });
     }
-    nearby.sort((a, b) => b.since - a.since);
-    const ul = $('nearby-list');
+    nearby.sort((a, b) => (a.code < b.code ? -1 : 1));
+    consider();
+  }
+
+  /**
+   * One other iPad found: connect by itself. The iPad whose code comes later in the alphabet
+   * joins the other's table; the other waits for it, so both never try at once. Two or more
+   * found (or one an automatic connect already failed on): a list to tap instead.
+   */
+  function consider() {
+    const looking = pairPhase === 'looking' && active && active.role === 'host' && active.code && !active.peer;
+    const fresh = looking ? nearby.filter((e) => !tried.has(e.code)) : [];
+    if (looking && nearby.length === 1 && fresh.length === 1) {
+      renderList([]);
+      const other = fresh[0].code;
+      if (active.code > other) return startJoining(other, { auto: true });
+      // The other iPad joins this one. If it never does (its connect failed), offer a tap.
+      if (waitFor !== other) {
+        waitFor = other;
+        clearTimeout(waitTimer);
+        waitTimer = setTimeout(() => {
+          waitTimer = 0;
+          if (waitFor !== other) return;
+          tried.add(other);
+          consider();
+        }, WAIT_JOIN_MS);
+      }
+      renderPair();
+      return;
+    }
+    renderList(looking ? nearby : []);
+    if (looking) renderPair();
+  }
+
+  function renderList(list) {
+    const ul = $('pair-list');
     ul.textContent = '';
-    for (const e of nearby) {
+    for (const e of list) {
       const li = document.createElement('li');
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'btn';
-      btn.setAttribute('aria-label', 'Join table ' + e.code);
+      btn.setAttribute('aria-label', 'Connect to ' + e.code);
       const code = document.createElement('span');
       code.className = 'nearby-code';
       code.textContent = e.code;
       const go = document.createElement('span');
-      go.textContent = 'Join';
+      go.textContent = 'Connect';
       btn.append(code, go);
       btn.addEventListener('click', () => {
         clearJoinError();
@@ -263,7 +314,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       li.append(btn);
       ul.append(li);
     }
-    $('nearby-empty').classList.toggle('hidden', nearby.length > 0);
+    ul.classList.toggle('hidden', list.length === 0);
   }
 
   // --- join link and QR ---------------------------------------------------------
@@ -294,22 +345,60 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     }
   }
 
-  function renderWait() {
-    if (!active) return;
-    const host = active.role === 'host';
+  // --- the Two iPads screen -------------------------------------------------------
+  function setPairStatus(status, hint) {
+    $('pair-status').textContent = status || '';
+    $('pair-hint').textContent = hint || '';
+    $('pair-hint').classList.toggle('hidden', !hint);
+  }
+
+  /** Everything on the Two iPads screen from the phase and the link. */
+  function renderPair() {
+    const host = !!(active && active.role === 'host');
+    const guest = !!(active && active.role === 'guest');
+    const own = host && active.code ? active.code : '';
+    $('pair-code').textContent = own;
+    $('pair-me').classList.toggle('hidden', !own);
+    $('btn-pair-cancel').classList.toggle('hidden', !guest);
+    $('btn-pair-again').classList.toggle('hidden', !(pairPhase === 'idle' || pairPhase === 'failed'));
+    $('btn-pair-again').textContent = pairPhase === 'failed' ? 'Try again' : 'Keep looking';
+    // The code and QR are this iPad's own table: only while it is open.
+    const backupOk = pairPhase === 'looking' && !!own;
+    if (!backupOk) $('pair-backup').classList.add('hidden');
+    else if (!backupTimer) $('pair-backup').classList.remove('hidden');
     const state = tr ? tr.state : 'connecting';
-    $('wait-code').textContent = host ? active.code || '' : '';
-    $('wait-share').classList.toggle('hidden', !(host && active.code));
-    if (host) {
-      $('wait-title').textContent = 'Waiting for the other iPad';
-      if (!active.code) $('wait-text').textContent = 'Opening a table… Direct play needs an internet connection.';
-      else if (state === 'reconnecting') $('wait-text').textContent = 'Reconnecting…';
-      else $('wait-text').textContent = 'Lay the iPads flat, top edge against top edge, in portrait.';
-    } else {
-      const verb = active.rejoin ? 'Rejoining' : 'Joining';
-      $('wait-title').textContent = active.code ? `${verb} table ${active.code}` : 'Looking for a table…';
-      $('wait-text').textContent = state === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+    if (pairPhase === 'idle') return setPairStatus('Nobody found yet.', 'Is Rec Room open on the other iPad, on the same Wi-Fi, with Two iPads tapped?');
+    if (pairPhase === 'failed') return setPairStatus('Could not open a table.', 'Check the internet connection and try again.');
+    if (guest) {
+      const verb = active.rejoin ? 'Rejoining' : 'Connecting to';
+      return setPairStatus(state === 'reconnecting' ? 'Reconnecting…' : `${verb} ${active.code}…`, '');
     }
+    if (state === 'reconnecting') return setPairStatus('Reconnecting…', '');
+    if (nearby.length > 1) return setPairStatus('More than one iPad found.', 'Tap the code shown on the other iPad.');
+    if (nearby.length === 1 && tried.has(nearby[0].code)) return setPairStatus(`Found ${nearby[0].code}.`, 'Tap it to connect.');
+    if (nearby.length === 1) return setPairStatus(`Found ${nearby[0].code}. Connecting…`, '');
+    setPairStatus('Looking for the other iPad…', 'Open Rec Room on it and tap Two iPads. Lay the iPads flat, top edge to top edge.');
+  }
+
+  function stopPairTimers() {
+    clearTimeout(backupTimer);
+    clearTimeout(giveUpTimer);
+    clearTimeout(waitTimer);
+    backupTimer = 0;
+    giveUpTimer = 0;
+    waitTimer = 0;
+    waitFor = '';
+  }
+
+  /** The code and QR come in after a moment (at once after a failed connect, or offline). */
+  function armBackup(now) {
+    clearTimeout(backupTimer);
+    backupTimer = 0;
+    if (now || navigator.onLine === false) return renderPair();
+    backupTimer = setTimeout(() => {
+      backupTimer = 0;
+      renderPair();
+    }, BACKUP_MS);
   }
 
   // --- guest rejoin (sessionStorage; may throw in private mode) ----------------
@@ -342,6 +431,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   }
 
   function finish(session) {
+    stopPairTimers();
     hideLobby();
     syncNearby();
     callSafe(onStart, session);
@@ -414,14 +504,15 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     finish(makeSession('host', t, code, null));
   }
 
+  /** A looking iPad's table is announced on the network, marked `looking`, until someone joins. */
   function syncAnnounce() {
     if (!tr) return;
-    const want = !!(active && active.role === 'host' && active.code && !active.peer);
+    const want = !!(pairPhase === 'looking' && active && active.role === 'host' && active.code && !active.peer);
     const key = want ? active.code : '';
     if (key === announceKey) return;
     announceKey = key;
     try {
-      tr.announce(want ? { code: active.code, mode: 'shuffleboard', players: 'duo' } : null);
+      tr.announce(want ? { code: active.code, mode: 'recroom', players: 'duo', looking: true } : null);
     } catch {
       /* ignore */
     }
@@ -445,7 +536,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       pairingFailed(new Error((tr && tr.reason) || 'The table was closed.'));
       return;
     }
-    renderWait();
+    if (screen === 'pair') renderPair();
   }
 
   function cancelPairing() {
@@ -454,14 +545,26 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     closeTransport();
   }
 
-  async function startHosting() {
+  /**
+   * The Two iPads screen: open this iPad's own table, announce it and look for the other.
+   * Whichever finds the other connects (see consider()); the code and QR are the way otherwise.
+   * `error`: why the last connect failed, shown with the code and QR at once.
+   */
+  async function startLooking(error) {
     cancelPairing();
+    stopPairTimers();
     setMessage('');
+    pairPhase = 'looking';
     const my = ++attempt;
     active = { role: 'host', code: '', peer: false, connecting: true, started: false };
-    showScreen('wait');
+    clearJoinError();
+    if (error) showJoinError(error);
     renderQr('');
-    renderWait();
+    renderList([]);
+    showScreen('pair');
+    renderPair();
+    armBackup(!!error);
+    giveUpTimer = setTimeout(giveUp, GIVE_UP_MS);
     const t = ensureTransport();
     try {
       const res = await t.host();
@@ -470,24 +573,42 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       active.code = typeof res === 'string' && /^[A-Za-z]{4}$/.test(res) ? res.toUpperCase() : t.code;
       if (t.peerPresent) active.peer = true;
       renderQr(active.code);
-      renderWait();
+      renderPair();
       syncAnnounce();
+      syncNearby();
       maybeStartHost();
+      consider();
     } catch (err) {
       if (my !== attempt || t !== tr) return;
       pairingFailed(err);
     }
   }
 
-  async function startJoining(rawCode, rejoin) {
+  /** Nobody came: close the table, so a forgotten iPad cannot connect to someone later. */
+  function giveUp() {
+    if (pairPhase !== 'looking' || !active || active.role !== 'host' || active.peer) return;
+    cancelPairing();
+    stopPairTimers();
+    pairPhase = 'idle';
+    renderList([]);
+    renderPair();
+  }
+
+  /**
+   * Join another iPad's table: found nearby (`auto`), tapped in the list, typed, from a
+   * `?join=` link or (`rejoin`) this guest's table after a reload. This iPad's own table closes.
+   */
+  async function startJoining(rawCode, { auto = false, rejoin = false } = {}) {
     const code = String(rawCode || '').trim().toUpperCase();
     cancelPairing();
+    stopPairTimers();
     setMessage('');
+    pairPhase = 'joining';
     const my = ++attempt;
-    active = { role: 'guest', code, peer: false, connecting: true, started: false, rejoin: !!rejoin };
-    showScreen('wait');
-    renderQr('');
-    renderWait();
+    active = { role: 'guest', code, peer: false, connecting: true, started: false, rejoin, auto };
+    renderList([]);
+    showScreen('pair');
+    renderPair();
     const t = ensureTransport();
     try {
       await t.join(code);
@@ -504,20 +625,25 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   function pairingFailed(err) {
     const m = String((err && err.message) || err || '');
     const role = active ? active.role : 'host';
-    const tried = active ? active.code : '';
+    const code = active ? active.code : '';
+    const auto = !!(active && active.auto);
     cancelPairing();
     if (role === 'guest') {
       forgetRejoin();
+      // Not tried again by itself: the list offers it, and the code and QR show at once.
+      if (code) tried.add(code);
       let text;
-      if (/no table|not found|no longer/i.test(m)) text = tried ? `No table with code ${tried}. Check the code on the other iPad.` : 'No table found.';
+      if (/no table|not found|no longer/i.test(m)) text = code ? `No table with code ${code}.${auto ? '' : ' Check the code on the other iPad.'}` : 'No table found.';
       else if (/full/i.test(m)) text = 'That table already has two iPads.';
-      else text = 'Could not connect. Check your internet connection and try again.';
-      showScreen('join');
-      showJoinError(text, tried);
+      else text = code ? `Could not connect to ${code}. Check the internet connection and try again.` : 'Could not connect.';
+      startLooking(text);
       return;
     }
+    stopPairTimers();
+    pairPhase = 'failed';
+    renderList([]);
     showScreen('pair');
-    setMessage('Could not open a table. Check your internet connection and try again.');
+    renderPair();
   }
 
   // --- public show --------------------------------------------------------------
@@ -525,6 +651,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   function show(message, screen) {
     // The lead has already called transport.leave(); make sure nothing stays open.
     cancelPairing();
+    stopPairTimers();
+    pairPhase = 'idle';
     room = false;
     clearJoinError();
     $('code-input').value = '';
@@ -540,6 +668,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
    * open: the lead owns it now.
    */
   function showRoom({ code, status } = {}) {
+    stopPairTimers();
     room = true;
     pick = 'duo';
     way = 'duo';
@@ -729,8 +858,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   }
   $('way-duo').addEventListener('click', () => {
     pick = 'duo';
-    setMessage('');
-    showScreen('pair');
+    tried.clear();
+    $('code-input').value = '';
+    startLooking('');
   });
   $('way-one').addEventListener('click', () => choosePick('one'));
   $('way-pass').addEventListener('click', () => choosePick('pass'));
@@ -739,14 +869,33 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     else showScreen('home');
   });
   $('btn-pair-back').addEventListener('click', () => {
+    cancelPairing();
+    stopPairTimers();
+    pairPhase = 'idle';
+    clearJoinError();
     setMessage('');
     showScreen('home');
   });
-  $('btn-open').addEventListener('click', startHosting);
-  $('btn-pair-join').addEventListener('click', () => {
-    setMessage('');
-    clearJoinError();
-    showScreen('join');
+  $('btn-pair-cancel').addEventListener('click', () => {
+    // Stop joining; this iPad goes back to looking, and does not join that table again by itself.
+    if (active && active.role === 'guest' && active.code) tried.add(active.code);
+    startLooking('');
+  });
+  $('btn-pair-again').addEventListener('click', () => {
+    tried.clear();
+    startLooking('');
+  });
+  // The page in the background (the iPad locked, another app): stop looking, start again on return.
+  document.addEventListener('visibilitychange', () => {
+    if (screen !== 'pair' || $('lobby').classList.contains('hidden')) return;
+    if (document.visibilityState === 'hidden') {
+      if (pairPhase !== 'looking') return;
+      cancelPairing();
+      stopPairTimers();
+      pairPhase = 'paused';
+    } else if (pairPhase === 'paused') {
+      startLooking('');
+    }
   });
   $('btn-room-start').addEventListener('click', () => callSafe(onPick, roomChoice()));
   $('btn-setup-back').addEventListener('click', () => {
@@ -755,16 +904,6 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   });
 
   $('btn-start').addEventListener('click', startSolo);
-  $('btn-join-back').addEventListener('click', () => {
-    cancelPairing();
-    clearJoinError();
-    showScreen('pair');
-  });
-  $('btn-wait-cancel').addEventListener('click', () => {
-    const wasGuest = active && active.role === 'guest';
-    cancelPairing();
-    showScreen(wasGuest ? 'join' : 'pair');
-  });
 
   function submitCode() {
     const code = $('code-input').value.trim().toUpperCase();
@@ -803,7 +942,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   } else {
     const stored = storedRejoin();
     refresh();
-    if (stored) startJoining(stored, true);
+    if (stored) startJoining(stored, { rejoin: true });
     else showScreen('home');
   }
 

@@ -72,15 +72,31 @@
         <button id="btn-sound" class="btn quiet sound-toggle" type="button" aria-pressed="true">Sound: on</button>
       </section>
 
-      <!-- Two iPads: link the two first; the game is picked afterwards, on either iPad -->
+      <!-- Two iPads: each opens a table and looks for the other; one finding it connects both -->
       <section id="screen-pair" class="screen hidden">
         <h2>Two iPads</h2>
-        <p class="note">Connect the iPads once. Then either of you can pick a game, and change it whenever you like.</p>
-        <div class="setup-actions">
-          <button id="btn-open" class="btn primary" type="button">Open a table</button>
-          <button id="btn-pair-join" class="btn" type="button">Join a table</button>
-          <p class="note">One iPad opens a table and the other joins it.</p>
+        <div id="pair-me" class="pair-me hidden">
+          <div class="field-label">This iPad</div>
+          <div id="pair-code" class="wait-code"></div>
         </div>
+        <p id="pair-status" class="pair-status" aria-live="polite"></p>
+        <p id="pair-hint" class="note"></p>
+        <ul id="pair-list" class="nearby-list hidden" aria-label="iPads nearby"></ul>
+        <button id="btn-pair-cancel" class="btn hidden" type="button">Cancel</button>
+        <button id="btn-pair-again" class="btn primary hidden" type="button">Keep looking</button>
+        <div id="pair-backup" class="pair-backup hidden">
+          <div class="field-label">Not finding it?</div>
+          <p class="note">Scan this with the other iPad's camera…</p>
+          <div id="wait-qr" class="wait-qr"></div>
+          <div id="wait-url" class="wait-url"></div>
+          <p id="wait-local" class="note hidden">This page is open as localhost, so the link only works on this device. Open it by the computer's network address for the other iPad.</p>
+          <p class="note">…or type the code shown on the other iPad.</p>
+          <div class="code-row">
+            <input id="code-input" type="text" inputmode="text" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD" aria-label="The other iPad's code" />
+            <button id="btn-join-code" class="btn primary" type="button">Join</button>
+          </div>
+        </div>
+        <p id="join-error" class="error hidden"></p>
         <button id="btn-pair-back" class="btn quiet" type="button">Back</button>
       </section>
 
@@ -217,31 +233,6 @@
         <button id="btn-setup-back" class="btn quiet" type="button">Back</button>
       </section>
 
-      <section id="screen-join" class="screen hidden">
-        <h2>Join a table</h2>
-        <div class="field-label">Tables near you</div>
-        <ul id="nearby-list" class="nearby-list"></ul>
-        <p id="nearby-empty" class="note">None found yet. The code is on the iPad that opened the table.</p>
-        <div class="field-label">Or type the 4-letter code</div>
-        <div class="code-row">
-          <input id="code-input" type="text" inputmode="text" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD" aria-label="Table code" />
-          <button id="btn-join-code" class="btn primary" type="button">Join</button>
-        </div>
-        <p id="join-error" class="error hidden"></p>
-        <button id="btn-join-back" class="btn quiet" type="button">Back</button>
-      </section>
-
-      <section id="screen-wait" class="screen hidden">
-        <h2 id="wait-title">Waiting for the other iPad</h2>
-        <div id="wait-share" class="wait-share hidden">
-          <div id="wait-code" class="wait-code"></div>
-          <div id="wait-qr" class="wait-qr"></div>
-          <div id="wait-url" class="wait-url"></div>
-          <p id="wait-local" class="note hidden">This page is open as localhost, so the link only works on this device. Open it by the computer's network address for the other iPad.</p>
-        </div>
-        <p id="wait-text" class="note"></p>
-        <button id="btn-wait-cancel" class="btn quiet" type="button">Cancel</button>
-      </section>
     </div>
   </div>
 

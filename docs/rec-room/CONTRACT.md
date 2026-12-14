@@ -993,3 +993,37 @@ front keeps its "Leave" key, which does the same). **Leave table** stays in the
 menu on two iPads. On one iPad the menu has Change game only, which goes back
 to that way's games list. The seam gap is still lined up once per iPad (the
 first game a host opens), not once per game.
+
+## 31. Two iPads find each other (changes section 30's pairing)
+
+Open a table, Join a table and the separate Join and Wait screens are gone.
+Home > **Two iPads** goes to one screen, `#screen-pair`, where each iPad at once:
+
+1. opens its own table (`transport.host()`) and shows its code big ("This iPad: ABCD");
+2. announces it on the network as `{ code, mode: 'recroom', players: 'duo', looking: true }`
+   and watches for others (`watchNearby`), keeping only `looking` tables that are not its own.
+
+**Connecting by itself.** With exactly one other iPad found, the one whose code
+comes later in the alphabet joins the other's table (its own closes); the
+earlier one shows "Found WXYZ. Connecting…" and waits. So both never try at
+once. If it is not joined within 15 s (`WAIT_JOIN_MS`), or an automatic join
+fails or is cancelled, that code goes into `tried` and is offered as a button
+instead of being tried again by itself. Two or more found: a list of codes to tap.
+
+**The backup.** The QR code, link and "type the code" field come in after 8 s
+(`BACKUP_MS`), or at once after a failed connect or when the iPad is offline.
+Looking carries on underneath, and the code stays valid all the while.
+
+**Stopping.** After 2 minutes with nobody found (`GIVE_UP_MS`) the table closes
+and the screen offers **Keep looking**, so an iPad forgotten on this screen
+cannot connect to someone later. When the page goes into the background (the
+iPad locks, another app) looking stops; it starts again, with a new code, when
+the page comes back. A table that could not be opened shows **Try again**.
+
+A `?join=CODE` link and a guest's rejoin after a reload use the same screen
+("Connecting to ABCD…" / "Rejoining ABCD…", with Cancel); a failure there
+falls back to looking, with the error and the backup shown at once.
+
+`transport.js` is unchanged (it is Air Hockey's too): this is all `lobby.js`.
+Discovery needs both iPads behind the same public IP and the public Nostr
+relays up; otherwise the backup is the way.
