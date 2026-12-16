@@ -1621,3 +1621,41 @@ strip.layout({ vw, vh, dpr, slot: { x, y, w }, floorPx, floor: 'edge',
 - **The glass.** On an `'edge'` floor the screen's glass is a wall. It stands `EDGE_DEPTH` (0.066 m, a little more than a ticket) in front of the face, as `sim.params.frontZ`. The heap bunches up behind it into a standing fanfold. Without it, the paper slid toward the viewer and off the bottom of the screen.
 - **The floor line.** `layout` lifts the face/floor line until the foot of the glass shows 2.5% of the screen height above the edge. It does this by a short search over `fitPlacement`.
 - **The slots.** These games' dispenser slots are 68 px wide (the opening is 62). The tickets are about 55 px wide, so a 14–40 ticket heap fits under the card in landscape as well as in portrait.
+
+## 37. The corner stack in real 3D (2026-12-15)
+
+The user asked for it: "make the corner stack real 3D too". It follows the standing rule in 34.6.
+
+### 37.1 What the player sees
+
+The corner stack is a small lit 3D scene. It uses the same paper, shading, shadows and per-game paper colours as the strip (section 35).
+
+- **The pile.** Under 100 tickets is a real fanfold block: pleats folded back and forth at the perforations. The tickets are printed face and plain back, with holes and cut-edge thickness. It lies on the floor, a little untidy, and a few loose pleats slump over the side.
+  - Runs of each paper colour sit in order, oldest at the bottom (`setRuns`).
+  - The block grows taller as the count goes up.
+- **The bricks.** Each 100 becomes a squared-up 3D brick of folded tickets with a red rubber band around it, beside the pile. Up to `MAX_BRICKS` are drawn, as now, and the `×N` tag stays.
+- **The camera and light.** The camera looks down at about 35–45° from the front. The key light matches the strip's. There is a soft contact shadow on the floor and no background: the canvas is transparent over the game.
+- **Landing.** When a bundle lands (`arrive`), the clone flies in as now. On touchdown, the new pleats drop onto the top of the pile, settle with a small physical bounce, and the pile compresses a touch. It is not a CSS squash any more. Bumps (`set(n, {bump:true})`) give a small hop.
+- **Rendering.** The scene draws only while something moves, then sleeps: no rAF loop while still.
+- **Unchanged.** The brass tag and count, the tap sheet, `setThem`, the corners and `flipped` all stay exactly as they are.
+
+### 37.2 Owner and files (one worker, W8)
+
+- **New `tickets/paper/stack3d.js`:** `createStack3D(canvas, { seed, flipped })` returns `{ resize(w, h, dpr), set({ count, runs }), land(newCount, runs), hop(), dispose(), ok }`.
+  - `ok` is false when WebGL2 is missing. The stack then falls back to today's 2D canvas painting.
+  - Build the meshes procedurally: pleat polylines with a slight bend and per-ticket jitter, or settle a small `createPaperSim` run offline if that is cheap enough (under ~30 ms per change on an iPad).
+  - Re-use `render.js`'s shaders and texture atlas where possible. Adding a mesh path to `render.js` is allowed if the strip's output and tests stay identical.
+- **`tickets/stack.js`:** `paint()` and the landing go through `stack3d` when it is `ok`. Everything else stays.
+  - The art box may grow a little, up to about 190×120 CSS px, if the 3D needs it.
+  - The flyer's landing target moves to the top of the 3D pile.
+- **New `dev/stack3d.html`:** stacks at counts such as 0, 1, 7, 29, 99, 100, 157, 640, in all four papers and mixed runs, with buttons to land 5, 29 and 100.
+- **Node checks:** extend `tools/recroom-tickets-test.mjs` only by adding a separate file, `tools/recroom-stack3d-test.mjs`. Another session is editing `recroom-tickets-test.mjs`, so do not touch it.
+- **Performance.** At most four WebGL contexts are on screen at once: two stacks and two strips. Each stack context is small. Keep frame time low on an iPad, and keep the canvas at the art box's size × DPR.
+
+### 37.3 Do not touch
+
+`tickets/fanfold.js`, `tickets/payout.js`, `lobby.js`, `index.html`, `style.css` and `tools/recroom-tickets-test.mjs` (another session's Cornhole/Pop-A-Shot work is in them, uncommitted), and the games.
+
+### 37.4 Bigger (2026-12-16)
+
+The user asked for the stack to be bigger. The corner art is now `SCALE` 1.45 times its 190×120 frame, which is 276×174 CSS px. The 3D camera fits the box, so the pile grows with it. The 2D fallback draws in the old frame, scaled.

@@ -1,14 +1,16 @@
-// The stack of tickets in a corner of the iPad: a pile of fanfold paper tickets (drawn on a canvas
-// by fanfold.js, in the paper colour of each run), a rubber-banded brick beside it for every 100,
-// a brass tag with the count. A block the strip folded flies in an arc down into it and lands with
-// a little bounce. Tap the stack for a small sheet of numbers. The styles are added once. Touches
-// `document` only inside functions.
+// The stack of tickets in a corner of the iPad: a pile of fanfold paper tickets, a rubber-banded
+// brick beside it for every 100, a brass tag with the count. The pile and the bricks are a small lit
+// 3D scene (paper/stack3d.js, CONTRACT 37) in the paper colour of each run; where WebGL2 is missing
+// they are painted on a 2D canvas by fanfold.js, as before. A block the strip folded flies in an arc
+// down into it and its pleats drop onto the pile. Tap the stack for a small sheet of numbers. The
+// styles are added once. Touches `document` only inside functions.
 //
 //   const stack = createStack({ who: 'me', name: 'Player 1', corner: 'bottom-left', flipped: false });
 //   document.body.append(stack.el);
 //   stack.set(57);  stack.arrive(rect, 64, () => {});  stack.setThem(21);
 //   stack.setSheet({ lines: ['Tonight 34', 'This iPad, all time 1,280'] });
 //   stack.setRuns([{ paper: 'buff', n: 20 }, { paper: 'pink', n: 14 }]);   // tonight's tickets, oldest first
+//   stack.three   // the 3D scene (paper/stack3d.js) or null where WebGL2 is missing: for the dev page and tests
 
 const STYLE_ID = 'rr-stack-styles';
 const FLIGHT_MS = 420; // a bundle's flight into the stack
@@ -16,13 +18,16 @@ const LAND_MS = 380; // the bounce on landing
 const SHEET_MS = 4000; // the tap sheet closes by itself after this
 const MAX_LAYERS = 8; // kept for pileLayers()
 const MAX_BRICKS = 5; // bricks drawn; past that "×N" on the last
-const ART_W = 160; // CSS px, the canvas
-const ART_H = 100;
+const SCALE = 1.45; // the corner art, bigger than its 190 x 120 drawing frame so the folds read (2026-12-16)
+const BASE_W = 190; // the drawing frame of the 2D fallback, in its own px
+const BASE_H = 120;
+const ART_W = Math.round(BASE_W * SCALE); // CSS px, the canvas
+const ART_H = Math.round(BASE_H * SCALE);
 const PILE_SIZE = 38; // px, one ticket's long side in the pile
 const PILE_X = 40; // where the pile's base middle is on the canvas
 const PILE_Y = 88;
 const BRICK_SIZE = 25;
-const PILE_LAND_W = 64; // px, how wide a flying block is when it lands
+const PILE_LAND_W = Math.round(64 * SCALE); // px, how wide a flying block is when it lands
 const CORNERS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
 
 // Layers of the pile for `rem` (0 to 99) tickets: none for none, one up to eight.
@@ -39,6 +44,7 @@ export function brickPlan(n) {
 }
 
 import { paintPile, paintBrick, paperOf } from './fanfold.js';
+import { createStack3D } from './paper/stack3d.js';
 
 const CSS = `
 .rr-stack { position: fixed; z-index: 30; pointer-events: none; display: block; width: 0; height: 0; }
@@ -57,7 +63,7 @@ const CSS = `
 .rr-stack-hit { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 .rr-stack-hit:focus-visible { outline: 2px solid var(--brass-light, #e6c877); outline-offset: 3px; border-radius: 6px; }
 .rr-stack-art { position: relative; width: ${ART_W}px; height: ${ART_H}px; }
-.rr-stack-canvas { position: absolute; left: 0; top: 0; width: ${ART_W}px; height: ${ART_H}px; display: block; transform-origin: ${PILE_X}px ${PILE_Y}px; }
+.rr-stack-canvas { position: absolute; left: 0; top: 0; width: ${ART_W}px; height: ${ART_H}px; display: block; transform-origin: ${Math.round(PILE_X * SCALE)}px ${Math.round(PILE_Y * SCALE)}px; }
 .rr-stack-canvas.is-land { animation: rr-stack-land ${LAND_MS}ms ease-out; }
 .rr-stack-canvas.is-hop { animation: rr-stack-hop 260ms ease-out; }
 @keyframes rr-stack-land { 0% { transform: translateY(0) scale(1.05, 0.9); } 28% { transform: translateY(-9px) scale(0.98, 1.04); } 55% { transform: translateY(0) scale(1.03, 0.96); } 75% { transform: translateY(-3px); } 100% { transform: translateY(0); } }
@@ -207,10 +213,13 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
   const hit = el('button', 'rr-stack-hit');
   hit.type = 'button';
   const art = el('div', 'rr-stack-art');
-  const pile = el('canvas', 'rr-stack-canvas'); // the pile and the bricks, painted by fanfold.js
+  const pile = el('canvas', 'rr-stack-canvas'); // the 2D pile and bricks (fanfold.js), or just the empty outline when the 3D scene shows them
   pile.setAttribute('aria-hidden', 'true');
+  const pile3 = el('canvas', 'rr-stack-canvas'); // the 3D scene (paper/stack3d.js), made when the stack is first shown
+  pile3.setAttribute('aria-hidden', 'true');
+  pile3.hidden = true;
   const times = el('div', 'rr-stack-times');
-  art.append(pile, times);
+  art.append(pile, pile3, times);
   const tag = el('div', 'rr-stack-tag');
   const nameEl = el('span', 'rr-stack-name');
   nameEl.textContent = name || '';
@@ -246,10 +255,60 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
   let seed = 1;
   for (let i = 0; i < String(who).length; i++) seed = (seed * 31 + String(who).charCodeAt(i)) % 9973;
 
-  function paint() {
+  // The 3D scene, made the first time the stack is on screen. s3 stays null where WebGL2 is missing
+  // (then the 2D painting below shows the pile, exactly as it always did).
+  let s3 = null;
+  let s3tried = false;
+  let s3dpr = 0;
+  let s3count = 0;
+  function ensure3d(wanted) {
+    // only once there is something to draw (the empty spot is just an outline), on screen, and only once
+    if (s3tried || gone || root.hidden || !root.isConnected || !(wanted || shown > 0)) return;
+    s3tried = true;
+    try {
+      const t = createStack3D(pile3, { seed, flipped });
+      if (t && t.ok) {
+        s3 = t;
+        pile3.hidden = false;
+      }
+    } catch {
+      s3 = null;
+    }
+  }
+
+  // The empty spot where tickets will land: a dashed outline (2D, under the 3D scene).
+  function paintOutline(ctx, dpr) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, ART_W, ART_H);
+    const rem = shown % 100;
+    if (!(shown === 0 || rem === 0)) return;
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(241, 239, 230, 0.35)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.beginPath();
+    if (s3) {
+      // the pile's footprint, seen from the 3D camera
+      const pts = [[-0.034, -0.0155], [0.034, -0.0155], [0.034, 0.0155], [-0.034, 0.0155]].map(([x, z]) => s3.project([-0.043 + x, 0, 0.001 + z]));
+      pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+      ctx.closePath();
+    } else {
+      ctx.scale(SCALE, SCALE);
+      ctx.ellipse(PILE_X + 6, PILE_Y - 6, 34, 10, 0, 0, Math.PI * 2);
+    }
+    if (shown === 0) ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // mode: undefined paints what is there; 'land' lets the new pleats drop (from `before` tickets to `shown`);
+  // 'hop' gives the pile a small hop.
+  function paint(mode, before = 0) {
+    ensure3d(mode === 'land');
     const dpr = dprNow();
     const key = shown + '|' + dpr + '|' + JSON.stringify(runs);
-    if (key === drawn) return;
+    if (key === drawn && !mode) return;
     drawn = key;
     if (pile.width !== Math.round(ART_W * dpr)) {
       pile.width = Math.round(ART_W * dpr);
@@ -257,8 +316,26 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
     }
     const ctx = pile.getContext('2d');
     if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, ART_W, ART_H);
+    if (s3) {
+      if (s3dpr !== dpr) {
+        s3dpr = dpr;
+        s3.resize(ART_W, ART_H, dpr);
+        s3count = -1;
+      }
+      const fit = fitRuns(runs, shown);
+      if (mode === 'land' && !reducedMotion()) {
+        if (s3count !== before) s3.set({ count: before, runs: fitRuns(runs, before) });
+        s3.land(shown, fit);
+      } else if (s3count !== shown || mode !== 'hop') {
+        s3.set({ count: shown, runs: fit });
+      }
+      if (mode === 'hop' && !reducedMotion()) s3.hop();
+      s3count = shown;
+      paintOutline(ctx, dpr);
+      return;
+    }
+    ctx.setTransform(dpr * SCALE, 0, 0, dpr * SCALE, 0, 0);
+    ctx.clearRect(0, 0, BASE_W, BASE_H);
     const rem = shown % 100;
     const fit = fitRuns(runs, shown);
     const plan = brickPlan(shown);
@@ -299,8 +376,8 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
     }
   }
 
-  function draw() {
-    paint();
+  function draw(mode, before) {
+    paint(mode, before);
     const plan = brickPlan(shown);
     times.textContent = plan.times ? '×' + plan.times : '';
     times.style.left = ART_W - 30 + 'px';
@@ -321,7 +398,8 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
     shown = whole(n);
     draw();
     if (bump && shown !== was && !reducedMotion()) {
-      restart(pile, 'is-hop');
+      if (s3) paint('hop');
+      else restart(pile, 'is-hop');
       restart(countEl, 'is-tick');
     }
   }
@@ -388,8 +466,10 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
 
   function land(n, onLand) {
     if (gone) return;
-    set(n, { bump: false });
-    if (!reducedMotion()) restart(pile, 'is-land');
+    const was = shown;
+    shown = whole(n);
+    draw('land', was);
+    if (!s3 && !reducedMotion()) restart(pile, 'is-land');
     restart(countEl, 'is-tick');
     try {
       if (onLand) onLand();
@@ -404,15 +484,18 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
   function arrive(rect, n, onLand, opts) {
     if (gone) return;
     const ok = rect && Number.isFinite(rect.left) && Number.isFinite(rect.top) && rect.width > 0 && rect.height > 0;
-    const art0 = pile.getBoundingClientRect();
+    ensure3d(true);
+    const art0 = (s3 ? pile3 : pile).getBoundingClientRect();
     if (!ok || reducedMotion() || art0.width === 0 || root.hidden) {
       land(n, onLand);
       return;
     }
     // Where it lands: on the pile (the canvas may be turned half way round when flipped).
     const sc = art0.width / ART_W;
-    const lx = PILE_X;
-    const ly = PILE_Y - 14;
+    // the 3D pile: the spot above its top where the new pleats are let go
+    const lp = s3 ? s3.landPoint() : null;
+    const lx = lp ? lp.x : PILE_X * SCALE;
+    const ly = lp ? lp.y : (PILE_Y - 14) * SCALE;
     const targetX = flipped ? art0.right - lx * sc : art0.left + lx * sc;
     const targetY = flipped ? art0.bottom - ly * sc : art0.top + ly * sc;
     const clone = opts && opts.clone && opts.clone.nodeType === 1 ? opts.clone : null;
@@ -495,10 +578,18 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
   function show(on) {
     root.hidden = !on;
     if (!on) closeSheet();
+    else if (!s3tried && shown > 0) {
+      ensure3d();
+      if (s3) {
+        drawn = '';
+        draw();
+      }
+    }
   }
 
   function dispose() {
     gone = true;
+    if (s3) s3.dispose();
     closeSheet();
     for (const id of timers) clearTimeout(id);
     timers = [];
@@ -508,5 +599,5 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
 
   draw();
 
-  return { el: root, who, set, setRuns, arrive, setThem, setSheet, show, dispose, get shown() { return shown; } };
+  return { el: root, who, set, setRuns, arrive, setThem, setSheet, show, dispose, get shown() { return shown; }, get three() { return s3; } };
 }

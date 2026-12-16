@@ -150,9 +150,10 @@ precision highp float;
 precision highp int;
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNrm;
+layout(location=3) in float aPaper; // which paper colour this ticket is (0 when the sim does not say)
 uniform mat4 uVP;
 uniform int uV; uniform int uC; uniform float uR;
-out vec3 vPos; out vec3 vN; out vec2 vUV; flat out int vTicket;
+out vec3 vPos; out vec3 vN; out vec2 vUV; flat out int vTicket; flat out int vPaper;
 void main() {
   int id = gl_VertexID;
   int k = id / uV;
@@ -161,6 +162,7 @@ void main() {
   int c = loc - lr * uC;
   vUV = vec2(float(c) / float(uC - 1), 1.0 - float(lr) / uR);
   vTicket = k;
+  vPaper = int(aPaper + 0.5);
   vPos = aPos; vN = aNrm;
   gl_Position = uVP * vec4(aPos, 1.0);
 }
@@ -175,17 +177,17 @@ ${LIGHTING}
 uniform sampler2DArray uTex;
 uniform sampler2D uDigits;
 uniform vec3 uEye;
-uniform vec3 uSerialCol;
+uniform vec3 uSerialCol[8];
 uniform vec4 uSerialBox; // u0 v0 u1 v1
 uniform float uFloorY;
 uniform float uA2C;
-in vec3 vPos; in vec3 vN; in vec2 vUV; flat in int vTicket;
+in vec3 vPos; in vec3 vN; in vec2 vUV; flat in int vTicket; flat in int vPaper;
 out vec4 fragColor;
 void main() {
   bool front = gl_FrontFacing;
   vec2 uv = vUV;
-  vec4 face = texture(uTex, vec3(uv, 0.0));
-  vec4 back = texture(uTex, vec3(uv, 1.0));
+  vec4 face = texture(uTex, vec3(uv, float(vPaper * 2)));
+  vec4 back = texture(uTex, vec3(uv, float(vPaper * 2 + 1)));
   float alpha = face.a;
   if (alpha < (uA2C > 0.5 ? 0.02 : 0.5)) discard;
   vec3 albedo;
@@ -199,7 +201,7 @@ void main() {
       float dig = floor(mod(floor(n / pow(10.0, 5.0 - di) + 0.001), 10.0));
       vec2 cell = vec2(fract(t), (uv.y - uSerialBox.y) / (uSerialBox.w - uSerialBox.y));
       float g = texture(uDigits, vec2((dig + cell.x) / 10.0, cell.y)).a;
-      albedo = mix(albedo, toLin(uSerialCol), g * 0.92);
+      albedo = mix(albedo, toLin(uSerialCol[vPaper]), g * 0.92);
     }
   } else {
     // the back: plain stock, the print faintly showing through from the other side
@@ -263,9 +265,10 @@ precision highp int;
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNrm;
 layout(location=2) in vec2 aInfo; // along the edge (m, offset per edge), across the thickness 0..1
+layout(location=3) in float aPaper;
 uniform mat4 uVP;
-out vec3 vPos; out vec3 vN; out vec2 vInfo;
-void main() { vPos = aPos; vN = aNrm; vInfo = aInfo; gl_Position = uVP * vec4(aPos, 1.0); }
+out vec3 vPos; out vec3 vN; out vec2 vInfo; flat out int vPaper;
+void main() { vPos = aPos; vN = aNrm; vInfo = aInfo; vPaper = int(aPaper + 0.5); gl_Position = uVP * vec4(aPos, 1.0); }
 `;
 
 const FS_EDGE = `#version 300 es
@@ -274,16 +277,16 @@ precision highp int;
 ${GLSL_COMMON}
 ${LIGHTING}
 uniform vec3 uEye;
-uniform vec3 uEdgeCol;
+uniform vec3 uEdgeCol[8];
 uniform float uFloorY;
-in vec3 vPos; in vec3 vN; in vec2 vInfo;
+in vec3 vPos; in vec3 vN; in vec2 vInfo; flat in int vPaper;
 out vec4 fragColor;
 void main() {
   vec3 N = normalize(vN);
   if (dot(N, uEye - vPos) < 0.0) N = -N;
   // the cut edge: compressed fibre, a little lighter and rougher than the face, banded with the stack
   float fib = vnoise(vec2(vInfo.x * 5200.0, vInfo.y * 3.0)) * 0.55 + vnoise(vec2(vInfo.x * 1300.0, vInfo.y * 7.0)) * 0.45;
-  vec3 albedo = toLin(mix(uEdgeCol, vec3(dot(uEdgeCol, vec3(0.33))), 0.4)) * (0.74 + 0.3 * fib);
+  vec3 albedo = toLin(mix(uEdgeCol[vPaper], vec3(dot(uEdgeCol[vPaper], vec3(0.33))), 0.4)) * (0.74 + 0.3 * fib);
   albedo *= 1.0 - 0.28 * smoothstep(0.35, 0.5, abs(vInfo.y - 0.5));
   vec3 L = normalize(uKeyDir);
   float ndl = max(dot(N, L), 0.0);
@@ -435,6 +438,50 @@ void main() {
 }
 `;
 
+const VS_PROP = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNrm;
+layout(location=4) in vec4 aCol; // rgb albedo (sRGB), a = gloss 0..1
+uniform mat4 uVP;
+out vec3 vPos; out vec3 vN; out vec4 vCol;
+void main() { vPos = aPos; vN = aNrm; vCol = aCol; gl_Position = uVP * vec4(aPos, 1.0); }
+`;
+
+// Small solid things in the scene (a rubber band round a brick): lit by the same key light, shadow maps and sky as the paper.
+const FS_PROP = `#version 300 es
+precision highp float;
+precision highp int;
+${GLSL_COMMON}
+${LIGHTING}
+uniform vec3 uEye;
+uniform float uFloorY;
+in vec3 vPos; in vec3 vN; in vec4 vCol;
+out vec4 fragColor;
+void main() {
+  vec3 N = normalize(vN);
+  vec3 V = normalize(uEye - vPos);
+  if (dot(N, V) < 0.0) N = -N;
+  float n1 = vnoise(vPos.xz * 900.0 + vPos.y * 700.0);
+  vec3 albedo = toLin(vCol.rgb) * (0.9 + 0.2 * n1);
+  vec3 L = normalize(uKeyDir);
+  float ndl = max(dot(N, L), 0.0);
+  float sh = shadowAt(uShadowKey, uLightKey, vPos, N, L, uShadowRange.x, uShadowTexel.x, uShadowSize.x, uSoft, 0.0004, 8);
+  float ao = shadowAt(uShadowSky, uLightSky, vPos, vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), uShadowRange.y, uShadowTexel.y, uShadowSize.y, uAoRadius, 0.0012, 4);
+  float contact = mix(0.62, 1.0, smoothstep(0.0, 0.010, vPos.y - uFloorY));
+  vec3 amb = mix(uGroundCol, uSkyCol, N.y * 0.5 + 0.5) * mix(0.25, 1.0, ao) * contact * vec3(1.14, 1.0, 0.8);
+  float fl = max(dot(N, normalize(uFillDir)), 0.0);
+  vec3 col = albedo * (uKeyCol * keySpot(vPos) * sh * ndl + uFillCol * fl * mix(0.5, 1.0, ao) + amb);
+  vec3 H = normalize(L + V);
+  float g = vCol.a;
+  col += uKeyCol * sh * pow(max(dot(N, H), 0.0), mix(12.0, 46.0, g)) * g * 0.22;
+  vec3 x = col;
+  vec3 t = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  fragColor = vec4(pow(clamp(t, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+}
+`;
+
 function compile(gl, type, src) {
   const s = gl.createShader(type);
   gl.shaderSource(s, src);
@@ -501,6 +548,7 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
     paper: program(gl, VS_PAPER, FS_PAPER),
     env: program(gl, VS_ENV, FS_ENV),
     edge: program(gl, VS_EDGE, FS_EDGE),
+    prop: program(gl, VS_PROP, FS_PROP),
   };
 
   // ----- paper mesh buffers -----
@@ -511,6 +559,9 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
   const posBuf = gl.createBuffer();
   const nrmBuf = gl.createBuffer();
   const idxBuf = gl.createBuffer();
+  const paperBuf = gl.createBuffer();
+  const paperArr = new Float32Array(maxSlots); // per render vertex: which paper colour its ticket is (sim.paperOf, optional)
+  let paperVersion = -1;
   gl.bindVertexArray(vaoPaper);
   gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
   gl.bufferData(gl.ARRAY_BUFFER, posArr.byteLength, gl.DYNAMIC_DRAW);
@@ -520,6 +571,10 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
   gl.bufferData(gl.ARRAY_BUFFER, nrmArr.byteLength, gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(1);
   gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, paperBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, paperArr.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 0, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sim.triSlot.byteLength, gl.DYNAMIC_DRAW);
   gl.bindVertexArray(null);
@@ -529,7 +584,7 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
   // ----- cut-edge walls: the boundary of the mesh, given thickness -----
   const HALF_T = opts.halfThickness != null ? opts.halfThickness : 0.00021;
   const maxEdges = (sim.params.maxTickets + 1) * (2 * (C - 1) + 2 * R) + 64;
-  const edgeVerts = new Float32Array(maxEdges * 4 * 8);
+  const edgeVerts = new Float32Array(maxEdges * 4 * 9);
   const edgeA = new Int32Array(maxEdges), edgeB = new Int32Array(maxEdges), edgeC = new Int32Array(maxEdges);
   const edgeOff = new Float32Array(maxEdges);
   let edgeCount = 0, edgeVersion = -1;
@@ -539,9 +594,10 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
   gl.bindVertexArray(vaoEdge);
   gl.bindBuffer(gl.ARRAY_BUFFER, edgeBuf);
   gl.bufferData(gl.ARRAY_BUFFER, edgeVerts.byteLength, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
-  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 36, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 36, 24);
+  gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 36, 32);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, edgeIdxBuf);
   {
     const ib = new Uint32Array(maxEdges * 6);
@@ -598,6 +654,7 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
         edgeVerts[o++] = wn[0]; edgeVerts[o++] = wn[1]; edgeVerts[o++] = wn[2];
         edgeVerts[o++] = off + (useB ? len : 0);
         edgeVerts[o++] = top ? 0 : 1;
+        edgeVerts[o++] = paperArr[edgeA[e]];
       }
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, edgeBuf);
@@ -615,24 +672,65 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
 
+  // ----- props: extra solid meshes (setProps), interleaved pos(3) nrm(3) col(4) -----
+  const vaoProp = gl.createVertexArray();
+  const propBuf = gl.createBuffer();
+  const propIdx = gl.createBuffer();
+  let propCount = 0;
+  gl.bindVertexArray(vaoProp);
+  gl.bindBuffer(gl.ARRAY_BUFFER, propBuf);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
+  gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 40, 24);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, propIdx);
+  gl.bindVertexArray(null);
+  // verts: Float32Array of 10 floats per vertex (x y z nx ny nz r g b gloss); idx: Uint32Array
+  function setProps(verts, idx) {
+    gl.bindVertexArray(vaoProp);
+    gl.bindBuffer(gl.ARRAY_BUFFER, propBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, verts && verts.length ? verts : new Float32Array(10), gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, propIdx);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx && idx.length ? idx : new Uint32Array(3), gl.DYNAMIC_DRAW);
+    gl.bindVertexArray(null);
+    propCount = idx ? idx.length : 0;
+  }
+
   // ----- textures -----
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   let texPaper = gl.createTexture();
   const texDigits = gl.createTexture();
-  let serialCol = [0.7, 0.19, 0.16];
-  let edgeCol = [0.8, 0.72, 0.5];
-  function uploadPaper(name) {
-    const atlas = paintTicketAtlas({ paper: name, title: opts.title, scale: opts.texScale || 6, seed: opts.seed || 1 });
-    const pw = atlas.panelW, ph = atlas.panelH;
+  const MAXP = 8; // paper colours at once (shader arrays)
+  const serialCols = new Float32Array(MAXP * 3);
+  const edgeCols = new Float32Array(MAXP * 3);
+  for (let i = 0; i < MAXP; i++) { serialCols.set([0.7, 0.19, 0.16], i * 3); edgeCols.set([0.8, 0.72, 0.5], i * 3); }
+  const atlasCache = new Map();
+  let paperNames = [];
+  const hex3 = (h, k) => [parseInt(h.slice(1, 3), 16) / 255 * k[0], parseInt(h.slice(3, 5), 16) / 255 * k[1], parseInt(h.slice(5, 7), 16) / 255 * k[2]];
+  // One atlas per paper name, two layers each (face, back): paper i is layers 2i and 2i + 1.
+  function uploadPapers(names) {
+    const list = (names && names.length ? names : ['buff']).slice(0, MAXP);
+    const atlases = list.map((name) => {
+      let at = atlasCache.get(name);
+      if (!at) {
+        at = paintTicketAtlas({ paper: name, title: opts.title, scale: opts.texScale || 6, seed: opts.seed || 1 });
+        atlasCache.set(name, at);
+      }
+      return at;
+    });
+    const pw = atlases[0].panelW, ph = atlases[0].panelH;
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, texPaper);
-    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, pw, ph, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, pw, ph, 2 * list.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     const tmp = document.createElement('canvas');
     tmp.width = pw; tmp.height = ph;
     const tctx = tmp.getContext('2d');
-    for (let layer = 0; layer < 2; layer++) {
-      tctx.clearRect(0, 0, pw, ph);
-      tctx.drawImage(atlas.canvas, layer * pw, 0, pw, ph, 0, 0, pw, ph);
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, pw, ph, 1, gl.RGBA, gl.UNSIGNED_BYTE, tmp);
+    for (let i = 0; i < list.length; i++) {
+      for (let layer = 0; layer < 2; layer++) {
+        tctx.clearRect(0, 0, pw, ph);
+        tctx.drawImage(atlases[i].canvas, layer * pw, 0, pw, ph, 0, 0, pw, ph);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i * 2 + layer, pw, ph, 1, gl.RGBA, gl.UNSIGNED_BYTE, tmp);
+      }
+      edgeCols.set(hex3(atlases[i].pal.edge, [0.9, 0.88, 0.86]), i * 3);
+      serialCols.set(hex3(atlases[i].serialInk, [1, 1, 1]), i * 3);
     }
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -640,12 +738,9 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
-    const eh = atlas.pal.edge;
-    edgeCol = [parseInt(eh.slice(1, 3), 16) / 255 * 0.9, parseInt(eh.slice(3, 5), 16) / 255 * 0.88, parseInt(eh.slice(5, 7), 16) / 255 * 0.86];
-    const hex = atlas.serialInk;
-    serialCol = [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255];
+    paperNames = list;
   }
-  uploadPaper(opts.paper || 'buff');
+  uploadPapers(opts.papers && opts.papers.length ? opts.papers : [opts.paper || 'buff']);
   {
     const d = paintDigits({});
     gl.bindTexture(gl.TEXTURE_2D, texDigits);
@@ -694,7 +789,9 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
     canvas.style.height = h + 'px';
   }
 
-  function setPaper(name) { uploadPaper(name); }
+  function setPaper(name) { uploadPapers([name]); }
+  // Several paper colours at once: `sim.paperOf[ticket]` (optional, a Uint8Array) is an index into `names`.
+  function setPapers(names) { uploadPapers(names); paperVersion = -1; }
 
   function uploadMesh() {
     const n = sim.fillMesh(posArr, nrmArr);
@@ -702,6 +799,14 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, posArr, 0, n * 3);
     gl.bindBuffer(gl.ARRAY_BUFFER, nrmBuf);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, nrmArr, 0, n * 3);
+    if (paperVersion !== sim.version) {
+      const po = sim.paperOf;
+      if (po) for (let s = 0; s < n; s++) paperArr[s] = Math.min(MAXP - 1, po[(s / V) | 0] || 0);
+      else paperArr.fill(0, 0, n);
+      gl.bindBuffer(gl.ARRAY_BUFFER, paperBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, paperArr, 0, n);
+      paperVersion = sim.version;
+    }
     if (uploadedVersion !== sim.version) {
       const nt = sim.triangles;
       gl.bindVertexArray(vaoPaper);
@@ -764,6 +869,10 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
       gl.uniformMatrix4fv(P.depth.u.uVP, false, m.vp);
       gl.bindVertexArray(vaoPaper);
       gl.drawElements(gl.TRIANGLES, idxCount, gl.UNSIGNED_INT, 0);
+      if (propCount) {
+        gl.bindVertexArray(vaoProp);
+        gl.drawElements(gl.TRIANGLES, propCount, gl.UNSIGNED_INT, 0);
+      }
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -839,7 +948,7 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
     gl.uniform1i(u.uC, C);
     gl.uniform1f(u.uR, R);
     gl.uniform1f(u.uFloorY, floorY);
-    gl.uniform3fv(u.uSerialCol, serialCol);
+    gl.uniform3fv(u.uSerialCol, serialCols);
     gl.uniform4f(u.uSerialBox, SERIAL_BOX.u0, SERIAL_BOX.v0, SERIAL_BOX.u1, SERIAL_BOX.v1);
     const a2c = !transparent && gl.getParameter(gl.SAMPLES) > 1;
     gl.uniform1f(u.uA2C, a2c ? 1 : 0);
@@ -854,12 +963,20 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
     gl.bindVertexArray(vaoPaper);
     gl.drawElements(gl.TRIANGLES, idxCount, gl.UNSIGNED_INT, 0);
     if (a2c) gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    if (propCount) {
+      gl.useProgram(P.prop.p);
+      setLight(P.prop);
+      gl.uniformMatrix4fv(P.prop.u.uVP, false, vp);
+      gl.uniform1f(P.prop.u.uFloorY, floorY);
+      gl.bindVertexArray(vaoProp);
+      gl.drawElements(gl.TRIANGLES, propCount, gl.UNSIGNED_INT, 0);
+    }
     // the cut edges
     buildEdges();
     gl.useProgram(P.edge.p);
     setLight(P.edge);
     gl.uniformMatrix4fv(P.edge.u.uVP, false, vp);
-    gl.uniform3fv(P.edge.u.uEdgeCol, edgeCol);
+    gl.uniform3fv(P.edge.u.uEdgeCol, edgeCols);
     gl.uniform1f(P.edge.u.uFloorY, floorY);
     gl.bindVertexArray(vaoEdge);
     gl.drawElements(gl.TRIANGLES, edgeCount * 6, gl.UNSIGNED_INT, 0);
@@ -888,7 +1005,8 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
   }
 
   function dispose() {
-    for (const k of ['depth', 'paper', 'env', 'edge']) gl.deleteProgram(P[k].p);
+    for (const k of ['depth', 'paper', 'env', 'edge', 'prop']) gl.deleteProgram(P[k].p);
+    gl.deleteBuffer(paperBuf); gl.deleteBuffer(propBuf); gl.deleteBuffer(propIdx); gl.deleteVertexArray(vaoProp);
     gl.deleteTexture(texPaper); gl.deleteTexture(texDigits);
     gl.deleteTexture(shKey.tex); gl.deleteTexture(shSky.tex);
     gl.deleteFramebuffer(shKey.fbo); gl.deleteFramebuffer(shSky.fbo);
@@ -896,5 +1014,5 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
     gl.deleteVertexArray(vaoPaper); gl.deleteVertexArray(vaoQuad);
   }
 
-  return { resize, render, pickRay, setPaper, dispose, stats, gl, get lastEye() { return lastEye; } };
+  return { resize, render, pickRay, setPaper, setPapers, setProps, dispose, stats, gl, get lastEye() { return lastEye; } };
 }
