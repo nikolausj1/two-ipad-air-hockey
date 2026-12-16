@@ -601,8 +601,8 @@ export function createPlay(o) {
     if (!table.ready[1]) return 1;
     return -1;
   }
-  const firstFree = (avoid) => {
-    for (let i = 0; i < BAG_STYLES.length; i++) if (i !== avoid) return i;
+  const firstFree = (avoid, avoid2 = -1) => {
+    for (let i = 0; i < BAG_STYLES.length; i++) if (i !== avoid && i !== avoid2) return i;
     return 0;
   };
   const chooserData = { title: '', note: '', sel: 0, taken: null, done: false, turned: false, onPick: null, onReady: null };
@@ -610,7 +610,7 @@ export function createPlay(o) {
     const seat = chooserSeat();
     if (seat < 0 || table.phase !== 'choose') return;
     // Pass and play: the second player has not chosen yet, so their default steps aside.
-    if (pass && seat === 0 && match.styles[1] === i) table.setStyle(firstFree(i), 1);
+    if (pass && seat === 0 && match.styles[1] === i) table.setStyle(firstFree(i, match.styles[0]), 1);
     if (table.setStyle(i, seat)) sfx.pickup();
     hudDirty = true;
   }
@@ -894,6 +894,11 @@ export function createPlay(o) {
   /** Fill the computer's cache for this tuning and breeze. About a second the first time: never mid-throw. */
   function warmNow() {
     if (!bot || disposed) return;
+    // The search takes the main thread for a moment: never while a bag is in the air.
+    if (sim.moving) {
+      scheduleWarm(300);
+      return;
+    }
     try {
       warmBot({ geo: sim.geo, tuning: table.tuning, zone: table.zone, wind: match.wind });
     } catch (err) {
@@ -1051,6 +1056,8 @@ export function createPlay(o) {
         break;
       }
       case 'cleared':
+        // The new round's breeze is known now: search for it while the yard is empty.
+        if (bot) scheduleWarm(60);
         resetRack();
         runKey = -1;
         hudDirty = true;

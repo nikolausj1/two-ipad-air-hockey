@@ -443,10 +443,21 @@ function shotFor(cam, zone, pxs, dirU, dirV, over) {
   const lineV = project(camDuo, 0, 0, geo.handZ).v;
   const r = rig(camDuo, zoneDuo);
   r.th.down(startU, startV, 1000);
-  r.th.move(startU, lineV + 6, 1010);
+  r.th.move(startU, lineV + 6, 1600);
   check(r.log.foul.length === 0 && r.th.held, 'just short of the line is fine');
-  r.th.move(startU + 30, lineV - 20, 1020);
-  check(r.log.foul.length === 1 && !r.th.held && r.log.shot.length === 0, 'carried over the line: onFoul, the hold ends, no shot');
+  // a slow carry: a pixel every frame (about 60 px/s), so the samples say "barely moving"
+  for (let i = 1; i <= 14 && r.th.held; i++) r.th.move(startU, lineV + 6 - i, 1600 + i * 16);
+  check(r.log.foul.length === 1 && !r.th.held && r.log.shot.length === 0, 'carried slowly over the line: onFoul, the hold ends, no shot');
+  {
+    // a flick still on the glass as it crosses the line is a throw let go at the line, not a foul
+    const q = rig(camDuo, zoneDuo);
+    const pts = [];
+    for (let i = 0; i < 20; i++) pts.push([startU, startV - i * 40, 1000 + i * 8]); // 5000 px/s
+    q.th.down(...pts[0]);
+    for (let i = 1; i < pts.length && q.th.held; i++) q.th.move(...pts[i]);
+    check(q.log.foul.length === 0 && q.log.shot.length === 1 && !q.th.held, 'a fast flick across the line is a throw, not a foul');
+    check(q.log.shot[0].y <= geo.holdMaxY, 'it leaves from inside the hold zone');
+  }
   check(r.log.foul[0].y > -0.2 && r.log.foul[0].y <= geo.holdMaxY && Math.abs(r.log.foul[0].x) < geo.holdMaxX + 1e-9, 'the foul is reported at the line');
   check(!r.th.up(1030) && r.log.shot.length === 0 && r.log.lift.length === 0, 'lifting after a foul does nothing');
   const off = rig(camDuo, zoneDuo, { foulOn: 0 });

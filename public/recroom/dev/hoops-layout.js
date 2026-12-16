@@ -1,4 +1,4 @@
-// Dev page: four ways to lay Pop-A-Shot (arcade basketball) across two iPads, drawn as mockups to pick from.
+// Dev page: four ways to lay the arcade basketball game across two iPads, drawn as mockups to pick from.
 // Each drawing is the two iPads seen from above, top edge to top edge, a seam between them.
 // Player 1 sits at the bottom, Player 2 at the top. "Seen from" turns the whole drawing 180 degrees.
 // URL options: only=A|B|C|D (one layout, large), from=1|2 (seat), scale=<css scale of one drawing>.

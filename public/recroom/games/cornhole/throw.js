@@ -194,6 +194,14 @@ export function createThrow({ cam, geo, zone, tuning, solo, onHold, onShot, onFo
     return clamp(gain * (d > 0 ? d - dead : d + dead), -1, 1);
   }
 
+  /** Is the finger moving up the yard at shot speed right now (what `release` would call a shot)? */
+  function fastEnough(tMs) {
+    const f = fitVelocity(samples, tMs - num(tu.flickWindowMs, 80), tMs);
+    if (!f || -f[1] <= 0) return false;
+    const H = isSolo() ? c.L : c.L / 2;
+    return (Math.sqrt(f[0] * f[0] + f[1] * f[1]) / H) * num(tu.flickGain, 1) >= num(tu.minShotSpeed, 0.45);
+  }
+
   /** Release at `tMs`: a shot, or a set-down. Returns true for a shot. */
   function release(tMs) {
     const windowMs = num(tu.flickWindowMs, 80);
@@ -280,9 +288,11 @@ export function createThrow({ cam, geo, zone, tuning, solo, onHold, onShot, onFo
       const rawY = place(u, v);
       if (rawY === null) return;
       if (rawY > 0) {
-        // Carried past the foul line. With the rule on it is a foul and nothing is thrown;
-        // with it off the bag leaves from there, as a normal throw.
-        if (num(tu.foulOn, 1) === 1) {
+        // The finger is past the foul line. A flick that is still on the glass as it crosses
+        // is a throw let go at the line (there is little room behind it, least of all on one
+        // iPad, and a real arm follows through). Carrying the bag over slowly is the foul;
+        // with the rule off that is a set-down or a throw like any other release.
+        if (num(tu.foulOn, 1) === 1 && !fastEnough(tMs)) {
           const x = hx;
           const y = hy;
           drop();

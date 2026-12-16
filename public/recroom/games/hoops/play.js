@@ -331,7 +331,13 @@ export function createPlay(o) {
 
   let lane = null;
   let cam = null;
-  const view = createView({ canvas: glCanvas, tuning: tune, side: look });
+  let view;
+  try {
+    view = createView({ canvas: glCanvas, tuning: tune, side: look });
+  } catch (err) {
+    glCanvas.remove(); // no WebGL2: do not leave a canvas over the lobby
+    throw err;
+  }
 
   const machines = [];
   const mach = createMachine({ side: look, tuning: tune, on: (type, data) => onMachine(mach, type, data) });
@@ -700,10 +706,15 @@ export function createPlay(o) {
   let lastTick = performance.now();
   let blockedNow = false;
 
-  function advance(now) {
+  /**
+   * Steps the machine up to `now`. A frame makes up at most a quarter of a second (a tab that
+   * wakes must not play seconds of the round, or the whole countdown, with nobody there); the
+   * background tick makes up `MAX_CATCHUP_S`, so a hidden game still gets decided.
+   */
+  function advance(now, capS = MAX_CATCHUP_S) {
     const dt = lastNow ? Math.max(0, (now - lastNow) / 1000) : 0;
     lastNow = now;
-    acc += Math.min(dt, MAX_CATCHUP_S);
+    acc += Math.min(dt, capS);
     while (acc >= DT) {
       for (const m of machines) m.step();
       acc -= DT;
@@ -880,7 +891,7 @@ export function createPlay(o) {
         sfx.roll(0);
       } else {
         const dtS = lastNow ? Math.min(0.1, (now - lastNow) / 1000) : 0;
-        advance(now);
+        advance(now, 0.25);
         flash = Math.max(0, flash - dtS * 2.2);
         sfx.roll(rollLevel());
       }
@@ -893,6 +904,11 @@ export function createPlay(o) {
     backgroundTick(now) {
       if (disposed) return;
       sfx.roll(0);
+      // The menu or the Tuning panel was open when the tab was hidden: the clock stays paused.
+      if (blockedNow) {
+        lastNow = now;
+        return;
+      }
       clockMs = now;
       lastTick = now;
       advance(now);
@@ -925,7 +941,9 @@ export function createPlay(o) {
 
     get underWay() {
       const st = mach.stage;
-      return st === 'coin' || st === 'countdown' || st === 'play' || st === 'done';
+      // The beat between the last ball settling and the card counts too: the best score and the
+      // tickets are written when the card shows, so leaving then must ask first.
+      return st === 'coin' || st === 'countdown' || st === 'play' || st === 'done' || (st === 'over' && !overShown);
     },
 
     onMessage() {},
@@ -966,6 +984,15 @@ export function createPlay(o) {
       card.dispose();
       hud.dispose();
       view.dispose();
+      // The kit frees what it made but keeps the context; let it go now (a page may only hold a
+      // few WebGL contexts, and a game is started many times).
+      try {
+        const gl = glCanvas.getContext('webgl2');
+        const lose = gl && gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+      } catch {
+        /* already gone */
+      }
       glCanvas.width = 1;
       glCanvas.height = 1;
       glCanvas.remove();

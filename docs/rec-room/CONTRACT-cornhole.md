@@ -21,8 +21,9 @@ name.
 - **The world is in metres** and does not depend on any screen. The throw is
   squeezed (the board's front edge is 0.55 m past the foul line); the board is
   real size. Gravity is tunable and lower than real so the short throw hangs.
-- **A foul bag is never thrown.** A bag carried over the foul line drops at the
-  line and is taken away; it counts 0 and the turn is used.
+- **A foul bag is never thrown.** A bag carried slowly over the foul line drops
+  at the line and is taken away; it counts 0 and the turn is used. (A fast flick
+  that crosses the line is a throw let go at the line: section 6.)
 - **First thrower:** seat 0 (whoever opened the table) in the first match; on a
   rematch the other seat. In later rounds, whoever scored last round; after a
   wash, the same seat as the round before (PRD 4.1).
@@ -297,8 +298,12 @@ from `flick.js`; do not import `createFlick`, whose geometry is a 2D lane).
   gives the bag's world place under the finger: `unproject(cam, u, v, handZ)`,
   clamped to `|x| <= holdMaxX`, `zone.holdMinY <= y <= holdMaxY`.
 - A finger carried past the foul line (`y > 0`) while holding: with
-  `tuning.foulOn`, `onFoul(x, y)` and the hold ends (no shot). Without it, the
-  bag releases there as a normal throw.
+  `tuning.foulOn`, a finger moving slower than a shot (`minShotSpeed`) is a
+  foul: `onFoul(x, y)` and the hold ends (no shot). A flick still on the glass
+  as it crosses at shot speed is a throw let go at the line (changed after QA:
+  there are only about 270 px behind the line on one iPad, less than a flick
+  for the hole needs). Without `foulOn`, the bag always releases there as a
+  normal throw or a set-down.
 - `up`: release velocity over the last `flickWindowMs`, in picture px/s. Speed
   in screen heights per second: `sp = |vel| / H * flickGain` (`H = cam.L / 2`
   for two iPads; on one iPad the picture is squeezed, so `sp = |vel| / cam.L *

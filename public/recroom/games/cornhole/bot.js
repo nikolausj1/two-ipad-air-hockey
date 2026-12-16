@@ -94,6 +94,26 @@ function probe(slot, tuning, wind, range, aim) {
   return { hole: r.result === 'hole', result: r.result, x: c.x, y: c.y };
 }
 
+/** Where one bag first comes down (its centre at the first landing), for measuring the breeze's carry. */
+function probeLanding(slot, tuning, wind, range, aim) {
+  const { sim, geo } = slot;
+  sim.clear();
+  sim.setWind(wind);
+  const shot = launch({ x: 0, y: REF_Y, range, aim, spin: SEARCH_SPIN, roll: 0.5 }, geo, tuning);
+  const bag = sim.throwBag({ ...shot, owner: 0 });
+  let n = 0;
+  let down = false;
+  while (!down && sim.moving && n++ < 4000) {
+    const evs = sim.step();
+    if (evs) for (const e of evs) if (e.type === 'land' || e.type === 'off' || e.type === 'hole') down = true;
+  }
+  runs++;
+  const c = sim.centre(bag.id);
+  const at = { x: c.x, y: c.y };
+  sim.clear();
+  return at;
+}
+
 /** Finds the band of ranges that end in the hole at this aim: { lo, hi } or null. */
 function findBand(slot, tuning, wind, aim, from, to, step) {
   let first = -1;
@@ -137,11 +157,12 @@ function buildEntry(slot, tuning, bucket) {
     band = findBand(slot, tuning, 0, aim, SCAN_FROM, SCAN_TO, SCAN_STEP);
   } else {
     const calm = getEntry(slot, tuning, 0);
-    // Lean: throw a bit short of the band (it lands on the deck, nothing in the way) and see how
-    // far across the breeze carried it; turn against it, twice, from the sideways miss.
-    const probeR = calm.mid - 0.2 - REF_Y;
+    // Lean: throw at the middle of the calm band and see how far across the breeze has carried
+    // the bag when it first comes down (where it comes to rest says more about the slide than
+    // about the breeze); turn against it, twice, from the sideways miss.
+    const probeR = calm.mid - REF_Y;
     for (let i = 0; i < 2; i++) {
-      const p = probe(slot, tuning, wind, probeR, aim);
+      const p = probeLanding(slot, tuning, wind, probeR, aim);
       aim -= (p.x - geo.holeX) / Math.max(0.5, p.y - REF_Y);
     }
     band = findBand(slot, tuning, wind, aim, calm.mid - REF_Y - 0.4, calm.mid - REF_Y + 0.4, SCAN_STEP);

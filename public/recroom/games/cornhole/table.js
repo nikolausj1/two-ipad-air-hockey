@@ -525,6 +525,9 @@ export function createCornholeTable(o) {
     match.reset({ firstSeat: matchFirst });
     rollWind();
     emit('restart');
+    // A restart can land in the middle of a table turn: the picture must not stay where the
+    // cancelled turn left it when the new first thrower is the seat already faced.
+    if (!turns || facing === match.turn) lane.setAngle(angleFor(facing));
     advanceToThrow(now, match.turn); // a new match needs no beat
   }
 

@@ -445,8 +445,9 @@ export function createHoopsSounds(audio) {
     const input = ctx.createGain();
     input.gain.value = 0.9;
     let tail = input;
+    let comp = null;
     if (typeof ctx.createDynamicsCompressor === 'function') {
-      const comp = ctx.createDynamicsCompressor();
+      comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -14;
       comp.knee.value = 10;
       comp.ratio.value = 4;
@@ -456,7 +457,7 @@ export function createHoopsSounds(audio) {
       tail = comp;
     }
     tail.connect(o.out);
-    bus = { ctx, out: o.out, input };
+    bus = { ctx, out: o.out, input, comp };
     return bus;
   }
 
@@ -999,6 +1000,7 @@ export function createHoopsSounds(audio) {
         if (bus) {
           try {
             bus.input.disconnect();
+            if (bus.comp) bus.comp.disconnect();
           } catch {
             // already gone
           }
