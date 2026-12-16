@@ -88,6 +88,7 @@ const el = {
   mTune: $('m-tune'),
   mLook: $('m-look'),
   mThrow: $('m-throw'),
+  mMachine: $('m-machine'),
   mGap: $('m-gap'),
   mBest: $('m-best'),
   mChange: $('m-change'),
@@ -167,6 +168,32 @@ const mySeat = () => (session && session.mode === 'guest' ? 1 : 0);
 
 /** The games that bring their own runner, and how each is made. */
 const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay, darts: createDartsPlay, cornhole: createCornholePlay, hoops: createHoopsPlay };
+
+// Skee Ball has two machines (CONTRACT-skee3d 0): the classic one, and one in real 3D that a person may
+// try from the game's menu. The 3D one is for one person on one device; two iPads always play the classic.
+// Its code is loaded the first time it is asked for, so nobody else pays for it.
+const MACHINE_KEY = 'recRoom.alley.machine';
+let skee3d = null; // games/skee3d/play.js, once loaded
+let skee3dBroken = false; // it would not load or start on this device: the classic one from now on
+function machineWanted() {
+  try {
+    return localStorage.getItem(MACHINE_KEY) === '3d' ? '3d' : 'classic';
+  } catch {
+    return 'classic';
+  }
+}
+function machineChoice(s) {
+  return !!s && s.game === 'alley' && s.mode === 'solo' && !s.bot && !s.pass;
+}
+function wants3d(s) {
+  return machineChoice(s) && !skee3dBroken && machineWanted() === '3d';
+}
+function loadSkee3d() {
+  return import('./games/skee3d/play.js').then((m) => {
+    skee3d = m;
+    return m;
+  });
+}
 // Games that are one iPad only for now: a room of two iPads never starts them.
 const ONE_IPAD_ONLY = { hoops: true };
 const CORN_PLACES = ['yard', 'arcade', 'beach']; // cornhole's places (CONTRACT 38.4)
@@ -456,6 +483,19 @@ function buildGuest(msg) {
  * host builds the world from its own screen, a guest from the host's `cfg` message.
  */
 function startRunner(s, cfgMsg) {
+  // The 3D Skee Ball machine is fetched first; if it cannot be had, the classic one plays.
+  if (wants3d(s) && !skee3d) {
+    loadSkee3d()
+      .catch((err) => {
+        console.error(err);
+        skee3dBroken = true;
+      })
+      .then(() => {
+        if (session === s && !running) startRunner(s, cfgMsg);
+      });
+    return;
+  }
+  const in3d = wants3d(s);
   // Never two runners on one canvas: a start that crosses a rejoin replaces the old one.
   if (play) play.dispose();
   play = null;
@@ -467,7 +507,7 @@ function startRunner(s, cfgMsg) {
     booth.setPlayers(playersKind());
     booth.setPlaying(true);
     booth.show(true);
-    play = RUNNERS[s.game]({
+    play = (in3d ? skee3d.createPlay : RUNNERS[s.game])({
       tickets: booth,
       canvas,
       ctx,
@@ -497,6 +537,13 @@ function startRunner(s, cfgMsg) {
   } catch (err) {
     console.error(err);
     play = null;
+    if (in3d) {
+      // No WebGL2, or the machine would not build: the classic one, and the row says so.
+      skee3dBroken = true;
+      startRunner(s, cfgMsg);
+      toast('The 3D machine cannot run here. This is the classic one.');
+      return;
+    }
     stop('Could not start the game.');
     return;
   }
@@ -504,7 +551,10 @@ function startRunner(s, cfgMsg) {
   toast('');
   show(el.btnMenu, true);
   show(el.mClear, true);
-  show(el.mTune, isAuthority());
+  // The 3D machine is built once from its numbers: its tuning is the dev page's business.
+  show(el.mTune, isAuthority() && !in3d);
+  show(el.mMachine, machineChoice(s) && !skee3dBroken);
+  markMachine(in3d);
   show(el.mGap, s.mode === 'host');
   // The saved best belongs to a game played alone on one iPad.
   show(el.mBest, isSolo() && !s.bot && !s.pass);
@@ -626,6 +676,7 @@ function endGame() {
   show(el.mBest, false);
   show(el.mLook, false);
   show(el.mThrow, false);
+  show(el.mMachine, false);
   closeMenu();
   closeOptions();
   closeConfirm();
@@ -1328,6 +1379,48 @@ if (el.mThrow) {
       const now = play.setThrowMode(b.dataset.throw);
       markThrow();
       toast(now === 'flick' ? 'Pure flick: direction steers, a harder flick lands higher.' : 'Aim, then flick: rest a finger on the mat to aim.');
+    });
+  }
+}
+
+/** Mark the Skee Ball machine in use on the menu's row. */
+function markMachine(in3d) {
+  if (!el.mMachine) return;
+  for (const b of el.mMachine.querySelectorAll('[data-machine]')) {
+    const on = (b.dataset.machine === '3d') === !!in3d;
+    b.classList.toggle('selected', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+if (el.mMachine) {
+  for (const b of el.mMachine.querySelectorAll('[data-machine]')) {
+    b.addEventListener('click', () => {
+      closeMenu();
+      const s = session;
+      if (!running || !play || !machineChoice(s)) return;
+      const to = b.dataset.machine === '3d' ? '3d' : 'classic';
+      if (to === machineWanted()) return;
+      try {
+        localStorage.setItem(MACHINE_KEY, to);
+      } catch {
+        /* private browsing: the choice lasts for this game only if it cannot be saved, and not even that */
+      }
+      // The game under way is given up: the other machine starts a fresh one.
+      const go = () => {
+        if (session !== s || !running) return;
+        startRunner(s);
+        if (to === '3d' && !skee3dBroken) toast('The 3D machine. Change back in this menu at any time.');
+      };
+      if (to === '3d' && !skee3d) {
+        toast('Loading the 3D machine.');
+        loadSkee3d().then(go, (err) => {
+          // The game under way goes on, on the classic machine.
+          console.error(err);
+          skee3dBroken = true;
+          show(el.mMachine, false);
+          toast('The 3D machine cannot run here. This is the classic one.');
+        });
+      } else go();
     });
   }
 }
