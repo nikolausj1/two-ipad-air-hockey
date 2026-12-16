@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>Paper strip: createPaperStrip over a 2D scene, with the booth stack</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #08080b; color: #f3e6c8; font: 13px/1.3 system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; }
+  /* the stage: a painted cabinet face, a carpet, a slot; the paper layer goes over it */
+  #stage { position: fixed; left: 0; top: 0; overflow: hidden; background: #b2121b; }
+  #face { position: absolute; left: 0; top: 0; right: 0; background: radial-gradient(ellipse at 50% 18%, #d3202a, #9c0f18 70%, #7a0c13); }
+  #rail { position: absolute; left: 0; right: 0; height: 5px; background: #e0b030; }
+  #kick { position: absolute; left: 0; right: 0; background: #2d2f33; }
+  #floor { position: absolute; left: 0; right: 0; bottom: 0; background: #1a1230; }
+  #floor i { position: absolute; border-radius: 50%; opacity: 0.55; }
+  #slotplate { position: absolute; background: #8c9096; border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,0.5); }
+  #slotplate b { position: absolute; left: 8%; right: 8%; top: 38%; bottom: 38%; background: #050506; border-radius: 3px; }
+  #layer { position: absolute; inset: 0; pointer-events: none; }
+  #ui { position: fixed; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 50; }
+  button { font: inherit; padding: 9px 12px; background: rgba(30, 28, 36, 0.9); color: #f3e6c8; border: 1px solid #7d6a3a; border-radius: 7px; touch-action: manipulation; }
+  button.on { background: #c9a24a; color: #111; }
+  #info { position: fixed; right: 8px; top: 8px; z-index: 50; padding: 5px 8px; background: rgba(0,0,0,0.65); border-radius: 6px; font: 11px/1.35 ui-monospace, Menlo, monospace; white-space: pre; pointer-events: none; }
+  #labels { position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; }
+  body.clean #ui, body.clean #info { display: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="face"></div><div id="rail"></div><div id="kick"></div><div id="floor"></div>
+  <div id="slotplate"><b></b></div>
+  <div id="layer"></div>
+  <div id="labels"></div>
+</div>
+<div id="info"></div>
+<div id="ui">
+  <button data-print="1">Print 1</button>
+  <button data-print="9">Print 9</button>
+  <button data-print="29">Print 29</button>
+  <button data-print="60">Print 60</button>
+  <button id="collect">Collect</button>
+  <button id="clear">Clear</button>
+  <button id="floorBtn">Floor: carpet</button>
+  <button data-size="768x1024">768x1024</button>
+  <button data-size="1024x768">1024x768</button>
+  <button data-size="window">Window</button>
+</div>
+<script type="module">
+import { createBooth } from '../tickets/booth.js';
+import { createWallet } from '../tickets/wallet.js';
+
+const qs = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const memory = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; } }; };
+const wallet = createWallet({ local: memory(), session: memory() });
+const booth = createBooth({ wallet });
+booth.setPlayers('one');
+const wrapped = booth.strip('me', { paper: qs.get('paper') || 'buff', kind: 'paper', seed: +(qs.get('seed') || 1) });
+const strip = Object.create(wrapped, { sim: { value: wrapped.inner.sim }, _tick: { value: (dt) => wrapped.inner._tick(dt) }, _placement: { get: () => wrapped.inner._placement } });
+$('layer').append(strip.el);
+$('labels').append(strip.label, strip.receipt);
+
+let size = qs.get('size') || 'window';
+let floor = qs.get('floor') === 'edge' ? 'edge' : 'carpet';
+const log = [];
+function say(s) { log.push(s); if (log.length > 6) log.shift(); refreshInfo(); }
+
+function dims() {
+  if (size === 'window') return { vw: innerWidth, vh: innerHeight };
+  const [w, h] = size.split('x').map(Number);
+  return { vw: w, vh: h };
+}
+
+// the painted scene for a size: slot near the top, the floor line at 72% (carpet) or the bottom edge
+function layout() {
+  const { vw, vh } = dims();
+  const st = $('stage');
+  st.style.width = vw + 'px';
+  st.style.height = vh + 'px';
+  const slotW = Math.round(Math.min(vw * 0.17, 150));
+  const slot = { x: Math.round(vw / 2), y: Math.round(vh * 0.2), w: slotW };
+  const floorPx = floor === 'edge' ? vh : Math.round(vh * 0.74);
+  const kick = Math.round(vh * 0.045);
+  $('face').style.height = Math.max(0, floorPx - kick) + 'px';
+  $('rail').style.top = Math.max(0, floorPx - kick - 5) + 'px';
+  $('kick').style.top = Math.max(0, floorPx - kick) + 'px';
+  $('kick').style.height = kick + 'px';
+  $('floor').style.top = floorPx + 'px';
+  $('floor').style.display = floor === 'edge' ? 'none' : 'block';
+  const f = $('floor');
+  if (!f.children.length) {
+    for (let i = 0; i < 70; i++) {
+      const d = document.createElement('i');
+      const r = 5 + ((i * 7) % 9);
+      d.style.cssText = `left:${(i * 137) % 100}%;top:${(i * 59) % 100}%;width:${r}px;height:${r}px;background:${['#e0338a', '#1fb5b0', '#e8c13a', '#6a4fd8'][i % 4]}`;
+      f.append(d);
+    }
+  }
+  const sp = $('slotplate');
+  sp.style.left = slot.x - slotW * 0.62 + 'px';
+  sp.style.width = slotW * 1.24 + 'px';
+  sp.style.top = slot.y - 14 + 'px';
+  sp.style.height = '28px';
+  $('labels').style.top = Math.round(vh * 0.04) + 'px';
+  strip.layout({ vw, vh, dpr: Math.min(2, devicePixelRatio || 1), slot, floorPx, floor });
+  refreshInfo();
+}
+
+function refreshInfo() {
+  const p = strip._placement;
+  $('info').textContent = 'count ' + strip.count + '  printed ' + strip.printed + '  torn ' + strip.torn + '  folded ' + strip.folded +
+    '\nstack ' + wallet.session('me') + '  sim awake ' + strip.sim.awakeCount() + '  floorY ' + (p ? p.floorY.toFixed(3) : '-') + '\n' + log.join('\n');
+}
+
+function print(n) {
+  strip.print(n, {
+    lines: [n + ' for a test'],
+    onTicket: () => {},
+    onTear: (c) => say('tear ' + c),
+    onFold: () => say('fold'),
+    onPrinted: () => say('printed'),
+    onFolded: ({ rect, count, clone }) => say('folded ' + count + ' rect ' + (rect ? Math.round(rect.width) + 'x' + Math.round(rect.height) + ' at ' + Math.round(rect.left) + ',' + Math.round(rect.top) : 'none') + (clone ? ' clone ' + clone.width + 'x' + clone.height : '')),
+  });
+}
+for (const b of document.querySelectorAll('[data-print]')) b.addEventListener('click', () => print(+b.dataset.print));
+$('collect').addEventListener('click', () => say(strip.collect() ? 'collect' : 'collect: nothing'));
+$('clear').addEventListener('click', () => strip.clear());
+$('floorBtn').addEventListener('click', () => {
+  floor = floor === 'carpet' ? 'edge' : 'carpet';
+  $('floorBtn').textContent = 'Floor: ' + (floor === 'edge' ? 'screen edge' : 'carpet');
+  layout();
+});
+$('floorBtn').textContent = 'Floor: ' + (floor === 'edge' ? 'screen edge' : 'carpet');
+for (const b of document.querySelectorAll('[data-size]')) b.addEventListener('click', () => { size = b.dataset.size; layout(); });
+addEventListener('resize', layout);
+if (qs.has('clean')) document.body.classList.add('clean');
+setInterval(refreshInfo, 400);
+layout();
+window.paperStrip = { strip, booth, wallet, print, layout };
+if (qs.has('n')) {
+  print(+qs.get('n'));
+  const T = +(qs.get('t') || 0);
+  // fast-forward for screenshots: advance the paper by hand
+  for (let i = 0; i < Math.round(T * 60); i++) strip._tick(1 / 60);
+  if (qs.has('tear')) strip._tick(1 / 60);
+}
+</script>
+</body>
+</html>

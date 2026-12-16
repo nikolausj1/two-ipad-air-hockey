@@ -1120,7 +1120,7 @@ function printShuffleTickets() {
   seats.forEach((seat, i) => {
     const who = booth.whoOf(seat, mySeat());
     if (!who) return;
-    const strip = booth.strip(who);
+    const strip = booth.strip(who, { paper: 'green' }); // shuffleboard's ticket stock (CONTRACT 33.5a)
     if (two) strip.el.style.left = i === 0 ? '30%' : '70%';
     hud.overCard.append(strip.el);
     const col = document.createElement('div');

@@ -536,7 +536,7 @@ export function createPlay(o) {
       if (who) seats.push({ seat, who });
     }
     seats.forEach(({ seat, who }, i) => {
-      const strip = o.tickets.strip(who);
+      const strip = o.tickets.strip(who, { paper: 'orange' }); // darts' ticket stock (CONTRACT 33.5a)
       printing.push({ seat, strip });
       const col = document.createElement('div');
       col.style.cssText = 'flex:1 1 0;min-width:0;text-align:center;';

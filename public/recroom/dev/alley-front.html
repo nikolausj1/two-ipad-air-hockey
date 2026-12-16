@@ -3,52 +3,117 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Alley front (dev)</title>
+<meta name="robots" content="noindex">
+<title>Alley front: the whole scene (dev)</title>
+<!--
+  Skee Ball's result as the game shows it (CONTRACT 33.5): the lane tips away above, the machine's lower
+  front fills the screen, the tickets come out of the dispenser. A stand-in lane canvas sits behind (the
+  real game's canvas is the one that tips in play). Size the window to an iPad (768 x 1024, or turned).
+  The two buttons are where the real-paper tickets land (35.4): the carpet in front of the machine, or
+  the bottom edge of the screen. The choice also lives in ?tix=carpet|edge and localStorage['recRoom.dev.alleyTix'].
+  Real paper (tickets/paper/strip3d.js) is used when that file exists, else the DOM strip.
+-->
 <style>
-  body { margin: 0; padding: 16px 12px 900px; background: radial-gradient(ellipse at 50% 0%, #2a1d3a, #0b0a12 70%); color: #e8e4f0; font: 14px/1.4 system-ui, sans-serif; }
-  .stage { max-width: 420px; margin: 0 auto; }
-  .controls { max-width: 420px; margin: 18px auto 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .controls button, .controls input { font: inherit; padding: 6px 10px; }
-  .controls input { width: 4.5em; }
-  #log { max-width: 420px; margin: 10px auto 0; min-height: 1.4em; color: #ffd27a; font-family: ui-monospace, monospace; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #120a0c; color: #e8e4f0; font: 14px/1.4 system-ui, sans-serif; }
+  #lane { position: fixed; inset: 0; display: block; }
+  #bar { position: fixed; left: 8px; top: 8px; z-index: 20; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 240px; padding: 8px; border-radius: 8px; background: rgba(10, 8, 12, 0.82); }
+  #bar button, #bar input { font: inherit; padding: 5px 9px; }
+  #bar input { width: 3.5em; }
+  #bar button.on { background: #e2b21f; color: #17130f; font-weight: 700; }
+  #log { flex-basis: 100%; min-height: 1.3em; color: #ffd27a; font: 12px ui-monospace, monospace; }
 </style>
 </head>
 <body>
-<div class="stage" id="stage"></div>
-<div class="controls">
-  <label>Tickets <input id="count" type="number" min="0" max="60" value="6"></label>
+<canvas id="lane"></canvas>
+<div id="bar">
+  <button type="button" data-tix="carpet">Carpet</button>
+  <button type="button" data-tix="edge">Edge</button>
+  <label>Tickets <input id="count" type="number" min="0" max="60" value="9"></label>
   <button id="print" type="button">Print</button>
-  <button id="clear" type="button">Clear</button>
-  <button id="solo" type="button">Solo result</button>
+  <button id="toggle" type="button">Hide scene</button>
   <button id="win" type="button">Win</button>
   <button id="lose" type="button">Lose</button>
+  <div id="log" aria-live="polite"></div>
 </div>
-<div id="log" aria-live="polite"></div>
 <script type="module">
 import { createFront } from '../games/alley/front.js';
-import { NAME } from '../games/alley/name.js';
+import { createCabinetScene, tixStyleFromPage } from '../games/alley/cabinet.js';
+import { createTicketStrip } from '../tickets/strip.js';
+
+let createPaperStrip = null;
+try { ({ createPaperStrip } = await import('../tickets/paper/strip3d.js')); } catch { /* not there yet: the DOM strip */ }
+import { NAME, TICKET_TITLE } from '../games/alley/name.js';
 
 const log = document.getElementById('log');
-const say = (t) => { log.textContent = t + '  (' + new Date().toLocaleTimeString() + ')'; };
+const say = (t) => { log.textContent = t; };
+const canvas = document.getElementById('lane');
+const ctx = canvas.getContext('2d');
+
+// A stand-in for the game's lane: the carpet, and a machine as tall as the screen.
+function machine() {
+  const h = innerHeight;
+  const w = Math.min(innerWidth, h * 0.347);
+  return { left: (innerWidth - w) / 2, right: (innerWidth + w) / 2, top: 0, bottom: h };
+}
+function drawLane() {
+  const d = Math.min(3, devicePixelRatio || 1);
+  canvas.width = Math.round(innerWidth * d);
+  canvas.height = Math.round(innerHeight * d);
+  canvas.style.width = innerWidth + 'px';
+  canvas.style.height = innerHeight + 'px';
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.fillStyle = '#100c18';
+  ctx.fillRect(0, 0, innerWidth, innerHeight);
+  const m = machine();
+  const w = m.right - m.left;
+  const h = m.bottom;
+  ctx.fillStyle = '#e2b21f';
+  ctx.fillRect(m.left, 0, w, h);
+  ctx.fillStyle = '#9a2a1f';
+  ctx.fillRect(m.left + w * 0.12, h * 0.45, w * 0.76, h * 0.55);
+  ctx.fillStyle = '#b9c2b0';
+  ctx.fillRect(m.left + w * 0.12, h * 0.1, w * 0.76, h * 0.33);
+  ctx.strokeStyle = '#5a4a30';
+  for (let i = 1; i < 5; i++) {
+    ctx.beginPath();
+    ctx.arc(innerWidth / 2, h * 0.3, w * 0.07 * i, 0, 6.3);
+    ctx.stroke();
+  }
+}
+
+const strip = createPaperStrip ? createPaperStrip({ title: TICKET_TITLE, paper: 'buff' }) : createTicketStrip({ title: TICKET_TITLE, paper: 'buff' });
 const front = createFront({
+  strip,
   onAgain: () => say('onAgain'),
   onLeave: () => say('onLeave'),
   onTear: (n) => say('onTear(' + n + ')'),
   onButton: () => say('onButton'),
 });
-document.getElementById('stage').append(front.el);
+const scene = createCabinetScene({ canvas, front, machine, view: () => ({ w: innerWidth, h: innerHeight, dpr: Math.min(3, devicePixelRatio || 1) }) });
+const count = () => Number(document.getElementById('count').value) || 0;
+const print = () => { front.clear(); front.print(count(), { onTicket: () => say('ticket out') }); };
 
-const count = () => Number(document.getElementById('count').value);
-const print = () => front.print(count(), { onTicket: () => { log.textContent = 'ticket out'; } });
-const SOLO = { headline: `${NAME} 390`.toUpperCase(), sub: 'A new high score on this iPad.' };
+function pick(style) {
+  for (const b of document.querySelectorAll('[data-tix]')) b.classList.toggle('on', b.dataset.tix === style);
+  try { localStorage.setItem('recRoom.dev.alleyTix', style); } catch { /* fine */ }
+  scene.setStyle(style); // rebuilds the floor and the layers
+  if (scene.state !== 'down') print();
+}
+for (const b of document.querySelectorAll('[data-tix]')) b.onclick = () => pick(b.dataset.tix);
 document.getElementById('print').onclick = print;
-document.getElementById('clear').onclick = () => front.clear();
-document.getElementById('solo').onclick = () => front.setResult(SOLO);
+document.getElementById('toggle').onclick = (e) => {
+  if (scene.state === 'down' || scene.state === 'leaving') { scene.show(); front.clear(); setTimeout(print, 700); e.target.textContent = 'Hide scene'; }
+  else { front.clear(); scene.hide(); e.target.textContent = 'Show scene'; }
+};
 document.getElementById('win').onclick = () => front.setResult({ headline: 'YOU WIN', sub: '390 – 250' });
 document.getElementById('lose').onclick = () => front.setResult({ headline: 'YOU LOSE', sub: '250 – 390' });
+addEventListener('resize', () => { drawLane(); scene.relayout(); });
 
-front.setResult(SOLO);
-front.print(6, { onTicket: () => { log.textContent = 'ticket out'; } });
+drawLane();
+front.setResult({ headline: `${NAME} 290`.toUpperCase(), sub: 'A new high score on this iPad.' });
+scene.show();
+pick(tixStyleFromPage());
+setTimeout(print, 700);
 </script>
 </body>
 </html>

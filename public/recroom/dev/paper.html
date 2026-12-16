@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>Paper: a ticket strip as real paper</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #08080b; color: #f3e6c8; font: 13px/1.3 system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; }
+  canvas { position: fixed; left: 0; top: 0; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #ui { position: fixed; left: 8px; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+  #ui > * { pointer-events: auto; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  button, select { font: inherit; padding: 8px 11px; background: rgba(30, 28, 36, 0.86); color: #f3e6c8; border: 1px solid #7d6a3a; border-radius: 7px; touch-action: manipulation; }
+  button.on { background: #c9a24a; color: #111; }
+  #tune { display: none; padding: 8px 10px; background: rgba(18, 16, 24, 0.9); border-radius: 8px; max-width: 420px; }
+  #tune.open { display: block; }
+  #tune label { display: grid; grid-template-columns: 112px 1fr 42px; gap: 6px; align-items: center; margin: 3px 0; }
+  #tune input { width: 100%; }
+  #stats { position: fixed; right: 8px; bottom: 8px; padding: 5px 8px; background: rgba(0, 0, 0, 0.6); border-radius: 6px; font: 11px/1.35 ui-monospace, Menlo, monospace; white-space: pre; pointer-events: none; }
+  #err { position: fixed; left: 8px; bottom: 8px; right: 8px; color: #ff9a8a; font: 12px/1.3 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+  body.clean #ui, body.clean #stats { display: none; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="ui">
+  <div class="row">
+    <button data-print="9">Print 9</button>
+    <button data-print="29">Print 29</button>
+    <button data-print="60">Print 60</button>
+    <button id="tear">Tear</button>
+    <button id="reset">Reset</button>
+    <button id="floor">Floor: carpet</button>
+    <button id="orbit">Orbit</button>
+    <button id="tuneBtn">Tune</button>
+  </div>
+  <div class="row" id="papers"></div>
+  <div id="tune">
+    <label>Hinge stiffness <input type="range" id="hingeStiffness" min="0" max="1" step="0.01"><output></output></label>
+    <label>Fold memory <input type="range" id="memory" min="0" max="1" step="0.01"><output></output></label>
+    <label>Card stiffness <input type="range" id="cardStiffness" min="0" max="3" step="0.01"><output></output></label>
+    <label>Paper friction <input type="range" id="frictionPaper" min="0" max="1.2" step="0.01"><output></output></label>
+    <label>Floor friction <input type="range" id="frictionFloor" min="0" max="1.2" step="0.01"><output></output></label>
+    <label>Feed (tickets/s) <input type="range" id="feedRate" min="2" max="24" step="1"><output></output></label>
+    <label>Slow motion <input type="range" id="slow" min="0.05" max="1" step="0.01"><output></output></label>
+    <label>Shadow softness <input type="range" id="soft" min="0.0005" max="0.008" step="0.0001"><output></output></label>
+  </div>
+</div>
+<div id="stats"></div>
+<div id="err"></div>
+<script type="module">
+import { createPaperSim } from '../tickets/paper/sim.js';
+import { createPaperRenderer } from '../tickets/paper/render.js';
+
+const qs = new URLSearchParams(location.search);
+const canvas = document.getElementById('gl');
+const errEl = document.getElementById('err');
+const PAPER_NAMES = ['buff', 'pink', 'orange', 'green'];
+
+let floorMode = qs.get('floor') === 'edge' ? 'edge' : 'carpet';
+let paper = PAPER_NAMES.includes(qs.get('paper')) ? qs.get('paper') : 'buff';
+let slowMo = +qs.get('slow') || 1;
+const cam = { az: +(qs.get('az') || 0), el: +(qs.get('el') || (floorMode === 'edge' ? 3 : 24)), dist: +(qs.get('dist') || 0.5), tx: 0, ty: +(qs.get('ty') || -0.075), tz: +(qs.get('tz') || 0.06), fov: 30 };
+const CARPET_FLOOR = -0.16;
+
+function edgeFloorY() {
+  // the screen's bottom edge is the floor: the floor plane meets the bottom of the view about where the pile stands
+  const d = cam.dist - 0.07;
+  return -(d * Math.tan((cam.fov / 2) * Math.PI / 180)) * 0.985 + cam.ty;
+}
+
+let sim = null;
+let rend = null;
+const seed = +(qs.get('seed') || 1);
+const rendOpts = { paper, seed, preserve: qs.has('preserve'), softness: 0.0025 };
+const baseOpts = { seed, floorY: CARPET_FLOOR };
+for (const k of ['hingeStiffness', 'memory', 'cardStiffness', 'frictionPaper', 'frictionFloor', 'feedRate', 'substeps', 'tearStretch', 'memoryMax', 'airNormal', 'thickness']) if (qs.has(k)) baseOpts[k] = +qs.get(k);
+
+function makeSim() {
+  const o = Object.assign({}, baseOpts);
+  if (sim) for (const k of ['hingeStiffness', 'memory', 'cardStiffness', 'frictionPaper', 'frictionFloor', 'feedRate']) o[k] = sim.params[k];
+  o.floorY = floorMode === 'edge' ? edgeFloorY() : CARPET_FLOOR;
+  sim = createPaperSim(o);
+  window.paperSim = sim;
+}
+
+function viewCamera() {
+  const az = cam.az * Math.PI / 180, el = cam.el * Math.PI / 180;
+  const t = [cam.tx, cam.ty, cam.tz];
+  const eye = [t[0] + Math.sin(az) * Math.cos(el) * cam.dist, t[1] + Math.sin(el) * cam.dist, t[2] + Math.cos(az) * Math.cos(el) * cam.dist];
+  return { eye, target: t, fov: cam.fov, floor: floorMode };
+}
+
+let dpr = Math.min(2, window.devicePixelRatio || 1);
+if (qs.has('dpr')) dpr = +qs.get('dpr');
+function layout() {
+  const w = window.innerWidth, h = window.innerHeight;
+  rend.resize(w, h, dpr);
+}
+
+try {
+  makeSim();
+  rend = createPaperRenderer(canvas, sim, rendOpts);
+  layout();
+} catch (e) {
+  errEl.textContent = 'Could not start: ' + (e && e.message ? e.message : e);
+  throw e;
+}
+
+function ensureFloor() {
+  const y = floorMode === 'edge' ? edgeFloorY() : CARPET_FLOOR;
+  if (Math.abs(sim.params.floorY - y) > 1e-6) sim.setFloor(y);
+}
+
+// ----- buttons -----
+function print(n) { sim.feed(n); }
+for (const b of document.querySelectorAll('[data-print]')) b.addEventListener('click', () => print(+b.dataset.print));
+document.getElementById('tear').addEventListener('click', () => sim.tearAtSlot());
+document.getElementById('reset').addEventListener('click', () => { makeSim(); rend.dispose(); rend = createPaperRenderer(canvas, sim, rendOpts); layout(); });
+const floorBtn = document.getElementById('floor');
+floorBtn.addEventListener('click', () => {
+  floorMode = floorMode === 'carpet' ? 'edge' : 'carpet';
+  cam.el = floorMode === 'edge' ? 3 : 24;
+  floorBtn.textContent = 'Floor: ' + (floorMode === 'edge' ? 'screen edge' : 'carpet');
+  ensureFloor();
+});
+floorBtn.textContent = 'Floor: ' + (floorMode === 'edge' ? 'screen edge' : 'carpet');
+let orbitOn = false;
+const orbitBtn = document.getElementById('orbit');
+orbitBtn.addEventListener('click', () => { orbitOn = !orbitOn; orbitBtn.classList.toggle('on', orbitOn); });
+document.getElementById('tuneBtn').addEventListener('click', () => document.getElementById('tune').classList.toggle('open'));
+const papersEl = document.getElementById('papers');
+for (const name of PAPER_NAMES) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.classList.toggle('on', name === paper);
+  b.addEventListener('click', () => { paper = name; rend.setPaper(name); for (const x of papersEl.children) x.classList.toggle('on', x === b); });
+  papersEl.append(b);
+}
+const slidersVal = { slow: () => slowMo, soft: () => 0.0025 };
+for (const id of ['hingeStiffness', 'memory', 'cardStiffness', 'frictionPaper', 'frictionFloor', 'feedRate', 'slow', 'soft']) {
+  const el = document.getElementById(id);
+  const out = el.parentElement.querySelector('output');
+  const init = id === 'slow' ? slowMo : id === 'soft' ? 0.0025 : sim.params[id];
+  el.value = init;
+  out.textContent = (+init).toFixed(id === 'soft' ? 4 : 2);
+  el.addEventListener('input', () => {
+    const v = +el.value;
+    out.textContent = v.toFixed(id === 'soft' ? 4 : 2);
+    if (id === 'slow') slowMo = v;
+    else if (id === 'soft') rendOpts.softness = v; // read by render.js every frame
+    else sim.set(id, v);
+  });
+}
+
+// ----- mouse and touch: grab, drag, tug to tear, tap to tear; or orbit -----
+let drag = null; // { mode: 'grab' | 'orbit', t, startX, startY, startT, moved, lastX, lastY, id }
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const ray = rend.pickRay(e.clientX, e.clientY);
+  let hit = null;
+  if (!orbitOn) hit = sim.grab([ray.o[0], ray.o[1], ray.o[2]], ray.d);
+  drag = { id: e.pointerId, mode: hit ? 'grab' : 'orbit', t: hit ? hit.t : 0, startX: e.clientX, startY: e.clientY, startT: performance.now(), moved: 0, lastX: e.clientX, lastY: e.clientY };
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY));
+  if (drag.mode === 'grab') {
+    const ray = rend.pickRay(e.clientX, e.clientY);
+    sim.drag([ray.o[0] + ray.d[0] * drag.t, ray.o[1] + ray.d[1] * drag.t, ray.o[2] + ray.d[2] * drag.t]);
+  } else {
+    cam.az -= (e.clientX - drag.lastX) * 0.4;
+    cam.el = Math.max(-5, Math.min(85, cam.el + (e.clientY - drag.lastY) * 0.4));
+  }
+  drag.lastX = e.clientX; drag.lastY = e.clientY;
+});
+function up(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const wasGrab = drag.mode === 'grab';
+  const tap = wasGrab && drag.moved < 8 && performance.now() - drag.startT < 300;
+  if (wasGrab) sim.release();
+  if (tap) sim.tearAtSlot();
+  drag = null;
+}
+canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.dist = Math.max(0.15, Math.min(1.6, cam.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+window.addEventListener('resize', layout);
+
+// ----- the loop: fixed steps inside the sim; sim time is timed -----
+let last = performance.now();
+let simMs = 0, drawMs = 0, fps = 60, frames = 0, fpsT = last, simMsMax = 0;
+const statsEl = document.getElementById('stats');
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  ensureFloor();
+  const t0 = performance.now();
+  sim.step(dt * slowMo);
+  const t1 = performance.now();
+  rend.render(viewCamera());
+  const t2 = performance.now();
+  simMs += ((t1 - t0) - simMs) * 0.08;
+  drawMs += ((t2 - t1) - drawMs) * 0.08;
+  simMsMax = Math.max(simMsMax * 0.99, t1 - t0);
+  frames++;
+  if (now - fpsT > 500) { fps = (frames * 1000) / (now - fpsT); frames = 0; fpsT = now; }
+  statsEl.textContent = 'fps ' + fps.toFixed(0) + '  sim ' + simMs.toFixed(2) + ' ms (max ' + simMsMax.toFixed(1) + ')  draw ' + drawMs.toFixed(1) + ' ms\ntickets ' + sim.ticketsBuilt + '/' + sim.ticketsQueued + '  particles ' + sim.particles + '  awake ' + sim.awakeCount() + '  tears ' + sim.tears;
+  requestAnimationFrame(frame);
+}
+
+// ----- scripted entry, for tests and screenshots -----
+// ?n=29&t=8 prints 29 and runs 8 s of sim before the first frame; &freeze=1 draws one frame and stops;
+// &clean=1 hides the buttons.
+window.paperDemo = {
+  sim: () => sim, rend: () => rend, cam, print,
+  run(seconds) { const n = Math.round(seconds * 120); for (let i = 0; i < n; i++) sim.step(1 / 120); },
+  draw() { rend.render(viewCamera()); },
+  setFloor(m) { floorMode = m; ensureFloor(); },
+};
+if (qs.has('clean')) document.body.classList.add('clean');
+if (qs.has('n')) {
+  sim.feed(+qs.get('n'));
+  const T = +(qs.get('t') || 0);
+  for (let i = 0; i < Math.round(T * 120); i++) sim.step(1 / 120);
+  if (qs.has('tear')) { sim.tearAtSlot(); for (let i = 0; i < Math.round((+qs.get('after') || 0) * 120); i++) sim.step(1 / 120); }
+}
+if (qs.has('freeze')) {
+  rend.render(viewCamera());
+  document.title = 'ready';
+} else {
+  requestAnimationFrame((t) => { last = t; frame(t); });
+}
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@ import { createAlleyTable } from './table.js';
 import { createArcade } from './arcade.js';
 import { createAlleySounds } from './sounds.js';
 import { createFront } from './front.js';
+import { createCabinetScene } from './cabinet.js';
 import { ST } from './sim.js';
 import { createView } from './view.js';
 import { NAME, TICKET_TITLE } from './name.js';
@@ -304,6 +305,11 @@ export function createPlay(o) {
 
   function updateBoard() {
     if (solo) return;
+    if (scene.busy) {
+      if (board.style.display !== 'none') board.style.display = 'none';
+      boardKey = '';
+      return;
+    }
     const g = sim.geo;
     const k = lane.scale;
     const run = match.game;
@@ -354,17 +360,13 @@ export function createPlay(o) {
     cells.them.value.style.color = rolling === 1 - me ? 'var(--brass-light)' : 'var(--chalk)';
   }
 
-  const over = document.createElement('div');
-  over.className = 'overlay hidden';
-  over.setAttribute('role', 'dialog');
-  over.setAttribute('aria-modal', 'true');
-  over.setAttribute('aria-label', 'Game over');
-  // The result is the front of the machine: a lit window, the red play button, and the ticket
-  // dispenser with its strip hanging out over the game (CONTRACT-alley 32.4).
+  // The result is the front of the machine (CONTRACT 33.5): the lane tips back and the lower front of the
+  // cabinet stands on the carpet with the lit window, the red play button and the ticket dispenser, whose
+  // strip hangs to the floor. cabinet.js builds the scene; front.js is the panel in it.
   // One strip, for the seat that rolls on this iPad (the other iPad prints its own).
   const mySeat = solo ? 0 : me;
   const tickets = o.tickets || null;
-  const strip = tickets ? tickets.strip(tickets.whoOf(mySeat, mySeat) || 'me', { title: TICKET_TITLE }) : null;
+  const strip = tickets ? tickets.strip(tickets.whoOf(mySeat, mySeat) || 'me', { title: TICKET_TITLE, paper: 'buff', kind: 'paper' }) : null;
   const front = createFront({
     strip: strip || undefined,
     onAgain: () => restart(),
@@ -372,11 +374,20 @@ export function createPlay(o) {
     onTear: () => sfx.tear(),
     onButton: () => sfx.button(),
   });
-  // It sits in the upper part of the screen so the strip has room to hang.
-  over.style.alignItems = 'flex-start';
-  over.style.paddingTop = '11vh';
-  over.append(front.el);
-  document.body.append(over);
+  /** The machine's rectangle on this screen (the lane's whole world through its map), clipped to the screen. */
+  function machineRect() {
+    const g = sim.geo;
+    const a = lane.laneToScreen(0, 0, { x: 0, y: 0 });
+    const b = lane.laneToScreen(g.W, g.L, { x: 0, y: 0 });
+    return {
+      left: Math.max(0, Math.min(a.x, b.x)),
+      right: Math.min(viewW, Math.max(a.x, b.x)),
+      top: Math.max(0, Math.min(a.y, b.y)),
+      bottom: Math.min(viewH, Math.max(a.y, b.y)),
+    };
+  }
+  const scene = createCabinetScene({ canvas, front, machine: machineRect, view: () => ({ w: viewW, h: viewH, dpr: pixelRatio }) });
+  let printTimer = 0;
 
   function showOver() {
     overShown = true;
@@ -396,7 +407,11 @@ export function createPlay(o) {
       if (won) sfx.bell('winner');
       else sfx.lose();
     }
-    over.classList.remove('hidden');
+    // The lane tips back; the readouts over it are put away while the front shows.
+    setHint('');
+    boardKey = '';
+    if (board.style.display !== 'none') board.style.display = 'none';
+    scene.show();
     if (strip) {
       const seat = solo ? 0 : me;
       const won = solo ? null : match.winner === me;
@@ -407,7 +422,13 @@ export function createPlay(o) {
         won,
         ticketPoints: table.tuning.ticketPoints,
       });
-      front.print(result.total, { lines: result.lines, onTicket: () => sfx.ticket() });
+      // The tickets start once the front is up (at once with reduced motion).
+      clearTimeout(printTimer);
+      const go = () => {
+        if (!disposed && overShown) front.print(result.total, { lines: result.lines, onTicket: () => sfx.ticket() });
+      };
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) go();
+      else printTimer = setTimeout(go, 650);
     }
   }
 
@@ -415,8 +436,10 @@ export function createPlay(o) {
     overAt = 0;
     overShown = false;
     newBest = false;
+    clearTimeout(printTimer);
     front.clear();
-    over.classList.add('hidden');
+    scene.hide();
+    boardKey = '';
   }
 
   function verdict(score) {
@@ -687,7 +710,7 @@ export function createPlay(o) {
       hideOver(); // a new match started from the other iPad
     }
     // Walk this device's roller through coin, lever and the first roll: each line once, as it falls due.
-    const due = helpDue();
+    const due = scene.busy ? helpKey : helpDue(); // no line of help over the tipped lane
     if (due !== helpKey) {
       if (due) setHint(HELP[due], due === 'roll' && !solo ? HINT_MS * 2 : 0);
       else if (helpKey === 'coin' || helpKey === 'lever') setHint(''); // the other notes time out by themselves
@@ -730,7 +753,7 @@ export function createPlay(o) {
     /** One animation frame. `blocked`: a menu or sheet is open, so the finger does nothing. */
     frame(now, blocked) {
       if (disposed) return;
-      const stop = blocked || overShown;
+      const stop = blocked || overShown || scene.busy; // the lane is tipped back while the front shows
       if (stop && flick.held) flick.cancel();
       if (stop && arcade.held) arcade.cancel();
       flick.enabled = !stop && table.canRoll();
@@ -764,6 +787,7 @@ export function createPlay(o) {
       else if (authority && cfg) table.requestCfg(cfg, saved);
       placeHint();
       boardKey = '';
+      scene.relayout();
     },
 
     restart,
@@ -835,12 +859,13 @@ export function createPlay(o) {
       unbind();
       unbindArcade();
       sfx.quiet();
+      clearTimeout(printTimer);
+      scene.dispose();
       front.dispose();
       if (strip) strip.dispose();
       view.dispose();
       hint.remove();
       board.remove();
-      over.remove();
     },
   };
 }

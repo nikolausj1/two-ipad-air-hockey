@@ -13,6 +13,10 @@
 //   front.setResult({ headline: 'YOU WIN', sub: '390 – 250' });
 //   front.print(7, { onTicket: () => sounds.ticket(), lines: [{ text: '7 for 210 points', n: 7 }] });
 //   front.clear();  front.dispose();
+//
+// In the machine's scene (cabinet.js) `front.el` gets the class `is-scene` and is scaled and placed by
+// the scene; `front.strip` is the strip (the scene moves its element to the dispenser slot) and
+// `front.parts` the elements the scene lays wear over.
 
 import { createTicketStrip } from './tickets.js';
 
@@ -88,6 +92,11 @@ const CSS = `
 .alley-front-playtext { position: absolute; left: 0; right: 0; top: 50%; display: flex; flex-direction: column; align-items: center; transform: translateY(-46%); font: 800 17px/1.02 ${COND}; letter-spacing: 0.09em; text-transform: uppercase; color: #ffe9e2; text-shadow: 0 1px 0 rgba(120, 10, 8, 0.55), 0 0 5px rgba(255, 215, 195, 0.55); pointer-events: none; }
 .alley-front-play:active .alley-front-lens { transform: translateY(2px); filter: brightness(1.28) saturate(1.1); box-shadow: inset 0 0 0 1px rgba(255, 200, 180, 0.4), inset 0 -4px 7px rgba(70, 0, 0, 0.4), 0 0 0 #2c0605, 0 1px 2px rgba(0, 0, 0, 0.6); }
 .alley-front-play:active::before { opacity: 1; box-shadow: 0 0 18px 8px rgba(255, 70, 50, 0.95), 0 0 38px 14px rgba(255, 40, 25, 0.5); animation: none; }
+/* In the machine (cabinet.js): no card corners, no shadow, no trim of its own (the cabinet's lip is the trim),
+   and the cabinet's red shows through. The scene scales it with a transform and places it. */
+.alley-front.is-scene { position: absolute; left: 0; top: 0; margin: 0; max-width: none; border-radius: 0; background: none; box-shadow: none; transform-origin: 0 0; }
+.alley-front.is-scene .alley-front-trim { display: none; }
+.alley-front.is-scene .alley-front-rail { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   .alley-front-play::before { animation: none; opacity: 0.85; }
   .alley-front-lens, .alley-front-tear { transition: none; }
@@ -220,5 +229,7 @@ export function createFront({ onAgain, onLeave, onTear, onButton, strip: given }
     if (el.parentNode) el.parentNode.removeChild(el);
   }
 
-  return { el, setResult, print, clear, dispose };
+  // The parts a scene lays wear over (cabinet.js): measured, never changed.
+  const parts = { window: win, rail, lower, left, right, door, bezel: dispenser.querySelector('.alley-front-bezel'), leave: leaveBtn, play: playBtn };
+  return { el, strip, parts, setResult, print, clear, dispose };
 }

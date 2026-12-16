@@ -1241,3 +1241,318 @@ keeps it; a dropped link that comes back keeps it.
   and flight, the computer tearing its own strip, Play again settling an untorn strip,
   the session reset at Home and the lifetime count. Not on a real iPad: the 3D fold in
   Safari, the sounds by ear.
+
+## 33. Real fanfold tickets, ticket colours, and Skee Ball's machine front (2026-12-15)
+
+The user's notes after trying section 32, with photos of real arcade tickets: the stack must
+look like real printed tickets, "the back-and-forth accordion look", because Rec Room is about
+realism. And, of three mockups (`public/recroom/dev/alley-front-options.html`), Skee Ball's result
+takes option **C, "standing at it"**: the lane tips away above and the machine's lower front fills
+the screen. The front must be "as weathered as the rest of the game", and sit high on the iPad
+"so that tickets have a place to come out". The user accepted these picks: one paper colour per
+game; keep our ticket but add punched holes; the lane tips back as an animation; on two iPads
+each player sees the front and their own tickets on their own iPad.
+
+### 33.1 Files and owners
+
+| File | Owner | What |
+|---|---|---|
+| `public/recroom/tickets/fanfold.js` (new) | W1 | the canvas painter of folded paper tickets, shared by the stack, the floor pile and the flying block |
+| `public/recroom/tickets/stack.js`, `booth.js`, `dev/tickets.html` | W1 | the stack drawn with `fanfold.js`; the booth remembers each stack's runs of colour |
+| `public/recroom/tickets/strip.js` | W2 | paper colours, punched holes, the fold into a pleated block, the floor mode |
+| `public/recroom/games/alley/front.js`, `play.js`, new `games/alley/cabinet.js`, `dev/alley-front.html` | W3 | Skee Ball's result scene: weathered cabinet, the lane tipping back, the floor pile |
+| `public/recroom/games/alley/view.js` | W3 | only to add `export` to drawing helpers it reuses (no change in what the game draws) |
+| `main.js`, `games/bowling/play.js`, `games/darts/play.js`, this contract | lead | each game's paper colour |
+
+### 33.2 `fanfold.js` (W1): one way to draw folded tickets
+
+Pure canvas 2D, no DOM at import. Everything a pile looks like comes from here.
+
+```js
+export const PAPERS = {
+  buff:   { face, faceDark, edge, ink, accent },   // Skee Ball (the existing ticket colours)
+  pink:   { ... },                                 // bowling
+  orange: { ... },                                 // darts
+  green:  { ... },                                 // shuffleboard
+};
+export const PAPER_OF = { alley: 'buff', bowling: 'pink', darts: 'orange', shuffleboard: 'green' };
+export function paperOf(name)   // PAPERS[name] or PAPERS.buff
+
+// A fanfold pile standing on a surface, seen from slightly above and in front.
+// (x, y) is the middle of its base on the surface, in canvas px; `size` is one ticket's long side in px.
+// runs: the strips in it, oldest first, [{ paper: 'pink', n: 12 }, ...].
+// loose: how many of the newest tickets hang off it in a loop rather than lie folded (0..6).
+// packed: 0..1, how tightly the older pleats are squeezed (1 = a brick of edges, as in a photo of a long run).
+// seed: the same seed draws the same pile.
+export function paintPile(ctx, { x, y, size, runs, loose = 0, packed = 0.6, seed = 1 })
+// -> { left, top, right, bottom } the box it drew in (canvas px), for callers that size their canvas.
+export function pileBox({ size, runs, loose, packed })   // the same box without drawing
+
+// A banded brick of 100: tickets stacked flat, edges slightly uneven, a rubber band across.
+export function paintBrick(ctx, { x, y, size, paper, angle = 0, seed = 1 })
+```
+
+What it must look like (the user's photos): pleats alternate in lean, each lit on one face and
+shaded on the other; the crease edges show the scalloped perforation and a punched hole; slivers
+of print (title, the red serial) on the faces that show; slightly different paper tone per run;
+soft contact shadow on the surface; a little wear (a dog-eared corner, a crushed pleat). Up to a
+few hundred tickets must draw in a few ms (draw the pleats far back as edges only).
+
+### 33.3 The stack (W1)
+
+`stack.js` keeps its API (section 32.5) and adds `stack.setRuns(runs)`. It draws on a canvas
+(device pixel ratio aware) with `paintPile` and `paintBrick`: the pile shows `n % 100` tickets
+as pleats, each full 100 is a brick beside it (up to five, then "×N" as now). The newest strip's
+last few tickets loop off the pile. About 140 × 100 CSS px for the art; the count tag stays.
+Redraw only on change. `booth.js` keeps, per stack, the runs `[{ paper, n }]` of tonight's
+tickets (in sessionStorage with the session; reset with it) and gives them to the stack;
+`booth.strip(who, { title, paper })` passes the paper to the strip and records the run on print.
+The flying bundle arriving at the stack is the strip's pleated block (33.4), not one flat ticket.
+
+### 33.4 The strip (W2)
+
+- `createTicketStrip({ title, paper = 'buff' })`: the ticket face takes that paper's colours
+  (ink stays dark; the serial stays red unless the paper is red-ish, then dark).
+- **Punched holes:** a round punched hole centred on every perforation between tickets (as on
+  the user's photos), through which the background shows.
+- **The fold:** on tear the strip concertinas, as now, but ends as a **pleated block** seen
+  slightly from above (drawn with `paintPile`, `packed` high, no loose tail) rather than one
+  ticket face-on. `onFolded({ rect, count, clone })`: `clone` is that block (a canvas), so the
+  stack flies it in.
+- **Floor mode** (Skee Ball): `strip.setFloor(px | null)`. With a floor, the strip hangs at most
+  `px` (client px from the slot to the floor); tickets printed after that fold onto the floor
+  under the slot, back and forth, into a growing pile drawn with `paintPile` (`packed` low, the
+  newest few in a loose loop), each new ticket visibly laying itself down on it. The hanging
+  part stays grabbable; tearing takes the hanging part and the floor pile together, which fold
+  into one block and fly to the stack. `collect()` does the same. Without a floor: as today.
+
+### 33.5 Skee Ball's result: the machine front (W3)
+
+On game over, instead of a card over the dimmed game:
+
+1. **The lane tips back** (about 1 s, ease in-out; instant with reduced motion): the game canvas
+   gets a CSS 3D transform (perspective, `rotateX`, scale, translate) so the machine's near end
+   meets the top lip of the front at about **18%** of the screen height and the lane recedes above
+   it, as wide as the front at the lip. The alley's own DOM readouts over the lane are hidden while
+   the front shows. Play again / a restart from the other iPad tips it back the same way.
+2. **The scene** (a full-screen layer over the canvas, under the menu button; not a modal, no dim):
+   a dark room wall at the sides of the tipped lane; a yellow lip/rail at 18%; the cabinet's front
+   face from there down to the floor at about **84%**, with angled side walls (as in mockup C); a kick
+   plate at its foot; arcade carpet below with a worn patch in front of the machine. Painted on a
+   canvas by `cabinet.js`, **weathered with the same hand as the lane**: reuse `view.js`'s chips,
+   screws, alloy plates, wear and grime (export them; no copies), seeded so it is the same each
+   time. Chipped and scuffed red enamel (worst at shoe height and the edges, dulled where people
+   lean), yellow trim worn through at the corners, a scuffed kick plate.
+3. **The panel** (`front.js`'s DOM: result window, Leave and the steel blocks, the ticket door,
+   Play again) sits in the face from about **20% to 50%** of the height, scaled to the face's width
+   (larger than today), with no card corners or shadow: its red is the cabinet's. Its top and sides
+   are the machine. A `pointer-events: none` wear canvas over it adds what CSS cannot: haze and fine
+   scratches on the glass window, scratches and a hand-polished patch on the steel by the buttons,
+   grime in the corners, worn paint at the door's edges.
+4. **The tickets** come out of the dispenser slot at the panel's foot (about 50%) in floor mode
+   (33.4): they hang down the lower cabinet to the carpet and fold into a pile on the floor in
+   front of the machine. The receipt line and count stay where they are on the panel.
+5. Resize and the iPad's orientation re-lay everything. Dispose removes the scene and resets the
+   canvas transform. The corner stack (section 32) still shows, over the carpet.
+
+### 33.5a Paper colours (lead)
+
+Each game passes its paper to `booth.strip`: Skee Ball `buff`, bowling `pink`, darts `orange`,
+shuffleboard `green` (`PAPER_OF`).
+
+### 33.6 Three ways for Skee Ball's tickets to land (to choose from)
+
+The user, mid-build: "an option that has the bottom of the iPad as a physical barrier or floor.
+When things print out of the printer, it hits the bottom ... it starts to kind of bunch up on the
+bottom ... I still want the user to be able to rip them off ... maybe we try an option that doesn't
+have the tickets hanging past the viewport ... I'd like to have multiple options to choose from."
+
+The options; no ticket ever goes past the screen's bottom edge in any of them:
+
+| Option | Where is the floor? | What the tickets do |
+|---|---|---|
+| `pile` | the carpet, at ~84% | (33.4) they fold back and forth into a fanfold pile, seen slightly from above |
+| `bunch` | the screen's bottom edge: the cabinet's kick plate runs to the very bottom and the edge is a hard floor | the strip comes down, hits the edge and buckles into a tight concertina standing on edge, seen straight on. The zig-zag pleats grow sideways from under the slot, pushing each other over and leaning, and the last ticket or two arch up off the edge before they settle |
+| `slump` | the screen's bottom edge, as for `bunch` | the strip hits the edge and slumps into loose loops and curls that pile up to the sides, one loop flopping over another, untidy like the loose end of a real run |
+
+- **Strip (W2):** `strip.setFloor(px | null, { style = 'pile' } = {})`. Each style is drawn on the
+  floor canvas. `bunch` and `slump` are side-on: the canvas's bottom is exactly `px` below the slot,
+  and nothing draws below it. The hanging part between the slot and the floor stays the grab
+  target. A tear (tap or drag) takes the hanging part and the floor tickets together, and they fold
+  into the block as in 33.4. `collect()` and `clear()` work the same in every style.
+- **Scene (W3):** the style is chosen with `?tix=pile|bunch|slump` on the page URL, else from
+  `localStorage['recRoom.dev.alleyTix']`, else `pile`. For `bunch` and `slump` the cabinet runs to
+  the bottom edge (no carpet), and `setFloor` is given the distance from the slot to the bottom
+  edge. `dev/alley-front.html` gets three buttons to switch between the options live.
+
+## 34. Real paper: the ticket strip as 3D paper with physics (test page first) (2026-12-15)
+
+The user, on the three landing styles of 33.6: "none of them look real enough to implement." Why:
+the folds are drawn, not paper bending; the motion is scripted (nothing falls, catches, slides or
+settles); and the hanging strip (a DOM element) and the floor art (a canvas in another projection)
+never read as one strip. The user accepted the fix: the strip becomes a physical paper ribbon,
+simulated and drawn in 3D, so the folding is never hand-drawn. **First a standalone test page**
+judged by the user before anything touches a game.
+
+### 34.1 Files (one worker, W4)
+
+| File | What |
+|---|---|
+| `public/recroom/tickets/paper/sim.js` | the simulation: pure JS, no DOM, node-importable, deterministic for a seed |
+| `public/recroom/tickets/paper/render.js` | WebGL2 drawing of the sim (hand-written, no library) |
+| `public/recroom/tickets/paper/texture.js` | the ticket face and back painted to a canvas atlas (same artwork as `strip.js`'s `ticketText` and `fanfold.js`'s `paperOf`), alpha for the punched holes and notches |
+| `public/recroom/dev/paper.html` | the test page |
+| `tools/recroom-paper-sim-test.mjs` | node checks of the sim |
+
+Imports allowed: `tickets/strip.js` (`ticketText`, `HOUSE_TITLE`) and `tickets/fanfold.js` (`paperOf`). No other file changes.
+
+### 34.2 The simulation (`sim.js`)
+
+- **Units:** metres and seconds. A real ticket is about 5.1 cm × 2.5 cm (2 in × 1 in); our ticket's proportion (105 × 250) is kept, so 2.5 × ~6 cm. Paper ~0.2 mm thick; collision thickness may be exaggerated to ~1.5 mm for stability.
+- **Model:** position-based dynamics (XPBD) on a particle grid, a few particles across the width (3–4) and several along each ticket (5–7), with
+  stretch constraints (nearly inextensible), shear, and bending constraints that are **stiff
+  inside a ticket** (card stock is springy, slight curl allowed) and **weak along each perforation**
+  (a hinge). Real ticket stock is fanfolded in the machine's box, so each perforation crease has
+  a **remembered fold direction that alternates** (+, −, +, ...): a small rest angle bias. That
+  memory is why a real strip refolds into a fanfold when it lands.
+- **Collision:** floor plane; the cabinet's face plane (the strip hangs in front of it, can rub on
+  it); the slot's lips; **self-collision** (particle–particle and particle–triangle enough that
+  stacked pleats rest on each other, never pass through), with friction (paper on paper high,
+  paper on floor medium). A spatial hash keeps it cheap.
+- **Feeding:** the dispenser pushes paper out of the slot at a set feed speed (tickets per
+  second, the existing `printPlan` budget as default): new particles are created inside the slot,
+  driven by kinematic rollers until they pass the lip, then released to the sim.
+- **Tearing:** a perforation tears when its stretch over the hinge exceeds a threshold, or on
+  demand. A grab: pick the nearest particle under the finger (ray against the mesh), move a soft
+  kinematic target with the finger (a point-to-target constraint, not teleport) so the paper drags,
+  swings and stretches. A sharp tug tears at the perforation nearest the slot (the weakest link,
+  as on the machine); a tap tears there with a little tug. The torn run is then a free piece that
+  falls, slides and settles.
+- **Stability and speed:** fixed timestep (e.g. 1/120 s, 2–4 substeps per frame), no explosion at
+  any count up to 100 tickets, sleeping of settled particles so a settled pile costs nothing.
+  Budget: ≤ 4 ms of sim per frame for 60 tickets on a desktop; iPad must hold 60 fps.
+- **API sketch** (W4 may refine and document): `createPaperSim({ seed, ticket: {w, h}, floorY, faceZ, slot: {x,y,z, w}, feedRate, hingeStiffness, memory, ... })` → `{ feed(n), step(dt), grab(ray), drag(target), release(), tearAtSlot(), pieces, particles, triangles, uv, setFloor(y), reset() }`.
+
+### 34.3 The drawing (`render.js`, `texture.js`)
+
+- WebGL2, one draw call for the paper mesh (positions streamed each frame; normals recomputed),
+  two-sided: the printed face on one side, plain paper with faint show-through on the back.
+- **Light:** one warm key light from above-front (the arcade's ceiling), a cool weak fill, ambient;
+  paper's soft diffuse with a gentle sheen at grazing angles; slight subsurface (light through thin
+  paper: backlit pleats glow a little warmer).
+- **Shadows:** a shadow map from the key light onto the floor, the cabinet face and the paper
+  itself (pleats shadow each other); soft (PCF). Contact darkening where paper touches the floor.
+- **Texture:** the ticket face from `ticketText` (title, ONE POINT, serial in red) at high
+  resolution, a paper fibre/noise, the edge cut slightly darker, punched holes and edge notches as
+  alpha (discard), slight print mis-registration and ink wear. Each ticket gets its own serial
+  (a texture atlas of N faces, or serial digits drawn in the shader from a digit strip).
+- **Camera:** a perspective matching standing in front of the machine (Skee Ball's option C),
+  slot about mid-screen; also an orbit toggle on the test page to inspect the paper from any side.
+- Device pixel ratio aware; MSAA (or FXAA) so paper edges are clean.
+
+### 34.4 The test page (`dev/paper.html`)
+
+A plain backdrop: a red cabinet face with the slot, and a floor. Controls: Print N (9 / 29 / 60),
+Floor: carpet in front of the machine / the screen's bottom edge; paper colour (4); hinge
+stiffness, fold memory, friction sliders; slow motion; orbit camera; reset; fps and sim ms shown.
+Touch and mouse: grab, drag, tug to tear, tap to tear. Works at 768×1024 and on a real iPad.
+
+### 34.5 Done means
+
+The paper prints out of the slot, hangs, meets the floor and folds itself into a pile that looks
+like the user's photos; it can be grabbed, swung and torn; the torn piece falls and settles; 60
+tickets run smoothly; node checks show no tunnelling through the floor or itself and no explosion.
+
+### 34.6 Standing rule: real-time 3D by default (the user, 2026-12-15)
+
+"Going forward I always want real-time 3d if it will help the look and feel of the app to make it
+more realistic and fun." Any new object that falls, folds, rolls, stacks, bends or answers a touch
+is built in real-time 3D (hand-written WebGL2, physics where motion matters) from the start, not
+faked in 2D canvas or CSS. Menus and text stay 2D. iPad at 60 fps; settled scenes sleep.
+
+## 35. The real paper goes into Skee Ball (2026-12-15)
+
+The user approved the 3D paper test page ("Yes, put it in"). Skee Ball's machine front (section 33.5)
+now prints real 3D paper instead of the DOM strip. The other three games keep the DOM strip for now.
+
+### 35.1 Owners (three workers in parallel)
+
+| File | Owner | What |
+|---|---|---|
+| `tickets/paper/render.js` | W5 | transparent "shadow catcher" mode and a camera fitted to the screen (35.2) |
+| `tickets/paper/strip3d.js` (new), `tickets/booth.js`, `dev/paper-strip.html` (new), `tools/recroom-paper-strip-test.mjs` (new) | W4 | the strip API over sim + renderer, input, and the hand-off to the stack (35.3) |
+| `games/alley/cabinet.js`, `front.js`, `play.js`, `dev/alley-front.html` | W3 | the scene uses it (35.4) |
+
+`sim.js` stays W4's. `texture.js` stays W5's.
+
+### 35.2 Renderer additions (W5)
+
+- `createPaperRenderer(canvas, sim, { transparent: true, ... })`:
+  - The canvas clears to transparent, with a premultiplied-alpha context.
+  - The cabinet face and the floor are **shadow catchers**: they draw no colour of their own, only black with alpha = (the key light's shadow × strength + contact darkening).
+  - The 2D-painted cabinet and carpet underneath show through, with the paper's shadows on them.
+  - No slot plate, no carpet, no enamel.
+  - The paper itself is drawn exactly as on the test page. Keep it tuned so it sits well on the 2D scene's warm, dim lighting.
+- `fitCamera({ vw, vh, slot: { x, y, w }, floorPx, elevationDeg = 20 })` (exported, pure) returns a camera `{ eye, target, fov, ... }` usable by `render()`, such that:
+  - the sim's slot centre projects to screen px (`slot.x`, `slot.y`);
+  - a ticket's width at the slot projects to about `0.9 * slot.w` px;
+  - the line where the cabinet face meets the floor projects to screen y = `floorPx`.
+
+  Bend the scene to fit if necessary. In the sim, choose `floorY` from `floorPx`, or return the sim `floorY` to use. Document exactly what it returns and what the caller must pass to the sim. For a floor at the screen's bottom edge, `floorPx = vh`.
+- `pickRay(px, py)` must work in screen CSS px against the fitted camera.
+- DPR aware. Resizing must not leak GL resources.
+
+### 35.3 `strip3d.js` (W4): the same strip API, in real paper
+
+`createPaperStrip({ title, paper, seed })` returns the strip API of section 32.4: `el, label, receipt, print, clear, collect, dispose, count, torn, printed, folded, setFloor`.
+
+**Layout and drawing**
+- `el` is a full-size layer (`position:absolute; inset:0; pointer-events:none`) holding the WebGL canvas. The caller puts it in the scene.
+- `layout({ vw, vh, dpr, slot: { x, y, w }, floorPx, floor: 'carpet' | 'edge' })`: placement in screen CSS px. It uses W5's `fitCamera` and sets the sim's floor. It may be called again on resize; settled paper stays where it lies.
+- `label` and `receipt` are the same DOM elements and classes as strip.js's, so `front.js` places them as now.
+- The render loop runs only while something is awake or animating, and stops when the pile sleeps.
+
+**Printing**
+- `print(count, { lines, onTicket, onTear, onFold, onFolded, onPrinted })` feeds `count` tickets at the existing print budget.
+- `onTicket` fires as each ticket clears the slot lip, which drives the print sound.
+
+**Tearing by touch**
+- Pointer input is listened to on `document` in the capture phase. A pointerdown whose ray hits the paper is taken: `stopPropagation` and `preventDefault`. Anything else passes through to the panel's buttons and the game.
+- Grab, drag, swing; a sharp tug tears at the slot (sim `tugSpeed`). A tap on the paper tears at the slot with a little tug.
+- Keyboard: Enter or Space on a focusable proxy tears it.
+- `onTear(count)` fires on the tear.
+
+**The hand-off (one event for the booth: `onFolded({ rect, count, clone })`)**
+- After the tear, the torn paper falls and settles on the floor pile, at most about 1.5 s.
+- Then `onFold` fires, and the pile is snapshotted: the paper only, alpha, cropped to its screen bounding box, into a 2D canvas.
+- `onFolded` fires with `rect` = the box on screen, `clone` = that canvas (style width and height in CSS px, as strip.js does), and the count.
+- At that moment the paper is removed from the sim, so the stack's flight carries the pile away.
+
+**Other methods**
+- `collect()`: tear at once and hand off as above, without waiting for a touch.
+- `clear()`: removes all paper at once.
+
+**Reduced motion**
+- Print the whole run and settle it with no visible animation: step the sim ahead off-screen.
+- A tear hands off at once.
+
+**Booth**
+- `booth.strip(who, { title, paper, kind: 'paper' })` uses `createPaperStrip`. The default `kind` stays the DOM strip.
+- Everything the booth does around it (crediting, pending, gen, bot auto-tear) is unchanged.
+
+**Test page and checks**
+- `dev/paper-strip.html` shows `createPaperStrip` over a plain 2D-painted backdrop (a red rectangle face, a dark floor band, a slot), with a booth stack. It has buttons for print, collect, clear, floor carpet/edge, and resize.
+- Node test: sim + strip logic where it can run headless, such as print counts, tear handing off once, `clear()`, `collect()` and reduced motion.
+
+### 35.4 The scene (W3)
+
+- Skee Ball asks the booth for `kind: 'paper'`.
+- In `cabinet.js`, the strip's `el` goes in the front layer above the cabinet canvas and panel, under the corner stack.
+- `strip.layout(...)` is called from the scene's `layout()` with:
+  - the dispenser slot's screen position and width (the bezel);
+  - `floorPx` = the carpet line (pile) or `vh` (edge);
+  - `floor` mode.
+- The floor setting replaces 33.6's three styles. `?tix=` / `localStorage['recRoom.dev.alleyTix']` become `carpet` (default) or `edge`. Old values map over: `pile` → `carpet`, `bunch`/`slump` → `edge`.
+- The cabinet must look right with the paper's shadows falling on it: the shadow catchers in 35.2.
+- Remove the DOM-strip-specific code paths (the 0×0 slot mount and the setFloor styles) once the paper works.
+- Keep `createFront` working with the DOM strip for `dev/alley-front.html`, or move that page to the paper strip.

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Tickets: strip, fold, stack</title>
+<title>Tickets: strip, fold, stack, fanfold</title>
 <style>
   :root { --walnut-dark: #2b1810; --walnut: #6b3f24; --felt: #1f5a3a; --brass: #c9a24a; --brass-light: #e6c877; --brass-dark: #8a6a26; --slate: #1d2a26; --chalk: #f1efe6; --cream: #f3e6c8; --dim: #b9a98a; --serif: "Hoefler Text", Baskerville, Georgia, serif; --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); }
   html, body { margin: 0; min-height: 100%; background: radial-gradient(ellipse at 50% 30%, var(--felt), #0f2e1e 80%); color: var(--cream); font: 14px/1.35 system-ui, sans-serif; }
@@ -23,6 +23,16 @@
   .who { margin: 4px 0 0; font: 700 14px var(--serif); color: var(--brass-light); letter-spacing: 0.06em; text-transform: uppercase; }
   .cols { display: flex; justify-content: space-around; gap: 8px; min-height: 90px; }
   .cols > div { flex: 1; }
+  .gal { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; padding: 10px 6px; border-radius: 8px; background: rgba(0, 0, 0, 0.18); }
+  .cell { position: relative; width: 170px; height: 150px; }
+  .cell .cap { position: absolute; left: 0; bottom: -2px; font: 11px/1 ui-monospace, Menlo, monospace; color: var(--dim); }
+  .cell .rr-stack { position: absolute; left: 0; bottom: 14px; right: auto; top: auto; }
+  .big { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; padding: 10px 6px; border-radius: 8px; background: rgba(0, 0, 0, 0.18); }
+  .big figure { margin: 0; }
+  .big figcaption { font: 11px/1.2 ui-monospace, Menlo, monospace; color: var(--dim); }
+  .big canvas { display: block; }
+  .surf-wood { background: linear-gradient(180deg, #5a3a22, #3a2417); }
+  .surf-carpet { background: #3b2a4a; }
   #log { margin-top: 8px; font: 12px/1.3 ui-monospace, Menlo, monospace; color: var(--dim); white-space: pre-wrap; max-height: 9em; overflow: auto; }
 </style>
 </head>
@@ -31,6 +41,7 @@
   <div id="status">Audio: not started. Press any button to unlock.</div>
 
   <h2>One strip on a result card (print N)</h2>
+  <div class="row"><label>paper <select id="paper"><option>buff</option><option>pink</option><option>orange</option><option>green</option></select></label></div>
   <div class="row" id="print"></div>
 
   <h2>Two strips, and the computer</h2>
@@ -43,6 +54,14 @@
 
   <h2>Stacks (session count, bricks at 100s)</h2>
   <div class="row" id="stacks"></div>
+
+  <h2>Stacks side by side (the real stack.js, mixed paper runs)</h2>
+  <div class="gal" id="gallery"></div>
+
+  <h2>fanfold.js large: paintPile at size 160, loose 0 and 3, and paintBrick</h2>
+  <div class="row"><label>surface <select id="surf"><option value="">felt</option><option value="surf-wood">wood</option><option value="surf-carpet">carpet</option></select></label>
+  <label>packed <input type="range" id="packed" min="0" max="1" step="0.05" value="0.6"></label><span id="packedv">0.6</span></div>
+  <div class="big" id="big"></div>
 
   <h2>Other</h2>
   <div class="row">
@@ -61,6 +80,8 @@ import { createAudio } from '../audio.js';
 import { createWallet } from '../tickets/wallet.js';
 import { createBooth } from '../tickets/booth.js';
 import { createTicketSounds } from '../tickets/sounds.js';
+import { createStack } from '../tickets/stack.js';
+import { paintPile, paintBrick, pileBox, PAPERS } from '../tickets/fanfold.js';
 
 const $ = (id) => document.getElementById(id);
 const audio = createAudio();
@@ -91,7 +112,7 @@ function lines(n) { return n > 1 ? [Math.ceil(n / 2) + ' for points', Math.floor
 // A column on the card: heading, label, receipt, and a strip hung from the card's bottom edge at `at`.
 function seat(who, heading, n, at, title) {
   const col = document.createElement('div');
-  const s = booth.strip(who, title ? { title } : {});
+  const s = booth.strip(who, title ? { title, paper: $('paper').value } : { paper: $('paper').value });
   if (heading) { const h = document.createElement('p'); h.className = 'who'; h.textContent = heading; col.append(h); }
   col.append(s.label, s.receipt);
   $('cols').append(col);
@@ -105,6 +126,13 @@ function seat(who, heading, n, at, title) {
   });
 }
 
+for (const pp of ['buff', 'pink', 'orange', 'green']) add('print', 'print 20 on ' + pp, () => {
+  $('paper').value = pp;
+  reset();
+  booth.setPlayers('one');
+  $('sub').textContent = 'One iPad, ' + pp + ' paper';
+  seat('me', '', 20, '50%');
+});
 for (const n of [1, 7, 30, 45]) add('print', 'print ' + n, () => {
   reset();
   booth.setPlayers('one');
@@ -122,7 +150,7 @@ $('bot').addEventListener('pointerdown', press(() => {
 $('collect').addEventListener('pointerdown', press(() => { const r = strips.map((s) => s.collect()); log('collect() -> ' + r.join(', ')); }));
 $('clear').addEventListener('pointerdown', press(() => { for (const s of strips) s.clear(); log('cleared'); }));
 
-for (const n of [0, 57, 250, 1234]) add('stacks', 'stack ' + n, () => {
+for (const n of [0, 7, 23, 57, 99, 100, 250, 1234]) add('stacks', 'stack ' + n, () => {
   reset();
   booth.setPlayers($('them').checked ? 'duo' : 'one');
   booth.resetSession();
@@ -145,6 +173,84 @@ $('sheet').addEventListener('pointerdown', press(() => { const hit = document.qu
 $('snd').addEventListener('pointerdown', press(() => { sounds.fold(); setTimeout(() => sounds.land(0.2), 500); setTimeout(() => sounds.land(1), 1000); }));
 booth.setPlayers('one');
 refresh();
+
+// Stacks side by side: the real stack.js with runs of paper, laid out in a grid instead of the corner.
+const MIX = {
+  0: [],
+  7: [{ paper: 'pink', n: 7 }],
+  23: [{ paper: 'buff', n: 10 }, { paper: 'pink', n: 13 }],
+  57: [{ paper: 'orange', n: 20 }, { paper: 'green', n: 17 }, { paper: 'buff', n: 20 }],
+  99: [{ paper: 'buff', n: 40 }, { paper: 'pink', n: 30 }, { paper: 'orange', n: 29 }],
+  100: [{ paper: 'green', n: 100 }],
+  250: [{ paper: 'buff', n: 100 }, { paper: 'pink', n: 80 }, { paper: 'orange', n: 70 }],
+  1234: [{ paper: 'buff', n: 400 }, { paper: 'pink', n: 300 }, { paper: 'orange', n: 250 }, { paper: 'green', n: 284 }],
+};
+const gallery = [];
+for (const n of Object.keys(MIX).map(Number)) {
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+  const st = createStack({ who: 'g' + n, name: 'Tonight', corner: 'bottom-left' });
+  st.el.style.position = 'absolute';
+  st.setRuns(MIX[n]);
+  st.set(n);
+  const cap = document.createElement('span');
+  cap.className = 'cap';
+  cap.textContent = n + ' tickets';
+  cell.append(st.el, cap);
+  $('gallery').append(cell);
+  gallery.push(st);
+}
+// a stack's flight, on the first gallery cell with 57: the strip's own clone is not needed
+add('stacks', 'fly a block into the 57 stack', () => {
+  const st = gallery[3];
+  st.arrive({ left: 40, top: 40, width: 60, height: 90 }, 64, () => log('landed: 64'));
+});
+
+// The big look: paintPile at size 160 and paintBrick.
+const big = $('big');
+function bigCanvas(w, h, caption, draw) {
+  const fig = document.createElement('figure');
+  const c = document.createElement('canvas');
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  c.width = Math.ceil(w * dpr);
+  c.height = Math.ceil(h * dpr);
+  c.style.width = w + 'px';
+  c.style.height = h + 'px';
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const t0 = performance.now();
+  draw(ctx, w, h);
+  const ms = performance.now() - t0;
+  const cap = document.createElement('figcaption');
+  cap.textContent = caption + ' (' + ms.toFixed(1) + ' ms)';
+  fig.append(c, cap);
+  big.append(fig);
+}
+function drawBig() {
+  big.textContent = '';
+  big.className = 'big ' + $('surf').value;
+  const packed = Number($('packed').value);
+  $('packedv').textContent = String(packed);
+  const SZ = 160;
+  for (const loose of [0, 3]) {
+    for (const n of [12, 40, 150]) {
+      const runs = n === 12 ? [{ paper: 'pink', n: 5 }, { paper: 'buff', n: 7 }] : n === 40 ? [{ paper: 'orange', n: 40 }] : [{ paper: 'buff', n: 90 }, { paper: 'green', n: 60 }];
+      const b = pileBox({ size: SZ, runs, loose, packed });
+      const w = Math.ceil(b.right - b.left), h = Math.ceil(b.bottom - b.top);
+      bigCanvas(w, h, n + ' tickets, loose ' + loose + ', packed ' + packed, (ctx) => paintPile(ctx, { x: -b.left, y: -b.top, size: SZ, runs, loose, packed, seed: 3 }));
+    }
+  }
+  for (const paper of Object.keys(PAPERS)) {
+    bigCanvas(200, 130, 'brick, ' + paper, (ctx) => paintBrick(ctx, { x: 100, y: 100, size: 150, paper, angle: paper === 'pink' ? -0.04 : 0.02, seed: 4 }));
+  }
+  const runs300 = [{ paper: 'buff', n: 300 }];
+  const t0 = performance.now();
+  for (let i = 0; i < 20; i++) paintPile(document.createElement('canvas').getContext('2d'), { x: 0, y: 0, size: 160, runs: runs300, loose: 3, packed: 0.85, seed: i });
+  log('paintPile 300 tickets at size 160: ' + ((performance.now() - t0) / 20).toFixed(2) + ' ms each');
+}
+$('surf').addEventListener('change', drawBig);
+$('packed').addEventListener('input', drawBig);
+drawBig();
 </script>
 </body>
 </html>

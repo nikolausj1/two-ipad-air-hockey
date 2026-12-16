@@ -1,22 +1,28 @@
-// The folded stack of tickets in a corner of the iPad: a low pile of folded buff tickets, a
-// rubber-banded brick beside it for every 100, a brass tag with the count. A bundle that the strip
-// folded flies in an arc down into it and lands with a little bounce. Tap the stack for a small
-// sheet of numbers. DOM and CSS only; the styles are added once. Touches `document` only inside
-// functions.
+// The stack of tickets in a corner of the iPad: a pile of fanfold paper tickets (drawn on a canvas
+// by fanfold.js, in the paper colour of each run), a rubber-banded brick beside it for every 100,
+// a brass tag with the count. A block the strip folded flies in an arc down into it and lands with
+// a little bounce. Tap the stack for a small sheet of numbers. The styles are added once. Touches
+// `document` only inside functions.
 //
 //   const stack = createStack({ who: 'me', name: 'Player 1', corner: 'bottom-left', flipped: false });
 //   document.body.append(stack.el);
 //   stack.set(57);  stack.arrive(rect, 64, () => {});  stack.setThem(21);
 //   stack.setSheet({ lines: ['Tonight 34', 'This iPad, all time 1,280'] });
+//   stack.setRuns([{ paper: 'buff', n: 20 }, { paper: 'pink', n: 14 }]);   // tonight's tickets, oldest first
 
 const STYLE_ID = 'rr-stack-styles';
 const FLIGHT_MS = 420; // a bundle's flight into the stack
 const LAND_MS = 380; // the bounce on landing
 const SHEET_MS = 4000; // the tap sheet closes by itself after this
-const MAX_LAYERS = 8; // folded tickets drawn in the pile
+const MAX_LAYERS = 8; // kept for pileLayers()
 const MAX_BRICKS = 5; // bricks drawn; past that "×N" on the last
-const PILE_W = 56; // px, the top folded ticket
-const PILE_H = 15; // px
+const ART_W = 160; // CSS px, the canvas
+const ART_H = 100;
+const PILE_SIZE = 38; // px, one ticket's long side in the pile
+const PILE_X = 40; // where the pile's base middle is on the canvas
+const PILE_Y = 88;
+const BRICK_SIZE = 25;
+const PILE_LAND_W = 64; // px, how wide a flying block is when it lands
 const CORNERS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
 
 // Layers of the pile for `rem` (0 to 99) tickets: none for none, one up to eight.
@@ -32,8 +38,7 @@ export function brickPlan(n) {
   return { drawn: Math.min(MAX_BRICKS, hundreds), times: hundreds > MAX_BRICKS ? hundreds : 0 };
 }
 
-const PAPER = '#e4d6a2';
-const PAPER_DARK = '#c4ae6e';
+import { paintPile, paintBrick, paperOf } from './fanfold.js';
 
 const CSS = `
 .rr-stack { position: fixed; z-index: 30; pointer-events: none; display: block; width: 0; height: 0; }
@@ -42,7 +47,7 @@ const CSS = `
 .rr-stack.is-top-right { right: max(12px, var(--safe-r, 0px)); top: max(10px, var(--safe-t, 0px)); }
 .rr-stack.is-bottom-right { right: max(12px, var(--safe-r, 0px)); bottom: max(10px, var(--safe-b, 0px)); }
 .rr-stack[hidden] { display: none; }
-.rr-stack-box { position: absolute; width: 132px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.rr-stack-box { position: absolute; width: ${ART_W}px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .rr-stack.is-bottom-left .rr-stack-box { left: 0; bottom: 0; }
 .rr-stack.is-top-left .rr-stack-box { left: 0; top: 0; }
 .rr-stack.is-top-right .rr-stack-box { right: 0; top: 0; align-items: flex-start; }
@@ -51,20 +56,12 @@ const CSS = `
 .rr-stack.is-flipped .rr-stack-box { -webkit-transform: rotate(180deg); transform: rotate(180deg); }
 .rr-stack-hit { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 .rr-stack-hit:focus-visible { outline: 2px solid var(--brass-light, #e6c877); outline-offset: 3px; border-radius: 6px; }
-.rr-stack-art { position: relative; width: 132px; height: 52px; }
-.rr-stack-pile { position: absolute; left: 0; bottom: 0; width: ${PILE_W + 6}px; height: 50px; }
-.rr-stack-pile.is-land { animation: rr-stack-land ${LAND_MS}ms ease-out; }
-.rr-stack-pile.is-hop { animation: rr-stack-hop 260ms ease-out; }
-@keyframes rr-stack-land { 0% { transform: translateY(0) scale(1.06, 0.88); } 28% { transform: translateY(-9px) scale(0.98, 1.05); } 55% { transform: translateY(0) scale(1.03, 0.95); } 75% { transform: translateY(-3px); } 100% { transform: translateY(0); } }
+.rr-stack-art { position: relative; width: ${ART_W}px; height: ${ART_H}px; }
+.rr-stack-canvas { position: absolute; left: 0; top: 0; width: ${ART_W}px; height: ${ART_H}px; display: block; transform-origin: ${PILE_X}px ${PILE_Y}px; }
+.rr-stack-canvas.is-land { animation: rr-stack-land ${LAND_MS}ms ease-out; }
+.rr-stack-canvas.is-hop { animation: rr-stack-hop 260ms ease-out; }
+@keyframes rr-stack-land { 0% { transform: translateY(0) scale(1.05, 0.9); } 28% { transform: translateY(-9px) scale(0.98, 1.04); } 55% { transform: translateY(0) scale(1.03, 0.96); } 75% { transform: translateY(-3px); } 100% { transform: translateY(0); } }
 @keyframes rr-stack-hop { 0% { transform: translateY(0); } 40% { transform: translateY(-5px); } 100% { transform: translateY(0); } }
-.rr-stack-empty { position: absolute; left: 0; bottom: 0; width: ${PILE_W + 4}px; height: ${PILE_H + 8}px; box-sizing: border-box; border: 1.5px dashed rgba(241, 239, 230, 0.35); border-radius: 5px; background: rgba(0, 0, 0, 0.18); }
-.rr-stack-fold { position: absolute; left: 3px; width: ${PILE_W}px; height: ${PILE_H}px; box-sizing: border-box; border-radius: 3px 3px 2px 2px; background: linear-gradient(180deg, #efe3b6 0%, ${PAPER} 45%, ${PAPER_DARK} 100%); border: 1px solid #8a7440; box-shadow: 0 1px 1px rgba(0, 0, 0, 0.5); }
-.rr-stack-fold::before { content: ''; position: absolute; left: 3px; right: 3px; top: 3px; height: 1px; background: rgba(29, 26, 22, 0.28); box-shadow: 0 3px 0 rgba(29, 26, 22, 0.18), 0 6px 0 rgba(29, 26, 22, 0.12); }
-.rr-stack-fold::after { content: ''; position: absolute; right: -1px; top: -1px; bottom: -1px; width: 7px; border-radius: 0 3px 2px 0; background: repeating-linear-gradient(180deg, rgba(120, 90, 40, 0.38) 0 1px, rgba(0, 0, 0, 0) 1px 3px); }
-.rr-stack-bricks { position: absolute; left: ${PILE_W + 12}px; bottom: 0; width: 70px; height: 50px; }
-.rr-stack-brick { position: absolute; width: 21px; height: 22px; box-sizing: border-box; border-radius: 2px; border: 1px solid #8a7440; background: linear-gradient(180deg, #efe3b6, ${PAPER_DARK}); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.5); }
-.rr-stack-brick::before { content: ''; position: absolute; inset: 2px 2px auto 2px; height: 1px; background: rgba(29, 26, 22, 0.25); box-shadow: 0 3px 0 rgba(29, 26, 22, 0.16), 0 6px 0 rgba(29, 26, 22, 0.12); }
-.rr-stack-brick::after { content: ''; position: absolute; left: 6px; right: 6px; top: -1px; bottom: -1px; border-left: 1px solid #7e1f1a; border-right: 1px solid #7e1f1a; background: linear-gradient(90deg, #cf3a30, #b32d24 55%, #8f221b); box-shadow: 0 0 1px rgba(0, 0, 0, 0.5); }
 .rr-stack-times { position: absolute; z-index: 10; box-sizing: border-box; padding: 1px 4px 2px; border-radius: 4px; border: 1px solid var(--brass, #c9a24a); background: var(--slate, #1d2a26); font: 700 11px/1 var(--serif, Georgia, serif); color: var(--chalk, #f1efe6); font-variant-numeric: tabular-nums; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
 .rr-stack-times:empty { display: none; }
 .rr-stack-tag { display: inline-flex; align-items: baseline; gap: 6px; box-sizing: border-box; min-height: 22px; padding: 1px 9px 2px; border-radius: 6px; border: 1.5px solid var(--brass, #c9a24a); background: var(--slate, #1d2a26); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07); font-family: var(--serif, Georgia, serif); }
@@ -77,11 +74,11 @@ const CSS = `
 .rr-stack-them[hidden] { display: none; }
 .rr-stack-sheet { position: absolute; z-index: 3; box-sizing: border-box; padding: 8px 12px 9px; border-radius: 8px; border: 1.5px solid var(--brass, #c9a24a); background: var(--slate, #1d2a26); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(0, 0, 0, 0.5); color: var(--chalk, #f1efe6); font: 15px/1.35 var(--serif, Georgia, serif); white-space: nowrap; pointer-events: none; opacity: 0; -webkit-transform: translateY(4px); transform: translateY(4px); transition: opacity 140ms ease-out, transform 140ms ease-out; visibility: hidden; }
 .rr-stack-sheet.is-open { opacity: 1; -webkit-transform: none; transform: none; visibility: visible; }
-.rr-stack.is-bottom-left .rr-stack-sheet, .rr-stack.is-top-left .rr-stack-sheet { left: 140px; }
+.rr-stack.is-bottom-left .rr-stack-sheet, .rr-stack.is-top-left .rr-stack-sheet { left: ${ART_W + 8}px; }
 .rr-stack.is-bottom-left .rr-stack-sheet { bottom: 0; }
 .rr-stack.is-top-left .rr-stack-sheet { top: 0; }
-.rr-stack.is-top-right .rr-stack-sheet { right: 140px; top: 0; }
-.rr-stack.is-bottom-right .rr-stack-sheet { right: 140px; bottom: 0; }
+.rr-stack.is-top-right .rr-stack-sheet { right: ${ART_W + 8}px; top: 0; }
+.rr-stack.is-bottom-right .rr-stack-sheet { right: ${ART_W + 8}px; bottom: 0; }
 .rr-stack-sheet p { margin: 0; font-variant-numeric: tabular-nums; }
 .rr-stack-sheet p + p { margin-top: 2px; }
 .rr-stack-flyer { position: fixed; z-index: 50; left: 0; top: 0; pointer-events: none; margin: 0; padding: 0; }
@@ -92,10 +89,10 @@ const CSS = `
 @keyframes rr-stack-arc { 0% { transform: translateY(0); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); } 38% { transform: translateY(-56px); animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4); } 100% { transform: translateY(0); } }
 .rr-stack-fz { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; transition: transform ${FLIGHT_MS}ms cubic-bezier(0.5, 0, 0.5, 1); }
 .rr-stack-fz > * { -webkit-transform-origin: 0 0; transform-origin: 0 0; }
-.rr-stack-gen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; box-sizing: border-box; border-radius: 3px; background: linear-gradient(180deg, #efe3b6, ${PAPER_DARK}); border: 1px solid #8a7440; box-shadow: 1.2px 1.7px 0 #c9b676, 2.4px 3.4px 0 #e1d3a0; }
+.rr-stack-fz > canvas { display: block; }
 @media (prefers-reduced-motion: reduce) {
   .rr-stack-sheet { transition: none; }
-  .rr-stack-pile.is-land, .rr-stack-pile.is-hop, .rr-stack-count.is-tick { animation: none; }
+  .rr-stack-canvas.is-land, .rr-stack-canvas.is-hop, .rr-stack-count.is-tick { animation: none; }
 }
 `;
 
@@ -133,6 +130,74 @@ function restart(node, cls) {
   node.classList.add(cls);
 }
 
+
+function dprNow() {
+  try {
+    const d = typeof window !== 'undefined' ? Number(window.devicePixelRatio) : 1;
+    return Math.min(3, Math.max(1, Number.isFinite(d) && d > 0 ? d : 1));
+  } catch {
+    return 1;
+  }
+}
+
+// `runs` (oldest first) fitted to `total` tickets: padded with buff at the front when short,
+// trimmed from the newest end when long (tickets still on their way are not shown yet).
+export function fitRuns(runs, total) {
+  const out = [];
+  let sum = 0;
+  for (const r of Array.isArray(runs) ? runs : []) {
+    const n = whole(r && r.n);
+    if (n > 0) {
+      out.push({ paper: typeof r.paper === 'string' ? r.paper : 'buff', n });
+      sum += n;
+    }
+  }
+  const t = whole(total);
+  if (sum < t) out.unshift({ paper: 'buff', n: t - sum });
+  let over = sum - t;
+  while (over > 0 && out.length) {
+    const last = out[out.length - 1];
+    const cut = Math.min(last.n, over);
+    last.n -= cut;
+    over -= cut;
+    if (last.n === 0) out.pop();
+  }
+  return out;
+}
+
+// The newest `take` tickets of `runs`, as runs.
+export function lastRuns(runs, take) {
+  const out = [];
+  let need = whole(take);
+  for (let i = runs.length - 1; i >= 0 && need > 0; i--) {
+    const n = Math.min(runs[i].n, need);
+    out.unshift({ paper: runs[i].paper, n });
+    need -= n;
+  }
+  return out;
+}
+
+// The paper most of tickets [from, from + 100) are, in `runs` (oldest first).
+export function paperOfBlock(runs, from) {
+  const tally = {};
+  let at = 0;
+  for (const r of runs) {
+    const lo = Math.max(at, from);
+    const hi = Math.min(at + r.n, from + 100);
+    if (hi > lo) tally[r.paper] = (tally[r.paper] || 0) + (hi - lo);
+    at += r.n;
+  }
+  let best = 'buff';
+  let most = 0;
+  for (const k of Object.keys(tally)) {
+    if (tally[k] > most) {
+      most = tally[k];
+      best = k;
+    }
+  }
+  return best;
+}
+
 export function createStack({ who = 'me', name = '', corner = 'bottom-left', flipped = false } = {}) {
   addStylesOnce();
   const cor = CORNERS.includes(corner) ? corner : 'bottom-left';
@@ -142,10 +207,10 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
   const hit = el('button', 'rr-stack-hit');
   hit.type = 'button';
   const art = el('div', 'rr-stack-art');
-  const pile = el('div', 'rr-stack-pile');
-  const bricks = el('div', 'rr-stack-bricks');
+  const pile = el('canvas', 'rr-stack-canvas'); // the pile and the bricks, painted by fanfold.js
+  pile.setAttribute('aria-hidden', 'true');
   const times = el('div', 'rr-stack-times');
-  art.append(pile, bricks, times);
+  art.append(pile, times);
   const tag = el('div', 'rr-stack-tag');
   const nameEl = el('span', 'rr-stack-name');
   nameEl.textContent = name || '';
@@ -176,41 +241,78 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
     return id;
   }
 
-  function draw() {
+  let runs = [];
+  let drawn = ''; // what the canvas shows now: redraw only when it changes
+  let seed = 1;
+  for (let i = 0; i < String(who).length; i++) seed = (seed * 31 + String(who).charCodeAt(i)) % 9973;
+
+  function paint() {
+    const dpr = dprNow();
+    const key = shown + '|' + dpr + '|' + JSON.stringify(runs);
+    if (key === drawn) return;
+    drawn = key;
+    if (pile.width !== Math.round(ART_W * dpr)) {
+      pile.width = Math.round(ART_W * dpr);
+      pile.height = Math.round(ART_H * dpr);
+    }
+    const ctx = pile.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, ART_W, ART_H);
     const rem = shown % 100;
-    const layers = pileLayers(rem);
-    pile.textContent = '';
-    if (shown === 0) {
-      pile.append(el('div', 'rr-stack-empty'));
-    } else if (layers === 0) {
-      // an exact hundred: the pile is all bricks; keep a single loose ticket to show where it lands
-      pile.append(el('div', 'rr-stack-empty'));
-    }
-    for (let i = 0; i < layers; i++) {
-      const f = el('div', 'rr-stack-fold');
-      // a deterministic little wobble so the pile looks tossed, not machined
-      const wob = ((i * 37 + 11) % 7) - 3;
-      f.style.bottom = 1 + i * 3 + 'px';
-      f.style.transform = 'translateX(' + wob * 0.7 + 'px) rotate(' + ((((i * 53 + 5) % 9) - 4) * 0.45).toFixed(2) + 'deg)';
-      pile.append(f);
-    }
-    bricks.textContent = '';
+    const fit = fitRuns(runs, shown);
     const plan = brickPlan(shown);
+    // the bricks: three on the floor, two on top, newest hundreds
+    const hundreds = Math.floor(shown / 100);
+    const rowY = PILE_Y + 4;
     for (let i = 0; i < plan.drawn; i++) {
-      const b = el('div', 'rr-stack-brick');
       const row = i < 3 ? 0 : 1;
       const col = i < 3 ? i : i - 3 + 0.5;
-      b.style.left = col * 22 + 'px';
-      b.style.bottom = row * 21 + 'px';
-      b.style.transform = 'rotate(' + ((((i * 29 + 3) % 5) - 2) * 0.8).toFixed(1) + 'deg)';
-      b.style.zIndex = String(row * 3 + i);
-      bricks.append(b);
+      const bx = 101 + col * 23 + (((i * 29 + 3) % 5) - 2) * 0.5;
+      const by = rowY - row * 7 + (((i * 17 + 1) % 3) - 1) * 0.4;
+      const block = hundreds - plan.drawn + i;
+      paintBrick(ctx, { x: bx, y: by, size: BRICK_SIZE, paper: paperOfBlock(fit, block * 100), angle: (((i * 41 + 7) % 7) - 3) * 0.012, seed: seed + i * 13 + 1 });
     }
+    if (shown === 0 || rem === 0) {
+      // an empty spot: a faint outline where tickets will land
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(241, 239, 230, 0.35)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+      ctx.beginPath();
+      ctx.ellipse(PILE_X + 6, PILE_Y - 6, 34, 10, 0, 0, Math.PI * 2);
+      if (shown === 0) ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (rem > 0) {
+      paintPile(ctx, {
+        x: PILE_X,
+        y: PILE_Y,
+        size: PILE_SIZE,
+        runs: lastRuns(fit, rem),
+        loose: Math.min(2, Math.floor(rem / 4)),
+        packed: Math.min(1, 0.35 + rem * 0.007),
+        seed: seed + 5,
+      });
+    }
+  }
+
+  function draw() {
+    paint();
+    const plan = brickPlan(shown);
     times.textContent = plan.times ? '×' + plan.times : '';
-    times.style.left = PILE_W + 12 + 46 + 'px';
+    times.style.left = ART_W - 30 + 'px';
     times.style.bottom = '-4px';
     countEl.textContent = String(shown);
     hit.setAttribute('aria-label', (name ? name + ': ' : '') + shown + (shown === 1 ? ' ticket' : ' tickets'));
+  }
+
+  function setRuns(r) {
+    if (gone) return;
+    runs = Array.isArray(r) ? r.map((x) => ({ paper: x && x.paper, n: x && x.n })) : [];
+    draw();
   }
 
   function set(n, { bump = false } = {}) {
@@ -297,7 +399,8 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
   }
 
   // A bundle flies from `rect` (client px) into the stack, lands, then the count shows `n`.
-  // `opts.clone` (an element from the strip's onFolded) is flown in place of a plain folded ticket.
+  // `opts.clone` (a canvas of the pleated block, or an element, from the strip's onFolded) is flown
+  // in place of a block the stack draws itself.
   function arrive(rect, n, onLand, opts) {
     if (gone) return;
     const ok = rect && Number.isFinite(rect.left) && Number.isFinite(rect.top) && rect.width > 0 && rect.height > 0;
@@ -306,33 +409,70 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
       land(n, onLand);
       return;
     }
-    // Where it lands: the middle of the pile's top ticket, a quarter turn if the bundle is upright.
-    const layers = pileLayers(n % 100);
-    const targetX = art0.left + (PILE_W + 6) / 2 * (art0.width / (pile.offsetWidth || art0.width));
-    const targetY = art0.bottom - (layers * 3 + PILE_H / 2 + 2);
-    const sx = rect.left + rect.width / 2;
-    const sy = rect.top + rect.height / 2;
-    const portrait = rect.height > rect.width;
-    const long = Math.max(rect.width, rect.height);
-    const k = PILE_W / long;
+    // Where it lands: on the pile (the canvas may be turned half way round when flipped).
+    const sc = art0.width / ART_W;
+    const lx = PILE_X;
+    const ly = PILE_Y - 14;
+    const targetX = flipped ? art0.right - lx * sc : art0.left + lx * sc;
+    const targetY = flipped ? art0.bottom - ly * sc : art0.top + ly * sc;
+    const clone = opts && opts.clone && opts.clone.nodeType === 1 ? opts.clone : null;
+    const isCanvas = !!clone && clone.tagName === 'CANVAS';
+    let fw = rect.width;
+    let fh = rect.height;
+    let sx = rect.left + rect.width / 2;
+    let sy = rect.top + rect.height / 2;
+    let portrait = false;
+    if (!clone) {
+      // nothing to fly: a small pleated block in the newest paper
+      fw = 76;
+      fh = 54;
+    } else if (!isCanvas) {
+      portrait = rect.height > rect.width;
+    }
+    const long = Math.max(fw, fh);
+    const k = Math.min(1, PILE_LAND_W / long);
     const fl = el('div', 'rr-stack-flyer');
-    fl.style.left = rect.left + 'px';
-    fl.style.top = rect.top + 'px';
-    fl.style.width = rect.width + 'px';
-    fl.style.height = rect.height + 'px';
+    fl.style.left = sx - fw / 2 + 'px';
+    fl.style.top = sy - fh / 2 + 'px';
+    fl.style.width = fw + 'px';
+    fl.style.height = fh + 'px';
     const fx = el('div', 'rr-stack-fx');
     const fy = el('div', 'rr-stack-fy');
     const arc = el('div', 'rr-stack-arc');
     const fz = el('div', 'rr-stack-fz');
-    const clone = opts && opts.clone && opts.clone.nodeType === 1 ? opts.clone : null;
-    if (clone) {
-      // the strip's copy is TW x TH (84 x 200) at its own size: scale it to the rect
+    if (clone && isCanvas) {
+      // the strip's canvas is sized in CSS px and its rect carries a transparent margin: fly it at its
+      // own size, scaled to the rect
+      const w = parseFloat(clone.style.width) || rect.width;
+      const h = parseFloat(clone.style.height) || rect.height;
+      clone.style.position = 'absolute';
+      clone.style.left = '0';
+      clone.style.top = '0';
+      clone.style.width = w + 'px';
+      clone.style.height = h + 'px';
+      clone.style.transformOrigin = '0 0';
+      clone.style.transform = 'scale(' + rect.width / w + ')';
+      fz.append(clone);
+    } else if (clone) {
+      // an element copy: the strip's own size, scaled to the rect
       const w = Number(clone.style.width.replace('px', '')) || 84;
       clone.style.transformOrigin = '0 0';
       clone.style.transform = 'scale(' + rect.width / w + ')';
       fz.append(clone);
     } else {
-      fz.append(el('div', 'rr-stack-gen'));
+      const c = el('canvas');
+      const dpr = dprNow();
+      c.width = Math.round(fw * dpr);
+      c.height = Math.round(fh * dpr);
+      c.style.width = fw + 'px';
+      c.style.height = fh + 'px';
+      const cx = c.getContext('2d');
+      if (cx) {
+        cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const fit = fitRuns(runs, shown + 8);
+        paintPile(cx, { x: fw * 0.38, y: fh * 0.72, size: 30, runs: lastRuns(fit, 8), loose: 0, packed: 0.9, seed: seed + 9 });
+      }
+      fz.append(c);
     }
     arc.append(fz);
     fy.append(arc);
@@ -343,7 +483,7 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
     void fl.offsetWidth;
     fx.style.transform = 'translateX(' + (targetX - sx) + 'px)';
     fy.style.transform = 'translateY(' + (targetY - sy) + 'px)';
-    // A turn as it goes: upright bundles end lying down; flipped stacks are the other way up.
+    // A turn as it goes: upright element bundles end lying down; flipped stacks are the other way up.
     const turn = (portrait ? -90 : 0) + (flipped ? 180 : 0);
     fz.style.transform = 'rotate(' + turn + 'deg) scale(' + k.toFixed(3) + ')';
     later(() => {
@@ -368,5 +508,5 @@ export function createStack({ who = 'me', name = '', corner = 'bottom-left', fli
 
   draw();
 
-  return { el: root, who, set, arrive, setThem, setSheet, show, dispose, get shown() { return shown; } };
+  return { el: root, who, set, setRuns, arrive, setThem, setSheet, show, dispose, get shown() { return shown; } };
 }

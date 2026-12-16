@@ -7,16 +7,43 @@
 //   const strip = booth.strip(booth.whoOf(seat, me));
 //   strip.print(total, { lines });              // credits the wallet now; the stack counts it when the bundle lands
 //   strip.clear();                              // card hides: anything not torn off is settled
+//   booth.strip(who, { title, paper, kind: 'paper' })   // kind 'paper': the strip in real 3D paper (paper/strip3d.js); default is the DOM strip
+//   booth.strip(who, { title, paper })          // `paper` ('buff' | 'pink' | 'orange' | 'green'): the stack keeps tonight's runs of each
 //
 // The number a stack shows is the session count less what is still pending on a strip. Touches
 // `document` only inside functions, and works (without stacks) when there is none.
 
 import { createWallet } from './wallet.js';
 import { createTicketStrip } from './strip.js';
+import { createPaperStrip } from './paper/strip3d.js';
 import { createStack } from './stack.js';
 import { createTicketSounds } from './sounds.js';
 
 const BOT_TEAR_MS = 1200; // the computer tears its strip this long after it is fully printed
+export const RUNS_KEY = 'recRoom.tickets.runs.v1'; // sessionStorage: { me: [{ paper, n }], p2: [...], bot: [...] }
+const WHO = ['me', 'p2', 'bot'];
+
+function sessionStore() {
+  try {
+    return globalThis.sessionStorage || null;
+  } catch {
+    return null;
+  }
+}
+
+// Runs of tonight's tickets for each stack, oldest first, adjacent runs of one paper merged.
+function cleanRuns(list) {
+  const out = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    const n = Math.floor(Number(r && r.n));
+    if (!(n > 0)) continue;
+    const paper = r && typeof r.paper === 'string' ? r.paper : 'buff';
+    const last = out[out.length - 1];
+    if (last && last.paper === paper) last.n += n;
+    else out.push({ paper, n });
+  }
+  return out;
+}
 
 function whole(n) {
   const x = Math.floor(Number(n));
@@ -44,6 +71,42 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
   const sounds = createTicketSounds(audio);
   const stacks = {}; // who -> stack
   const pending = { me: 0, p2: 0, bot: 0 }; // credited, not yet landed in the stack
+  const runs = { me: [], p2: [], bot: [] }; // tonight's tickets by paper, per stack (kept in sessionStorage)
+  const store = sessionStore();
+  try {
+    const saved = store && store.getItem(RUNS_KEY);
+    const obj = saved ? JSON.parse(saved) : null;
+    if (obj && typeof obj === 'object') for (const w of WHO) runs[w] = cleanRuns(obj[w]);
+  } catch {
+    /* no memory of earlier runs: the stack shows buff */
+  }
+  function saveRuns() {
+    try {
+      if (store) store.setItem(RUNS_KEY, JSON.stringify(runs));
+    } catch {
+      /* full or blocked: they live in memory */
+    }
+  }
+  // The runs never hold more than the wallet's session count (it may have been reset elsewhere):
+  // the oldest go first.
+  function syncRuns(who) {
+    let extra = runs[who].reduce((a, r) => a + r.n, 0) - wallet.session(who);
+    if (extra <= 0) return;
+    const out = runs[who].map((r) => ({ ...r }));
+    while (extra > 0 && out.length) {
+      const cut = Math.min(out[0].n, extra);
+      out[0].n -= cut;
+      extra -= cut;
+      if (out[0].n === 0) out.shift();
+    }
+    runs[who] = out;
+    saveRuns();
+  }
+  function addRun(who, paper, n) {
+    if (!runs[who] || !(n > 0)) return;
+    runs[who] = cleanRuns([...runs[who], { paper, n }]);
+    saveRuns();
+  }
   const strips = new Set();
   const mineListeners = new Set();
   let kind = 'off';
@@ -69,6 +132,8 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
   function refresh(who, bump) {
     const s = stacks[who];
     if (!s) return;
+    syncRuns(who);
+    if (s.setRuns) s.setRuns(runs[who]);
     s.set(shownFor(who), { bump: !!bump });
     s.setSheet(sheetFor(who));
   }
@@ -142,6 +207,8 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
   function resetSession() {
     for (const s of strips) s.forget();
     pending.me = pending.p2 = pending.bot = 0;
+    for (const w of WHO) runs[w] = [];
+    saveRuns();
     wallet.resetSession();
     refreshAll();
   }
@@ -153,8 +220,13 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
   }
 
   // A strip for `who`, wired to this booth.
-  function strip(who, { title } = {}) {
-    const inner = createTicketStrip(title === undefined ? {} : { title });
+  function strip(who, { title, paper, kind: stripKind, seed } = {}) {
+    const opts = {};
+    if (seed !== undefined) opts.seed = seed;
+    if (title !== undefined) opts.title = title;
+    if (paper !== undefined) opts.paper = paper;
+    const paperName = typeof paper === 'string' ? paper : 'buff';
+    const inner = stripKind === 'paper' ? createPaperStrip(opts) : createTicketStrip(opts); // 'paper': real 3D paper (CONTRACT 35)
     let mine = 0; // tickets credited by the current print and not yet landed
     let botTimer = 0;
     let dead = false;
@@ -184,6 +256,7 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
       if (n > 0 && (who === 'me' || who === 'p2' || who === 'bot')) {
         mine = n;
         pending[who] = (pending[who] || 0) + n;
+        addRun(who, paperName, n); // before the wallet's change event, so the stack redraws with it
         wallet.add(who, n); // its change event shows (session - pending): the number does not jump
       }
       inner.print(count, {
@@ -277,6 +350,9 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
       receipt: inner.receipt,
       print,
       collect: () => inner.collect(),
+      setFloor: (px, opts) => inner.setFloor(px, opts), // Skee Ball's machine front (CONTRACT 33.4, 33.6)
+      layout: (o) => (inner.layout ? inner.layout(o) : undefined), // paper strips only (CONTRACT 35.3)
+      inner, // the strip underneath (the paper strip's `sim` and `_tick` are for the dev page and tests)
       clear() {
         settle();
         inner.clear();

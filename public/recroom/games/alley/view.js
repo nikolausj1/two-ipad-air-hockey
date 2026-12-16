@@ -60,7 +60,7 @@ const AS = LE ? 24 : 0;
 // ---------------------------------------------------------------- helpers
 
 /** Small seeded generator (mulberry32). */
-function makeRng(seed) {
+export function makeRng(seed) {
   let a = seed >>> 0;
   return function rng() {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -87,7 +87,7 @@ function makeCanvas(w, h) {
   return c;
 }
 
-function roundRectPath(c, x, y, w, h, r) {
+export function roundRectPath(c, x, y, w, h, r) {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
   c.beginPath();
   c.moveTo(x + rr, y);
@@ -103,7 +103,7 @@ function roundRectPath(c, x, y, w, h, r) {
 }
 
 /** A soft elliptical glow: radial gradient squashed by (rx, ry). */
-function glow(c, cx, cy, rx, ry, color, alpha) {
+export function glow(c, cx, cy, rx, ry, color, alpha) {
   c.save();
   c.translate(cx, cy);
   c.scale(rx, ry);
@@ -116,7 +116,7 @@ function glow(c, cx, cy, rx, ry, color, alpha) {
   c.restore();
 }
 
-function lin(c, x0, y0, x1, y1, stops) {
+export function lin(c, x0, y0, x1, y1, stops) {
   const gr = c.createLinearGradient(x0, y0, x1, y1);
   for (const [t, col] of stops) gr.addColorStop(t, col);
   return gr;
@@ -754,7 +754,7 @@ function railMetrics(r, w) {
 }
 
 /** A chip knocked out of the enamel: bare wood (or dark primer) with a dark outline and a bright enamel rim. */
-function paintChip(c, ex, ey, sz, inX, rng, wood) {
+export function paintChip(c, ex, ey, sz, inX, rng, wood) {
   const n = 7 + ((rng() * 3) | 0);
   const ht = sz * (0.9 + rng() * 1.2);
   const pts = [];
@@ -824,7 +824,7 @@ function paintChip(c, ex, ey, sz, inX, rng, wood) {
 }
 
 /** One rail: enamel top, aluminium strip with rivets, the inner face, wear and grime. */
-function paintRail(c, g, s, rng, sc) {
+export function paintRail(c, g, s, rng, sc) {
   const r = g.r;
   const w = s.xb - s.xa;
   const h = s.yb - s.ya;
@@ -1280,7 +1280,7 @@ function railPartsOf(g) {
 }
 
 /** A slotted screw head: dark seat, domed head with a lit upper left, a slot at a chance angle, a little grime. */
-function paintScrew(c, x, y, rad, rng) {
+export function paintScrew(c, x, y, rad, rng) {
   c.fillStyle = 'rgba(20,16,10,0.4)';
   c.beginPath();
   c.arc(x, y, rad * 1.45, 0, TAU);
@@ -1333,7 +1333,7 @@ function stampText(c, text, cx, cy, size, maxW, ink, track) {
 }
 
 /** A stamped aluminium plate, bolted on: shadow on the enamel, bevelled edge, brushed face, scratches, grime. */
-function paintAlloyPlate(c, g, x, y, w, h, rng) {
+export function paintAlloyPlate(c, g, x, y, w, h, rng) {
   const r = g.r;
   const rad = 0.22 * r;
   // Dirt packed into the gap round the plate, then the shadow it throws down and to the right.
@@ -3059,7 +3059,7 @@ function bakeMachine(g, want) {
 
 // ---------------------------------------------------------------- the room behind the machine
 
-function bakeBackdrop(w, h) {
+export function bakeBackdrop(w, h) {
   const cv = makeCanvas(w, h);
   const c = cv.getContext('2d');
   const rng = makeRng(77);
