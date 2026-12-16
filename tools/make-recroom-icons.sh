@@ -1,10 +1,10 @@
 #!/bin/sh
 # Renders Rec Room's app icon from one of the designs in
-# public/recroom/icons/src/ (puck, ticket, darts) into the PNGs the page and
+# public/recroom/icons/src/ (payout-star, puck, ticket, darts) into the PNGs the page and
 # manifest use. Needs rsvg-convert (brew install librsvg).
-# Usage: sh tools/make-recroom-icons.sh [puck|ticket|darts]   (default: puck)
+# Usage: sh tools/make-recroom-icons.sh [payout-star|puck|ticket|darts]   (default: payout-star)
 set -e
-DESIGN="${1:-puck}"
+DESIGN="${1:-payout-star}"
 DIR="$(cd "$(dirname "$0")/.." && pwd)/public/recroom/icons"
 SRC="$DIR/src/$DESIGN.svg"
 [ -f "$SRC" ] || { echo "no design $SRC" >&2; exit 1; }

@@ -1,93 +1,85 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Payout: Star</title>
+  <desc>Two crown-stamped prize tickets curl out of a brass dispenser on a walnut game cabinet.</desc>
   <defs>
-    <linearGradient id="walnut" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8a5a34"/>
-      <stop offset="0.5" stop-color="#6b3f24"/>
-      <stop offset="1" stop-color="#3a2214"/>
-    </linearGradient>
-    <filter id="grain" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.006 0.12" numOctaves="3" seed="11" result="n"/>
-      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0.10  0 0 0 0 0.05  0 0 0 0 0.02  0 0 0 -1.6 1.15"/>
-      <feComposite in2="SourceGraphic" operator="in"/>
+    <radialGradient id="walnut" cx=".39" cy=".28" r=".81">
+      <stop stop-color="#a46839"/><stop offset=".51" stop-color="#6b3f24"/><stop offset="1" stop-color="#2b1810"/>
+    </radialGradient>
+    <filter id="wood" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".028 .002" numOctaves="4" seed="27"/>
+      <feColorMatrix values="0 0 0 0 .105  0 0 0 0 .029  0 0 0 0 .01  4 0 0 0 -1.65"/>
     </filter>
-    <filter id="grainV" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.12 0.006" numOctaves="3" seed="5" result="n"/>
-      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0.10  0 0 0 0 0.05  0 0 0 0 0.02  0 0 0 -1.6 1.15"/>
-      <feComposite in2="SourceGraphic" operator="in"/>
+    <filter id="grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".51" numOctaves="3" seed="12"/>
+      <feColorMatrix type="saturate" values="0"/>
     </filter>
-    <radialGradient id="felt" cx="0.45" cy="0.4" r="0.75">
-      <stop offset="0" stop-color="#2f7a50"/>
-      <stop offset="0.6" stop-color="#1f5a3a"/>
-      <stop offset="1" stop-color="#0f2e1e"/>
-    </radialGradient>
-    <filter id="nap" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="n"/>
-      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.10 -0.03"/>
-      <feComposite in2="SourceGraphic" operator="in"/>
-    </filter>
-    <linearGradient id="brass" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
-      <stop offset="0" stop-color="#f6dc92"/>
-      <stop offset="0.35" stop-color="#c9a24a"/>
-      <stop offset="0.7" stop-color="#8a6a26"/>
-      <stop offset="1" stop-color="#d9b65c"/>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="22"/></filter>
+    <filter id="tight" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+    <linearGradient id="bevel" x2=".18" y2="1">
+      <stop stop-color="#fff3ae"/><stop offset=".3" stop-color="#e6c877"/><stop offset=".6" stop-color="#9c6529"/><stop offset=".87" stop-color="#6d4217"/><stop offset="1" stop-color="#a0742b"/>
     </linearGradient>
-    <linearGradient id="brassIn" x1="0.85" y1="0.9" x2="0.15" y2="0.1">
-      <stop offset="0" stop-color="#f6dc92"/>
-      <stop offset="0.5" stop-color="#a7822f"/>
-      <stop offset="1" stop-color="#6e5219"/>
+    <linearGradient id="brass" x1="0" y1=".26" x2="1" y2=".42">
+      <stop stop-color="#b28839"/><stop offset=".18" stop-color="#ffe39a"/><stop offset=".39" stop-color="#c9a24a"/><stop offset=".7" stop-color="#a4792d"/><stop offset=".88" stop-color="#e6c877"/><stop offset="1" stop-color="#b58638"/>
     </linearGradient>
-    <radialGradient id="ivory" cx="0.38" cy="0.32" r="0.8">
-      <stop offset="0" stop-color="#fffaf0"/>
-      <stop offset="0.45" stop-color="#efe3c4"/>
-      <stop offset="1" stop-color="#bba778"/>
-    </radialGradient>
-    <radialGradient id="obsidian" cx="0.36" cy="0.3" r="0.85">
-      <stop offset="0" stop-color="#5a5e6c"/>
-      <stop offset="0.35" stop-color="#25262d"/>
-      <stop offset="1" stop-color="#08080a"/>
-    </radialGradient>
-    <radialGradient id="shine" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#fff" stop-opacity="0.85"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>
-    <filter id="soft2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3"/></filter>
-    <clipPath id="feltClip"><rect x="46" y="46" width="420" height="420" rx="14"/></clipPath>
+    <linearGradient id="inside" x2="0" y2="1">
+      <stop stop-color="#573312"/><stop offset=".29" stop-color="#8a6a26"/><stop offset=".7" stop-color="#ecd07b"/><stop offset="1" stop-color="#fff1b2"/>
+    </linearGradient>
+    <linearGradient id="throat" x2="0" y2="1">
+      <stop stop-color="#110e0b"/><stop offset=".22" stop-color="#140e09" stop-opacity=".86"/><stop offset="1" stop-color="#421806" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#6c3715"/><stop offset=".073" stop-color="#eea331"/><stop offset=".18" stop-color="#ffcf5f"/>
+      <stop offset=".51" stop-color="#ffd875"/><stop offset=".72" stop-color="#efae3e"/><stop offset=".87" stop-color="#ffd366"/>
+      <stop offset=".965" stop-color="#ffe597"/><stop offset="1" stop-color="#ecaf40"/>
+    </linearGradient>
+    <g id="screw">
+      <circle r="26" cy="2" fill="#ffea9b"/>
+      <circle r="26" fill="#553412"/>
+      <circle r="22.5" fill="url(#bevel)"/>
+      <circle r="18" fill="url(#brass)"/>
+      <path d="M-18 1H18" stroke="#ffec9e" stroke-width="10"/>
+      <path d="M-18 0H18" stroke="#543114" stroke-width="8"/>
+    </g>
+    <path id="strip" d="M261 218H763V329a30 30 0 0 0 0 60V598a30 30 0 0 0 0 60C763 748 765 822 790 866Q764 867 779 896H337Q316 868 288 866C263 822 261 748 261 658a30 30 0 0 0 0-60V389a30 30 0 0 0 0-60Z"/>
+    <clipPath id="cut"><use xlink:href="#strip"/></clipPath>
+    <g id="stamp" fill="#672710">
+      <path d="M-190-102H190Q195-72 221-65V65Q195 72 190 102H-190Q-195 72-221 65V-65Q-195-72-190-102Z" fill="none" stroke="#672710" stroke-width="12"/>
+      <polygon points="0.0,-78.0 20.6,-22.3 79.9,-20.0 33.3,16.8 49.4,74.0 0.0,41.0 -49.4,74.0 -33.3,16.8 -79.9,-20.0 -20.6,-22.3"/>
+      <path d="M-189-31H-128L-124-16H-189ZM-189-6H-121L-117 9H-189ZM-189 19H-114L-110 34H-189Z" id="stripes"/>
+      <use xlink:href="#stripes" transform="scale(-1 1)"/>
+    </g>
+    <path id="perf" d="M314 0H710" stroke="#713618" stroke-width="10" stroke-linecap="round" stroke-dasharray="9 23.25"/>
   </defs>
 
-  <!-- walnut rail: grain runs along each side -->
-  <rect width="512" height="512" fill="url(#walnut)"/>
-  <path d="M0 0H512V46H0Z M0 466H512V512H0Z" fill="#6b3f24" filter="url(#grain)"/>
-  <path d="M0 46H46V466H0Z M466 46H512V466H466Z" fill="#6b3f24" filter="url(#grainV)"/>
-  <rect x="3" y="3" width="506" height="506" fill="none" stroke="#c48a55" stroke-opacity="0.35" stroke-width="3"/>
-
-  <!-- felt -->
-  <rect x="46" y="46" width="420" height="420" rx="14" fill="url(#felt)"/>
-  <rect x="46" y="46" width="420" height="420" rx="14" fill="#fff" filter="url(#nap)"/>
-  <g clip-path="url(#feltClip)">
-    <!-- chalk scoring lines -->
-    <path d="M46 150H466" stroke="#f1efe6" stroke-opacity="0.55" stroke-width="5"/>
-    <path d="M46 150H466" stroke="#f1efe6" stroke-opacity="0.2" stroke-width="12" filter="url(#soft2)"/>
-    <text x="440" y="132" font-family="Georgia, serif" font-size="44" font-style="italic" fill="#f1efe6" fill-opacity="0.6" text-anchor="end">3</text>
-    <!-- inner shadow under the rail -->
-    <rect x="46" y="46" width="420" height="420" rx="14" fill="none" stroke="#000" stroke-opacity="0.55" stroke-width="22" filter="url(#soft)"/>
+  <path fill="url(#walnut)" d="M0 0H1024V1024H0Z"/>
+  <path filter="url(#wood)" opacity=".61" d="M0 0H1024V1024H0Z"/>
+  <g fill="none" stroke="#32150c" stroke-width="6" opacity=".25">
+    <path d="M67 0C64 267 96 286 78 573S90 893 94 1024M57 0C54 267 82 288 68 573S70 893 77 1024M161 0Q152 452 180 608T195 1024M905 1024Q911 805 890 698T898 156L907 0M941 1024Q945 790 920 680T935 139L939 0"/>
   </g>
-  <!-- brass pinstripe -->
-  <rect x="44" y="44" width="424" height="424" rx="16" fill="none" stroke="url(#brass)" stroke-width="6"/>
 
-  <!-- obsidian puck, behind -->
-  <ellipse cx="198" cy="214" rx="96" ry="96" fill="#000" opacity="0.55" filter="url(#soft)" transform="translate(12 16)"/>
-  <circle cx="190" cy="200" r="94" fill="url(#brass)"/>
-  <circle cx="190" cy="200" r="80" fill="url(#brassIn)"/>
-  <circle cx="190" cy="200" r="74" fill="url(#obsidian)"/>
-  <circle cx="190" cy="200" r="52" fill="none" stroke="url(#brass)" stroke-width="3" opacity="0.9"/>
-  <ellipse cx="160" cy="165" rx="34" ry="20" fill="url(#shine)" opacity="0.55" transform="rotate(-35 160 165)"/>
+  <!-- Cast metal escutcheon and its recessed mouth -->
+  <rect x="101" y="163" width="822" height="238" rx="66" fill="#170903" filter="url(#blur)"/>
+  <rect x="104" y="141" width="816" height="240" rx="64" fill="#301705"/>
+  <rect x="105" y="132" width="814" height="237" rx="63" fill="url(#bevel)"/>
+  <rect x="118" y="145" width="788" height="211" rx="51" fill="url(#brass)" stroke="#ffe3a1" stroke-width="2"/>
+  <rect x="199" y="186" width="626" height="137" rx="35" fill="url(#inside)"/>
+  <rect x="211" y="199" width="602" height="110" rx="24" fill="#110e0b"/>
+  <path fill="#4c321c" d="M212 277L239 261H785L812 277V286Q812 307 790 307H234Q212 307 212 286Z"/>
+  <use xlink:href="#screw" transform="translate(159 250) rotate(-38)"/>
+  <use xlink:href="#screw" transform="translate(865 250) rotate(22)"/>
 
-  <!-- ivory puck, front -->
-  <ellipse cx="330" cy="342" rx="112" ry="112" fill="#000" opacity="0.6" filter="url(#soft)" transform="translate(14 18)"/>
-  <circle cx="318" cy="324" r="110" fill="url(#brass)"/>
-  <circle cx="318" cy="324" r="94" fill="url(#brassIn)"/>
-  <circle cx="318" cy="324" r="87" fill="url(#ivory)"/>
-  <circle cx="318" cy="324" r="61" fill="none" stroke="url(#brass)" stroke-width="3.5" opacity="0.9"/>
-  <ellipse cx="282" cy="282" rx="40" ry="22" fill="url(#shine)" opacity="0.7" transform="rotate(-35 282 282)"/>
+  <use xlink:href="#strip" transform="translate(22 50)" fill="#120602" opacity=".78" filter="url(#blur)"/>
+  <use xlink:href="#strip" transform="translate(4 10)" fill="#361603" opacity=".65" filter="url(#tight)"/>
+  <use xlink:href="#strip" transform="translate(0 6)" fill="#af6420"/>
+  <use xlink:href="#strip" fill="url(#paper)"/>
+  <g clip-path="url(#cut)">
+    <use xlink:href="#stamp" transform="translate(512 225)"/>
+    <use xlink:href="#stamp" transform="translate(512 493)"/>
+    <use xlink:href="#stamp" transform="matrix(1 0 .094 1 521 762)"/>
+    <use xlink:href="#perf" y="359"/><use xlink:href="#perf" y="628"/>
+
+    <use xlink:href="#strip" fill="none" stroke="#fff2b9" stroke-width="5" opacity=".68"/>
+  </g>
+  <rect x="258" y="210" width="508" height="97" fill="url(#throat)"/>
+  <path filter="url(#grain)" opacity=".105" d="M0 0H1024V1024H0Z"/>
 </svg>
