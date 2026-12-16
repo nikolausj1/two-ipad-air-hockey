@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tickets: strip, fold, stack</title>
+<style>
+  :root { --walnut-dark: #2b1810; --walnut: #6b3f24; --felt: #1f5a3a; --brass: #c9a24a; --brass-light: #e6c877; --brass-dark: #8a6a26; --slate: #1d2a26; --chalk: #f1efe6; --cream: #f3e6c8; --dim: #b9a98a; --serif: "Hoefler Text", Baskerville, Georgia, serif; --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); }
+  html, body { margin: 0; min-height: 100%; background: radial-gradient(ellipse at 50% 30%, var(--felt), #0f2e1e 80%); color: var(--cream); font: 14px/1.35 system-ui, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 10px 10px 420px; }
+  h2 { margin: 14px 0 6px; font-size: 14px; color: var(--brass-light); font-weight: 600; }
+  #status { padding: 6px 8px; background: var(--slate); border-radius: 6px; color: var(--dim); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button.b { font: inherit; padding: 9px 13px; background: #26352f; color: var(--cream); border: 1px solid var(--brass-dark); border-radius: 6px; touch-action: manipulation; }
+  button.b:active, button.b.on { background: var(--brass-dark); color: #000; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  #stage { position: relative; display: flex; justify-content: center; margin: 20px 0 330px; }
+  #card { position: relative; width: 460px; max-width: 100%; box-sizing: border-box; padding: 18px 20px 22px; text-align: center; background: linear-gradient(180deg, #3a2417, var(--walnut-dark)); border: 2px solid var(--brass-dark); border-radius: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); }
+  #card h3 { margin: 0 0 4px; font: 700 26px/1.1 var(--serif); color: var(--chalk); }
+  #card p.sub { margin: 0 0 10px; font: 16px var(--serif); color: var(--dim); }
+  .slotbox { position: absolute; bottom: 0; width: 0; height: 0; }
+  .who { margin: 4px 0 0; font: 700 14px var(--serif); color: var(--brass-light); letter-spacing: 0.06em; text-transform: uppercase; }
+  .cols { display: flex; justify-content: space-around; gap: 8px; min-height: 90px; }
+  .cols > div { flex: 1; }
+  #log { margin-top: 8px; font: 12px/1.3 ui-monospace, Menlo, monospace; color: var(--dim); white-space: pre-wrap; max-height: 9em; overflow: auto; }
+</style>
+</head>
+<body>
+<main>
+  <div id="status">Audio: not started. Press any button to unlock.</div>
+
+  <h2>One strip on a result card (print N)</h2>
+  <div class="row" id="print"></div>
+
+  <h2>Two strips, and the computer</h2>
+  <div class="row">
+    <button class="b" id="pass">Pass and play: Player 1 (12) + Player 2 (31)</button>
+    <button class="b" id="bot">You (23) + Computer (17, it tears itself)</button>
+    <button class="b" id="collect">collect() every strip</button>
+    <button class="b" id="clear">Clear the card</button>
+  </div>
+
+  <h2>Stacks (session count, bricks at 100s)</h2>
+  <div class="row" id="stacks"></div>
+
+  <h2>Other</h2>
+  <div class="row">
+    <label><input type="checkbox" id="reduced"> Reduced motion (pretends the media query matches; applies to the next print, fold or flight)</label>
+    <label><input type="checkbox" id="them"> "Them 21" line (duo)</label>
+    <button class="b" id="sheet">Tap the stack (open its sheet)</button>
+    <button class="b" id="hide">Hide / show stacks</button>
+    <button class="b" id="snd">Sounds only: fold, land small, land big</button>
+  </div>
+
+  <div id="stage"><div id="card"><h3>Final score</h3><p class="sub" id="sub">Tap the card buttons above.</p><div class="cols" id="cols"></div></div></div>
+  <div id="log"></div>
+</main>
+<script type="module">
+import { createAudio } from '../audio.js';
+import { createWallet } from '../tickets/wallet.js';
+import { createBooth } from '../tickets/booth.js';
+import { createTicketSounds } from '../tickets/sounds.js';
+
+const $ = (id) => document.getElementById(id);
+const audio = createAudio();
+const memory = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; } }; };
+const wallet = createWallet({ local: memory(), session: memory() });
+const booth = createBooth({ audio, wallet });
+const sounds = createTicketSounds(audio);
+let strips = [];
+let sheetOpen = false;
+
+// Reduced motion: the strip and stack ask matchMedia; the toggle answers for them.
+const realMatch = window.matchMedia.bind(window);
+window.matchMedia = (q) => (/prefers-reduced-motion/.test(q) && $('reduced').checked ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : realMatch(q));
+
+function log(s) { $('log').textContent = new Date().toISOString().slice(14, 23) + ' ' + s + '\n' + $('log').textContent.slice(0, 1500); }
+function refresh() { $('status').textContent = 'Audio: ' + (audio.output ? 'running' : 'not running (' + audio.state + ')') + '  |  me ' + wallet.session('me') + ', p2 ' + wallet.session('p2') + ', computer ' + wallet.session('bot') + ', all time ' + wallet.lifetime; }
+wallet.onChange(refresh);
+function press(fn) { return (e) => { audio.unlock(); fn(e); setTimeout(refresh, 100); }; }
+function add(parent, label, fn) { const b = document.createElement('button'); b.className = 'b'; b.textContent = label; b.addEventListener('pointerdown', press(fn)); $(parent).append(b); }
+
+function reset() {
+  for (const s of strips) s.dispose();
+  strips = [];
+  $('cols').textContent = '';
+}
+function lines(n) { return n > 1 ? [Math.ceil(n / 2) + ' for points', Math.floor(n / 2) + ' for the win'] : ['1 for playing']; }
+
+// A column on the card: heading, label, receipt, and a strip hung from the card's bottom edge at `at`.
+function seat(who, heading, n, at, title) {
+  const col = document.createElement('div');
+  const s = booth.strip(who, title ? { title } : {});
+  if (heading) { const h = document.createElement('p'); h.className = 'who'; h.textContent = heading; col.append(h); }
+  col.append(s.label, s.receipt);
+  $('cols').append(col);
+  s.el.style.left = at;
+  $('card').append(s.el);
+  strips.push(s);
+  s.print(n, {
+    lines: lines(n),
+    onFolded: ({ rect, count }) => log(who + ': folded, ' + count + ' tickets, rect ' + (rect ? Math.round(rect.left) + ',' + Math.round(rect.top) + ' ' + Math.round(rect.width) + 'x' + Math.round(rect.height) : 'null')),
+    onTear: (c) => log(who + ': torn (' + c + ')'),
+  });
+}
+
+for (const n of [1, 7, 30, 45]) add('print', 'print ' + n, () => {
+  reset();
+  booth.setPlayers('one');
+  $('sub').textContent = 'One iPad, one strip';
+  seat('me', '', n, '50%');
+});
+$('pass').addEventListener('pointerdown', press(() => {
+  reset(); booth.setPlayers('pass'); $('sub').textContent = 'Pass and play';
+  seat('me', 'Player 1', 12, '30%'); seat('p2', 'Player 2', 31, '70%');
+}));
+$('bot').addEventListener('pointerdown', press(() => {
+  reset(); booth.setPlayers('bot'); $('sub').textContent = 'You and the computer';
+  seat('me', 'You', 23, '30%'); seat('bot', 'Computer', 17, '70%');
+}));
+$('collect').addEventListener('pointerdown', press(() => { const r = strips.map((s) => s.collect()); log('collect() -> ' + r.join(', ')); }));
+$('clear').addEventListener('pointerdown', press(() => { for (const s of strips) s.clear(); log('cleared'); }));
+
+for (const n of [0, 57, 250, 1234]) add('stacks', 'stack ' + n, () => {
+  reset();
+  booth.setPlayers($('them').checked ? 'duo' : 'one');
+  booth.resetSession();
+  if (n > 0) wallet.add('me', n);
+  log('stack set to ' + n);
+});
+add('stacks', 'stacks for pass and play (57 / 250)', () => {
+  reset(); booth.setPlayers('pass'); booth.resetSession(); wallet.add('me', 57); wallet.add('p2', 250);
+});
+add('stacks', 'stacks for you / computer (57 / 1234)', () => {
+  reset(); booth.setPlayers('bot'); booth.resetSession(); wallet.add('me', 57); wallet.add('bot', 1234);
+});
+
+$('them').addEventListener('change', () => {
+  if ($('them').checked) { booth.setPlayers('duo'); booth.setThem(21); } else { booth.setThem(null); booth.setPlayers('one'); }
+});
+let shown = true;
+$('hide').addEventListener('pointerdown', () => { shown = !shown; booth.show(shown); });
+$('sheet').addEventListener('pointerdown', press(() => { const hit = document.querySelector('.rr-stack-hit'); if (hit) hit.click(); }));
+$('snd').addEventListener('pointerdown', press(() => { sounds.fold(); setTimeout(() => sounds.land(0.2), 500); setTimeout(() => sounds.land(1), 1000); }));
+booth.setPlayers('one');
+refresh();
+</script>
+</body>
+</html>

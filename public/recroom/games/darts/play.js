@@ -1,6 +1,6 @@
 // Darts runner: this device's table (match, turn flow, the link to the other iPad), the throw,
 // the view, the sound and a small DOM HUD, run from main.js. One iPad or two.
-// See docs/rec-room/CONTRACT-darts.md section 12.
+// See docs/rec-room/CONTRACT-darts.md section 12. The result card prints tickets from the booth (CONTRACT section 32).
 
 import { bindFlickPointer } from '../../flick.js';
 import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, SETS, THROW_MODES, sanitizeTuning, setSpec } from './tuning.js';
@@ -11,6 +11,7 @@ import { createDartThrow } from './throw.js';
 import { createDartsSounds } from './sounds.js';
 import { createView } from './view.js';
 import { chooseThrow } from './bot.js';
+import { payout } from '../../tickets/payout.js';
 
 const TUNING_KEY = 'recRoom.darts.tuning.v1';
 const THROW_KEY = 'recRoom.darts.throw.v1'; // this device's way of throwing: 'aim' or 'flick'
@@ -114,6 +115,7 @@ function spoken(total) {
  * @param {() => number|null} [o.rtt]
  * @param {() => boolean} [o.peerPresent]
  * @param {(text: string) => void} [o.onNotice] one line for the shell's toast
+ * @param {object} [o.tickets] the ticket booth (tickets/booth.js); without it the card prints nothing
  * @param {object} [o.audio] the shell's audio object (this game plays into `audio.output`)
  */
 export function createPlay(o) {
@@ -180,6 +182,31 @@ export function createPlay(o) {
   });
   const { match, lane } = table;
   const me = table.localSeat();
+  // What the tickets are paid for, counted once per finished visit as the 'result' events arrive
+  // (both iPads get them; a guest that rejoined mid-match may have missed some) and cleared on a
+  // new match. `counted` is the last dart number seen, so a visit is never counted twice.
+  const facts = [freshFacts(), freshFacts()];
+  let counted = 0;
+  function freshFacts() {
+    return { visits: 0, bulls: 0, doubleBulls: 0, tons: 0, maxes: 0 };
+  }
+  function countVisit(res) {
+    if (!res || !res.visitEnd || !(res.n > counted)) return;
+    counted = res.n;
+    const lv = match.lastVisit;
+    if (!lv || lv.seat !== res.seat || !facts[lv.seat]) return;
+    const f = facts[lv.seat];
+    f.visits += 1;
+    for (const h of lv.hits || []) {
+      if (h.ring === 'outer') f.bulls += 1; // the 25 ring
+      else if (h.ring === 'bull') f.doubleBulls += 1; // the 50
+    }
+    if (!lv.bust && (match.game === 'x01' || match.game === 'countup')) {
+      if (lv.total === 180) f.maxes += 1;
+      else if (lv.total >= 100 && lv.total < 180) f.tons += 1;
+    }
+  }
+
   const geo = () => table.geo;
   view = createView({ geo: geo(), tuning: table.tuning });
 
@@ -495,7 +522,48 @@ export function createPlay(o) {
   btnLeave.className = 'btn';
   btnLeave.textContent = 'Change game'; // main.js keeps the link to the other iPad and shows the games
   btnLeave.addEventListener('click', () => onLeave && onLeave());
-  card.append(overTitle, overScore, overNote, btnAgain, btnLeave);
+  // The tickets: a strip per seat that prints on this iPad (CONTRACT section 32.8), hanging from the
+  // card's bottom edge: one centred, two at 30% and 70% with seat 0 on the left. Each strip's label
+  // and receipt sit on the card, under a heading when there are two. The card sits in the upper part
+  // of the screen so a few tickets show below it.
+  const overTickets = document.createElement('div');
+  overTickets.style.cssText = 'display:flex;gap:12px;width:100%;';
+  const printing = []; // { seat, strip }
+  if (o.tickets) {
+    const seats = [];
+    for (let seat = 0; seat < players; seat++) {
+      const who = o.tickets.whoOf(seat, solo ? 0 : me);
+      if (who) seats.push({ seat, who });
+    }
+    seats.forEach(({ seat, who }, i) => {
+      const strip = o.tickets.strip(who);
+      printing.push({ seat, strip });
+      const col = document.createElement('div');
+      col.style.cssText = 'flex:1 1 0;min-width:0;text-align:center;';
+      if (seats.length > 1) {
+        const head = document.createElement('div');
+        head.textContent = pass ? `Player ${seat + 1}` : who === 'bot' ? 'Computer' : 'You';
+        head.style.cssText = 'font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:var(--dim);';
+        col.append(head);
+      }
+      strip.label.style.cssText += ';margin:2px 0 0;';
+      strip.receipt.style.cssText += ';margin:2px 0 0;font-size:12px;color:#cfc3a6;';
+      col.append(strip.label, strip.receipt);
+      overTickets.append(col);
+      const slot = document.createElement('div');
+      slot.style.cssText = `position:absolute;left:${seats.length === 1 ? 50 : i === 0 ? 30 : 70}%;bottom:0;width:0;height:0;`;
+      slot.append(strip.el);
+      card.append(slot);
+    });
+  }
+  card.append(overTitle, overScore, overNote, overTickets, btnAgain, btnLeave);
+  card.style.position = 'relative';
+  card.style.overflow = 'visible';
+  card.style.maxHeight = 'none';
+  if (printing.length) {
+    over.style.alignItems = 'flex-start';
+    over.style.paddingTop = '8vh';
+  }
   over.append(card);
   document.body.append(over);
 
@@ -512,7 +580,15 @@ export function createPlay(o) {
   function showOver() {
     overShown = true;
     // Pass and play: the card faces the player who finished.
-    card.style.transform = throwerTurned() ? 'rotate(180deg)' : '';
+    const turnedCard = throwerTurned();
+    card.style.transform = turnedCard ? 'rotate(180deg)' : '';
+    // The strips hang from the card's own bottom edge: turned, that edge faces the top of the
+    // screen, so the card moves down the screen and its tickets hang toward the player who finished.
+    if (printing.length) {
+      over.style.alignItems = turnedCard ? 'flex-end' : 'flex-start';
+      over.style.paddingTop = turnedCard ? '' : '8vh';
+      over.style.paddingBottom = turnedCard ? '8vh' : '';
+    }
     if (alone) {
       const key = bestKey(match);
       const high = higherIsBetter(match.game);
@@ -546,12 +622,23 @@ export function createPlay(o) {
       else sfx.lose(look());
     }
     over.classList.remove('hidden');
+    for (const { seat, strip } of printing) {
+      const f = facts[seat];
+      const w = match.winner;
+      // The checkout is the winner's last visit in an 01 game.
+      const lv = match.lastVisit;
+      const checkout = match.game === 'x01' && w === seat && lv && lv.seat === seat && !lv.bust ? lv.total || 0 : 0;
+      const won = alone || w == null ? null : w === seat;
+      const result = payout('darts', { ...f, checkout, won });
+      strip.print(result.total, { lines: result.lines });
+    }
   }
 
   function hideOver() {
     overAt = 0;
     overShown = false;
     newBest = false;
+    for (const { strip } of printing) strip.clear();
     over.classList.add('hidden');
   }
 
@@ -629,6 +716,9 @@ export function createPlay(o) {
         stripKey = '';
         break;
       case 'restart':
+        facts[0] = freshFacts();
+        facts[1] = freshFacts();
+        counted = 0;
         hideOver();
         helpKey = '';
         setHint(''); // the last match's line does not stand over the new one's opening
@@ -668,6 +758,7 @@ export function createPlay(o) {
         break;
       }
       case 'result': {
+        countVisit(data);
         changedAt = clockMs;
         sumKey = '';
         stripKey = '';
@@ -1228,6 +1319,7 @@ export function createPlay(o) {
       unbind();
       if (!solo && aimSent) table.aim(null, null);
       sfx.quiet();
+      for (const { strip } of printing) strip.dispose();
       view.dispose();
       hint.remove();
       stripNear.el.remove();

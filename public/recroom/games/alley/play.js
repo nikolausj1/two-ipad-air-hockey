@@ -9,9 +9,9 @@ import { createArcade } from './arcade.js';
 import { createAlleySounds } from './sounds.js';
 import { createFront } from './front.js';
 import { ST } from './sim.js';
-import { ticketsFor } from './rules.js';
 import { createView } from './view.js';
-import { NAME } from './name.js';
+import { NAME, TICKET_TITLE } from './name.js';
+import { payout } from '../../tickets/payout.js';
 
 const TUNING_KEY = 'recRoom.alley.tuning.v1';
 const BEST_KEY = 'recRoom.alley.best.v1'; // one iPad: the best score rolled on this device
@@ -138,6 +138,7 @@ function worldFor(h) {
  * @param {() => boolean} [o.peerPresent]
  * @param {(text: string) => void} [o.onNotice] one line for the shell's toast
  * @param {object} [o.audio] the shell's audio object (this game plays into `audio.output`)
+ * @param {object} [o.tickets] the ticket booth (tickets/booth.js); without it the card prints nothing
  */
 export function createPlay(o) {
   const { canvas, ctx, onLeave } = o;
@@ -167,6 +168,10 @@ export function createPlay(o) {
   let newBest = false; // this game beat the saved best
   const sfx = createAlleySounds(o.audio || { output: null });
   const spot = { x: 0, y: 0 };
+  // The facts the tickets are paid for, counted as the balls score (both iPads run the sim, so both
+  // see every score event) and cleared when a new match starts. Per seat: the 100s and the last ball.
+  const hundreds = [0, 0];
+  const lastBall = [0, 0];
 
   const table = createAlleyTable({
     mode,
@@ -356,7 +361,12 @@ export function createPlay(o) {
   over.setAttribute('aria-label', 'Game over');
   // The result is the front of the machine: a lit window, the red play button, and the ticket
   // dispenser with its strip hanging out over the game (CONTRACT-alley 32.4).
+  // One strip, for the seat that rolls on this iPad (the other iPad prints its own).
+  const mySeat = solo ? 0 : me;
+  const tickets = o.tickets || null;
+  const strip = tickets ? tickets.strip(tickets.whoOf(mySeat, mySeat) || 'me', { title: TICKET_TITLE }) : null;
   const front = createFront({
+    strip: strip || undefined,
     onAgain: () => restart(),
     onLeave: () => onLeave && onLeave(),
     onTear: () => sfx.tear(),
@@ -387,7 +397,18 @@ export function createPlay(o) {
       else sfx.lose();
     }
     over.classList.remove('hidden');
-    front.print(ticketsFor(mine, table.tuning), { onTicket: () => sfx.ticket() });
+    if (strip) {
+      const seat = solo ? 0 : me;
+      const won = solo ? null : match.winner === me;
+      const result = payout('alley', {
+        score: mine,
+        hundreds: hundreds[seat],
+        lastBall: lastBall[seat],
+        won,
+        ticketPoints: table.tuning.ticketPoints,
+      });
+      front.print(result.total, { lines: result.lines, onTicket: () => sfx.ticket() });
+    }
   }
 
   function hideOver() {
@@ -533,6 +554,8 @@ export function createPlay(o) {
         if (railHere()) sfx.back();
         break;
       case 'restart':
+        hundreds[0] = hundreds[1] = 0;
+        lastBall[0] = lastBall[1] = 0;
         hideOver();
         shownSeat = -1;
         helpKey = ''; // so the first line of help shows again
@@ -572,6 +595,10 @@ export function createPlay(o) {
           else sfx.drop(data.value);
         }
         if (data.value >= 100 && glassHere()) sfx.bell('hundred');
+        if (data.seat === 0 || data.seat === 1) {
+          if (data.value >= 100) hundreds[data.seat] += 1;
+          lastBall[data.seat] = data.value || 0;
+        }
         break;
       case 'spin':
         // The table itself turning is the room's sound, the same for every game.
@@ -809,6 +836,7 @@ export function createPlay(o) {
       unbindArcade();
       sfx.quiet();
       front.dispose();
+      if (strip) strip.dispose();
       view.dispose();
       hint.remove();
       board.remove();

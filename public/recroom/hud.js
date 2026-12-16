@@ -5,6 +5,8 @@
 //   hud.update(model)   // every frame; the DOM is built once and only changed fields are written
 //   hud.hide()          // back in the lobby
 //   hud.onAgain / hud.onOptions / hud.onLeave = fn   // the buttons of the match-over card
+//   hud.overCard, hud.overTix   // the match-over card and its tickets row: main.js hangs the
+//                               // ticket strips from the card (CONTRACT.md section 32)
 //
 // Every rule lives in hud.css (loaded by index.html).
 
@@ -154,6 +156,7 @@ export function createHud() {
   const overTitle = el('div', 'hud-over-title');
   const overScore = el('div', 'hud-over-score');
   const overNote = el('div', 'hud-over-note hidden');
+  const overTix = el('div', 'hud-over-tix');
   function button(cls, text, id, key) {
     const b = el('button', cls, text);
     b.id = id;
@@ -166,9 +169,11 @@ export function createHud() {
   const again = button('btn primary hud-again', 'Play again', 'hud-again', 'onAgain');
   const options = button('btn hud-options hidden', 'Change options', 'hud-options', 'onOptions');
   const leave = button('btn quiet hud-leave', 'Change game', 'hud-leave', 'onLeave');
-  overCard.append(overTitle, overScore, again, options, leave, overNote);
+  overCard.append(overTitle, overScore, overTix, again, options, leave, overNote);
   over.append(overCard);
 
+  hud.overCard = overCard;
+  hud.overTix = overTix;
   root.append(bar, cards[0].card, cards[1].card, banner, sumA, sumB, over);
   document.body.append(root);
 

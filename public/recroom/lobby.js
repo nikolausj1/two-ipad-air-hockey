@@ -5,7 +5,7 @@
 // after a moment as the other way. Once linked both see the Room, the same Games and Setup
 // screens, where either iPad picks the game and starts it on both.
 //
-//   const lobby = createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, features });
+//   const lobby = createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, onScreen, features });
 //   lobby.show(message?, screen?)  lobby.showRoom({ code, status })  lobby.setRoomStatus(text)
 //   lobby.hide()  lobby.settings  lobby.saveSettings()  lobby.refresh()
 //
@@ -83,7 +83,7 @@ function sanitize(s) {
  *          features?: {bot?: boolean}}} opts
  * @returns {{show: (message?: string) => void, settings: object, saveSettings: () => void, refresh: () => void}}
  */
-export function createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, features }) {
+export function createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, onScreen, features }) {
   const $ = (id) => document.getElementById(id);
   const h = handlers || {};
   const hasBot = !!(features && features.bot);
@@ -197,6 +197,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   // --- screens ----------------------------------------------------------------
   function showScreen(name) {
     screen = name;
+    // main.js shows the ticket stacks on some screens and starts tonight's tally afresh at Home.
+    try {
+      if (typeof onScreen === 'function') onScreen(name);
+    } catch {
+      /* a listener problem must not stop the lobby */
+    }
     for (const s of ['home', 'pair', 'games', 'setup']) $('screen-' + s).classList.toggle('hidden', s !== name);
     syncNearby();
   }

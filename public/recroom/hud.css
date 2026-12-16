@@ -202,11 +202,15 @@
   inset: 0;
   z-index: 5;
   display: flex;
-  align-items: center;
+  /* high on the screen, so the ticket strip has room to hang below the card */
+  align-items: flex-start;
+  padding-top: 11vh;
   justify-content: center;
   background: rgba(0, 0, 0, 0.6);
 }
 .hud-over-card {
+  position: relative;
+  overflow: visible;
   width: min(360px, calc(100vw - 32px));
   padding: 24px 18px 18px;
   border-radius: 8px;
@@ -220,3 +224,9 @@
 .hud-over-card .btn { width: 100%; }
 .hud-over-card .hud-again { margin-top: 6px; }
 .hud-over-note { font-size: 13px; line-height: 1.3; text-align: center; color: var(--dim); }
+/* the tickets this match paid: one column per player on this iPad (CONTRACT.md section 32) */
+.hud-over-tix { display: flex; justify-content: center; gap: 18px; width: 100%; }
+.hud-over-tix:empty { display: none; }
+.hud-tix-col { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; flex: 1 1 0; text-align: center; }
+.hud-tix-who { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.hud-over-tix .rr-ticket-count { font-size: 17px; }

@@ -31,6 +31,11 @@
 // the lobby's room lets either iPad pick the next game, `game` starts it on both,
 // `room` takes both back to the picker, and every message a game sends carries
 // its number (`gm`) so one from the game before is dropped on arrival.
+//
+// Tickets (CONTRACT.md section 32): one booth per page (tickets/booth.js) keeps the
+// stacks in the corner and tonight's and the lifetime tally. Every game's result card
+// prints from it; shuffleboard's card is the HUD's, so its strips are hung here.
+// Two iPads tell each other their own tally with the link message `tix`.
 
 import { createLobby } from './lobby.js';
 import { createTable } from './table.js';
@@ -47,6 +52,8 @@ import { createPlay as createAlleyPlay } from './games/alley/play.js';
 import { createPlay as createBowlingPlay } from './games/bowling/play.js';
 import { createPlay as createDartsPlay } from './games/darts/play.js';
 import { NAME as ALLEY_NAME } from './games/alley/name.js';
+import { createBooth } from './tickets/booth.js';
+import { payout } from './tickets/payout.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -140,7 +147,7 @@ let gameLive = false; // a game is on here (a guest's: or waiting for the host's
 let inRoom = false; // linked, between games: the lobby's room shows the games
 let pendingNote = ''; // a guest's "the other iPad picked ...", shown once its game is built
 /** Messages about the link itself; every other message belongs to a game. */
-const LINK_MSGS = new Set(['bye', 'sync', 'room', 'pick', 'game']);
+const LINK_MSGS = new Set(['bye', 'sync', 'room', 'pick', 'game', 'tix']);
 const PICK_WAIT_MS = 4000; // a guest's "Starting…" gives up after this if the host never answers
 let pickTimer = 0;
 
@@ -156,6 +163,12 @@ const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay, darts: cre
 
 const audio = createAudio();
 const hud = createHud();
+const booth = createBooth({ audio });
+// This iPad's tally goes to the other one whenever it changes (shown there as "Them").
+booth.onMine(() => sendTix());
+let shuffleTix = null; // shuffleboard's match-over strips: [{ seat, strip }], or null
+const shuffleFacts = { hangers: [0, 0] }; // what a shuffleboard match paid for, counted as it is played
+let seenOtherScreen = false; // the lobby has shown something other than Home in this page load
 hud.onAgain = () => again();
 hud.onOptions = () => openOptions();
 hud.onLeave = () => changeGame();
@@ -190,6 +203,7 @@ const lobby = createLobby({
   onSettings: applySettings,
   onPick: pickGame,
   onRoomLeave: () => leave(),
+  onScreen: lobbyScreen,
   features: { bot: true },
 });
 applySettings();
@@ -265,6 +279,7 @@ function start(s) {
   // The host says where it is: the room (as here), or its game when a guest rejoins.
   if (s.mode === 'host') send({ t: 'room', n: gameSeq });
   else send({ t: 'sync' });
+  sendTix();
 }
 
 /** This device's game from `session` (the only iPad's, or the host's): built and, for the host, sent. */
@@ -327,6 +342,7 @@ function enterRoom(note) {
   endGame();
   inRoom = true;
   lobby.showRoom({ code: session.code, status: note || linkText() });
+  sendTix();
 }
 
 /** The room's Start on this iPad. The host starts the game; a guest asks the host to. */
@@ -429,7 +445,10 @@ function startRunner(s, cfgMsg) {
   hud.hide();
   const guest = s.mode === 'guest';
   try {
+    booth.setPlayers(playersKind());
+    booth.show(true);
     play = RUNNERS[s.game]({
+      tickets: booth,
       canvas,
       ctx,
       cw,
@@ -522,6 +541,10 @@ function build(newCfg, newTuning) {
   measureLane();
   overModel = null;
   botPlan = null;
+  dropShuffleTickets();
+  shuffleFacts.hangers = [0, 0];
+  booth.setPlayers(playersKind());
+  booth.show(true);
 
   running = true;
   toast('');
@@ -573,6 +596,7 @@ function endGame() {
   lastStateMsg = null;
   botPlan = null;
   overModel = null;
+  dropShuffleTickets();
   pendingNote = '';
   show(el.mBest, false);
   show(el.mLook, false);
@@ -641,9 +665,15 @@ function onTableEvent(type, data) {
     case 'spin':
       audio.spin(data.durMs, data.delayMs);
       break;
-    case 'round':
-      audio.score(data.summary && data.summary.winner != null ? data.summary.points : 0);
+    case 'round': {
+      const sum = data.summary;
+      audio.score(sum && sum.winner != null ? sum.points : 0);
+      // A hanger (a counted 4) pays tickets at the end of the match.
+      if (sum && (sum.winner === 0 || sum.winner === 1) && Array.isArray(sum.counted)) {
+        for (const c of sum.counted) if (c && c.value === 4) shuffleFacts.hangers[sum.winner] += 1;
+      }
       break;
+    }
     case 'over':
       // Pass and play has a winner at the table either way.
       if (isSolo() && !hasBot()) audio.win();
@@ -653,6 +683,8 @@ function onTableEvent(type, data) {
     case 'restart':
       overModel = null;
       botPlan = null;
+      dropShuffleTickets();
+      shuffleFacts.hangers = [0, 0];
       closeOptions();
       closeConfirm();
       break;
@@ -689,6 +721,7 @@ function onPeer(ev) {
       return;
     }
     peerSaidBye = false;
+    sendTix();
     // Whatever was missed while apart: the host says where it is, a guest asks.
     if (session.mode === 'host') {
       if (inRoom) send({ t: 'room', n: gameSeq });
@@ -706,6 +739,7 @@ function onPeer(ev) {
     return;
   }
   peerSaidBye = false;
+  sendTix();
   toast(ev === 'rejoined' ? 'The other iPad is back.' : '');
   if (play) play.onPeer(ev);
   else table.onPeer(ev);
@@ -778,6 +812,10 @@ function linkMessage(msg) {
       return;
     case 'game':
       if (!host) guestGame(msg);
+      return;
+    case 'tix':
+      // The other iPad's own tally tonight.
+      if (Number.isFinite(Number(msg.n))) booth.setThem(Math.max(0, Math.floor(Number(msg.n))));
       return;
     default:
   }
@@ -1020,6 +1058,106 @@ function updateHud() {
   m.over = overModel;
   m.laneRect = laneRect;
   hud.update(m);
+  if (overModel && !shuffleTix) printShuffleTickets();
+  else if (!overModel && shuffleTix) dropShuffleTickets();
+}
+
+// ---------------------------------------------------------------------------
+// Tickets (CONTRACT.md section 32)
+
+/** Who plays on this iPad, for the booth's stacks. */
+function playersKind() {
+  if (!session) return 'off';
+  if (!isSolo()) return 'duo';
+  if (hasBot()) return 'bot';
+  // Shuffleboard on one iPad without the computer is always pass and play.
+  if (session.pass || !RUNNERS[session.game]) return 'pass';
+  return 'one';
+}
+
+/** This iPad's own tally, to the other iPad. A link message: no game number. */
+function sendTix() {
+  if (!session || isSolo() || !session.transport) return;
+  try {
+    session.transport.send({ t: 'tix', n: booth.wallet.session('me') });
+  } catch {
+    /* the link is down: it is sent again when the other iPad comes back */
+  }
+}
+
+/** The lobby changed screens: the stacks show in the games lists, and Home starts tonight afresh. */
+function lobbyScreen(name) {
+  if (name === 'home') {
+    // The first Home of a page load is not a going-home (a reload keeps tonight's tally).
+    if (seenOtherScreen) booth.resetSession();
+    booth.setThem(null);
+    booth.show(false);
+    return;
+  }
+  seenOtherScreen = true;
+  if (name === 'games' || name === 'setup') {
+    booth.setPlayers(inRoom ? 'duo' : 'off');
+    booth.show(true);
+  } else {
+    booth.show(false);
+  }
+}
+
+/** The seats whose tickets print on this iPad: both on one iPad, only this player's on two. */
+function ticketSeats() {
+  return isSolo() ? [0, 1] : [mySeat()];
+}
+
+/** Shuffleboard's match is over: hang a strip per seat on this iPad from the HUD's card and print. */
+function printShuffleTickets() {
+  if (!table) return;
+  const { match } = table;
+  const seats = ticketSeats();
+  const two = seats.length > 1;
+  const names = seatLabels();
+  shuffleTix = [];
+  hud.overTix.textContent = '';
+  seats.forEach((seat, i) => {
+    const who = booth.whoOf(seat, mySeat());
+    if (!who) return;
+    const strip = booth.strip(who);
+    if (two) strip.el.style.left = i === 0 ? '30%' : '70%';
+    hud.overCard.append(strip.el);
+    const col = document.createElement('div');
+    col.className = 'hud-tix-col';
+    if (two) {
+      const h = document.createElement('div');
+      h.className = 'hud-tix-who';
+      h.textContent = names[seat];
+      col.append(h);
+    }
+    col.append(strip.label, strip.receipt);
+    hud.overTix.append(col);
+    const won = match.winner == null ? null : match.winner === seat;
+    const other = match.scores[1 - seat];
+    const result = payout('shuffleboard', {
+      points: match.scores[seat],
+      hangers: shuffleFacts.hangers[seat],
+      won,
+      shutout: won === true && other === 0,
+    });
+    strip.print(result.total, { lines: result.lines });
+    shuffleTix.push({ seat, strip });
+  });
+}
+
+/** The match-over card went away: settle what was not torn off and take the strips down. */
+function dropShuffleTickets() {
+  if (!shuffleTix) return;
+  for (const t of shuffleTix) {
+    try {
+      t.strip.dispose();
+    } catch {
+      /* already gone */
+    }
+  }
+  shuffleTix = null;
+  if (hud.overTix) hud.overTix.textContent = '';
 }
 
 // ---------------------------------------------------------------------------

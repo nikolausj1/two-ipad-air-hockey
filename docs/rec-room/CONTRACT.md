@@ -1027,3 +1027,217 @@ falls back to looking, with the error and the backup shown at once.
 `transport.js` is unchanged (it is Air Hockey's too): this is all `lobby.js`.
 Discovery needs both iPads behind the same public IP and the public Nostr
 relays up; otherwise the backup is the way.
+
+## 32. Tickets in every game: the fold-up stack, the tally and the payouts
+
+Asked for on 2026-12-15 after a discussion: tickets stop being a show at the end of
+Skee Ball and become a thing you collect. Three parts: (1) a torn strip folds up
+at its perforations and drops onto a **stack** in the corner of your iPad; (2) a
+**session** tally (tonight, while the iPads stay paired or until you go Home) and a
+**lifetime** tally saved on the iPad; (3) **all four games pay out**, each for its own
+good moments. Not in this round: the prize counter, the ticket muncher, the golden
+ticket, the overflow across the seam.
+
+### 32.1 Files and owners
+
+| File | Owner | What |
+|---|---|---|
+| `public/recroom/tickets/payout.js` | W2 | pure: how many tickets a finished game pays, and why |
+| `public/recroom/tickets/wallet.js` | W2 | session and lifetime counts, storage injected |
+| `tools/recroom-tickets-test.mjs` | W2 | node test of payout and wallet |
+| `public/recroom/tickets/strip.js` | W1 | the ticket strip, made general from `games/alley/tickets.js`, plus the fold and `collect()` |
+| `public/recroom/tickets/stack.js` | W1 | the folded stack in a corner, its count, the tap sheet, a bundle's flight into it |
+| `public/recroom/tickets/sounds.js` | W1 | print, tear, fold and land sounds (alley's `ticket` and `tear` voices moved here) |
+| `public/recroom/tickets/booth.js` | W1 | the glue, one per page: wallet + stacks + strips wired together |
+| `public/recroom/games/alley/tickets.js` | W1 | becomes a shim: re-exports `strip.js`, default title `TICKET_TITLE` |
+| `public/recroom/dev/tickets.html` | W1 | audition page: print, tear, fold, stacks at several counts, two slots, the computer's strip |
+| `games/alley/play.js`, `games/alley/front.js`, `games/bowling/play.js`, `games/darts/play.js` | W3 | each card prints from the booth, facts gathered, payout used |
+| `main.js`, `hud.js`, `hud.css`, this contract, README | lead | the booth's life, shuffleboard's card, the `tix` message, session reset |
+
+No file outside its owner's row is edited. Ask the lead if one must be.
+
+### 32.2 `payout.js` (pure, no DOM, no storage)
+
+```js
+export const RATES = { ... };       // every number below, one object, so tuning is one edit
+export const MIN_TICKETS = 2;       // nobody leaves with zero
+export function payout(game, facts) // -> { total, lines: [{ text, n }] }
+```
+
+`game` is `'alley' | 'shuffleboard' | 'bowling' | 'darts'`. `won` in every
+`facts` is `true`, `false`, or `null` (playing alone for a high score, or a tie:
+no win bonus). Unknown or missing fields count as 0. `total` is a whole number
+≥ `MIN_TICKETS`; `lines` add up to `total` and read as a receipt, biggest reason
+first is not required, the order below is. When the rules give less than the
+minimum, one line `"N for playing"` tops it up. Lines with n = 0 are left out.
+
+| game | facts | pays |
+|---|---|---|
+| alley | `{ score, hundreds, lastBall, won, ticketPoints = 30 }` | 1 per `ticketPoints` points ("6 for 187 points"); 2 per 100 pocket ("4 for two 100s"); 10 if the last ball scored 100 ("10 for a 100 on the last ball"); 3 for the win |
+| shuffleboard | `{ points, hangers, won, shutout }` | 1 per point you scored; 2 per hanger (a counted 4); 10 for a shutout (you won, they scored 0); 3 for the win |
+| bowling | `{ score, marks, won }` (`marks`: the sheet's marks per frame, `match.sheet(seat).map(f => f.marks)`) | 1 per 10 pins (floor); 1 per strike; 5 per turkey (each run of consecutive strikes across the game, in ball order, pays floor(run / 3)); 5 for a clean game (no open frame); 3 for the win |
+| darts | `{ visits, bulls, doubleBulls, tons, maxes, checkout, won }` | 1 per visit thrown; 1 per outer bull (25); 2 per bull (50); 3 per ton (a visit of 100 to 179, not bust); 20 per 180; 5 for a checkout (the winning visit in 01) plus 10 more if it was 100 or more; 3 for the win |
+
+Words: "1 ticket" / "N tickets" is not used in lines; a line is `"<n> for <reason>"`,
+numbers as digits, counts in words up to nine ("two 100s", "a turkey", "3 turkeys" is
+fine as "three turkeys"). Keep each line under 32 characters.
+
+### 32.3 `wallet.js`
+
+```js
+export const LIFETIME_KEY = 'recRoom.tickets.v1';          // localStorage: { lifetime }
+export const SESSION_KEY  = 'recRoom.tickets.session.v1';  // sessionStorage: { me, p2, bot }
+export function createWallet({ local, session } = {})      // default: globalThis.localStorage / sessionStorage, both may be missing or throw
+wallet.add(who, n)      // who: 'me' | 'p2' | 'bot'; n whole > 0. Session[who] += n; lifetime += n unless who is 'bot'
+wallet.session(who)     // number
+wallet.lifetime         // number
+wallet.resetSession()   // all three session counts to 0 (lifetime kept)
+wallet.onChange(fn)     // fn({ who, session, lifetime }) after every add and reset; returns an unsubscribe
+```
+
+Storage that is missing, full or throwing is ignored (counts live in memory). A
+corrupt stored value reads as 0. The session survives a reload of the tab (a guest's
+rejoin), not a closed tab.
+
+### 32.4 `strip.js`
+
+`games/alley/tickets.js` generalised. Same timing, look and tearing. Changes:
+
+- `createTicketStrip({ title = 'REC ROOM' } = {})`. `ticketText(n, title)`. Skee Ball
+  passes `TICKET_TITLE`; the other three print the house ticket, "REC ROOM".
+- Class names become `rr-ticket-*` (`rr-ticket-printer`, `rr-ticket-count`, …),
+  style id `rr-ticket-styles`. `front.js`'s one rule on `.alley-ticket-count` becomes
+  `.rr-ticket-count` (W3).
+- **No more falling off the screen.** Once torn (tap, drag past the tear distance,
+  Enter/Space) and let go, the strip **folds**: the tickets zigzag at the perforations,
+  alternately folding toward and away from the viewer (3D, perspective), up into the
+  top ticket, in about 450 ms, leaving a **bundle**: one ticket face on, with the folded
+  edges showing as thin layered lines along its bottom and sides (more lines for more
+  tickets, capped). Then `opts.onFolded({ rect, count })` is called with the bundle's
+  client rect, and the strip hides the bundle (the stack flies its own copy).
+  Reduced motion: no fold, the bundle shows for 150 ms and `onFolded` follows.
+- `opts.onFold()` fires as the fold starts (the sound).
+- `strip.collect()`: whatever state the strip is in, finish it: print the rest at once,
+  tear (calling `onTear`), fold, `onFolded`. Returns true if it did anything. When the
+  strip is not on screen (no size, or `display: none` above it), it skips the fold and
+  calls `onFolded({ rect: null, count })` at once.
+- `strip.receipt`: a `<p class="rr-ticket-receipt">` the card places where it likes;
+  `print(count, { lines })` fills it with the lines joined by " · " (empty with no lines).
+- `strip.count`, `strip.torn`, `strip.printed`, `strip.folded` getters.
+- The `label` wording stays: "7 tickets", "7 tickets, torn off", "No tickets this time"
+  (the last is no longer reachable from the games, MIN_TICKETS is 2, but kept).
+
+### 32.5 `stack.js`
+
+```js
+export function createStack({ who, name, corner = 'bottom-left', flipped = false })
+// corner: 'bottom-left' | 'top-left' | 'top-right'. flipped turns it 180° (the player at the top edge).
+stack.el
+stack.set(n, { bump = false } = {})   // the count shown; bump: a little hop and the count ticks up
+stack.arrive(rect, n, onLand)         // a bundle flies from `rect` (client px) into the stack, lands (~400 ms), then set(n, bump) and onLand()
+stack.setThem(n | null)               // duo: a second, smaller line "Them 21"
+stack.setSheet({ lines })             // the rows the tap sheet shows (the booth fills it)
+stack.show(on)
+stack.dispose()
+```
+
+The look: folded buff tickets in a low pile, drawn in CSS, about 64 × 48 px. The
+pile grows with `n % 100` (a few px, capped); every full 100 is a **brick** bound with a
+red rubber band, beside the pile, up to five bricks, then "×N" on the last. The count
+in a small brass tag under it, chalk digits (`var(--chalk)` on `var(--slate)` or the
+room's own tokens, CONTRACT section 19), tabular. Safe-area insets respected. `z-index`
+30 (over the game and its cards); a flying bundle 50. The stack takes taps (`pointer-events: auto`
+on the stack itself only, 44 px hit area); everything else around it passes through.
+A tap opens a small sheet beside the stack (turned with it when flipped): the booth's
+lines, e.g. "Tonight 34", "This iPad, all time 1,280", "Them tonight 21". Tap anywhere
+or wait 4 s to close. With 0 tickets the stack shows an empty spot: a faint outline and "0".
+
+### 32.6 `sounds.js`
+
+```js
+export function createTicketSounds(audio)   // plays into audio.output ({ ctx, out } or null), as games/alley/sounds.js does
+sounds.ticket()  sounds.tear()  sounds.fold()  sounds.land(size01)
+```
+
+`ticket` and `tear` are moved from `games/alley/sounds.js` (W1 may copy them; alley's
+own stay where they are, W3 decides which Skee Ball uses). `fold`: three to five quick
+paper flaps. `land`: a soft papery thud, fuller for a bigger bundle. Never throws; silent
+while sound is off or locked.
+
+### 32.7 `booth.js`
+
+```js
+export function createBooth({ audio, wallet = createWallet() })
+booth.wallet
+booth.setPlayers(kind)    // 'off' | 'one' | 'duo' | 'bot' | 'pass': which stacks exist and where
+booth.show(on)            // the stacks (lobby screens: lead decides)
+booth.whoOf(seat, me)     // 'me' | 'p2' | 'bot' | null (duo: the other seat is null, it prints on the other iPad)
+booth.setThem(n | null)   // duo only
+booth.resetSession()
+booth.strip(who, { title } = {})  // a strip wired to this booth, see below
+booth.onMine(fn)          // fn(sessionMe) whenever 'me' changes (the lead sends it to the other iPad)
+booth.dispose()
+```
+
+Stacks by kind: `one` and `duo`: `me` bottom-right (`duo` also shows "Them"). `bot`:
+`me` bottom-right, `bot` top-left, named "Computer". `pass`: `me` bottom-right named
+"Player 1", `p2` top-left flipped named "Player 2". `off`: `me` only (the lobby).
+(Built first at bottom-left / top-right: shuffleboard's one-iPad score cards sit in
+those corners and the menu button is top-right, so the stacks moved.)
+
+`booth.strip(who, { title })` returns a strip (32.4) whose `print(count, opts)` first
+**credits** the wallet (`wallet.add(who, count)`) and marks `count` as pending for that
+stack: the stack's shown number is the session count less what is still pending. When
+the strip folds, the stack's `arrive(rect, …)` flies it in (or, with `rect` null, `set`
+with a bump), and pending clears. `clear()` and `dispose()` of a strip that still has
+pending tickets settle them with a bump (they were already credited: nothing is lost by
+leaving the card). For `who === 'bot'` the strip tears and folds itself 1.2 s after it is
+fully printed. The strip's sounds come from `sounds.js` unless `opts.onTicket` / `opts.onTear`
+are given (Skee Ball keeps its own).
+
+### 32.8 The games (W3, and the lead for shuffleboard)
+
+Runners get `tickets` (the booth) in `startRunner`'s argument. Each result card:
+
+- has `position: relative; overflow: visible` and a strip per **human or computer seat on
+  this iPad** hanging from the card's bottom edge: one strip centred; two (pass and play, the
+  computer) at 30% and 70% across, the seat 0 strip on the left;
+- shows each strip's `label` and `receipt` on the card (with two strips, under a "Player 1" /
+  "Player 2" or "You" / "Computer" heading each);
+- calls `strip.print(payout(game, facts).total, { lines })` when the card shows, and
+  `strip.clear()` when it hides (which settles anything not torn off).
+
+Facts come from the end state where possible, else from events seen during the game
+(a guest that rejoined mid-game may have missed some: fine). Duo: each iPad prints only
+its own seat. One iPad alone for a high score: one strip, `won: null`. Facts per game:
+
+- **Skee Ball:** `score` is this seat's total, `hundreds` the 100s it dropped (count them
+  as they score), `lastBall` its game's `last`, `ticketPoints` from tuning.
+- **Bowling:** `score`, `marks` from `match.sheet(seat)`.
+- **Darts:** from every finished visit of that seat (`match.lastVisit` changing: `hits`, `total`,
+  `bust`): visits, outer bulls (`ring === 'outer'`), bulls (`ring === 'bull'`), tons (100–179,
+  not bust), 180s; `checkout` is the winner's last visit total in an 01 game, else 0.
+- **Shuffleboard (lead):** points from the match, hangers from each round summary
+  (`counted` value 4 for that seat), shutout when won and the other score is 0.
+
+### 32.9 Messages and session (lead)
+
+Link message `tix` (either way, not a game message, no `gm`): `{ t: 'tix', n }`, this
+iPad's own session total. Sent on every change of `me`, when the room is entered and
+when the other iPad comes (back). The receiver shows it as "Them n". The session resets
+when this iPad goes Home (leaves the room, or the one-iPad games list); a change of game
+keeps it; a dropped link that comes back keeps it.
+
+### 32.10 As built (2026-12-15)
+
+- `strip.js`'s `onFolded` also gets `clone` (a copy of the bundle's top ticket) and
+  `stack.arrive(rect, n, onLand, { clone })` flies that copy, so the bundle in the air
+  is the one that was on the card.
+- The stack's number is the wallet's session count less what is still on a card; the
+  `tix` message sends the wallet's count at once, so "Them" can run ahead of what the
+  other player has torn off.
+- Checked in desktop Chrome at iPad size: all four cards (shuffleboard and bowling in
+  pass and play, darts against the computer, Skee Ball alone and on two tabs), the fold
+  and flight, the computer tearing its own strip, Play again settling an untorn strip,
+  the session reset at Home and the lifetime count. Not on a real iPad: the 3D fold in
+  Safari, the sounds by ear.

@@ -2,15 +2,16 @@
 // brick-red cabinet with a yellow trim, a black glass window that shows the result in glowing
 // letters, a black door (speaker grille, small lock, the ticket dispenser at its foot) between two
 // brushed steel blocks with barrel locks: LEAVE on the left, the lit PLAY AGAIN button on the right.
-// The ticket strip (tickets.js) hangs from the dispenser, out of the panel and over the game.
+// The ticket strip (tickets/strip.js, handed in by the runner from the booth; a bare page gets its
+// own from tickets.js) hangs from the dispenser, out of the panel and over the game.
 // Arrangement and materials follow the owner's reference photo; none of its lettering is copied.
 // DOM and CSS only; the styles are added to the page once. This module touches `document` only
 // inside functions, so it imports under node.
 //
-//   const front = createFront({ onAgain, onLeave, onTear, onButton });
+//   const front = createFront({ onAgain, onLeave, onTear, onButton, strip });
 //   overlay.append(front.el);
 //   front.setResult({ headline: 'YOU WIN', sub: '390 – 250' });
-//   front.print(7, { onTicket: () => sounds.ticket() });
+//   front.print(7, { onTicket: () => sounds.ticket(), lines: [{ text: '7 for 210 points', n: 7 }] });
 //   front.clear();  front.dispose();
 
 import { createTicketStrip } from './tickets.js';
@@ -69,7 +70,8 @@ const CSS = `
 .alley-front-dispenser { margin-top: auto; display: flex; flex-direction: column; align-items: center; }
 .alley-front-plate { max-width: 100%; margin: 8px 0 3px; padding: 2px 8px; border-radius: 2px; background-color: #b9bec4; background-image: ${STEEL};
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -1px 1px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.7); }
-.alley-front-plate .alley-ticket-count { margin: 0; min-height: 13px; font: 700 10.5px/13px ${COND}; letter-spacing: 0.1em; text-transform: uppercase; color: #2a2d31; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6); white-space: nowrap; }
+.alley-front-plate .rr-ticket-count, .alley-front-plate .alley-ticket-count { margin: 0; min-height: 13px; font: 700 10.5px/13px ${COND}; letter-spacing: 0.1em; text-transform: uppercase; color: #2a2d31; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6); white-space: nowrap; }
+.alley-front-window .rr-ticket-receipt { margin: 8px 0 0; font: 600 11px/1.3 ${COND}; letter-spacing: 0.1em; text-transform: uppercase; color: #eadfc4; opacity: 0.8; text-shadow: 0 0 6px rgba(255, 200, 120, 0.35); }
 .alley-front-tear { margin: 0 0 3px; height: 10px; font: 700 8px/10px ${COND}; letter-spacing: 0.16em; text-transform: uppercase; color: #a9aeb5; text-shadow: 0 -1px 0 #000, 0 1px 0 rgba(255, 255, 255, 0.12); opacity: 0; transition: opacity 300ms ease; }
 .alley-front-tear.is-on { opacity: 1; }
 .alley-front-bezel { width: 100%; height: 16px; border: 2px solid #000; border-bottom: 0; border-radius: 5px 5px 0 0; background: linear-gradient(180deg, #38383d 0%, #1b1b1e 55%, #0b0b0c 100%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 -1px 2px rgba(0, 0, 0, 0.6); }
@@ -114,9 +116,10 @@ function span(cls, str) {
   return e;
 }
 
-export function createFront({ onAgain, onLeave, onTear, onButton } = {}) {
+export function createFront({ onAgain, onLeave, onTear, onButton, strip: given } = {}) {
   addStylesOnce();
-  const strip = createTicketStrip();
+  const ownStrip = !given;
+  const strip = given || createTicketStrip();
   const el = div('alley-front alley-over-card');
 
   const trim = div('alley-front-trim');
@@ -129,6 +132,7 @@ export function createFront({ onAgain, onLeave, onTear, onButton } = {}) {
   sub.className = 'alley-front-sub';
   sub.setAttribute('aria-live', 'polite');
   win.append(headline, sub);
+  if (strip.receipt) win.append(strip.receipt); // the lines of what the tickets are for
 
   const rail = div('alley-front-rail');
   const lower = div('alley-front-lower');
@@ -193,6 +197,7 @@ export function createFront({ onAgain, onLeave, onTear, onButton } = {}) {
     showTear(false);
     const n = Math.floor(Number(count));
     strip.print(count, {
+      lines: o.lines,
       onTicket: o.onTicket,
       onPrinted: () => {
         if (n > 0 && !strip.torn) showTear(true);
@@ -210,7 +215,8 @@ export function createFront({ onAgain, onLeave, onTear, onButton } = {}) {
   }
 
   function dispose() {
-    strip.dispose();
+    if (ownStrip) strip.dispose(); // a strip handed in belongs to the runner
+    else strip.clear();
     if (el.parentNode) el.parentNode.removeChild(el);
   }
 

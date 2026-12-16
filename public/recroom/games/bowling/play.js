@@ -1,6 +1,6 @@
 // Bowling runner: this device's table (sim, match, turn flow, the link to the other iPad), the
 // throw, the view, the sound and a small DOM HUD, run from main.js. One iPad or two.
-// See docs/rec-room/CONTRACT-bowling.md section 14.
+// See docs/rec-room/CONTRACT-bowling.md section 14. The result card prints tickets from the booth (CONTRACT section 32).
 
 import { bindFlickPointer } from '../../flick.js';
 import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, BALL_COLORS, sanitizeTuning, nearScale, ballSpec } from './tuning.js';
@@ -11,6 +11,7 @@ import { createBowlingSounds } from './sounds.js';
 import { createView } from './view.js';
 import { chooseShot } from './bot.js';
 import { BALL } from './sim.js';
+import { payout } from '../../tickets/payout.js';
 
 const TUNING_KEY = 'recRoom.bowling.tuning.v1';
 const BEST_KEY = 'recRoom.bowling.best.v1'; // one iPad, one player: the best game on this device, per length
@@ -99,6 +100,7 @@ function callFor(res) {
  * @param {() => boolean} [o.peerPresent]
  * @param {(text: string) => void} [o.onNotice] one line for the shell's toast
  * @param {object} [o.audio] the shell's audio object (this game plays into `audio.output`)
+ * @param {object} [o.tickets] the ticket booth (tickets/booth.js); without it the card prints nothing
  */
 export function createPlay(o) {
   const { canvas, ctx, onLeave } = o;
@@ -526,7 +528,49 @@ export function createPlay(o) {
   btnLeave.className = 'btn';
   btnLeave.textContent = 'Change game'; // main.js keeps the link to the other iPad and shows the games
   btnLeave.addEventListener('click', () => onLeave && onLeave());
-  card.append(overTitle, overScore, overNote, overSheets, btnAgain, btnLeave);
+  // The tickets: a strip per seat that prints on this iPad (CONTRACT section 32.8), hanging from the
+  // card's bottom edge: one centred, two at 30% and 70% with seat 0 on the left. Each strip's label
+  // and receipt sit on the card, under a heading when there are two. The result card is in the upper
+  // part of the screen so a few tickets show below it.
+  const overTickets = document.createElement('div');
+  overTickets.style.cssText = 'display:flex;gap:12px;width:100%;';
+  const printing = []; // { seat, strip }
+  if (o.tickets) {
+    const seats = [];
+    for (let seat = 0; seat < players; seat++) {
+      const who = o.tickets.whoOf(seat, solo ? 0 : me);
+      if (who) seats.push({ seat, who });
+    }
+    seats.forEach(({ seat, who }, i) => {
+      const strip = o.tickets.strip(who);
+      printing.push({ seat, strip });
+      const col = document.createElement('div');
+      col.style.cssText = 'flex:1 1 0;min-width:0;text-align:center;';
+      if (seats.length > 1) {
+        const head = document.createElement('div');
+        head.textContent = pass ? `Player ${seat + 1}` : who === 'bot' ? 'Computer' : 'You';
+        head.style.cssText = 'font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:var(--dim);';
+        col.append(head);
+      }
+      strip.label.style.cssText += ';margin:2px 0 0;';
+      strip.receipt.style.cssText += ';margin:2px 0 0;font-size:12px;color:#cfc3a6;';
+      col.append(strip.label, strip.receipt);
+      overTickets.append(col);
+      const slot = document.createElement('div');
+      slot.style.cssText = `position:absolute;left:${seats.length === 1 ? 50 : i === 0 ? 30 : 70}%;bottom:0;width:0;height:0;`;
+      slot.append(strip.el);
+      card.append(slot);
+    });
+  }
+  card.append(overTitle, overScore, overNote, overSheets, overTickets, btnAgain, btnLeave);
+  // The strips hang off the card's bottom edge, and the card sits high so a few tickets show.
+  card.style.position = 'relative';
+  card.style.overflow = 'visible';
+  card.style.maxHeight = 'none';
+  if (printing.length) {
+    over.style.alignItems = 'flex-start';
+    over.style.paddingTop = '8vh';
+  }
   over.append(card);
   document.body.append(over);
 
@@ -567,7 +611,15 @@ export function createPlay(o) {
   function showOver() {
     overShown = true;
     // Pass and play: the card faces the bowler who finished, as the help and the totals do.
-    card.style.transform = pass && table.facing === 1 ? 'rotate(180deg)' : '';
+    const turnedCard = pass && table.facing === 1;
+    card.style.transform = turnedCard ? 'rotate(180deg)' : '';
+    // The strips hang from the card's own bottom edge: turned, that edge faces the top of the
+    // screen, so the card moves down the screen and its tickets hang toward the player who finished.
+    if (printing.length) {
+      over.style.alignItems = turnedCard ? 'flex-end' : 'flex-start';
+      over.style.paddingTop = turnedCard ? '' : '8vh';
+      over.style.paddingBottom = turnedCard ? '8vh' : '';
+    }
     const nm = names();
     const s = match.scores;
     if (alone) {
@@ -598,12 +650,18 @@ export function createPlay(o) {
     overSheets.textContent = '';
     for (let seat = 0; seat < players; seat++) overSheets.append(sheetRow(nm[seat], match.sheet(seat)));
     over.classList.remove('hidden');
+    for (const { seat, strip } of printing) {
+      const won = alone || match.winner == null ? null : match.winner === seat;
+      const result = payout('bowling', { score: s[seat], marks: match.sheet(seat).map((f) => f.marks), won });
+      strip.print(result.total, { lines: result.lines });
+    }
   }
 
   function hideOver() {
     overAt = 0;
     overShown = false;
     newBest = false;
+    for (const { strip } of printing) strip.clear();
     over.classList.add('hidden');
   }
 
@@ -1202,6 +1260,7 @@ export function createPlay(o) {
       clearTimeout(hintTimer);
       unbind();
       sfx.quiet();
+      for (const { strip } of printing) strip.dispose();
       view.dispose();
       hint.remove();
       board.remove();
