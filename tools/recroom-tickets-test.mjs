@@ -1,6 +1,7 @@
 // Headless test for ticket payouts and the wallet.
 // Run: node tools/recroom-tickets-test.mjs   (exit 1 on a failure)
 import { RATES, MIN_TICKETS, payout, bowlingStats } from '../public/recroom/tickets/payout.js';
+import { PAPERS, PAPER_OF, paperOf } from '../public/recroom/tickets/fanfold.js';
 import { createWallet, LIFETIME_KEY, SESSION_KEY } from '../public/recroom/tickets/wallet.js';
 import { createMatch } from '../public/recroom/games/bowling/rules.js';
 
@@ -133,8 +134,43 @@ check(RATES.bowling.pinsPer === 10 && RATES.bowling.perStrike === 1 && RATES.bow
 
 // ---- minimum, junk, unknown ---------------------------------------------------
 check(MIN_TICKETS === 2, 'minimum is 2');
-for (const g of ['alley', 'shuffleboard', 'bowling', 'darts']) {
-  for (const f of [undefined, null, {}, 5, 'x', [], { score: 'abc', points: NaN, visits: -4, marks: 'no', hundreds: Infinity }]) {
+// ---- cornhole ----------------------------------------------------------------
+{
+  const r = payout('cornhole', { points: 21, holes: 3, airmails: 1, fourBaggers: 0, won: true });
+  check(eq(texts(r), ['21 for 21 points', '6 for three cornholes', '3 for an airmail', '3 for the win']) && r.total === 33, 'cornhole 21 points, three holes, an airmail, win = 33');
+  check(sums(r) && short(r), 'cornhole lines sum and are short');
+}
+{
+  const r = payout('cornhole', { points: 12, holes: 4, airmails: 2, fourBaggers: 1, won: false });
+  check(eq(texts(r), ['12 for 12 points', '8 for four cornholes', '6 for two airmails', '10 for a four-bagger']) && r.total === 36, 'cornhole: every line, a loss has no win line');
+  check(sums(r) && short(r), 'cornhole big lines sum and are short');
+}
+check(eq(texts(payout('cornhole', { points: 1, holes: 1 })), ['1 for 1 point', '2 for a cornhole']), 'cornhole: singular point and a cornhole');
+check(eq(texts(payout('cornhole', { points: 40, holes: 12, airmails: 10, fourBaggers: 2 })), ['40 for 40 points', '24 for 12 cornholes', '30 for 10 airmails', '20 for two four-baggers']), 'cornhole: counts above nine in digits, plural four-baggers');
+check(RATES.cornhole.perPoint === 1 && RATES.cornhole.perHole === 2 && RATES.cornhole.perAirmail === 3 && RATES.cornhole.perFourBagger === 10 && RATES.cornhole.win === 3, 'cornhole rates');
+check(PAPER_OF.cornhole === 'blue' && PAPERS.blue && paperOf('blue') === PAPERS.blue, 'cornhole prints on blue paper');
+{
+  const keys = ['face', 'faceDark', 'edge', 'ink', 'accent', 'band'];
+  const same = keys.every((k) => typeof PAPERS.blue[k] === 'string' && /^#[0-9a-f]{6}$/i.test(PAPERS.blue[k])) && eq(Object.keys(PAPERS.blue).sort(), Object.keys(PAPERS.buff).sort());
+  check(same, 'blue paper has the same fields as the others, all #rrggbb');
+  check(Object.keys(PAPER_OF).every((g) => PAPERS[PAPER_OF[g]]), 'every game has a paper that exists');
+}
+
+// ---- hoops -------------------------------------------------------------------
+{
+  const r = payout('hoops', { score: 42, baskets: 15, bestStreak: 5, won: true });
+  check(eq(texts(r), ['7 for 42 points', '3 for 15 baskets', '3 for a hot streak', '3 for the win']) && r.total === 16, 'hoops 42 points, 15 baskets, streak 5, win = 16');
+  check(sums(r) && short(r), 'hoops lines sum and are short');
+}
+check(eq(texts(payout('hoops', { score: 60, baskets: 20, bestStreak: 10, won: false })), ['10 for 60 points', '4 for 20 baskets', '6 for a hot streak']), 'hoops: streak of 10 pays 6, a loss has no win line');
+check(eq(texts(payout('hoops', { score: 12, baskets: 6, bestStreak: 4 })), ['2 for 12 points', '1 for 6 baskets']), 'hoops: streak of 4 pays nothing');
+check(eq(texts(payout('hoops', { score: 6, baskets: 1, bestStreak: 1 })), ['1 for 6 points', '1 for playing']), 'hoops: one basket tops up to the minimum');
+check(RATES.hoops.pointsPer === 6 && RATES.hoops.basketsPer === 5 && RATES.hoops.hotStreak === 3 && RATES.hoops.bigStreak === 6 && RATES.hoops.win === 3, 'hoops rates');
+check(PAPER_OF.hoops === 'yellow' && PAPERS.yellow && paperOf('yellow') === PAPERS.yellow, 'hoops prints on yellow paper');
+check(['face', 'faceDark', 'edge', 'ink', 'accent', 'band'].every((k) => /^#[0-9a-f]{6}$/i.test(PAPERS.yellow[k])) && eq(Object.keys(PAPERS.yellow).sort(), Object.keys(PAPERS.buff).sort()), 'yellow paper has the same fields as the others, all #rrggbb');
+
+for (const g of ['alley', 'shuffleboard', 'bowling', 'darts', 'cornhole', 'hoops']) {
+  for (const f of [undefined, null, {}, 5, 'x', [], { score: 'abc', points: NaN, visits: -4, marks: 'no', hundreds: Infinity, holes: -2, airmails: 'x' }]) {
     const r = payout(g, f);
     check(r.total === 2 && eq(texts(r), ['2 for playing']) && sums(r), `${g} with ${JSON.stringify(f)} pays the minimum, 2 for playing`);
   }

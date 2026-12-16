@@ -17,8 +17,10 @@ export const PAPERS = {
   pink: { face: '#efa0ac', faceDark: '#cb7080', edge: '#e28a99', ink: '#3b1b26', accent: '#5e1028', band: '#d3e26a' },
   orange: { face: '#f2aa5c', faceDark: '#cd8034', edge: '#e5963f', ink: '#2c180a', accent: '#7c240c', band: '#2f6fb0' },
   green: { face: '#aed28f', faceDark: '#7eab64', edge: '#9bc47c', ink: '#13281a', accent: '#9a2a24', band: '#b3302a' },
+  blue: { face: '#a9cce6', faceDark: '#7ea4c4', edge: '#96bad6', ink: '#14202e', accent: '#b3302a', band: '#e8c24a' },
+  yellow: { face: '#f3e6a0', faceDark: '#d1c177', edge: '#e2d489', ink: '#2a2410', accent: '#a8322a', band: '#2f6fb0' },
 };
-export const PAPER_OF = { alley: 'buff', bowling: 'pink', darts: 'orange', shuffleboard: 'green' };
+export const PAPER_OF = { alley: 'buff', bowling: 'pink', darts: 'orange', shuffleboard: 'green', cornhole: 'blue', hoops: 'yellow' };
 
 export function paperOf(name) {
   return (typeof name === 'string' && Object.prototype.hasOwnProperty.call(PAPERS, name) && PAPERS[name]) || PAPERS.buff;

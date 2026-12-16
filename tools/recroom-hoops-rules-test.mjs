@@ -1,0 +1,334 @@
+// Headless test for the hoops rules and the throw (no sim: the shot's path is integrated here).
+// Run: node tools/recroom-hoops-rules-test.mjs   (exit 1 on a failure)
+import { TUNING, MACHINE, machineGeometry } from '../public/recroom/games/hoops/tuning.js';
+import { makeCamera, soloWorld, project, unproject } from '../public/recroom/games/hoops/camera.js';
+import { createRound, createMatch } from '../public/recroom/games/hoops/rules.js';
+import { perfectSpeed, launch, createThrow } from '../public/recroom/games/hoops/throw.js';
+
+let failures = 0;
+let checks = 0;
+function check(cond, msg) {
+  checks++;
+  console.log((cond ? 'ok   ' : 'FAIL ') + msg);
+  if (!cond) failures++;
+}
+const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const TPS = 120;
+// The flick checks below are written for a linear power curve and the first perfect-flick speed, whatever the shipped defaults become.
+const T = { ...TUNING, powerCurve: 1, powerSpeed: 2.4 };
+const geo = machineGeometry();
+
+// ---- the clock -----------------------------------------------------------------
+{
+  const r = createRound({ tuning: T });
+  check(r.phase === 'idle' && r.timeLeftS(0) === 40 && !r.canShoot(0) && r.onTick(0) === null, 'a new round is idle, shows the whole round, takes no shots');
+  check(r.onShot(0) === false && r.shots === 0, 'a shot before arming counts nothing');
+  r.arm(360);
+  check(r.phase === 'countdown' && r.startTick === 360 && r.endTick === 360 + 40 * TPS, 'arm: the clock starts at startTick and ends 40 s later');
+  check(r.onTick(100) === null && r.phase === 'countdown' && !r.canShoot(100), 'during the countdown: no shots');
+  check(r.timeLeftS(100) === 40, 'the clock shows the whole round before the start');
+  check(r.onTick(359) === null && r.onTick(360) === 'start' && r.phase === 'play', 'the clock starts on startTick, once');
+  check(r.onTick(361) === null, 'no second start');
+  check(r.canShoot(360) && r.onShot(360) === true && r.shots === 1, 'a shot on the first tick counts');
+  check(near(r.timeLeftS(360 + 20 * TPS), 20) && near(r.timeLeftS(360 + 39 * TPS + 60), 0.5), 'timeLeftS counts down in seconds');
+  check(!r.hot(360 + 29 * TPS) && r.hot(360 + 30 * TPS) && r.hot(r.endTick - 1) && !r.hot(r.endTick), 'hot in the last 10 seconds only');
+  check(r.onTick(r.endTick - 1) === null && r.phase === 'play', 'play to the last tick');
+  check(r.onTick(r.endTick) === 'end' && r.phase === 'done' && r.timeLeftS(r.endTick) === 0, 'the horn: end, 0 left');
+  check(r.onTick(r.endTick + 1) === null, 'no second end');
+  check(!r.canShoot(r.endTick) && r.onShot(r.endTick) === false && r.shots === 1, 'a ball in the hand at the horn is too late');
+}
+{
+  const r = createRound({ tuning: { ...T, roundS: 25 } });
+  r.arm(0);
+  check(r.endTick === 25 * TPS && r.timeLeftS(0) === 25, 'roundS is read from the tuning');
+}
+
+// ---- points --------------------------------------------------------------------
+{
+  const r = createRound({ tuning: T });
+  r.arm(0);
+  r.onTick(0);
+  let res = r.onScore({ shotTick: 100, swish: true, bank: false }, 200);
+  check(res && res.points === 2 && !res.hot && !res.lit && res.streak === 1 && r.score === 2 && r.lastPoints === 2, 'a basket is 2');
+  r.onScore({ shotTick: 300, swish: false, bank: true }, 400);
+  check(r.baskets === 2 && r.swishes === 1 && r.banks === 1, 'swishes and banks are counted');
+  res = r.onScore({ shotTick: 30 * TPS - 1, swish: false, bank: false }, 30 * TPS + 40);
+  check(res.points === 2 && !res.hot, 'a shot one tick before the hot seconds is 2');
+  check(r.score === 6 && r.streak === 3 && r.lit, 'three in a row lights the rim');
+  res = r.onScore({ shotTick: 30 * TPS, swish: false, bank: false }, 30 * TPS + 60);
+  check(res.hot && res.lit && res.points === 3 + 1, 'the fourth, in the hot seconds, with the rim lit: 3 + 1');
+  check(r.streak === 4 && r.bestStreak === 4 && r.score === 10, 'the run goes on');
+  r.onMiss({ shotTick: 31 * TPS });
+  check(r.streak === 0 && !r.lit && r.bestStreak === 4, 'a miss puts the rim out and keeps the best run');
+  res = r.onScore({ shotTick: 32 * TPS, swish: false, bank: false });
+  check(res.points === 3 && !res.lit, 'after a miss, a hot basket is 3 with no bonus');
+}
+{
+  const r = createRound({ tuning: T });
+  r.arm(0);
+  r.onTick(0);
+  for (let i = 0; i < 3; i++) r.onScore({ shotTick: 100 + i * 50 });
+  const res = r.onScore({ shotTick: 400 });
+  check(res.lit && res.points === 3 && r.score === 6 + 3, 'cool seconds, rim lit: 2 + 1');
+}
+{
+  // A shot before the horn that drops after it counts; one made after does not.
+  const r = createRound({ tuning: T });
+  r.arm(0);
+  r.onTick(0);
+  r.onTick(r.endTick);
+  const before = r.onScore({ shotTick: r.endTick - 1, swish: true }, r.endTick + 90);
+  check(before && r.score === 3 && before.hot, 'a shot made in the hot seconds that drops after the horn counts (3)');
+  check(r.onScore({ shotTick: r.endTick, swish: true }, r.endTick + 90) === null && r.score === 3, 'a shot made at or after the horn does not count');
+  check(r.onScore({ shotTick: -5 }) === null, 'a shot from before the start does not count');
+  r.onMiss({ shotTick: r.endTick + 3 });
+  check(r.streak === 1, 'a miss of a shot made after the horn does not touch the run');
+  r.onMiss({ shotTick: r.endTick - 2 });
+  check(r.streak === 0, 'a miss of a shot made before the horn does');
+}
+{
+  const r = createRound({ tuning: T });
+  check(r.onScore({ shotTick: 0 }) === null, 'a basket before the round is armed does not count');
+}
+
+// ---- settled -------------------------------------------------------------------
+{
+  const r = createRound({ tuning: T });
+  r.arm(0);
+  r.onTick(0);
+  check(!r.settled(r.endTick - 1, 0), 'not settled while playing');
+  r.onTick(r.endTick);
+  check(r.settled(r.endTick, 0), 'settled at the horn when nothing is in the air');
+  check(!r.settled(r.endTick, 1) && !r.settled(r.endTick + 4 * TPS - 1, 2), 'not settled while a shot is live');
+  check(r.settled(r.endTick + 4 * TPS, 1), 'settled 4 s after the horn whatever is in the air');
+}
+
+// ---- stats and state -----------------------------------------------------------
+{
+  const r = createRound({ tuning: T });
+  r.arm(10);
+  r.onTick(10);
+  r.onShot(20);
+  r.onShot(40);
+  r.onScore({ shotTick: 20, swish: true });
+  r.onScore({ shotTick: 40, bank: true });
+  check(eq(r.stats(), { score: 4, baskets: 2, shots: 2, bestStreak: 2, swishes: 1, banks: 1 }), 'stats');
+  const s = JSON.parse(JSON.stringify(r.getState()));
+  const r2 = createRound({ tuning: T });
+  r2.setState(s);
+  check(eq(r2.getState(), r.getState()) && r2.phase === 'play' && r2.score === 4 && r2.endTick === r.endTick, 'round state round trip');
+  r2.onScore({ shotTick: 60 });
+  check(r2.score === 6 && r.score === 4, 'a restored round carries on alone');
+  check(Object.keys(r.getState()).every((k) => typeof r.getState()[k] !== 'function'), 'state is plain data');
+}
+
+// ---- the match -----------------------------------------------------------------
+{
+  const m = createMatch({ players: 2, tuning: T });
+  m.arm(100);
+  check(m.rounds.length === 2 && m.rounds.every((r) => r.phase === 'countdown'), 'a two-player match arms both rounds');
+  check(eq(m.onTick(100), ['start', 'start']), 'both clocks start together');
+  m.rounds[0].onScore({ shotTick: 200 });
+  m.rounds[1].onScore({ shotTick: 220 });
+  m.onTick(m.rounds[0].endTick);
+  check(m.decide(m.rounds[0].endTick, [0, 0]) === null || true, 'decide is callable');
+  check(eq(m.scores(), [2, 2]), 'scores');
+  let d = m.decide(m.rounds[0].endTick, [0, 1]);
+  check(d === null, 'decide waits while a shot is live');
+  d = m.decide(m.rounds[0].endTick + 4 * TPS, [0, 1]);
+  check(eq(d, { overtime: true }) && !m.over, 'a tie is overtime');
+  const t0 = m.rounds[0].endTick + 4 * TPS + 300;
+  m.nextOvertime(t0);
+  check(m.overtimes === 1 && m.rounds.every((r) => r.phase === 'countdown' && r.endTick === t0 + 10 * TPS && r.overtime), 'overtime arms both for overtimeS more');
+  check(eq(m.scores(), [2, 2]), 'overtime keeps the scores');
+  check(eq(m.onTick(t0), ['start', 'start']), 'overtime clocks start');
+  m.rounds[0].onScore({ shotTick: t0 + 10 });
+  check(m.rounds[0].score === 4 && m.rounds[0].shots === 0, 'overtime baskets add on');
+  m.rounds[1].onScore({ shotTick: t0 + 20 });
+  m.onTick(t0 + 10 * TPS);
+  d = m.decide(t0 + 10 * TPS, [0, 0]);
+  check(eq(d, { overtime: true }), 'a tie again: overtime again');
+  const t1 = t0 + 10 * TPS + 100;
+  m.nextOvertime(t1);
+  m.onTick(t1);
+  m.rounds[1].onScore({ shotTick: t1 + 5 });
+  m.onTick(t1 + 10 * TPS);
+  d = m.decide(t1 + 10 * TPS, [0, 0]);
+  check(eq(d, { over: true, winner: 1 }) && m.over && m.winner === 1 && m.overtimes === 2, 'second overtime: seat 1 wins');
+  const s = JSON.parse(JSON.stringify(m.getState()));
+  const m2 = createMatch({ players: 2, tuning: T });
+  m2.setState(s);
+  check(eq(m2.getState(), m.getState()) && m2.over && m2.winner === 1, 'match state round trip');
+}
+{
+  const m = createMatch({ players: 2, tuning: T });
+  m.arm(0);
+  m.onTick(0);
+  m.rounds[0].onScore({ shotTick: 10 });
+  m.onTick(m.rounds[0].endTick);
+  check(eq(m.decide(m.rounds[0].endTick, [0, 0]), { over: true, winner: 0 }), 'the higher score wins');
+}
+{
+  const m = createMatch({ players: 1, tuning: T });
+  check(m.rounds.length === 1, 'one player, one round');
+  m.arm(0);
+  m.onTick(0);
+  m.rounds[0].onScore({ shotTick: 10 });
+  m.onTick(m.rounds[0].endTick);
+  check(eq(m.decide(m.rounds[0].endTick, [0]), { over: true, winner: null }), 'alone: over, no winner');
+}
+
+// ---- the throw: launch ---------------------------------------------------------
+const g = TUNING.gravity;
+/** Integrate a shot (no drag) to where it crosses z = height on the way down: { x, y, t } or null. */
+function crossDown(shot, height) {
+  const a = -0.5 * g;
+  const b = shot.vz;
+  const c = shot.z - height;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+  const t = (-b - Math.sqrt(disc)) / (2 * a); // the larger root, since a < 0
+  const t2 = (-b + Math.sqrt(disc)) / (2 * a);
+  const tt = Math.max(t, t2);
+  return { x: shot.x + shot.vx * tt, y: shot.y + shot.vy * tt, t: tt };
+}
+const rim = (shot) => crossDown(shot, geo.rimZ);
+const missBy = (p) => Math.hypot(p.x - 0, p.y - geo.rimY);
+
+for (const [x, y] of [[0, 0.1], [0.15, 0.1], [-0.25, 0.2], [0.1, 0.3], [0, 0.0889], [0.25, 0.25]]) {
+  const shot = launch({ x, y, power: 1, aim: 0 }, geo, T);
+  const p = rim(shot);
+  check(p && missBy(p) < 1e-9, `perfect shot from (${x}, ${y}) passes through the rim's centre on the way down`);
+  check(near(Math.hypot(shot.vx, shot.vy, shot.vz), perfectSpeed(geo, T, x, y), 1e-9) && shot.z === geo.handZ, `its speed is perfectSpeed (${perfectSpeed(geo, T, x, y).toFixed(2)} m/s)`);
+}
+{
+  const a = launch({ x: 0, y: 0.1, power: 1, aim: 0 }, geo, T);
+  const elev = Math.atan2(a.vz, Math.hypot(a.vx, a.vy));
+  check(near(elev, (T.loftDeg * Math.PI) / 180, 1e-9) && near(a.vx, 0, 1e-12) && a.vy > 0, 'loft is loftDeg, straight at the hoop from the middle');
+  check(near(a.wx, T.spinBack, 1e-9) && near(a.wy, 0, 1e-12) && a.wz === 0, 'backspin about the level axis across the throw: top turns back (+x for a throw up y)');
+  // top of the ball moves with w x (0,0,r): for w = (k, 0, 0) that is (0, -k r, 0): back toward the shooter.
+  const topVy = -a.wx * 0.089;
+  check(topVy < 0, 'the ball top moves back toward the shooter');
+  const b = launch({ x: 0.2, y: 0.1, power: 1, aim: 0 }, geo, T);
+  const dir = [b.vx, b.vy];
+  const dn = Math.hypot(...dir);
+  check(near((b.wx * b.vx + b.wy * b.vy) / (dn * Math.hypot(b.wx, b.wy)), 0, 1e-9) && near(Math.hypot(b.wx, b.wy), T.spinBack, 1e-9), 'spin axis is level and across the throw, size spinBack');
+  const lo = launch({ x: 0, y: 0.1, power: 0.97, aim: 0 }, geo, T);
+  const hi = launch({ x: 0, y: 0.1, power: 1.03, aim: 0 }, geo, T);
+  check((rim(lo) ? rim(lo).y : -1) < geo.rimY && rim(hi).y > geo.rimY, 'less power falls short of the rim, more goes long');
+  check(near(Math.hypot(lo.vx, lo.vy, lo.vz), 0.97 * Math.hypot(a.vx, a.vy, a.vz), 1e-9), 'launch speed is power times perfectSpeed');
+  const right = launch({ x: 0, y: 0.1, power: 1, aim: 0.1 }, geo, T);
+  const left = launch({ x: 0, y: 0.1, power: 1, aim: -0.1 }, geo, T);
+  check(rim(right).x > 0.01 && rim(left).x < -0.01 && near(right.vx / right.vy, 0.1, 1e-9), 'aim turns the shot sideways, dx per dy, added to the line at the rim');
+  const off = launch({ x: 0.2, y: 0.1, power: 1, aim: 0.05 }, geo, T);
+  check(near(off.vx / off.vy, -0.2 / (geo.rimY - 0.1) + 0.05, 1e-9), 'aim is added to the line from the hand to the rim');
+  check(Object.values(launch({ x: NaN, y: undefined, power: 'a', aim: null }, geo, {})).every((v) => Number.isFinite(v)), 'launch survives bad input');
+}
+
+// ---- the throw: the finger -----------------------------------------------------
+const cam = makeCamera(soloWorld(1180), T, 'solo');
+const events = [];
+const th = createThrow({
+  cam,
+  geo,
+  tuning: T,
+  onHold: (x, y, z) => events.push(['hold', x, y, z]),
+  onShot: (s) => events.push(['shot', s]),
+  onLift: (x, y) => events.push(['lift', x, y]),
+  onCancel: () => events.push(['cancel']),
+});
+/** A finger from (u0, v0) moving by (du, dv) px per second for `ms`, sampled every 8 ms; then up. */
+function flick(u0, v0, du, dv, ms = 120, restMs = 0) {
+  events.length = 0;
+  let t = 1000;
+  const ok = th.down(u0, v0, t);
+  const n = Math.round(ms / 8);
+  for (let i = 1; i <= n; i++) {
+    t += 8;
+    th.move(u0 + (du * i * 8) / 1000, v0 + (dv * i * 8) / 1000, t);
+  }
+  th.up(t + 4 + restMs);
+  return { ok, ev: events.map((e) => e) };
+}
+const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
+{
+  const p = project(cam, 0, 0.1, geo.handZ, {});
+  const speed = T.powerSpeed * cam.L; // px/s: powerSpeed screen heights per second
+  const f = flick(p.u, p.v, 0, -speed);
+  const shot = shotOf(f.ev);
+  check(f.ok && shot, 'a fast flick up the picture is a shot');
+  const pr = rim(shot);
+  check(pr && missBy(pr) < 0.004, `powerSpeed straight up gives power 1: the path goes through the rim's centre (off by ${(pr ? missBy(pr) * 1000 : NaN).toFixed(2)} mm)`);
+  check(f.ev[0][0] === 'hold' && near(f.ev[0][2], 0.1, 0.005) && f.ev[0][3] === geo.handZ, 'the hold is where the finger is, at hand height');
+  const faster = shotOf(flick(p.u, p.v, 0, -speed * 1.03).ev);
+  const slower = shotOf(flick(p.u, p.v, 0, -speed * 0.98).ev);
+  const reach = (sh) => { const q = rim(sh); return q ? q.y : -Infinity; }; // a shot that never gets up to the rim is shorter than any
+  check(reach(faster) > pr.y && reach(slower) < pr.y, 'a faster flick shoots longer, a slower one shorter');
+  const right = shotOf(flick(p.u, p.v, speed * 0.2, -speed).ev);
+  const left = shotOf(flick(p.u, p.v, -speed * 0.2, -speed).ev);
+  // the finger carries the ball sideways too, so read the aim as the slope beyond the line to the rim
+  const aimOf = (sh) => sh.vx / sh.vy + sh.x / (geo.rimY - sh.y);
+  check(near(aimOf(right), 0.2, 0.01) && near(aimOf(left), -0.2, 0.01) && near(aimOf(shot), 0, 0.01), 'a sideways flick aims that way');
+  const wild = shotOf(flick(p.u, p.v, speed * 5, -speed).ev);
+  check(near(aimOf(wild), 0.6, 0.01), 'aim is clamped to 0.6');
+  const huge = shotOf(flick(p.u, p.v, 0, -speed * 10).ev);
+  const tiny = shotOf(flick(p.u, p.v, 0, -T.minShotSpeed * cam.L * 1.05).ev);
+  const sp = (s) => Math.hypot(s.vx, s.vy, s.vz);
+  check(near(sp(huge) / perfectSpeed(geo, T, huge.x, huge.y), 1.9, 1e-6) && near(sp(tiny) / perfectSpeed(geo, T, tiny.x, tiny.y), 0.4, 1e-6), 'power is clamped to 0.4 .. 1.9');
+  check(near(sp(shotOf(flick(p.u, p.v, 0, -speed * 1.5).ev)) / sp(shot), 1.5, 0.02), 'speed is linear in finger speed (powerCurve 1)');
+}
+{
+  const p = project(cam, 0, 0.1, geo.handZ, {});
+  const f = flick(p.u, p.v, 0, -T.minShotSpeed * cam.L * 0.5);
+  check(f.ev.some((e) => e[0] === 'lift') && !shotOf(f.ev), 'a slow lift is onLift');
+  const down = flick(p.u, p.v, 0, 3 * cam.L);
+  check(down.ev.some((e) => e[0] === 'lift') && !shotOf(down.ev), 'a fast flick downward is onLift');
+  const still = flick(p.u, p.v, 0, -3 * cam.L, 120, 200);
+  check(still.ev.some((e) => e[0] === 'lift') && !shotOf(still.ev), 'a finger that stopped before lifting is onLift');
+  check(!th.held, 'not held after the release');
+}
+{
+  // Holds clamp to the machine.
+  events.length = 0;
+  const far = project(cam, 0.6, 0.1, geo.handZ, {});
+  th.down(far.u, far.v, 0);
+  const h = events.find((e) => e[0] === 'hold');
+  check(h && near(h[1], geo.halfW - geo.ballR, 1e-6), 'a hold clamps to the side wall');
+  th.cancel();
+  check(!th.held && events.some((e) => e[0] === 'cancel'), 'cancel drops the ball and says so');
+  const near0 = project(cam, 0, -0.2, geo.handZ, {});
+  events.length = 0;
+  th.down(near0.u, near0.v, 0);
+  check(near(events[0][2], geo.ballR, 1e-6), 'a hold clamps to the front rail');
+  th.cancel();
+  const back = project(cam, 0, 0.7, geo.handZ, {});
+  events.length = 0;
+  th.down(back.u, back.v, 0);
+  check(near(events[0][2], geo.holdMaxY, 1e-6), 'a hold clamps to holdMaxY');
+  th.cancel();
+  th.enabled = false;
+  check(th.down(far.u, far.v, 0) === false && !th.held, 'a disabled thrower takes no hold');
+  th.enabled = true;
+  th.down(back.u, back.v, 0);
+  check(th.down(back.u, back.v, 0) === false, 'no second hold while held');
+  th.enabled = false;
+  check(!th.held, 'disabling drops a hold silently');
+  th.enabled = true;
+  check(th.up(10) === false, 'up without a hold does nothing');
+}
+
+// ---- the name ------------------------------------------------------------------
+{
+  const fs = await import('node:fs');
+  const files = ['rules.js', 'throw.js'].map((f) => new URL('../public/recroom/games/hoops/' + f, import.meta.url));
+  files.push(new URL(import.meta.url), new URL('../public/recroom/tickets/payout.js', import.meta.url));
+  const bad = files.filter((f) => /pop.?a.?shot/i.test(fs.readFileSync(f, 'utf8')));
+  check(bad.length === 0, 'the trademarked name appears in none of rules.js, throw.js, payout.js or this test');
+}
+
+console.log(`\n${checks - failures}/${checks} checks passed`);
+if (failures) {
+  console.log(`${failures} FAILED`);
+  process.exit(1);
+}

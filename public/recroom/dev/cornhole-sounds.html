@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Cornhole sounds (for listening)</title>
+<style>
+  :root { --deep: #1b2418; --green: #8fb85a; --green-dark: #3f5a22; --cream: #f1ead6; --dim: #a9a08a; }
+  html, body { margin: 0; background: #000; color: var(--cream); font: 14px/1.4 system-ui, sans-serif; }
+  main { max-width: 900px; padding: 10px; }
+  h2 { margin: 16px 0 6px; font-size: 14px; color: var(--green); font-weight: 600; }
+  p.note { margin: 2px 0 8px; color: var(--dim); }
+  #status { padding: 6px 8px; background: var(--deep); border-radius: 6px; color: var(--dim); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .row .name { width: 90px; color: var(--cream); }
+  button { font: inherit; padding: 8px 12px; background: #243020; color: var(--cream); border: 1px solid var(--green-dark); border-radius: 6px; }
+  button:active, button.on { background: var(--green-dark); color: #000; }
+  input[type=range] { width: 200px; vertical-align: middle; }
+  ul { margin: 4px 0; padding-left: 18px; color: var(--dim); }
+  li { margin-bottom: 6px; }
+  li b { color: var(--cream); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div id="status">Audio: not started. Press any button to unlock.</div>
+
+  <h2>Volume</h2>
+  <div class="row">
+    <label>Volume <input type="range" id="vol" min="0" max="1.5" step="0.05" value="1"> <output id="volOut">1.00</output></label>
+    <button id="crickets">Crickets: off</button>
+  </div>
+
+  <h2>Each sound at three strengths (soft, medium, hard)</h2>
+  <div id="sounds"></div>
+
+  <h2>The slide (hold to slide, the slider is the speed the game would pass)</h2>
+  <div class="row">
+    <label>Speed <input type="range" id="slideSpeed" min="0" max="1" step="0.01" value="0.5"> <output id="slideOut">0.50</output></label>
+    <button id="slideHold">Hold to slide</button>
+    <button id="slideRamp">Slide, then slow to a stop (2 s)</button>
+  </div>
+
+  <h2>Whole moments</h2>
+  <div class="row" id="moments"></div>
+
+  <h2>Calls</h2>
+  <div class="row" id="calls"></div>
+
+  <h2>What a recorded CC0 replacement would need to be</h2>
+  <p class="note">Nothing here is downloaded. If the owner wants a real recording instead, he downloads it himself (for example from Freesound, filtered to the CC0 licence) and it would be loaded as a buffer in place of the baked one. For all of them: mono, 44.1 or 48 kHz, trimmed so the sound starts within 5 ms of the file start, ending in a fade, no music or voices, no reverb tail longer than the sound, peak around -3 dBFS, about the same loudness at every strength (the game scales the level and brightness itself), and two to four takes of each so repeats do not sound the same.</p>
+  <ul>
+    <li><b>pickup</b>: 0.3 to 0.5 s. A hand lifting a cloth bag of dry corn off a wooden or concrete surface: a little cloth shift and a few grains moving. No speech, no clank.</li>
+    <li><b>whoosh</b>: 0.3 to 0.5 s. A soft airy swish of a fabric bag thrown underhand, rising then falling. Not a sword or a punch swoosh; low and dull, no whistle.</li>
+    <li><b>thud</b>: 0.25 to 0.4 s. A bean or corn bag dropped flat on a plywood board or hollow wooden box: a dull thump with a low wooden body around 120 to 220 Hz, a quick decay, and a short rattle of grains at the end. Two to four takes. A bright slap or a ringing note is wrong.</li>
+    <li><b>grass</b>: 0.2 to 0.3 s. The same sort of bag landing on a lawn: a muffled pat, almost silent. No wood in it.</li>
+    <li><b>scuff</b>: 0.2 to 0.4 s. Cloth bag brushed or dragged over another cloth bag: a soft rustle with a little grain. No thump.</li>
+    <li><b>slide</b>: 1.5 to 3 s that loops without a click (or a take with a fade in and out that can be looped by the game). A cloth bag dragged slowly across a smooth plywood board: a steady soft hiss, even level, no single bumps.</li>
+    <li><b>hole</b>: 0.4 to 0.7 s. A bag brushing a rim and falling through a round hole, then a boxy thump from inside or under a hollow wooden box on grass or ground. Low, closed, no echo.</li>
+    <li><b>foul</b>: 0.3 to 0.5 s. Two soft knocks on wood, second a little lower. Not a buzzer.</li>
+    <li><b>crickets</b>: a loop of 20 to 60 s, seamless, of evening crickets from several insects in a stereo field with a quiet night-air background (no dogs, cars, voices or birds), recorded at low level so it can sit under everything.</li>
+    <li><b>calls</b> (cornhole, airmail, four-bagger, wash, win, lose): 0.5 to 1.5 s short stingers. Light, friendly, backyard in feel (wood block, plucked strings, soft chimes), not casino or arcade. These are tones, so a recording would be a musical sting rather than a field recording.</li>
+  </ul>
+  <p class="note">Honest caveat: these sounds are synthesised and checked by numbers only (the right frequency band, no clipping, no clicks). Only a listener can say if the bag sounds like corn and the deck like a box.</p>
+</main>
+<script type="module" src="./cornhole-sounds.js"></script>
+</body>
+</html>

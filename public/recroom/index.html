@@ -145,6 +145,18 @@
             <span class="game-sub">Ten pins. Flick, and hook it.</span>
             <span class="stamp hidden"></span>
           </button>
+          <button class="game-card" type="button" data-game="cornhole" aria-pressed="false">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 50L26 8h44l12 42z" stroke="#e6c877" stroke-width="2"/>
+              <path d="M18 44L28 12M78 44L68 12" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
+              <ellipse cx="48" cy="18" rx="7" ry="4.500" fill="#131316" stroke="#f3e6c8" stroke-width="1.6"/>
+              <rect x="40" y="30" width="16" height="14" rx="2.500" fill="#b32d24" stroke="#f3e6c8" stroke-width="1.4" transform="rotate(-14 48 37)"/>
+              <path d="M43 36l10-3M44 40l10-3" stroke="#f3e6c8" stroke-width="1" opacity=".6" transform="rotate(-14 48 37)"/>
+            </svg>
+            <span class="game-name">Cornhole</span>
+            <span class="game-sub">Bags, a board and a backyard</span>
+            <span class="stamp hidden"></span>
+          </button>
           <button class="game-card" type="button" data-game="alley" aria-pressed="false">
             <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
               <path d="M10 48L30 8h36l20 40z" stroke="#e6c877" stroke-width="2"/>
@@ -152,6 +164,19 @@
               <path d="M18 34h60M24 22h48" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
               <circle cx="48" cy="38" r="7" fill="#f3e6c8" stroke="#f3e6c8" stroke-width="1"/>
               <circle cx="48" cy="15" r="3.5" stroke="#e6c877" stroke-width="1.6"/>
+            </svg>
+            <span class="game-name"></span>
+            <span class="game-sub"></span>
+            <span class="stamp hidden"></span>
+          </button>
+          <button class="game-card" type="button" data-game="hoops" aria-pressed="false">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="28" y="4" width="40" height="28" rx="2" stroke="#e6c877" stroke-width="2"/>
+              <rect x="41" y="14" width="14" height="11" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
+              <ellipse cx="48" cy="31" rx="11" ry="3.500" stroke="#d9482b" stroke-width="2"/>
+              <path d="M38 32l3 14M58 32l-3 14M44 34l1 12M52 34l-1 12M41 46h14" stroke="#f3e6c8" stroke-width="1.1" opacity=".6"/>
+              <circle cx="76" cy="42" r="8" fill="#d9772b" stroke="#f3e6c8" stroke-width="1.2"/>
+              <path d="M68 42h16M76 34v16" stroke="#131316" stroke-width="1" opacity=".7"/>
             </svg>
             <span class="game-name"></span>
             <span class="game-sub"></span>
@@ -175,6 +200,14 @@
         <div id="setup-frames" class="seg hidden" role="group" aria-labelledby="setup-frames-label">
           <button class="btn seg-btn" type="button" data-frames="5" aria-pressed="false">5</button>
           <button class="btn seg-btn" type="button" data-frames="10" aria-pressed="true">10</button>
+        </div>
+        <div id="setup-wind-row" class="setup-row hidden">
+          <div class="field-label" id="setup-wind-label">Breeze</div>
+          <div id="setup-wind" class="seg" role="group" aria-labelledby="setup-wind-label">
+            <button class="btn seg-btn" type="button" data-wind="off" aria-pressed="true">Off</button>
+            <button class="btn seg-btn" type="button" data-wind="on" aria-pressed="false">On</button>
+          </div>
+          <p class="note">A breeze drifts the bags a little.</p>
         </div>
         <div id="setup-dgame-row" class="setup-row hidden">
           <div class="field-label" id="setup-dgame-label">Game</div>

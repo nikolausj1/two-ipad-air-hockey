@@ -25,7 +25,10 @@
 //
 // Bowling has a runner of the same shape, games/bowling/play.js, started the
 // same way (docs/rec-room/CONTRACT-bowling.md section 14), and so has darts,
-// games/darts/play.js (docs/rec-room/CONTRACT-darts.md section 12).
+// games/darts/play.js (docs/rec-room/CONTRACT-darts.md section 12). Cornhole
+// (games/cornhole/play.js, CONTRACT-cornhole.md section 13) and the basketball
+// machine (games/hoops/play.js, CONTRACT-hoops.md section 9; one iPad only so
+// far) are runners too, each drawing on its own WebGL canvas over this one.
 //
 // Two iPads link once and keep the link between games (CONTRACT.md section 30):
 // the lobby's room lets either iPad pick the next game, `game` starts it on both,
@@ -51,6 +54,9 @@ import { chooseShot } from './games/shuffleboard/bot.js';
 import { createPlay as createAlleyPlay } from './games/alley/play.js';
 import { createPlay as createBowlingPlay } from './games/bowling/play.js';
 import { createPlay as createDartsPlay } from './games/darts/play.js';
+import { createPlay as createCornholePlay } from './games/cornhole/play.js';
+import { createPlay as createHoopsPlay } from './games/hoops/play.js';
+import { NAME as HOOPS_NAME } from './games/hoops/name.js';
 import { NAME as ALLEY_NAME } from './games/alley/name.js';
 import { createBooth } from './tickets/booth.js';
 import { payout } from './tickets/payout.js';
@@ -159,7 +165,9 @@ const hasBot = () => !!(session && session.mode === 'solo' && session.bot);
 const mySeat = () => (session && session.mode === 'guest' ? 1 : 0);
 
 /** The games that bring their own runner, and how each is made. */
-const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay, darts: createDartsPlay };
+const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay, darts: createDartsPlay, cornhole: createCornholePlay, hoops: createHoopsPlay };
+// Games that are one iPad only for now: a room of two iPads never starts them.
+const ONE_IPAD_ONLY = { hoops: true };
 
 const audio = createAudio();
 const hud = createHud();
@@ -301,7 +309,7 @@ function launchGame() {
 /** The game and its options from a room's Start, checked (a guest's arrive over the link). */
 function cleanChoice(c) {
   if (!c || typeof c !== 'object') return null;
-  const game = c.game === 'shuffleboard' || RUNNERS[c.game] ? c.game : null;
+  const game = c.game === 'shuffleboard' || (RUNNERS[c.game] && !ONE_IPAD_ONLY[c.game]) ? c.game : null;
   if (!game) return null;
   const target = [11, 15, 21].includes(Number(c.target)) ? Number(c.target) : DEFAULT_TARGET;
   const frames = Number(c.frames) === 5 ? 5 : 10;
@@ -312,7 +320,7 @@ function cleanChoice(c) {
     const kind = ['x01', 'cricket', 'clock', 'countup'].includes(d.game) ? d.game : 'x01';
     darts = { game: kind, opts: d.opts && typeof d.opts === 'object' ? { ...d.opts } : {} };
   }
-  return { game, target, frames, darts };
+  return { game, target, frames, darts, wind: c.wind === true };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
@@ -320,6 +328,8 @@ function describeChoice(c) {
   if (c.game === 'shuffleboard') return `Shuffleboard, first to ${c.target}`;
   if (c.game === 'bowling') return `Bowling, ${c.frames} frames`;
   if (c.game === 'alley') return ALLEY_NAME;
+  if (c.game === 'cornhole') return c.wind ? 'Cornhole, with a breeze' : 'Cornhole';
+  if (c.game === 'hoops') return HOOPS_NAME;
   const d = c.darts || {};
   const o = d.opts || {};
   if (d.game === 'cricket') return o.points === false ? 'Darts: Cricket, no points' : 'Darts: Cricket';
@@ -366,7 +376,7 @@ function hostStartGame(choice, by) {
   endGame();
   inRoom = false;
   lobby.hide();
-  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, bot: null, pass: false });
+  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, wind: c.wind, bot: null, pass: false });
   session.what = describeChoice(c);
   gameSeq += 1;
   // Ahead of the game's own `cfg` and `state`, which carry its number.
@@ -470,6 +480,8 @@ function startRunner(s, cfgMsg) {
       pass: s.mode === 'solo' && !!s.pass,
       // Darts: which game and its options (the host's or the only iPad's; a guest takes the host's).
       darts: s.darts,
+      // Cornhole: the breeze (the host's or the only iPad's; a guest takes the host's from its `cfg`).
+      wind: guest ? !!cfgMsg.wind : !!s.wind,
     });
   } catch (err) {
     console.error(err);
@@ -1269,6 +1281,8 @@ function wordLook() {
   for (const b of el.mLook.querySelectorAll('[data-look]')) {
     const name = names[Number(b.dataset.look)];
     if (name) b.textContent = name;
+    // A game with fewer looks than the row has buttons hides the spare ones.
+    b.classList.toggle('hidden', !name);
   }
 }
 

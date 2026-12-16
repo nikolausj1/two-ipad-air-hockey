@@ -458,7 +458,7 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   .brand { margin-bottom: 14px; }
   .sign { padding: 10px 56px; }
   .tagline { margin-top: 8px; }
-  .game-picker { grid-template-columns: repeat(4, 1fr); }
+  .game-picker { grid-template-columns: repeat(6, 1fr); }
   .game-card { min-height: 128px; }
   .game-art { height: 52px; }
   .way-cards { flex-direction: row; }

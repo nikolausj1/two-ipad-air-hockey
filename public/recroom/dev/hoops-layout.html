@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Pop-A-Shot layout mockups</title>
+<style>
+  html, body { margin: 0; background: #12141a; color: #e9e6df; font: 15px/1.4 system-ui, -apple-system, sans-serif; }
+  header { max-width: 1480px; margin: 0 auto; padding: 18px 24px 6px; }
+  h1 { margin: 0 0 4px; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: #8f96a6; font-weight: 600; }
+  .lead { margin: 0 0 14px; font-size: 26px; font-weight: 650; color: #f6f1e4; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 26px; align-items: center; }
+  #seat { display: inline-flex; border: 1px solid #3a3f4c; border-radius: 999px; overflow: hidden; }
+  #seat button { font: inherit; font-weight: 600; background: #1b1e26; color: #bfc4d0; border: 0; padding: 7px 18px; cursor: pointer; }
+  #seat button[aria-pressed="true"] { background: #f1e3b0; color: #1c1a12; }
+  .legend { color: #9aa0ad; font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
+  #cards { max-width: 1480px; margin: 0 auto; padding: 10px 24px 40px; display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; }
+  .card { flex: 0 0 auto; background: #1a1d25; border: 1px solid #2c303b; border-radius: 16px; padding: 14px 14px 12px; box-sizing: border-box; }
+  .card.rec { border-color: #d9b860; box-shadow: 0 0 0 1px #d9b86055; }
+  .head { min-height: 38px; display: flex; align-items: center; gap: 9px; margin-bottom: 4px; }
+  .letter { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #f1e3b0; color: #1c1a12; font-weight: 800; font-size: 18px; display: grid; place-items: center; }
+  h2 { margin: 0; font-size: 15px; line-height: 1.2; color: #f6f1e4; }
+  .tag { margin-left: auto; flex: none; font-size: 11px; font-weight: 700; color: #1c1a12; background: #d9b860; border-radius: 999px; padding: 3px 9px; }
+  .what { margin: 0 0 10px; font-size: 13px; color: #b3b9c6; min-height: 5.6em; }
+  canvas { display: block; margin: 0 auto; }
+  ul { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: #cfd3dc; }
+  li { margin: 0 0 5px; padding-left: 10px; border-left: 3px solid; }
+  li.good { border-color: #4fbf7a; } li.good b { color: #6fd592; }
+  li.bad { border-color: #e0594e; } li.bad b { color: #ff8b80; }
+  
+  body.only .what { min-height: 0; }
+  body.only .head { min-height: 0; }
+  body.only ul { font-size: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pop-A-Shot, game six: layout across two iPads</h1>
+  <p class="lead">Pick a letter. A is the builder's recommendation.</p>
+  <div class="bar">
+    <span>Seen from:
+      <span id="seat"><button data-v="1" aria-pressed="true">Player 1</button><button data-v="2" aria-pressed="false">Player 2</button></span>
+    </span>
+    <span class="legend">
+      <span>Each drawing is the two iPads from above, top edge to top edge, with the seam between them.</span>
+      <span>Dotted line: one shot in the air (the ball looks smaller at the top of its arc).</span>
+      <span>Dashed shape: where the hand and forearm reach when flicking.</span>
+    </span>
+  </div>
+</header>
+<main id="cards"></main>
+<script type="module" src="hoops-layout.js"></script>
+</body>
+</html>

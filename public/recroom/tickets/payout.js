@@ -32,6 +32,22 @@ export const RATES = {
     bigCheckoutFrom: 100,
     win: 3,
   },
+  cornhole: {
+    perPoint: 1,
+    perHole: 2, // each bag in the hole, whatever it scored in the round
+    perAirmail: 3, // a bag that went in without touching the board first, on top of the hole
+    perFourBagger: 10, // all four of a round's bags in the hole
+    win: 3,
+  },
+  hoops: {
+    pointsPer: 6, // 1 ticket per this many points (floor)
+    basketsPer: 5, // 1 ticket per this many baskets (floor)
+    hotStreak: 3, // a best streak of 5 or more
+    hotStreakFrom: 5,
+    bigStreak: 6, // a best streak of 10 or more
+    bigStreakFrom: 10,
+    win: 3,
+  },
 };
 
 export const MIN_TICKETS = 2;
@@ -145,10 +161,39 @@ function darts(f) {
   return lines;
 }
 
-const GAMES = { alley, shuffleboard, bowling, darts };
+function cornhole(f) {
+  const r = R.cornhole;
+  const { lines, add } = lineList();
+  const p = num(f.points);
+  add(p * r.perPoint, `${p} ${p === 1 ? 'point' : 'points'}`);
+  const h = num(f.holes);
+  add(h * r.perHole, things(h, 'cornhole', 'cornholes'));
+  const a = num(f.airmails);
+  add(a * r.perAirmail, things(a, 'airmail', 'airmails'));
+  const b = num(f.fourBaggers);
+  add(b * r.perFourBagger, things(b, 'four-bagger', 'four-baggers'));
+  if (f.won === true) add(r.win, 'the win');
+  return lines;
+}
+
+function hoops(f) {
+  const r = R.hoops;
+  const { lines, add } = lineList();
+  const score = num(f.score);
+  add(Math.floor(score / r.pointsPer), `${score} ${score === 1 ? 'point' : 'points'}`);
+  const b = num(f.baskets);
+  add(Math.floor(b / r.basketsPer), `${b} ${b === 1 ? 'basket' : 'baskets'}`);
+  const s = num(f.bestStreak);
+  if (s >= r.bigStreakFrom) add(r.bigStreak, 'a hot streak');
+  else if (s >= r.hotStreakFrom) add(r.hotStreak, 'a hot streak');
+  if (f.won === true) add(r.win, 'the win');
+  return lines;
+}
+
+const GAMES = { alley, shuffleboard, bowling, darts, cornhole, hoops };
 
 /**
- * @param {'alley'|'shuffleboard'|'bowling'|'darts'} game
+ * @param {'alley'|'shuffleboard'|'bowling'|'darts'|'cornhole'|'hoops'} game
  * @param {object} facts
  * @returns {{ total: number, lines: {text: string, n: number}[] }}
  */
