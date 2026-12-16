@@ -1,0 +1,97 @@
+// Rec Room's service worker: lets the room open from the Home Screen with no
+// network, and keeps a copy of every file the room has loaded.
+//
+// Network first, always. Every request goes to the network with
+// cache: 'no-cache' (revalidate, so a host's ten-minute HTTP cache can't pair
+// an old file with a new one); the answer is stored and returned. A failed
+// fetch is tried once more as the plain request; only when that fails too does
+// the stored copy answer. So online the room is always
+// the latest deploy, and a developer's tab is never served a stale file.
+//
+// What gets stored: same-origin GETs that answer 200, which includes the
+// shared files Rec Room loads from the folder above (../transport.js,
+// ../vendor/*). Pages under dev/ are passed straight through and not stored.
+// Every game module is a static import of main.js, so one online visit
+// stores the whole room.
+//
+// Two iPads still need the internet to find each other (the relays); one-iPad
+// play works offline.
+
+const CACHE = 'recroom-v1';
+const CORE = [
+  './',
+  'index.html',
+  'style.css',
+  'hud.css',
+  'main.js',
+  'manifest.webmanifest',
+  'icons/apple-touch-icon.png',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/favicon-32.png',
+  '../transport.js',
+  '../vendor/trystero.js',
+  '../vendor/qrcode.js',
+];
+
+const scope = () => self.registration.scope;
+const isDev = (url) => url.startsWith(new URL('dev/', scope()).href);
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) =>
+      Promise.allSettled(
+        CORE.map((rel) => {
+          const url = new URL(rel, scope()).href;
+          return fetch(url, { cache: 'reload' }).then((res) => (res.ok ? cache.put(url, res) : null));
+        }),
+      ),
+    ),
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k.startsWith('recroom-') && k !== CACHE).map((k) => caches.delete(k))),
+    ),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (isDev(req.url)) return;
+  event.respondWith(networkFirst(req));
+});
+
+async function networkFirst(req) {
+  const cache = await caches.open(CACHE);
+  const key = req.mode === 'navigate' ? stripQuery(req.url) : req.url;
+  const fresh =
+    req.mode === 'navigate'
+      ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })
+      : new Request(req, { cache: 'no-cache' });
+  try {
+    const res = await fetch(fresh).catch(() => fetch(req)); // one retry, as the browser would
+    if (res.ok && res.type === 'basic') cache.put(key, res.clone());
+    return res;
+  } catch (err) {
+    // Offline: the stored copy, and for a page the stored room.
+    const hit =
+      (await cache.match(key, { ignoreSearch: true })) ||
+      (req.mode === 'navigate' ? await cache.match(new URL('./', scope()).href) : undefined);
+    if (hit) return hit;
+    throw err;
+  }
+}
+
+function stripQuery(href) {
+  const u = new URL(href);
+  u.search = '';
+  u.hash = '';
+  return u.href;
+}

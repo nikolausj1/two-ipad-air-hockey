@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="0.5" cy="0.42" r="0.75">
+      <stop offset="0" stop-color="#8a5a34"/>
+      <stop offset="0.6" stop-color="#5a3420"/>
+      <stop offset="1" stop-color="#24140b"/>
+    </radialGradient>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.005 0.1" numOctaves="3" seed="9" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 0.09  0 0 0 0 0.04  0 0 0 0 0.02  0 0 0 -1.8 1.2"/>
+      <feComposite in2="SourceGraphic" operator="in"/>
+    </filter>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ec5b3a"/>
+      <stop offset="1" stop-color="#c63d24"/>
+    </linearGradient>
+    <linearGradient id="paper2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c9462b"/>
+      <stop offset="1" stop-color="#9e2f1b"/>
+    </linearGradient>
+    <filter id="fiber" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="4" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 0.95  0 0 0 0 0.85  0 0 0 0.16 -0.05"/>
+      <feComposite in2="SourceGraphic" operator="in"/>
+    </filter>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="10"/></filter>
+    <!-- ticket outline with half-round notches on the short ends -->
+    <path id="tix" d="M-170 -88H170V-22A22 22 0 0 0 170 22V88H-170V22A22 22 0 0 0 -170 -22Z"/>
+    <mask id="perfMask">
+      <use href="#tix" fill="#fff"/>
+      <g fill="#000">
+        <circle cx="-118" cy="-76" r="3.2"/><circle cx="-118" cy="-58" r="3.2"/><circle cx="-118" cy="-40" r="3.2"/><circle cx="-118" cy="-22" r="3.2"/><circle cx="-118" cy="-4" r="3.2"/><circle cx="-118" cy="14" r="3.2"/><circle cx="-118" cy="32" r="3.2"/><circle cx="-118" cy="50" r="3.2"/><circle cx="-118" cy="68" r="3.2"/>
+        <circle cx="118" cy="-76" r="3.2"/><circle cx="118" cy="-58" r="3.2"/><circle cx="118" cy="-40" r="3.2"/><circle cx="118" cy="-22" r="3.2"/><circle cx="118" cy="-4" r="3.2"/><circle cx="118" cy="14" r="3.2"/><circle cx="118" cy="32" r="3.2"/><circle cx="118" cy="50" r="3.2"/><circle cx="118" cy="68" r="3.2"/>
+      </g>
+    </mask>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect width="512" height="512" fill="#6b3f24" filter="url(#grain)" opacity="0.8"/>
+
+  <!-- the ticket behind -->
+  <g transform="translate(262 300) rotate(8)">
+    <use href="#tix" fill="#000" opacity="0.5" filter="url(#shadow)" transform="translate(8 14)"/>
+    <use href="#tix" fill="url(#paper2)"/>
+  </g>
+  <!-- the front ticket -->
+  <g transform="translate(250 228) rotate(-10)">
+    <use href="#tix" fill="#000" opacity="0.55" filter="url(#shadow)" transform="translate(10 16)"/>
+    <g mask="url(#perfMask)">
+      <use href="#tix" fill="url(#paper)"/>
+      <use href="#tix" fill="#fff" filter="url(#fiber)"/>
+    </g>
+    <rect x="-104" y="-74" width="208" height="148" rx="6" fill="none" stroke="#fff3dc" stroke-width="4" opacity="0.9"/>
+    <text x="0" y="-26" font-family="Georgia, serif" font-weight="bold" font-size="30" letter-spacing="4" fill="#fff3dc" text-anchor="middle">REC ROOM</text>
+    <path d="M0 -6 L9 16 L32 16 L13 30 L20 53 L0 39 L-20 53 L-13 30 L-32 16 L-9 16Z" fill="#f6dc92" stroke="#fff3dc" stroke-width="2"/>
+    <text x="0" y="68" font-family="Georgia, serif" font-size="13" letter-spacing="3" fill="#fff3dc" text-anchor="middle">ONE TICKET</text>
+    <text x="-146" y="6" font-family="Georgia, serif" font-weight="bold" font-size="20" fill="#fff3dc" text-anchor="middle" transform="rotate(-90 -146 0)">1</text>
+    <text x="146" y="6" font-family="Georgia, serif" font-weight="bold" font-size="20" fill="#fff3dc" text-anchor="middle" transform="rotate(90 146 0)">1</text>
+  </g>
+</svg>

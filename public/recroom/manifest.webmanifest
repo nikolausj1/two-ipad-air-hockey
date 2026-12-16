@@ -1,0 +1,16 @@
+{
+  "name": "Rec Room",
+  "short_name": "Rec Room",
+  "description": "A games room for two iPads laid top edge to top edge.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#2b1810",
+  "theme_color": "#2b1810",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
