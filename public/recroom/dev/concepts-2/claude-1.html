@@ -1,0 +1,825 @@
+<!-- The Room: the menu is a lamplit games room cut away like a dollhouse, the six real games standing in it; tap one and the camera glides down to it. Designed by Claude -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a241b">
+<title>Rec Room: The Room</title>
+<style>
+  :root {
+    --font: "Avenir Next", "Avenir", Futura, "Trebuchet MS", ui-rounded, system-ui, sans-serif;
+    --bottle: #0b2a20;
+    --bottle-2: #123a2d;
+    --deep: #071a14;
+    --cream: #f6ebd0;
+    --cream-dim: #d3c6a6;
+    --ink: #0f3328;
+    --brass: #c9a04a;
+    --pop: #ffb62e;
+    --red: #e0472d;
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; background: var(--deep); color: var(--cream); font-family: var(--font); -webkit-text-size-adjust: 100%; }
+  body { overflow: hidden; overscroll-behavior: none; }
+  button { font: inherit; color: inherit; }
+  button:focus-visible { outline: 3px solid var(--pop); outline-offset: 3px; }
+
+  .app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+
+  /* ---------- the room (top) ---------- */
+  .room { position: relative; flex: 0 0 64%; min-height: 0; overflow: hidden;
+    background:
+      radial-gradient(90% 70% at 50% 48%, #1e5440 0%, #0f3b2d 45%, #08221a 100%); }
+  .room canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1.1s ease .1s; touch-action: manipulation; }
+  .room.ready canvas { opacity: 1; }
+  .room::after { /* soft dark for the words at the top, and a seam to the panel below */
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(180deg, rgba(5,20,15,.92) 0, rgba(5,20,15,.62) 56px, rgba(5,20,15,0) 118px),
+                linear-gradient(0deg, rgba(7,26,20,.55) 0, rgba(7,26,20,0) 34px); }
+
+  .top { position: absolute; z-index: 5; left: 0; right: 0; top: 0; padding: calc(var(--safe-t) + 10px) calc(var(--safe-r) + 14px) 0 calc(var(--safe-l) + 12px);
+    display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
+  .top > * { pointer-events: auto; }
+  .back { height: 44px; min-width: 44px; padding: 0 16px 0 10px; border-radius: 22px; border: 2px solid rgba(246,235,208,.55); background: rgba(8,28,21,.55);
+    display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: 16px; letter-spacing: .02em; cursor: pointer; }
+  .back svg { width: 20px; height: 20px; }
+  .back:active { transform: scale(.96); }
+  .lockup { text-align: right; line-height: 1; padding-top: 1px; }
+  .wordmark { margin: 0; font-weight: 900; font-size: 29px; letter-spacing: .075em; color: var(--cream); text-shadow: 0 2px 0 rgba(0,0,0,.35); }
+  .wordmark b { color: var(--pop); font-weight: 900; }
+  .stripes { display: flex; flex-direction: column; gap: 2px; margin: 5px 0 6px auto; width: 100%; }
+  .stripes i { display: block; height: 3px; border-radius: 2px; }
+  .stripes i:nth-child(1) { background: var(--red); }
+  .stripes i:nth-child(2) { background: #f58a2a; }
+  .stripes i:nth-child(3) { background: var(--pop); }
+  .tagline { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--cream-dim); white-space: nowrap; }
+
+  /* labels over the room */
+  .labels { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  .lead { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .8s ease .5s; overflow: visible; }
+  .room.ready .lead, .room.ready .labels { opacity: 1; }
+  .labels { opacity: 0; transition: opacity .8s ease .5s; }
+  .lead { filter: drop-shadow(0 0 1.5px rgba(0,0,0,.9)); }
+  .lead line { stroke: rgba(246,235,208,.9); stroke-width: 1.6; stroke-linecap: round; }
+  .lead line.on { stroke-width: 2; }
+  .lead circle { fill: var(--cream); stroke: rgba(8,28,21,.7); stroke-width: 1.5; }
+
+  .tag { position: absolute; left: 0; top: 0; z-index: 3; min-height: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; will-change: transform; touch-action: manipulation; text-align: center; }
+  .tag .face { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 34px; padding: 2px 12px; border-radius: 13px; white-space: nowrap;
+    background: linear-gradient(180deg, #fdf5df 0%, #eedfb8 100%); color: var(--ink); font-weight: 800; font-size: 14.5px; line-height: 1.1; letter-spacing: .01em;
+    box-shadow: 0 0 0 2px var(--brass), 0 0 0 3.5px rgba(34,18,4,.6), inset 0 1.5px 0 #fff, inset 0 -2px 0 rgba(120,80,20,.18), 0 6px 12px rgba(0,0,0,.5);
+    transition: transform .12s ease, background .25s ease, color .25s ease; }
+  .tag:active .face { transform: scale(.94); }
+  .tag { display: flex; align-items: center; }
+  .room.zoomed .tag:not([aria-pressed="true"]) .face { min-height: 30px; padding: 2px 10px; font-size: 13px; border-radius: 12px; background: rgba(246,235,208,.9);
+    box-shadow: 0 0 0 1.5px var(--brass), 0 0 0 2.5px rgba(34,18,4,.45), 0 4px 10px rgba(0,0,0,.45); }
+  .room.zoomed .tag[aria-disabled="true"]:not([aria-pressed="true"]) .face { background: rgba(207,198,174,.92); }
+  .tag .stamp { margin-top: 2px; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #8a1d12; border: 1.5px solid #8a1d12; border-radius: 4px; padding: 1px 4px 0; transform: rotate(-2deg); }
+  .tag .line { display: none; }
+  .tag[aria-pressed="true"] .face { min-height: 38px; padding: 2px 15px; font-size: 15.5px; background: var(--fill, var(--pop)); color: var(--on, var(--ink)); box-shadow: 0 0 0 2px #fff6dc, 0 0 0 4px rgba(34,18,4,.6), inset 0 1.5px 0 rgba(255,255,255,.4), 0 8px 18px rgba(0,0,0,.55); }
+  .tag[aria-pressed="true"] .face::before { content: ""; position: absolute; inset: -6px; border-radius: 20px; border: 3px solid var(--fill, var(--pop)); opacity: 0; animation: ring 2s ease-out infinite; pointer-events: none; }
+  @keyframes ring { 0% { transform: scale(.92); opacity: .85; } 80%, 100% { transform: scale(1.22, 1.5); opacity: 0; } }
+  .tag[aria-disabled="true"] .face { background: linear-gradient(180deg, #cfc6ae, #b9ae91); color: #47402d; box-shadow: 0 0 0 2px #7d7358, 0 0 0 3.5px rgba(34,18,4,.5), 0 5px 10px rgba(0,0,0,.4); }
+  .tag[aria-disabled="true"] .stamp { color: #7d1409; border-color: #7d1409; }
+  .tag .arr { display: none; position: absolute; width: 0; height: 0; border: 7px solid transparent; }
+  .tag[data-dock] .arr { display: block; }
+  .tag[data-dock="l"] .arr { left: -17px; top: calc(50% - 7px); border-right-color: var(--cream); border-left-width: 0; }
+  .tag[data-dock="r"] .arr { right: -17px; top: calc(50% - 7px); border-left-color: var(--cream); border-right-width: 0; }
+  .tag[data-dock="t"] .arr { top: -17px; left: calc(50% - 7px); border-bottom-color: var(--cream); border-top-width: 0; }
+  .tag[data-dock="b"] .arr { bottom: -17px; left: calc(50% - 7px); border-top-color: var(--cream); border-bottom-width: 0; }
+  .tag.shake .face { animation: shake .4s ease; }
+  @keyframes shake { 20% { transform: translateX(-5px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+
+  .whole { position: absolute; z-index: 4; left: calc(var(--safe-l) + 12px); bottom: 12px; height: 44px; padding: 0 16px 0 12px; border-radius: 22px; border: 2px solid rgba(246,235,208,.7);
+    background: rgba(8,28,21,.72); display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; letter-spacing: .03em; cursor: pointer;
+    opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .35s ease, transform .35s ease, visibility 0s linear .35s; }
+  .whole.show { opacity: 1; visibility: visible; transform: none; transition-delay: .3s, .3s, 0s; }
+  .whole svg { width: 20px; height: 20px; }
+  .whole:active { transform: scale(.96); }
+
+  /* ---------- the panel (bottom) ---------- */
+  .panel { position: relative; flex: 1 1 0; min-height: 0; padding: 22px calc(var(--safe-r) + 20px) calc(var(--safe-b) + 14px) calc(var(--safe-l) + 20px);
+    background: linear-gradient(180deg, var(--bottle-2), var(--bottle) 60%, #082018); display: flex; flex-direction: column; justify-content: flex-start; overflow: hidden; }
+  .panel::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px;
+    background: linear-gradient(180deg, var(--red) 0 3px, #0000 3px 4px, #f58a2a 4px 6px, #0000 6px 7px, var(--pop) 7px 9px); }
+  .how { margin: 2px 0 0; font-size: 13px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--pop); }
+  .label { margin: 14px 0 0; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--cream-dim); }
+  .label i { width: 10px; height: 10px; border-radius: 50%; background: var(--acc, var(--pop)); box-shadow: 0 0 0 3px rgba(246,235,208,.18); transition: background .4s ease; }
+  .name { margin: 4px 0 0; font-weight: 900; font-size: clamp(38px, 11vw, 66px); line-height: 1; letter-spacing: -.012em; color: var(--cream); text-shadow: 0 3px 0 rgba(0,0,0,.28); }
+  .desc { margin: 10px 0 0; font-size: clamp(17px, 4.6vw, 24px); line-height: 1.3; font-weight: 600; color: #e9dcbb; max-width: 24em; }
+  .name, .desc { animation: swap .5s ease both; }
+  .panel.again .name, .panel.again .desc { animation: swap2 .5s ease both; }
+  @keyframes swap { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes swap2 { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .legend { margin: auto 0 0; padding-right: 110px; font-size: 12.5px; line-height: 1.35; color: var(--cream-dim); }
+  .legend b { color: #ffd2c8; letter-spacing: .04em; text-transform: uppercase; font-size: 11.5px; border: 1.5px solid #ff9d8c; border-radius: 4px; padding: 1px 4px; margin-right: 4px; white-space: nowrap; }
+  .tickets { position: absolute; right: calc(var(--safe-r) + 16px); bottom: calc(var(--safe-b) + 14px); display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 8px; border-radius: 8px;
+    background: var(--pop); color: #3b1d03; font-weight: 900; font-size: 18px; line-height: 1; letter-spacing: .02em;
+    -webkit-mask: radial-gradient(circle 6px at 0 50%, #0000 98%, #000) , radial-gradient(circle 6px at 100% 50%, #0000 98%, #000); -webkit-mask-composite: source-in; mask-composite: intersect; }
+  .tickets small { font-size: 10.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
+  .tickets svg { width: 18px; height: 18px; }
+
+  /* ---------- no WebGL: a plain list of the six ---------- */
+  .nogl .room { flex: 1 1 auto; background: radial-gradient(90% 70% at 50% 30%, #1e5440 0%, #0f3b2d 55%, #08221a 100%); overflow-y: auto; }
+  .nogl .room canvas, .nogl .room .lead, .nogl .whole, .nogl .room::after { display: none; }
+  .nogl .labels { position: static; opacity: 1; pointer-events: auto; display: grid; gap: 12px; padding: calc(var(--safe-t) + 120px) 20px 20px; }
+  .nogl .tag { position: relative; transform: none !important; }
+  .nogl .tag .face { align-items: flex-start; padding: 8px 18px; font-size: 20px; }
+  .nogl .tag .line { display: block; font-size: 14px; font-weight: 600; opacity: .85; margin-top: 2px; }
+  .nogl .tag[aria-pressed="true"] .face::before { display: none; }
+  .nogl .panel { flex: 0 0 auto; }
+  .nogl .tag .arr { display: none !important; }
+
+  /* ---------- iPad ---------- */
+  @media (min-width: 640px) {
+    .room { flex-basis: 66%; }
+    .panel { padding: 34px 44px 22px; }
+    .top { padding: calc(var(--safe-t) + 16px) 28px 0 22px; }
+    .wordmark { font-size: 44px; } .tagline { font-size: 13px; }
+    .stripes i { height: 4px; } .stripes { gap: 3px; margin: 7px 0 9px auto; }
+    .back { height: 50px; font-size: 18px; border-radius: 25px; }
+    .tag, .tag .face { min-height: 50px; }
+    .tag .face { font-size: 18px; padding: 4px 20px; border-radius: 17px; }
+    .how { font-size: 16px; } .label { font-size: 15px; margin-top: 20px; }
+    .name { font-size: clamp(60px, 9vw, 92px); } .desc { font-size: 28px; }
+    .tickets { font-size: 26px; padding: 8px 18px 8px 12px; right: 40px; bottom: 26px; } .tickets small { font-size: 13px; }
+    .legend { font-size: 15px; }
+    .whole { height: 50px; font-size: 16px; left: 22px; bottom: 18px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition-duration: 0s !important; transition-delay: 0s !important; }
+    .room canvas { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <section class="room" id="room" aria-label="The games room">
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <svg class="lead" id="lead" aria-hidden="true"></svg>
+    <div class="labels" id="labels" role="group" aria-label="Choose a game"></div>
+    <header class="top">
+      <button class="back" type="button" id="back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>Back</span></button>
+      <div class="lockup">
+        <p class="wordmark" id="product"></p>
+        <div class="stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+        <p class="tagline" id="tagline"></p>
+      </div>
+    </header>
+    <button class="whole" type="button" id="whole" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Whole room</span></button>
+  </section>
+
+  <section class="panel" id="panel" aria-live="polite">
+    <h1 class="how" id="how"></h1>
+    <p class="label"><i id="dot"></i><span id="label"></span></p>
+    <p class="name" id="name"></p>
+    <p class="desc" id="desc"></p>
+    <p class="legend" id="legend" hidden></p>
+    <div class="tickets" id="tickets" aria-label="Tickets tonight"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#3b1d03" d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.2 6.1 20.6l1.3-6.6L2.5 9.4l6.6-.8z"/></svg><span id="tix"></span><small>tickets</small></div>
+  </section>
+</div>
+
+<script type="module">
+import { createMinis } from './minis/core.js';
+import { GAMES, WORDS } from './games.js';
+import { boxGeometry, planeGeometry, mergeGeometry, transformGeometry, latheGeometry, cylinderGeometry, canvas2d, rng, mat4 } from '../../gl/kit.js';
+
+const $ = (id) => document.getElementById(id);
+const DEG = Math.PI / 180;
+const params = new URLSearchParams(location.search);
+const OFF = new Set((params.get('off') || '').split(',').filter(Boolean));
+const reduceMq = matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => reduceMq.matches;
+
+// ------------------------------------------------------------------------------ words and buttons
+$('product').innerHTML = WORDS.product.replace(/^(\S+)\s+(\S+)$/, '$1 <b>$2</b>');
+$('tagline').textContent = WORDS.tagline;
+$('how').textContent = WORDS.how;
+$('label').textContent = WORDS.label;
+$('tix').textContent = WORDS.tickets;
+if (OFF.size) {
+  const l = $('legend');
+  l.innerHTML = '<b></b> marks a game that is not available this way yet.';
+  l.querySelector('b').textContent = WORDS.stamp;
+  l.hidden = false;
+}
+
+const byId = Object.fromEntries(GAMES.map((g) => [g.id, g]));
+const labelsEl = $('labels');
+const tags = {};
+function luma(hex) { const n = parseInt(hex.slice(1), 16); const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); }
+for (const g of GAMES) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'tag';
+  b.dataset.id = g.id;
+  const off = OFF.has(g.id);
+  if (off) b.setAttribute('aria-disabled', 'true');
+  b.setAttribute('aria-pressed', 'false');
+  b.style.setProperty('--fill', g.accent);
+  b.style.setProperty('--on', luma(g.accent) > 0.3 ? '#10281f' : '#fff7e2');
+  b.innerHTML = '<span class="face"><span class="nm"></span><span class="line"></span><span class="stamp"></span></span><i class="arr"></i>';
+  b.querySelector('.nm').textContent = g.name;
+  b.querySelector('.line').textContent = g.line;
+  const st = b.querySelector('.stamp');
+  if (off) st.textContent = WORDS.stamp; else st.remove();
+  b.addEventListener('click', () => onTag(g.id));
+  labelsEl.appendChild(b);
+  tags[g.id] = b;
+}
+
+let chosen = OFF.has(WORDS.chosen) ? (GAMES.find((g) => !OFF.has(g.id)) || GAMES[0]).id : WORDS.chosen;
+function paintPanel(first) {
+  const g = byId[chosen];
+  $('name').textContent = g.name;
+  $('desc').textContent = g.line;
+  $('panel').style.setProperty('--acc', g.accent);
+  $('dot').style.background = g.accent;
+  const p = $('panel');
+  if (!first) { p.classList.toggle('again'); }
+  for (const id in tags) tags[id].setAttribute('aria-pressed', String(id === chosen));
+}
+paintPanel(true);
+
+// ------------------------------------------------------------------------------ the 3D
+const nogl = params.has('nogl');
+const minis = nogl ? null : createMinis({ maxDpr: 2, motion: 'auto' });
+let stage = null;
+let view = 'room';                 // 'room' or a game id
+let items = {};                    // id -> placement {pos, yaw, bounds}
+let shots = {};                    // view -> {at, yaw, pitch, r}
+let tagAt = {};                    // id -> world point the label points at
+
+window.__page = { get chosen() { return chosen; }, choose, minis, get stage() { return stage; }, get view() { return view; }, go: (v) => goTo(v, true) };
+
+if (!minis) {
+  document.body.classList.add('nogl');
+  $('room').classList.add('ready');
+}
+
+// ---- painting the room ---------------------------------------------------------------------
+function paintFloor() {
+  const N = 1024, c = canvas2d(N, N), x = c.getContext('2d');
+  const R = rng(11);
+  const rows = 16, ph = N / rows;
+  x.fillStyle = '#2a170a'; x.fillRect(0, 0, N, N);
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * ph;
+    const j1 = Math.floor(R() * 500), j2 = j1 + 300 + Math.floor(R() * 380);
+    const planks = [[j1, j2], [j2, j1 + N]];
+    for (const [a, b] of planks) {
+      const hue = 22 + R() * 7, sat = 44 + R() * 12, lig = 24 + R() * 10;
+      for (const off of [0, -N]) {
+        const xa = a + off, xb = b + off;
+        if (xb < 0 || xa > N) continue;
+        x.fillStyle = `hsl(${hue} ${sat}% ${lig}%)`;
+        x.fillRect(xa + 1.5, y0 + 1.5, xb - xa - 3, ph - 3);
+        // grain
+        for (let k = 0; k < 26; k++) {
+          const yy = y0 + 3 + R() * (ph - 6);
+          x.strokeStyle = R() < .6 ? `rgba(55,26,8,${0.06 + R() * 0.12})` : `rgba(225,160,90,${0.05 + R() * 0.1})`;
+          x.lineWidth = 0.6 + R() * 1.4;
+          x.beginPath();
+          const w = R() * 3;
+          x.moveTo(xa + 2, yy);
+          x.bezierCurveTo(xa + (xb - xa) * .3, yy + w, xa + (xb - xa) * .65, yy - w, xb - 2, yy + (R() - .5) * 2);
+          x.stroke();
+        }
+        if (R() < 0.22) { // a knot
+          const kx = xa + 40 + R() * (xb - xa - 80), ky = y0 + ph * (0.3 + R() * 0.4);
+          const g = x.createRadialGradient(kx, ky, 1, kx, ky, 11);
+          g.addColorStop(0, 'rgba(40,18,5,.7)'); g.addColorStop(1, 'rgba(40,18,5,0)');
+          x.fillStyle = g; x.beginPath(); x.ellipse(kx, ky, 15, 8, 0, 0, 7); x.fill();
+        }
+        x.fillStyle = 'rgba(255,225,170,.16)'; x.fillRect(xa + 1.5, y0 + 1.5, xb - xa - 3, 1.6);
+      }
+    }
+  }
+  return c;
+}
+
+function paintRug() {
+  const W = 1024, H = 860, c = canvas2d(W, H), x = c.getContext('2d');
+  const R = rng(5);
+  const CREAM = '#eadcb6', NAVY = '#15274a', RED = '#7e1a23', ORANGE = '#e0862b', GOLD = '#d9b04a', DARK = '#4a0f16';
+  x.fillStyle = CREAM; x.fillRect(0, 0, W, H);
+  // the border: a red hairline, a navy band with a zigzag
+  x.strokeStyle = RED; x.lineWidth = 6; x.strokeRect(16, 16, W - 32, H - 32);
+  const bi = 38, bw = 92;
+  x.fillStyle = NAVY; x.fillRect(bi, bi, W - 2 * bi, H - 2 * bi);
+  const zig = (x0, y0, len, horiz) => {
+    const step = 46;
+    for (let p = 0; p < len; p += step) {
+      for (const [col, off] of [[CREAM, 0], [ORANGE, step / 2]]) {
+        x.fillStyle = col; x.beginPath();
+        const q = p + off;
+        if (horiz) { x.moveTo(x0 + q, y0 + 22); x.lineTo(x0 + q + step / 2, y0 + bw - 22); x.lineTo(x0 + q + step, y0 + 22); }
+        else { x.moveTo(x0 + 22, y0 + q); x.lineTo(x0 + bw - 22, y0 + q + step / 2); x.lineTo(x0 + 22, y0 + q + step); }
+        x.closePath(); x.fill();
+      }
+    }
+  };
+  x.save(); x.beginPath(); x.rect(bi, bi, W - 2 * bi, bw); x.clip(); zig(bi, bi, W - 2 * bi, true); x.restore();
+  x.save(); x.beginPath(); x.rect(bi, H - bi - bw, W - 2 * bi, bw); x.clip(); zig(bi, H - bi - bw, W - 2 * bi, true); x.restore();
+  x.save(); x.beginPath(); x.rect(bi, bi, bw, H - 2 * bi); x.clip(); zig(bi, bi, H - 2 * bi, false); x.restore();
+  x.save(); x.beginPath(); x.rect(W - bi - bw, bi, bw, H - 2 * bi); x.clip(); zig(W - bi - bw, bi, H - 2 * bi, false); x.restore();
+  // the field
+  const fi = bi + bw + 10;
+  x.fillStyle = CREAM; x.fillRect(fi - 6, fi - 6, W - 2 * fi + 12, H - 2 * fi + 12);
+  x.fillStyle = RED; x.fillRect(fi, fi, W - 2 * fi, H - 2 * fi);
+  // racetrack stripes
+  const rr = (i, col, lw) => { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); x.roundRect(fi + i, fi + i, W - 2 * (fi + i), H - 2 * (fi + i), 60); x.stroke(); };
+  rr(26, ORANGE, 16); rr(52, CREAM, 6); rr(76, NAVY, 20); rr(104, GOLD, 8);
+  // medallion
+  const cx = W / 2, cy = H / 2;
+  const dia = (r, col) => { x.fillStyle = col; x.beginPath(); x.moveTo(cx, cy - r); x.lineTo(cx + r * 1.32, cy); x.lineTo(cx, cy + r); x.lineTo(cx - r * 1.32, cy); x.closePath(); x.fill(); };
+  dia(230, NAVY); dia(205, CREAM); dia(180, DARK); dia(150, ORANGE); dia(122, NAVY); dia(90, CREAM);
+  x.fillStyle = RED; x.beginPath(); x.arc(cx, cy, 56, 0, 7); x.fill();
+  x.fillStyle = GOLD; x.beginPath(); x.arc(cx, cy, 30, 0, 7); x.fill();
+  x.fillStyle = NAVY; x.beginPath(); x.arc(cx, cy, 12, 0, 7); x.fill();
+  // small diamonds along the long axis, and corner quarter circles
+  for (const sx of [-1, 1]) for (let i = 1; i <= 2; i++) {
+    const px = cx + sx * (330 + i * 70), r = 24;
+    x.fillStyle = i === 1 ? CREAM : ORANGE; x.beginPath(); x.moveTo(px, cy - r * 1.3); x.lineTo(px + r, cy); x.lineTo(px, cy + r * 1.3); x.lineTo(px - r, cy); x.closePath(); x.fill();
+  }
+  for (const [ax, ay] of [[fi, fi], [W - fi, fi], [fi, H - fi], [W - fi, H - fi]]) {
+    for (const [r, col] of [[150, NAVY], [122, ORANGE], [98, CREAM], [74, NAVY]]) {
+      x.fillStyle = col; x.beginPath(); x.arc(ax, ay, r, 0, 7); x.save(); x.clip(); x.restore();
+      x.save(); x.beginPath(); x.rect(fi, fi, W - 2 * fi, H - 2 * fi); x.clip();
+      x.beginPath(); x.arc(ax, ay, r, 0, 7); x.fill(); x.restore();
+    }
+  }
+  // wool: fine speckle and weave
+  for (let i = 0; i < 9000; i++) {
+    x.fillStyle = R() < .5 ? 'rgba(0,0,0,.08)' : 'rgba(255,240,200,.07)';
+    x.fillRect(R() * W, R() * H, 2 + R() * 3, 1);
+  }
+  x.globalAlpha = .05; x.fillStyle = '#000';
+  for (let y = 0; y < H; y += 4) x.fillRect(0, y, W, 1);
+  x.globalAlpha = 1;
+  return c;
+}
+
+function paintWall() {
+  const W = 768, H = 1024, c = canvas2d(W, H), x = c.getContext('2d');
+  const R = rng(3);
+  const ppm = H / 2.7;
+  const yAt = (m) => (2.7 - m) * ppm;                 // height in metres -> canvas y
+  // paper above the chair rail
+  x.fillStyle = '#efe3c3'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < W; i += 48) { x.fillStyle = 'rgba(176,140,70,.10)'; x.fillRect(i + 20, 0, 8, H); x.fillStyle = 'rgba(176,140,70,.06)'; x.fillRect(i + 28, 0, 2, H); }
+  // frieze above the picture rail
+  x.fillStyle = '#e6d6ad'; x.fillRect(0, 0, W, yAt(2.55));
+  // chair rail
+  const cr = yAt(1.1);
+  const wain = ctxWain();
+  function ctxWain() {
+    x.fillStyle = '#1f5240'; x.fillRect(0, cr, W, H - cr);
+    // two raised panels per tile, stiles at the edges so it repeats
+    const pw = W / 2, st = 30, top = cr + 40, bot = H - 36;
+    for (let i = 0; i < 2; i++) {
+      const x0 = i * pw + st, x1 = (i + 1) * pw - st;
+      x.fillStyle = '#174235'; x.fillRect(x0, top, x1 - x0, bot - top);
+      x.fillStyle = 'rgba(0,0,0,.28)'; x.fillRect(x0, top, x1 - x0, 5); x.fillRect(x0, top, 5, bot - top);
+      x.fillStyle = 'rgba(160,230,190,.16)'; x.fillRect(x0, bot - 4, x1 - x0, 4); x.fillRect(x1 - 4, top, 4, bot - top);
+      x.fillStyle = '#2a6a53'; x.fillRect(x0 - 3, top - 3, x1 - x0 + 6, 2); x.fillRect(x0 - 3, bot + 1, x1 - x0 + 6, 2);
+    }
+  }
+  void wain;
+  x.fillStyle = '#f2e7c8'; x.fillRect(0, cr - 16, W, 20);
+  x.fillStyle = 'rgba(0,0,0,.3)'; x.fillRect(0, cr + 4, W, 6);
+  x.fillStyle = 'rgba(255,255,255,.5)'; x.fillRect(0, cr - 16, W, 2);
+  // plaster
+  for (let i = 0; i < 7000; i++) { x.fillStyle = R() < .5 ? 'rgba(120,90,40,.05)' : 'rgba(255,250,235,.06)'; x.fillRect(R() * W, R() * H, 1 + R() * 3, 1 + R() * 3); }
+  return c;
+}
+
+function paintPoster() {
+  const W = 300, H = 400, c = canvas2d(W, H), x = c.getContext('2d');
+  x.fillStyle = '#f1e6c9'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#1b5f6b'; x.fillRect(18, 18, W - 36, H - 36);
+  x.fillStyle = '#e8832c'; x.beginPath(); x.arc(150, 168, 92, Math.PI, 0); x.fill();
+  x.fillStyle = '#f5c242'; x.beginPath(); x.arc(150, 168, 62, Math.PI, 0); x.fill();
+  x.fillStyle = '#c93a2b'; x.beginPath(); x.arc(150, 168, 32, Math.PI, 0); x.fill();
+  x.fillStyle = '#f1e6c9'; x.fillRect(18, 168, W - 36, 8);
+  x.fillStyle = '#12283f'; x.fillRect(18, 176, W - 36, 90);
+  for (let i = 0; i < 6; i++) { x.fillStyle = ['#e8832c', '#f5c242', '#c93a2b', '#f1e6c9', '#1b5f6b', '#e8832c'][i]; x.fillRect(18 + i * 44, 266, 44, 46); }
+  x.fillStyle = '#f1e6c9'; x.beginPath(); x.moveTo(40, 230); x.lineTo(110, 188); x.lineTo(110, 230); x.fill();
+  x.fillStyle = '#f5c242'; x.beginPath(); x.arc(220, 215, 24, 0, 7); x.fill();
+  x.fillStyle = '#c93a2b'; x.fillRect(18, 312, W - 36, 70);
+  x.fillStyle = '#f1e6c9'; for (let i = 0; i < 5; i++) x.fillRect(38 + i * 50, 332, 30, 30);
+  return c;
+}
+
+function paintClock() {
+  const S = 256, c = canvas2d(S, S), x = c.getContext('2d');
+  x.clearRect(0, 0, S, S);
+  x.fillStyle = '#f3e8cb'; x.beginPath(); x.arc(128, 128, 126, 0, 7); x.fill();
+  x.strokeStyle = '#4a2a10'; x.lineWidth = 3;
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; const r0 = i % 3 ? 100 : 90; x.lineWidth = i % 3 ? 3 : 7; x.beginPath(); x.moveTo(128 + Math.sin(a) * r0, 128 - Math.cos(a) * r0); x.lineTo(128 + Math.sin(a) * 112, 128 - Math.cos(a) * 112); x.stroke(); }
+  x.lineCap = 'round'; x.strokeStyle = '#1c1008';
+  x.lineWidth = 9; x.beginPath(); x.moveTo(128, 128); x.lineTo(128 + Math.sin(-1.0) * 56, 128 - Math.cos(-1.0) * 56); x.stroke();
+  x.lineWidth = 6; x.beginPath(); x.moveTo(128, 128); x.lineTo(128 + Math.sin(2.0) * 90, 128 - Math.cos(2.0) * 90); x.stroke();
+  x.strokeStyle = '#c93a2b'; x.lineWidth = 3; x.beginPath(); x.moveTo(128, 128); x.lineTo(128 + Math.sin(4.2) * 96, 128 - Math.cos(4.2) * 96); x.stroke();
+  x.fillStyle = '#c93a2b'; x.beginPath(); x.arc(128, 128, 8, 0, 7); x.fill();
+  return c;
+}
+
+// ---- the shell: floor, rug, two walls, trim, lamp, poster, clock, trophies -----------------
+const RX0 = -3.0, RX1 = 3.5, RZ0 = -3.6, RZ1 = 3.8, WALL_H = 2.7;
+const RUG = { cx: 0.7, cz: 1.9, w: 3.6, d: 3.0 };
+
+function buildShell(covers, lampAt) {
+  const G = {};
+  const put = (m, g) => { (G[m] || (G[m] = [])).push(g); };
+  const xf = (g, ...ms) => transformGeometry(g, ms.reduce((a, b) => mat4.mul(a, b)));
+  const T = mat4.translate;
+  const box = (m, sx, sy, sz, x, y, z) => put(m, xf(boxGeometry(sx, sy, sz), T(x, y, z)));
+  const tp = (w, h, uRep, vRep) => { const g = planeGeometry(w, h); for (let i = 0; i < g.uv.length; i += 2) { g.uv[i] *= uRep; g.uv[i + 1] = (1 - g.uv[i + 1]) * vRep; } return g; };
+  const up = mat4.rotateX(-Math.PI / 2);          // +z (lathe axis) -> +y
+  const W = RX1 - RX0, D = RZ1 - RZ0, cx = (RX0 + RX1) / 2, cz = (RZ0 + RZ1) / 2;
+
+  // floor slab with an exposed edge, the plank floor on top
+  box('slab', W + 0.3, 0.22, D + 0.3, cx + 0.07, -0.11, cz + 0.07);
+  put('floor', xf(tp(W, D, W / 2.4, D / 2.4), T(cx, 0.001, cz), up));
+  // rug
+  box('rugedge', RUG.w + 0.02, 0.012, RUG.d + 0.02, RUG.cx, 0.006, RUG.cz);
+  put('rug', xf(tp(RUG.w, RUG.d, 1, 1), T(RUG.cx, 0.0125, RUG.cz), up));
+
+  // walls: a plaster core you can see at the cut top, the painted face a hair in front
+  box('plaster', W + 0.15, WALL_H, 0.15, cx - 0.075, WALL_H / 2, RZ0 - 0.075);
+  box('plaster', 0.15, WALL_H, D + 0.15 - 0.15, RX0 - 0.075, WALL_H / 2, cz + 0.075);
+  put('wall', xf(tp(W, WALL_H, W / 2.0, 1), T(cx, WALL_H / 2, RZ0 + 0.002)));
+  put('wall', xf(tp(D, WALL_H, D / 2.0, 1), T(RX0 + 0.002, WALL_H / 2, cz), mat4.rotateY(Math.PI / 2)));
+  // cap, skirting, picture rail
+  box('wood', W + 0.2, 0.05, 0.2, cx - 0.05, WALL_H + 0.025, RZ0 - 0.07);
+  box('wood', 0.2, 0.05, D + 0.05, RX0 - 0.07, WALL_H + 0.025, cz + 0.075);
+  box('wood', W, 0.15, 0.035, cx, 0.075, RZ0 + 0.018);
+  box('wood', 0.035, 0.15, D, RX0 + 0.018, 0.075, cz);
+  box('wood', W, 0.055, 0.045, cx, 2.55, RZ0 + 0.022);
+  box('wood', 0.045, 0.055, D, RX0 + 0.022, 2.55, cz);
+
+  // a beam out of the back wall with a pendant lamp over the shuffleboard
+  const LX = lampAt[0], LZ = lampAt[1];
+  box('wood', 0.2, 0.22, (LZ + 0.35) - RZ0, LX, 2.58, (RZ0 + LZ + 0.35) / 2);
+  box('wood', 0.1, 0.1, 0.5, LX, 2.36, RZ0 + 0.35);
+  put('cord', xf(cylinderGeometry(0.009, 0.55), T(LX, 2.0, LZ), up));
+  put('brass', xf(latheGeometry([[0.03, 0], [0.03, 0.06], [0.05, 0.08]], 14), T(LX, 1.98, LZ), up));
+  put('shade', xf(latheGeometry([[0.40, 0], [0.37, 0.04], [0.29, 0.15], [0.17, 0.25], [0.07, 0.3], [0.05, 0.32]], 40), T(LX, 1.68, LZ), up));
+  put('brass', xf(latheGeometry([[0.405, -0.005], [0.405, 0.012], [0.385, 0.012]], 40), T(LX, 1.68, LZ), up));
+  put('bulb', xf(latheGeometry([[0.001, 0.0], [0.05, 0.03], [0.07, 0.09], [0.05, 0.15], [0.001, 0.17]], 18), T(LX, 1.62, LZ), up));
+  box('wood', 0.03, 0.4, 0.03, LX, 2.18, RZ0 + 0.35); // a drop post from the bracket (reads as a hanger)
+
+  // a poster in the back corner, trophies on a shelf between the machines, a clock over them
+  const PX = -2.6, PY = 1.72;
+  box('wood', 0.72, 0.94, 0.04, PX, PY, RZ0 + 0.02);
+  put('poster', xf(tp(0.62, 0.82, 1, 1), T(PX, PY, RZ0 + 0.042)));
+  const SX = -0.74, SY = 1.3, SZ = RZ0 + 0.13;
+  box('wood', 0.92, 0.04, 0.24, SX, SY, SZ);
+  box('wood', 0.04, 0.1, 0.18, SX - 0.38, SY - 0.07, SZ - 0.01);
+  box('wood', 0.04, 0.1, 0.18, SX + 0.38, SY - 0.07, SZ - 0.01);
+  const cup = (xx, s) => {
+    const prof = [[0.001, 0], [0.05, 0], [0.05, 0.02], [0.03, 0.035], [0.011, 0.05], [0.011, 0.1], [0.028, 0.12], [0.055, 0.17], [0.06, 0.22], [0.052, 0.255], [0.04, 0.26]].map(([r, z]) => [r * s, z * s]);
+    put('gold', xf(latheGeometry(prof, 20), T(xx, SY + 0.02, SZ), up));
+    put('gold', xf(latheGeometry([[0.001, 0.26 * s], [0.04 * s, 0.26 * s], [0.052 * s, 0.255 * s]], 20), T(xx, SY + 0.02, SZ), up));
+  };
+  cup(SX - 0.27, 1.0); cup(SX, 1.4); cup(SX + 0.27, 0.8);
+  const CK = { x: SX, y: 2.12 };
+  put('brass', xf(cylinderGeometry(0.26, 0.035), T(CK.x, CK.y, RZ0 + 0.005)));
+  put('clockface', xf(tp(0.46, 0.46, 1, 1), T(CK.x, CK.y, RZ0 + 0.0415)));
+
+  // dust sheets over a game that is not available this way
+  for (const c of covers || []) put('sheet', xf(boxGeometry(c.size[0], c.size[1], c.size[2]), T(...c.at), mat4.rotateY(c.yaw)));
+
+  const materials = {
+    slab: { color: [0.2, 0.11, 0.06], rough: 0.6, coat: 0.2, shadow: false },
+    floor: { color: [1, 1, 1], map: paintFloor(), repeat: true, rough: 0.5, coat: 0.45, shadow: false },
+    rugedge: { color: [0.3, 0.07, 0.09], rough: 1, shadow: false },
+    rug: { color: [1, 1, 1], map: paintRug(), rough: 0.98, shadow: false },
+    plaster: { color: [0.9, 0.84, 0.68], rough: 0.95, shadow: false },
+    wall: { color: [1, 1, 1], map: paintWall(), repeat: true, rough: 0.9, shadow: false },
+    wood: { color: [0.26, 0.14, 0.07], rough: 0.5, coat: 0.25 },
+    cord: { color: [0.05, 0.05, 0.05], rough: 0.5 },
+    brass: { color: [0.86, 0.66, 0.3], metal: 1, rough: 0.32 },
+    gold: { color: [0.95, 0.74, 0.28], metal: 1, rough: 0.22 },
+    shade: { color: [0.95, 0.82, 0.55], rough: 0.5, coat: 0.4, emissive: [1.9, 1.0, 0.34], twoSided: true, shadow: false },
+    bulb: { color: [1, 0.9, 0.7], emissive: [9, 6, 2.6], shadow: false },
+    poster: { color: [1, 1, 1], map: paintPoster(), rough: 0.6, coat: 0.3, shadow: false },
+    clockface: { color: [1, 1, 1], map: paintClock(), cutout: true, rough: 0.5, coat: 0.5, shadow: false },
+    sheet: { color: [0.86, 0.86, 0.9], rough: 1, blend: true, opacity: 0.62, shadow: false },
+  };
+  const parts = Object.keys(G).map((m) => ({ geometry: mergeGeometry(G[m]), material: m }));
+  return { id: 'room', materials, parts, loop: 1, rest: 0, pose() {}, frames: { whole: { target: [0, 1, 0], radius: 6, yaw: 0, pitch: 0.7 }, play: { target: [0, 1, 0], radius: 6, yaw: 0, pitch: 0.7 } }, lamp: { x: LX, z: LZ } };
+}
+
+// ---- the light: evening lamplight ------------------------------------------------------------
+const LIGHT = {
+  key: { dir: [-0.55, 0.78, 0.5], color: [2.5, 1.62, 0.82] },     // strong warm key, upper front left
+  rim: { dir: [0.7, 0.4, -0.55], color: [1.25, 0.72, 0.34] },    // warm rim from the back right
+  sky: [0.16, 0.2, 0.34], ground: [0.24, 0.14, 0.09],            // a cool dim fill, warm bounce from the floor
+  env: 'warm', envGain: 0.85, shadow: 0.62, soft: 0.07,
+};
+
+// ---- placing the games ---------------------------------------------------------------------
+const DEFAULT_BOUNDS = {
+  shuffleboard: { min: [-0.28, 0, -1.35], max: [0.28, 0.83, 1.35] },
+  darts: { min: [-0.46, 0, -0.13], max: [0.46, 1.02, 0.76] },
+  bowling: { min: [-0.98, -0.05, -1.87], max: [0.98, 1.53, 0.73] },
+  cornhole: { min: [-0.61, 0, -0.62], max: [0.52, 0.65, 0.85] },
+  alley: { min: [-0.64, 0, -1.98], max: [0.64, 2.03, 2.03] },
+  hoops: { min: [-0.37, 0, -0.5], max: [0.37, 2.44, 0.54] },
+};
+function place() {
+  const B = {};
+  for (const g of GAMES) B[g.id] = minis.ready(g.id) ? minis.model(g.id).bounds : DEFAULT_BOUNDS[g.id];
+  const wallZ = RZ0 + 0.03, leftX = RX0 + 0.03;
+  const P = {};
+  P.hoops = { pos: [-1.7, 0, wallZ - B.hoops.min[2]], yaw: 0 };
+  P.alley = { pos: [0.5, 0, wallZ - B.alley.min[2]], yaw: 0 };
+  P.shuffleboard = { pos: [2.95, 0, wallZ - B.shuffleboard.min[2]], yaw: 0 };
+  P.bowling = { pos: [leftX - B.bowling.min[2], 0, 1.0], yaw: Math.PI / 2 };
+  P.cornhole = { pos: [0.9, 0, 2.55], yaw: -0.38 };
+  const dh = (B.darts.max[1] + B.darts.min[1]) / 2;
+  P.darts = { pos: [leftX - B.darts.min[2], 1.52 - dh, -2.25], yaw: Math.PI / 2 };
+  for (const id in P) P[id].bounds = B[id];
+  return P;
+}
+function worldOf(id, local) { // a model-space point -> world
+  const it = items[id], c = Math.cos(it.yaw), s = Math.sin(it.yaw);
+  return [it.pos[0] + c * local[0] + s * local[2], it.pos[1] + local[1], it.pos[2] - s * local[0] + c * local[2]];
+}
+
+// ---- cameras ---------------------------------------------------------------------------------
+const FOV = 38;
+function defineShots() {
+  const at = (id, l) => worldOf(id, l);
+  shots = {
+    room: { at: [0.3, 0.8, 0.2], yaw: 20, pitch: 44, r: 4.75 },
+    alley: { at: at('alley', [0, 0.85, 0.2]), yaw: 38, pitch: 22, r: 2.7 },
+    hoops: { at: at('hoops', [0, 1.25, 0]), yaw: 16, pitch: 14, r: 1.75 },
+    shuffleboard: { at: at('shuffleboard', [0, 0.95, 0]), yaw: 30, pitch: 22, r: 2.4 },
+    bowling: { at: at('bowling', [0, 0.6, -0.6]), yaw: 62, pitch: 26, r: 2.4 },
+    cornhole: { at: at('cornhole', [0, 0.2, 0]), yaw: 15, pitch: 36, r: 1.35 },
+    darts: { at: at('darts', [0, 0.5, 0.2]), yaw: 78, pitch: 9, r: 1.15 },
+  };
+  tagAt = {
+    alley: at('alley', [0, 2.7, -1.55]), hoops: at('hoops', [0, 3.05, -0.2]), shuffleboard: at('shuffleboard', [0, 1.4, 0.3]),
+    bowling: at('bowling', [0, 2.2, -1.5]), cornhole: at('cornhole', [0, 1.2, 0]), darts: at('darts', [0, 1.7, 0.3]),
+  };
+}
+function distFor(r, aspect) {
+  const vh = FOV * DEG / 2, hh = Math.atan(Math.tan(vh) * aspect);
+  return r / Math.sin(Math.min(vh, hh));
+}
+const cur = { at: [0, 0, 0], yaw: 0, pitch: 40, d: 12 };
+let anim = null, drift = 1; // drift 1 in the overview, ~0.4 zoomed
+let tgtShot = null;
+function shotParams(v) {
+  const s = shots[v];
+  const aspect = Math.max(0.3, roomSize.w / Math.max(1, roomSize.h));
+  return { at: s.at.slice(), yaw: s.yaw, pitch: s.pitch, d: distFor(s.r, aspect) };
+}
+const mix = (a, b, k) => a + (b - a) * k;
+const ease = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10));
+function applyCamera(now) {
+  if (!stage) return;
+  const secs = now / 1000;
+  const live = !reduced();
+  const a = live ? drift : 0;
+  const yaw = cur.yaw + a * (3.6 * Math.sin(secs * 2 * Math.PI / 30));
+  const pitch = cur.pitch + a * (0.9 * Math.sin(secs * 2 * Math.PI / 21 + 1));
+  const d = cur.d * (1 + a * 0.012 * Math.sin(secs * 2 * Math.PI / 12));
+  const cp = Math.cos(pitch * DEG);
+  const eye = [cur.at[0] + d * Math.sin(yaw * DEG) * cp, cur.at[1] + d * Math.sin(pitch * DEG), cur.at[2] + d * Math.cos(yaw * DEG) * cp];
+  stage.camera({ eye, target: cur.at, fov: FOV });
+  camNow.eye = eye; camNow.target = cur.at;
+}
+const camNow = { eye: [0, 5, 10], target: [0, 0, 0] };
+
+function goTo(v, instant) {
+  if (!stage) return;
+  view = v;
+  const to = shotParams(v);
+  document.getElementById('whole').classList.toggle('show', v !== 'room');
+  $('room').classList.toggle('zoomed', v !== 'room');
+  document.getElementById('whole').tabIndex = v === 'room' ? -1 : 0;
+  if (instant || reduced()) { Object.assign(cur, to); anim = null; drift = v === 'room' ? 1 : 0.4; applyCamera(performance.now()); return; }
+  anim = { from: { at: cur.at.slice(), yaw: cur.yaw, pitch: cur.pitch, d: cur.d }, to, t0: performance.now(), dur: v === 'room' ? 1150 : 1050, lift: 0, d0: drift, d1: v === 'room' ? 1 : 0.4 };
+}
+function tick(now) {
+  requestAnimationFrame(tick);
+  if (!stage || document.hidden) return;
+  if (anim) {
+    const k = ease((now - anim.t0) / anim.dur);
+    const f = anim.from, t = anim.to;
+    for (let i = 0; i < 3; i++) cur.at[i] = mix(f.at[i], t.at[i], k);
+    cur.yaw = mix(f.yaw, t.yaw, k); cur.pitch = mix(f.pitch, t.pitch, k);
+    cur.d = mix(f.d, t.d, k) * (1 + 0.1 * Math.sin(Math.PI * k));   // a small pull-back mid-glide so the arc clears the games
+    drift = mix(anim.d0, anim.d1, k);
+    if (now - anim.t0 >= anim.dur) { Object.assign(cur, t, { d: t.d }); drift = anim.d1; anim = null; }
+    applyCamera(now);
+  } else if (!reduced()) applyCamera(now);
+}
+
+// ---- choosing --------------------------------------------------------------------------------
+function choose(id, opts = {}) {
+  if (!byId[id]) return false;
+  if (OFF.has(id)) { const t = tags[id]; t.classList.remove('shake'); void t.offsetWidth; t.classList.add('shake'); return false; }
+  const was = chosen;
+  chosen = id;
+  paintPanel(false);
+  if (stage) {
+    if (was !== id) stage.item(was, { playing: false });
+    stage.item(id, { playing: true });
+    if (opts.zoom !== false) goTo(id);
+  }
+  return true;
+}
+function onTag(id) {
+  if (OFF.has(id)) { choose(id); return; }
+  if (id === chosen && view === id) return;
+  choose(id);
+}
+$('whole').addEventListener('click', () => goTo('room'));
+
+// ---- the labels follow the games ----------------------------------------------------------------
+const roomSize = { w: 390, h: 540 };
+const lead = $('lead');
+const NS = 'http://www.w3.org/2000/svg';
+const leads = {};
+for (const g of GAMES) {
+  const l = document.createElementNS(NS, 'line'), c = document.createElementNS(NS, 'circle');
+  c.setAttribute('r', '3.5');
+  lead.append(l, c);
+  leads[g.id] = { l, c };
+}
+const sizes = {};
+const tagRO = new ResizeObserver(() => measure());
+for (const g of GAMES) tagRO.observe(tags[g.id]);
+const pos = {};
+function measure() {
+  const r = $('room').getBoundingClientRect();
+  roomSize.w = r.width; roomSize.h = r.height;
+  for (const g of GAMES) sizes[g.id] = { w: tags[g.id].offsetWidth, h: tags[g.id].offsetHeight };
+}
+function layout() {
+  if (!stage) return;
+  const W = roomSize.w, H = roomSize.h;
+  const topPad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0;
+  const headerH = (W >= 640 ? 118 : 86) + topPad;
+  const pad = 6, gap0 = 8;
+  const f = [camNow.target[0] - camNow.eye[0], camNow.target[1] - camNow.eye[1], camNow.target[2] - camNow.eye[2]];
+  const rects = [];
+  for (const g of GAMES) {
+    const id = g.id, sz = sizes[id] || { w: 100, h: 44 };
+    const wp = tagAt[id];
+    const p = stage.project(wp);
+    const behind = (wp[0] - camNow.eye[0]) * f[0] + (wp[1] - camNow.eye[1]) * f[1] + (wp[2] - camNow.eye[2]) * f[2] <= 0.05;
+    const r = { id, w: sz.w, h: sz.h, ax: p.x, ay: p.y, dock: null, vis: p.visible && !behind };
+    if (r.vis) {
+      r.x = p.x; r.y = p.y - sz.h / 2 - 18;
+    } else {
+      let dx = p.x - W / 2, dy = p.y - H / 2;
+      if (behind) { dx = -dx; dy = H; }
+      if (Math.abs(dx) / W > Math.abs(dy) / H) { r.dock = dx < 0 ? 'l' : 'r'; r.x = dx < 0 ? 0 : W; r.y = H / 2 + dy * (W / 2) / Math.max(1, Math.abs(dx)); }
+      else { r.dock = dy < 0 ? 't' : 'b'; r.y = dy < 0 ? 0 : H; r.x = W / 2 + dx * (H / 2) / Math.max(1, Math.abs(dy)); }
+    }
+    rects.push(r);
+  }
+  const fixed = [];
+  let hull = null; // the room's outline on the screen: in the overview the tags prefer the dark space outside it
+  if (view === 'room') {
+    const pts = [[RX0, 0, RZ0], [RX1, 0, RZ0], [RX1, -0.2, RZ1], [RX0, -0.2, RZ1], [RX0, WALL_H, RZ0], [RX1, WALL_H, RZ0], [RX0, WALL_H, RZ1], [RX1, -0.2, RZ0]].map((q) => { const o = stage.project(q); return [o.x, o.y]; }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], up = [];
+    for (const q of pts) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (const q of pts.slice().reverse()) { while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+    hull = lo.slice(0, -1).concat(up.slice(0, -1));
+  }
+  const inHull = (x, y) => { for (let i = 0; i < hull.length; i++) { const a = hull[i], b = hull[(i + 1) % hull.length]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; } return true; };
+  const boxes = []; // where each game is on the screen: tags keep off them
+  for (const g of GAMES) {
+    const bd = items[g.id].bounds; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const cx of [bd.min[0], bd.max[0]]) for (const cy of [bd.min[1], bd.max[1]]) for (const cz of [bd.min[2], bd.max[2]]) {
+      const q = stage.project(worldOf(g.id, [cx, cy, cz])); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }
+    const ix = (x1 - x0) * 0.12, iy = (y1 - y0) * 0.12;
+    boxes.push({ id: g.id, x0: x0 + ix, x1: x1 - ix, y0: y0 + iy, y1: y1 - iy });
+  }
+  if ($('whole').classList.contains('show')) { const wb = $('whole'); fixed.push({ x: wb.offsetLeft + wb.offsetWidth / 2, y: wb.offsetTop + wb.offsetHeight / 2, w: wb.offsetWidth + 6, h: wb.offsetHeight + 6 }); }
+  const clamp = (r) => {
+    const m = r.dock ? 14 : pad;
+    r.x = Math.min(W - m - r.w / 2, Math.max(m + r.w / 2, r.x));
+    r.y = Math.min(H - m - r.h / 2, Math.max(headerH + r.h / 2, r.y));
+  };
+  const gap = 8;
+  const placed = fixed.slice();
+  const order = rects.slice().sort((p, q) => (q.id === chosen) - (p.id === chosen));
+  for (const r of order) {
+    const x0 = r.x, y0 = r.y;
+    let best = null, bc = Infinity;
+    for (let oy = -14; oy <= 14; oy++) for (let ox = -12; ox <= 12; ox++) {
+      const c = { x: x0 + ox * 22, y: y0 + oy * 24, w: r.w, h: r.h, dock: r.dock };
+      clamp(c);
+      let cost = (c.x - x0) ** 2 * 0.8 + (c.y - y0) ** 2 * 0.8;
+      if (r.dock === 'l' || r.dock === 'r') cost += Math.abs(c.x - x0) * 60; else if (r.dock) cost += Math.abs(c.y - y0) * 60;
+      for (const p of placed) {
+        if ((c.w + p.w) / 2 + gap > Math.abs(c.x - p.x) && (c.h + p.h) / 2 + gap > Math.abs(c.y - p.y)) { cost += 1e7; break; }
+      }
+      if (r.vis) { // a tag stays nearer its own game than any other, so the lines never cross to the wrong one
+        let nd = Infinity, nid = null;
+        for (const q of rects) { if (!q.vis) continue; const d = (q.ax - c.x) ** 2 + (q.ay - c.y) ** 2; if (d < nd) { nd = d; nid = q.id; } }
+        if (nid !== r.id) cost += 6000;
+      }
+      if (hull) {
+        let n = 0;
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (inHull(c.x + i * c.w * 0.42, c.y + j * c.h * 0.42)) n++;
+        cost += n * 2200;
+      }
+      for (const bx of boxes) {
+        const iw = Math.min(c.x + c.w / 2, bx.x1) - Math.max(c.x - c.w / 2, bx.x0);
+        const ih = Math.min(c.y + c.h / 2, bx.y1) - Math.max(c.y - c.h / 2, bx.y0);
+        if (iw > 0 && ih > 0) cost += iw * ih * (bx.id === r.id ? 1.4 : bx.id === view ? 6 : 3);
+      }
+      if (cost < bc) { bc = cost; best = c; }
+    }
+    r.x = best.x; r.y = best.y;
+    placed.push(r);
+  }
+  const snap = reduced();
+  for (const r of rects) {
+    const t = tags[r.id];
+    let p = pos[r.id];
+    if (!p) p = pos[r.id] = { x: r.x, y: r.y };
+    const k = snap ? 1 : 0.5;
+    p.x += (r.x - p.x) * k; p.y += (r.y - p.y) * k;
+    t.style.transform = `translate3d(${(p.x - r.w / 2).toFixed(1)}px,${(p.y - r.h / 2).toFixed(1)}px,0)`;
+    if (r.dock) t.dataset.dock = r.dock; else delete t.dataset.dock;
+    const ln = leads[r.id];
+    const show = r.vis && (r.ax < p.x - r.w / 2 - 2 || r.ax > p.x + r.w / 2 + 2 || r.ay < p.y - r.h / 2 - 2 || r.ay > p.y + r.h / 2 + 2);
+    ln.c.style.display = r.vis ? '' : 'none';
+    ln.l.style.display = show ? '' : 'none';
+    if (r.vis) {
+      ln.c.setAttribute('cx', r.ax.toFixed(1)); ln.c.setAttribute('cy', r.ay.toFixed(1));
+      const L = p.x - r.w / 2, Rr = p.x + r.w / 2, Tp = p.y - r.h / 2, Bt = p.y + r.h / 2;
+      const ex = Math.min(Rr - 12, Math.max(L + 12, r.ax)), ey = Math.min(Bt - 4, Math.max(Tp + 4, r.ay));
+      ln.l.setAttribute('x1', ex.toFixed(1)); ln.l.setAttribute('y1', ey.toFixed(1));
+      ln.l.setAttribute('x2', r.ax.toFixed(1)); ln.l.setAttribute('y2', r.ay.toFixed(1));
+      ln.l.classList.toggle('on', r.id === chosen);
+      ln.l.style.stroke = r.id === chosen ? byId[r.id].accent : '';
+    }
+  }
+}
+
+// ---- boot ------------------------------------------------------------------------------------
+async function boot() {
+  const canvas = $('stage');
+  measure();
+  try { await minis.load(); } catch (e) { console.warn('load', e); }
+  items = place();
+  defineShots();
+  const covers = [];
+  for (const id of OFF) {
+    if (!items[id] || !minis.ready(id)) continue;
+    const b = items[id].bounds, it = items[id];
+    const sz = [b.max[0] - b.min[0] + 0.1, b.max[1] - b.min[1] + 0.06, b.max[2] - b.min[2] + 0.1];
+    const lc = [(b.max[0] + b.min[0]) / 2, (b.max[1] + b.min[1]) / 2 + 0.005, (b.max[2] + b.min[2]) / 2];
+    covers.push({ size: sz, at: worldOf(id, lc), yaw: it.yaw });
+  }
+  const shell = buildShell(covers, [items.shuffleboard.pos[0], items.shuffleboard.pos[2] + 0.1]);
+  const ids = GAMES.map((g) => g.id);
+  stage = minis.stage(canvas, {
+    items: ids.map((id) => ({ id, game: id, pos: items[id].pos, yaw: items[id].yaw, scale: 1, playing: id === chosen, phase: id === chosen ? 0.6 : 0 })),
+    extras: [shell],
+    camera: { eye: [0, 8, 10], target: [0, 0.5, 0], fov: FOV },
+    light: LIGHT, exposure: 1.0,
+  });
+  measure();
+  // the opening move: a little farther and higher, settling into the overview
+  Object.assign(cur, shotParams('room'));
+  if (!reduced()) { cur.d *= 1.2; cur.pitch += 8; cur.yaw -= 8; anim = { from: { at: cur.at.slice(), yaw: cur.yaw, pitch: cur.pitch, d: cur.d }, to: shotParams('room'), t0: performance.now() + 150, dur: 2200, d0: 0, d1: 1 }; drift = 0; }
+  applyCamera(performance.now());
+  stage.onFrame(layout);
+  requestAnimationFrame(tick);
+  // tap the room: a game picks it, the empty floor goes back out
+  canvas.addEventListener('click', (e) => {
+    const id = stage.pick(e.clientX, e.clientY);
+    if (id) onTag(id);
+    else if (view !== 'room') goTo('room');
+  });
+  new ResizeObserver(() => { measure(); if (!anim) { Object.assign(cur, shotParams(view)); } stage.redraw(); }).observe($('room'));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measure(); stage.redraw(); });
+  stage.redraw();
+  requestAnimationFrame(() => requestAnimationFrame(() => $('room').classList.add('ready')));
+}
+if (minis) boot();
+</script>
+</body>
+</html>

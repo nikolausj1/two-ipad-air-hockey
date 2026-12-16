@@ -1,0 +1,514 @@
+<!-- Neon Row 2: a brick wall at night with a real neon sign for every game: glass tubes with white-hot cores, light that spills over the relief of the brick, three-step animated signs that play each game, and a wet pavement that reflects it all. Designed by Claude -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#07060a">
+<title>Rec Room: Neon Row 2</title>
+<style>
+  :root { --cream: #efe2c8; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #07060a; color: var(--cream); }
+  body { font-family: "Avenir Next Condensed", "Avenir Next", "Helvetica Neue", Arial, sans-serif; -webkit-text-size-adjust: 100%; }
+  .wall { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden;
+    padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); }
+  #cv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+  .col { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .top { display: flex; align-items: center; min-height: 44px; }
+  .back { min-height: 44px; min-width: 44px; padding: 0 14px 0 9px; display: inline-flex; align-items: center; gap: 7px;
+    font: 600 15px/1 "Avenir Next Condensed", "Avenir Next", sans-serif; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--cream); background: rgba(12, 9, 10, 0.72); border: 1px solid rgba(239, 226, 200, 0.3); border-radius: 5px;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06); cursor: pointer; }
+  .back svg { width: 9px; height: 15px; }
+  #main-sign { height: clamp(84px, 24vw, 176px); margin-top: 2px; }
+  .tag { margin: 0; text-align: center; font: italic 15px/1.2 "Hoefler Text", Baskerville, Georgia, serif; color: rgba(239, 226, 200, 0.9);
+    text-shadow: 0 1px 2px #000, 0 0 10px rgba(0, 0, 0, 0.8); }
+  .how { margin: 10px auto 0; width: max-content; max-width: 100%; padding: 7px 18px 6px; text-align: center;
+    font: 600 19px/1.15 "Avenir Next Condensed", "Avenir Next", sans-serif; letter-spacing: 0.04em; color: #f6ecd6;
+    background: linear-gradient(#1b1718, #0d0b0c); border: 1px solid #3a3231; border-radius: 4px;
+    box-shadow: 0 3px 7px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.07); position: relative; }
+  .how::before, .how::after { content: ""; position: absolute; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #cfc7b8, #56504a 70%); box-shadow: 0 1px 1px #000; }
+  .how::before { left: 6px; } .how::after { right: 6px; }
+  .label { margin: 12px 0 4px; display: flex; align-items: center; gap: 10px; font: 600 12px/1 "Avenir Next Condensed", "Avenir Next", sans-serif;
+    letter-spacing: 0.3em; text-transform: uppercase; color: #ffcf86; text-shadow: 0 0 8px rgba(255, 160, 40, 0.7), 0 1px 2px #000; }
+  .label::before, .label::after { content: ""; flex: 1; height: 2px; border-radius: 2px; background: #ffd9a0;
+    box-shadow: 0 0 6px 1px rgba(255, 150, 30, 0.85), 0 0 18px 3px rgba(255, 120, 20, 0.35); }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+  @media (min-width: 700px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 22px; } .tag { font-size: 19px; } .how { font-size: 24px; } .label { font-size: 14px; margin-top: 20px; } }
+  .game { position: relative; aspect-ratio: 173 / 180; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; border-radius: 14px;
+    cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .game:focus-visible { outline: 3px solid #ffe9c4; outline-offset: 2px; }
+  .game:active { transform: scale(0.985); }
+  .game .desc { position: absolute; left: 7px; right: 7px; top: 79.5%; padding: 3px 5px 2px; border-radius: 3px; background: rgba(8, 6, 8, 0.6);
+    font-size: 12px; line-height: 1.15; letter-spacing: 0.05em; text-transform: uppercase; color: #f3e8d0; text-shadow: 0 1px 1px #000; }
+  @media (min-width: 700px) { .game .desc { font-size: 15px; left: 14px; right: 14px; } }
+  .game[aria-disabled="true"] .desc { color: #a89f90; }
+  .game .stamp { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%) rotate(-6deg); padding: 5px 9px; white-space: nowrap;
+    font: 700 12px/1 "American Typewriter", "Courier New", monospace; letter-spacing: 0.06em; text-transform: uppercase; color: #2a1a12;
+    background: #e8dcc0; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.7); display: none; }
+  .game[aria-disabled="true"] .stamp { display: block; }
+  .foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-right: 96px; min-height: 30px; font-size: 12px; letter-spacing: 0.05em; color: #cfc4ad; text-shadow: 0 1px 2px #000; }
+  .foot .stamp { position: static; display: inline-block; white-space: nowrap; flex: none; transform: rotate(-3deg); padding: 4px 7px; font: 700 10px/1 "American Typewriter", "Courier New", monospace;
+    letter-spacing: 0.06em; text-transform: uppercase; color: #2a1a12; background: #e8dcc0; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
+  .floor { height: 132px; }
+  .tickets { position: fixed; z-index: 3; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 7px;
+    padding: 7px 11px 6px 9px; border-radius: 6px; background: rgba(12, 9, 10, 0.86); border: 1px solid rgba(255, 190, 90, 0.55);
+    box-shadow: 0 0 12px rgba(255, 150, 40, 0.35), 0 2px 6px rgba(0, 0, 0, 0.7); font: 700 20px/1 "Avenir Next Condensed", "Avenir Next", sans-serif;
+    letter-spacing: 0.06em; color: #ffd596; text-shadow: 0 0 8px rgba(255, 150, 40, 0.8); }
+  .tickets svg { width: 22px; height: 14px; }
+</style>
+</head>
+<body>
+<main class="wall">
+  <canvas id="cv" aria-hidden="true"></canvas>
+  <div class="col">
+    <div class="top">
+      <button class="back" type="button"><svg viewBox="0 0 9 15" aria-hidden="true"><path d="M7.5 1.5L1.5 7.5l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Back</button>
+    </div>
+    <h1 class="vh">Rec Room</h1>
+    <div id="main-sign" aria-hidden="true"></div>
+    <p class="tag">A games room for two iPads</p>
+    <p class="how">One iPad, on your own</p>
+    <h2 class="label">Tonight's game</h2>
+    <div class="grid">
+      <button class="game" type="button" data-game="shuffleboard" aria-pressed="false"><span class="vh name">Shuffleboard</span><span class="vh">: </span><span class="desc">Slide pucks down the table</span><span class="stamp">One iPad for now</span></button>
+      <button class="game" type="button" data-game="darts" aria-pressed="false"><span class="vh name">Darts</span><span class="vh">: </span><span class="desc">501, Cricket and more</span><span class="stamp">One iPad for now</span></button>
+      <button class="game" type="button" data-game="bowling" aria-pressed="false"><span class="vh name">Bowling</span><span class="vh">: </span><span class="desc">Ten pins. Flick, and hook it.</span><span class="stamp">One iPad for now</span></button>
+      <button class="game" type="button" data-game="cornhole" aria-pressed="false"><span class="vh name">Cornhole</span><span class="vh">: </span><span class="desc">Bags, a board and a backyard</span><span class="stamp">One iPad for now</span></button>
+      <button class="game" type="button" data-game="alley" aria-pressed="true"><span class="vh name">Skee Ball</span><span class="vh">: </span><span class="desc">Nine balls. Roll for the high rings.</span><span class="stamp">One iPad for now</span></button>
+      <button class="game" type="button" data-game="hoops" aria-pressed="false"><span class="vh name">Pop-A-Shot</span><span class="vh">: </span><span class="desc">Forty seconds, four balls, one hoop</span><span class="stamp">Not pass and play</span></button>
+    </div>
+    <p class="foot"><span class="stamp">One iPad for now</span><span>Dark sign: not available this way</span></p>
+    <div class="floor" aria-hidden="true"></div>
+  </div>
+</main>
+<div class="tickets" aria-label="128 tickets tonight"><svg viewBox="0 0 22 14" aria-hidden="true"><path d="M1 1h20v4a2 2 0 000 4v4H1V9a2 2 0 000-4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 2.5v9" stroke="currentColor" stroke-width="1.2" stroke-dasharray="1.6 1.6"/></svg>128</div>
+
+<script>
+(() => {
+  'use strict';
+  const RM = matchMedia('(prefers-reduced-motion: reduce)');
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const wall = document.querySelector('.wall');
+  const buttons = [...document.querySelectorAll('.game')];
+  const COL = { pink: '#ff3d7f', red: '#ff3434', orange: '#ff7d1c', amber: '#ffb02a', white: '#ffe4bb', aqua: '#22dcff', blue: '#4d86ff', green: '#3cff7a', violet: '#b66dff' };
+  const OFF = new URLSearchParams(location.search).get('off'); // ?off=hoops shows a dark sign
+
+  // ---- path helpers: every piece of tube is { d, box, ends } in its own units -------------------
+  const f = (n) => +n.toFixed(2);
+  function P(d) { // M / L / Q / C only: every number pair is a point
+    const n = d.match(/-?\d*\.?\d+/g).map(Number);
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (let i = 0; i < n.length; i += 2) { x0 = Math.min(x0, n[i]); x1 = Math.max(x1, n[i]); y0 = Math.min(y0, n[i + 1]); y1 = Math.max(y1, n[i + 1]); }
+    const a = [n[0], n[1]], b = [n[n.length - 2], n[n.length - 1]];
+    return { d, box: [x0, y0, x1, y1], ends: Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01 ? [a] : [a, b] };
+  }
+  const ell = (x, y, rx, ry) => ({ d: `M${f(x - rx)} ${y}A${rx} ${ry} 0 1 0 ${f(x + rx)} ${y}A${rx} ${ry} 0 1 0 ${f(x - rx)} ${y}`, box: [x - rx, y - ry, x + rx, y + ry], ends: [[x - rx, y]] });
+  const circ = (x, y, r) => ell(x, y, r, r);
+  function rsq(x, y, s, rot) { // a rounded square (a bean bag)
+    const c = Math.cos(rot), sn = Math.sin(rot), h = s / 2, r = s * 0.24;
+    const pt = (u, v) => `${f(x + u * c - v * sn)} ${f(y + u * sn + v * c)}`;
+    return P(`M${pt(-h + r, -h)}L${pt(h - r, -h)}Q${pt(h, -h)} ${pt(h, -h + r)}L${pt(h, h - r)}Q${pt(h, h)} ${pt(h - r, h)}L${pt(-h + r, h)}Q${pt(-h, h)} ${pt(-h, h - r)}L${pt(-h, -h + r)}Q${pt(-h, -h)} ${pt(-h + r, -h)}`);
+  }
+  function pin(cx, y0, k) { // a bowling pin outline, k = scale (1 is 68 units tall)
+    const X = (v) => f(cx + v * k), Y = (v) => f(y0 + v * k);
+    return P(`M${X(-4)} ${Y(2)}Q${X(0)} ${Y(-3)} ${X(4)} ${Y(2)}Q${X(6.5)} ${Y(12)} ${X(3.6)} ${Y(22)}Q${X(12.5)} ${Y(40)} ${X(11)} ${Y(57)}Q${X(10)} ${Y(66)} ${X(6)} ${Y(68)}L${X(-6)} ${Y(68)}Q${X(-10)} ${Y(66)} ${X(-11)} ${Y(57)}Q${X(-12.5)} ${Y(40)} ${X(-3.6)} ${Y(22)}Q${X(-6.5)} ${Y(12)} ${X(-4)} ${Y(2)}`);
+  }
+  const stripes = (cx, y0, k) => [P(`M${f(cx - 4.4 * k)} ${f(y0 + 17 * k)}L${f(cx + 4.4 * k)} ${f(y0 + 17 * k)}`), P(`M${f(cx - 3.8 * k)} ${f(y0 + 22.5 * k)}L${f(cx + 3.8 * k)} ${f(y0 + 22.5 * k)}`)];
+  function dart(tx, ty) { // tip at (tx, ty), flying down-left
+    const ux = 0.78, uy = -0.62, px = 0.62, py = 0.78, L = 22;
+    const cx = tx + ux * L, cy = ty + uy * L;
+    const q = (a, b) => `${f(cx + ux * a + px * b)} ${f(cy + uy * a + py * b)}`;
+    return [P(`M${f(cx)} ${f(cy)}L${f(tx)} ${f(ty)}`), P(`M${q(0, 0)}L${q(4, 4.6)}L${q(10, 0)}L${q(4, -4.6)}L${q(0, 0)}`)];
+  }
+  const ball = (x, y, r) => [circ(x, y, r), P(`M${f(x - r * 0.72)} ${f(y - r * 0.62)}Q${f(x)} ${f(y - r * 0.05)} ${f(x + r * 0.72)} ${f(y - r * 0.62)}`)];
+
+  // ---- the single-stroke sign-maker's alphabet (cap height 1, y down) --------------------------
+  const G = {
+    A: [0.62, 'M0 1L0.31 0L0.62 1', 'M0.12 0.66L0.5 0.66'],
+    B: [0.62, 'M0 0.5L0.36 0.5Q0.62 0.5 0.62 0.75Q0.62 1 0.36 1L0 1L0 0L0.33 0Q0.57 0 0.57 0.25Q0.57 0.5 0.36 0.5'],
+    C: [0.62, 'M0.62 0.2Q0.55 0 0.33 0Q0 0 0 0.5Q0 1 0.33 1Q0.55 1 0.62 0.8'],
+    D: [0.62, 'M0 0L0 1L0.26 1Q0.62 1 0.62 0.5Q0.62 0 0.26 0L0 0'],
+    E: [0.56, 'M0.56 0L0 0L0 1L0.56 1', 'M0 0.5L0.44 0.5'],
+    F: [0.54, 'M0.54 0L0 0L0 1', 'M0 0.5L0.42 0.5'],
+    G: [0.64, 'M0.62 0.2Q0.55 0 0.33 0Q0 0 0 0.5Q0 1 0.33 1Q0.63 1 0.63 0.6L0.36 0.6'],
+    H: [0.62, 'M0 0L0 1', 'M0.62 0L0.62 1', 'M0 0.5L0.62 0.5'],
+    I: [0.08, 'M0.04 0L0.04 1'],
+    K: [0.6, 'M0 0L0 1', 'M0.58 0L0 0.6', 'M0.2 0.42L0.6 1'],
+    L: [0.52, 'M0 0L0 1L0.52 1'],
+    M: [0.78, 'M0 1L0 0L0.39 0.64L0.78 0L0.78 1'],
+    N: [0.62, 'M0 1L0 0L0.62 1L0.62 0'],
+    O: [0.64, 'M0.32 0Q0 0 0 0.5Q0 1 0.32 1Q0.64 1 0.64 0.5Q0.64 0 0.32 0'],
+    P: [0.6, 'M0 1L0 0L0.34 0Q0.6 0 0.6 0.27Q0.6 0.54 0.34 0.54L0 0.54'],
+    R: [0.62, 'M0 1L0 0L0.34 0Q0.6 0 0.6 0.27Q0.6 0.54 0.34 0.54L0 0.54', 'M0.33 0.54L0.62 1'],
+    S: [0.6, 'M0.58 0.18Q0.52 0 0.3 0Q0.03 0 0.03 0.25Q0.03 0.45 0.3 0.5Q0.6 0.55 0.6 0.76Q0.6 1 0.3 1Q0.07 1 0 0.82'],
+    T: [0.62, 'M0 0L0.62 0', 'M0.31 0L0.31 1'],
+    U: [0.62, 'M0 0L0 0.66Q0 1 0.31 1Q0.62 1 0.62 0.66L0.62 0'],
+    W: [0.86, 'M0 0L0.2 1L0.43 0.3L0.66 1L0.86 0'],
+    '-': [0.3, 'M0 0.55L0.3 0.55'],
+  };
+  const TRACK = 0.2, SPACE = 0.5;
+  function textWidth(s) { let w = 0; for (const ch of s) w += (ch === ' ' ? SPACE : G[ch][0] + TRACK); return w - TRACK; }
+  /** Letters of `s` as [{ ch, x, w, strokes }] with x in ems from the left edge. */
+  function letters(s) {
+    const out = []; let x = 0;
+    for (const ch of s) {
+      if (ch === ' ') { x += SPACE; continue; }
+      out.push({ ch, x, w: G[ch][0], strokes: G[ch].slice(1).map(P) });
+      x += G[ch][0] + TRACK;
+    }
+    return out;
+  }
+
+  // ---- the six signs, drawn in a 100 x 100 box -------------------------------------------------
+  // stat: tubes that are always lit, by colour. frames: the animation, one group per step.
+  const SIGNS = {
+    shuffleboard: {
+      word: 'SHUFFLEBOARD', accent: 'amber',
+      stat: [['amber', [P('M21 93L40 12L66 12L85 93L21 93')]], ['white', [P('M38.5 27L67.5 27'), P('M35.2 41L70.8 41'), P('M32 55L74 55')]], ['aqua', [circ(47, 19.5, 3.3), circ(61, 34, 3.8)]]],
+      frames: [['pink', [circ(53, 83, 5.8)]], ['pink', [circ(53, 66, 5.1)]], ['pink', [circ(53.5, 48, 4.4)]]],
+    },
+    darts: {
+      word: 'DARTS', accent: 'green',
+      stat: [['white', [circ(44, 52, 36)]], ['green', [circ(44, 52, 25)]], ['red', [circ(44, 52, 13.5)]], ['green', [circ(44, 52, 4)]]],
+      frames: [['amber', dart(88, 17)], ['amber', dart(69, 32)], ['amber', dart(47, 49.6)]],
+    },
+    bowling: {
+      word: 'BOWLING', accent: 'aqua',
+      stat: [['white', [pin(63, 14, 1.06), pin(86, 24, 0.86)]], ['red', [...stripes(63, 14, 1.06), ...stripes(86, 24, 0.86)]]],
+      frames: [['aqua', [circ(13, 82, 8), circ(10.5, 79.5, 1), circ(14.5, 78.6, 1), circ(13.6, 83.2, 1)]], ['aqua', [circ(28, 80.5, 8.6), circ(27.5, 76.6, 1), circ(31.4, 78.4, 1), circ(28.4, 81.8, 1)]], ['aqua', [circ(43, 78, 9.2), circ(45, 74, 1.1), circ(47.8, 77.8, 1.1), circ(44, 79.6, 1.1)]]],
+    },
+    cornhole: {
+      word: 'CORNHOLE', accent: 'green',
+      stat: [['green', [P('M22 90L37 24L71 24L86 90L22 90')]], ['amber', [ell(54, 39, 8.4, 4.6)]], ['aqua', [rsq(71, 70, 12, 0.2)]]],
+      frames: [['pink', [rsq(11, 62, 12, -0.5)]], ['pink', [rsq(27, 30, 11.5, 0.3)]], ['pink', [rsq(52, 37, 8.5, 0.12)]]],
+    },
+    alley: {
+      word: 'SKEE BALL', accent: 'pink',
+      stat: [['amber', [P('M33 96L41.5 48'), P('M71 96L62.5 48'), P('M26 48L26 15Q26 4 37 4L67 4Q78 4 78 15L78 48L26 48')]], ['pink', [circ(52, 26, 18.5)]], ['aqua', [circ(52, 26, 11)]]],
+      frames: [['white', [circ(52, 87, 5)]], ['white', [circ(52, 71, 4.3)]], ['white', [circ(52, 57, 3.7)]], ['white', [circ(52, 26, 3.6)]]],
+    },
+    hoops: {
+      word: 'POP-A-SHOT', accent: 'orange',
+      stat: [['white', [P('M32 8L80 8L80 44L32 44L32 8'), P('M45 48L48.5 67'), P('M52 51.6L53 69'), P('M60 51.6L59 69'), P('M67 48L63.5 67'), P('M48.5 67Q56 71 63.5 67')]], ['red', [P('M47 22L65 22L65 37L47 37L47 22')]], ['orange', [ell(56, 48, 13, 3.8)]]],
+      frames: [['orange', ball(12, 78, 8)], ['orange', ball(19, 44, 7.6)], ['orange', ball(37, 21, 7.2)], ['orange', ball(56, 86, 7.4)]],
+    },
+  };
+
+  // ---- state -----------------------------------------------------------------------------------
+  let D = 1, W = 0, H = 0, FY = 0; // pixel ratio, wall size in CSS px, the top of the pavement
+  const LS = 0.5; // the light buffer's scale, in CSS px
+  let groups = [];
+  let bgC, relC, hwC, lightC, litC, lx, tx2, fadeC;
+  let chosen = 'alley';
+  const st = {}; // per sign: { t0 }
+  for (const b of buttons) st[b.dataset.game] = { t0: -9 };
+  const now = () => performance.now() / 1000;
+
+  function mk(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; }
+  function mix(hex, k) { // toward white
+    const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return `rgb(${Math.round(r + (255 - r) * k)},${Math.round(g + (255 - g) * k)},${Math.round(b + (255 - b) * k)})`;
+  }
+  function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+
+  /** A group of tubes of one colour that light together. items: [{ piece, m: [scale, tx, ty] }] in CSS px. */
+  function addGroup(o) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const it of o.items) {
+      it.path = new Path2D(it.piece.d);
+      const [a, tx, ty] = it.m, b = it.piece.box;
+      x0 = Math.min(x0, b[0] * a + tx); x1 = Math.max(x1, b[2] * a + tx); y0 = Math.min(y0, b[1] * a + ty); y1 = Math.max(y1, b[3] * a + ty);
+    }
+    o.box = [x0, y0, x1, y1];
+    o.seed = groups.length * 1.7;
+    groups.push(o);
+    return o;
+  }
+
+  function strokeAll(k, g, S, ox, oy, lw, style) {
+    k.strokeStyle = style;
+    for (const it of g.items) {
+      const a = it.m[0];
+      k.setTransform(a * S, 0, 0, a * S, (it.m[1] - ox) * S, (it.m[2] - oy) * S);
+      k.lineWidth = lw / a;
+      k.stroke(it.path);
+    }
+    k.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /** The lit tube (full resolution, tight) and its halo (half resolution, wide) for one group. */
+  function bake(g) {
+    const hex = COL[g.color];
+    // the tube: a saturated glass wall, a pale body, a white-hot core, and the glow that hugs it
+    const pc = 14, cx0 = Math.floor(g.box[0] - pc), cy0 = Math.floor(g.box[1] - pc);
+    const c = mk((g.box[2] - g.box[0] + 2 * pc + 1) * D, (g.box[3] - g.box[1] + 2 * pc + 1) * D), k = c.getContext('2d');
+    k.lineCap = 'round'; k.lineJoin = 'round';
+    k.shadowColor = hex; k.shadowBlur = Math.min(10, g.w * 2) * D;
+    strokeAll(k, g, D, cx0, cy0, g.w, hex);
+    k.shadowBlur = Math.min(3, g.w * 0.7) * D;
+    strokeAll(k, g, D, cx0, cy0, g.w, hex);
+    k.shadowBlur = 0; k.shadowColor = 'transparent';
+    strokeAll(k, g, D, cx0, cy0, g.w * 0.66, mix(hex, 0.62));
+    strokeAll(k, g, D, cx0, cy0, g.w * 0.34, mix(hex, 0.95));
+    g.core = c; g.cx0 = cx0; g.cy0 = cy0;
+    // the halo: only the blurred shadow of the strokes lands on this canvas (the strokes are far off it)
+    const ph = 96, hx0 = Math.floor(g.box[0] - ph), hy0 = Math.floor(g.box[1] - ph), FAR = 20000;
+    const h = mk((g.box[2] - g.box[0] + 2 * ph) * LS, (g.box[3] - g.box[1] + 2 * ph) * LS), q = h.getContext('2d');
+    q.lineCap = 'round'; q.lineJoin = 'round'; q.globalCompositeOperation = 'lighter';
+    q.shadowOffsetX = FAR; q.strokeStyle = '#000';
+    for (const [blur, alpha, wide] of [[12, 1, 1.5], [36, 0.85, 2.2], [84, 0.62, 3]]) {
+      q.shadowBlur = blur * LS; q.shadowColor = rgba(hex, alpha);
+      for (const it of g.items) {
+        const a = it.m[0];
+        q.setTransform(a * LS, 0, 0, a * LS, (it.m[1] - hx0) * LS - FAR, (it.m[2] - hy0) * LS);
+        q.lineWidth = (g.w * wide) / a;
+        q.stroke(it.path);
+      }
+    }
+    g.halo = h; g.hx0 = hx0; g.hy0 = hy0;
+  }
+
+  // ---- the wall: brick, mortar and the relief the light rakes across, per pixel ------------------
+  function hash(x, y) { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+  function paintWall(centres) {
+    const w = cv.width, h = cv.height, FYd = Math.round(FY * D);
+    const A = new ImageData(w, h), R = new ImageData(w, h), a = A.data, r = R.data;
+    const bw = Math.max(48, Math.min(78, W / 7.3)) * D, bh = bw * 0.335, m = 1.25 * D, e = 2.4 * D, dz = 46 * D;
+    // a coarse stain map, bilinear
+    const SN = 48, stain = new Float32Array(SN * SN);
+    for (let i = 0; i < stain.length; i++) stain[i] = hash(i, 77);
+    const stainAt = (x, y) => { const fx = (x / w) * (SN - 2), fy = ((y / w) * (SN - 2)) % (SN - 2); const ix = fx | 0, iy = fy | 0, ux = fx - ix, uy = fy - iy; const p = iy * SN + ix; return (stain[p] * (1 - ux) + stain[p + 1] * ux) * (1 - uy) + (stain[p + SN] * (1 - ux) + stain[p + SN + 1] * ux) * uy; };
+    const nc = centres.length;
+    for (let y = 0; y < h; y++) {
+      const row = Math.floor(y / bh), v = y - row * bh, off = (row & 1 ? bw * 0.5 : 0) + hash(row, 5) * bw * 0.08;
+      const vig = 1 - 0.35 * Math.pow(Math.abs(y / h - 0.42) * 1.6, 2);
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const n = hash(x, y);
+        if (y >= FYd) { // wet pavement: nearly black, a little grit; the reflection is added each frame
+          const g0 = 0.035 + n * 0.035 + (y - FYd < 3 * D ? 0.06 : 0);
+          a[i] = g0 * 215; a[i + 1] = g0 * 225; a[i + 2] = g0 * 255; a[i + 3] = 255; r[i + 3] = 255;
+          continue;
+        }
+        const u0 = x + off, col = Math.floor(u0 / bw), u = u0 - col * bw;
+        const dmin = Math.min(u, bw - u, v, bh - v), de = dmin - m;
+        let cr, cg, cb, nx = 0, ny = 0, occ = 1;
+        if (de < 0 || y > FYd - 7 * D) { // mortar (and a stone kerb along the bottom)
+          const g0 = 0.3 + n * 0.14;
+          cr = g0 * 1.02; cg = g0 * 0.97; cb = g0 * 0.92; occ = y > FYd - 7 * D ? 0.9 : 0.55;
+        } else {
+          const t = hash(col, row), t2 = hash(col + 91, row - 13), sm = stainAt(x, y);
+          let k = 0.78 + t * 0.44; // each brick its own tone
+          if (t2 < 0.13) k *= 0.52; else if (t2 > 0.93) k *= 1.28; // clinkers and a few pale ones
+          k *= 0.72 + sm * 0.5 + (n - 0.5) * 0.2;
+          cr = 0.56 * k; cg = (0.27 + t * 0.05) * k; cb = (0.21 + t2 * 0.04) * k;
+          if (de < e) { // the rounded arris of the brick turns toward its nearest edge
+            const s = (1 - de / e) * 0.95;
+            if (dmin === u) nx = -s; else if (dmin === bw - u) nx = s; else if (dmin === v) ny = -s; else ny = s;
+          }
+          nx += (n - 0.5) * 0.5; ny += (hash(x + 17, y + 3) - 0.5) * 0.5;
+        }
+        // the nearest sign lights this pixel: a raking light, so every arris and pit shows
+        let best = 1e18, bx = 0, by = 0;
+        for (let c = 0; c < nc; c += 2) { const dx = centres[c] - x, dy = centres[c + 1] - y, d2 = dx * dx + dy * dy; if (d2 < best) { best = d2; bx = dx; by = dy; } }
+        const ln = Math.sqrt(best + dz * dz), nl = Math.sqrt(nx * nx + ny * ny + 1);
+        const ndl = Math.max(0, (nx * bx + ny * by + dz) / (ln * nl));
+        const facing = dz / ln; // a flat face's own share, so the bevel reads as brighter or darker than it
+        const sh = occ * (0.42 + 1.05 * ndl + 0.9 * (ndl - facing));
+        r[i] = Math.min(255, cr * sh * 470); r[i + 1] = Math.min(255, cg * sh * 470); r[i + 2] = Math.min(255, cb * sh * 470); r[i + 3] = 255;
+        // the night itself: a little cool light from the street, top left
+        const moon = Math.max(0, (-nx * 0.5 - ny * 0.6 + 0.62) / nl);
+        const am = occ * vig * (0.055 + 0.07 * moon) * 255;
+        a[i] = cr * am * 0.85; a[i + 1] = cg * am * 1.0; a[i + 2] = cb * am * 1.45; a[i + 3] = 255;
+      }
+    }
+    bgC = mk(w, h); bgC.getContext('2d').putImageData(A, 0, 0);
+    relC = mk(w, h); relC.getContext('2d').putImageData(R, 0, 0);
+  }
+
+  // ---- layout: read where the page put things, and hang the signs there ------------------------
+  function build() {
+    D = Math.min(window.devicePixelRatio || 1, 2);
+    W = wall.offsetWidth; H = wall.offsetHeight;
+    cv.width = Math.round(W * D); cv.height = Math.round(H * D);
+    const wr = wall.getBoundingClientRect();
+    const rel = (el) => { const b = el.getBoundingClientRect(); return { x: b.left - wr.left, y: b.top - wr.top, w: b.width, h: b.height }; };
+    FY = rel(document.querySelector('.floor')).y + 14;
+    groups = [];
+    const centres = [];
+
+    // REC ROOM: one group per letter (so one can buzz), and the underline
+    const ms = rel(document.getElementById('main-sign'));
+    const tw = textWidth('REC ROOM'), cap = Math.min(ms.h * 0.6, (ms.w - 8) / tw);
+    const mx = ms.x + (ms.w - tw * cap) / 2, my = ms.y + ms.h * 0.1, mw = Math.max(4.2, cap * 0.088);
+    letters('REC ROOM').forEach((L, i) => {
+      addGroup({ sign: 'main', kind: 'letter', buzz: i === 2, color: i < 3 ? 'pink' : 'red', w: mw, items: L.strokes.map((piece) => ({ piece, m: [cap, mx + L.x * cap, my] })) });
+      centres.push((mx + (L.x + L.w / 2) * cap) * D, (my + cap * 0.5) * D);
+    });
+    const uy = my + cap * 1.26, ux0 = mx - cap * 0.05, ux1 = mx + tw * cap + cap * 0.05;
+    addGroup({ sign: 'main', kind: 'under', color: 'amber', w: mw * 0.8, items: [{ piece: P(`M${f(ux0)} ${f(uy)}L${f(ux1)} ${f(uy)}`), m: [1, 0, 0] }] });
+    addGroup({ sign: 'main', kind: 'under', color: 'aqua', w: mw * 0.62, items: [{ piece: P(`M${f(ux0 + cap * 0.5)} ${f(uy + cap * 0.2)}L${f(ux1 - cap * 0.5)} ${f(uy + cap * 0.2)}`), m: [1, 0, 0] }] });
+
+    // the six game signs
+    const wordEm = Math.max(...Object.values(SIGNS).map((s) => textWidth(s.word)));
+    for (const b of buttons) {
+      const id = b.dataset.game, s = SIGNS[id], c = rel(b);
+      const top = c.y + c.h * 0.03, ph = c.h * 0.6, a = Math.min(c.w - 10, ph) / 100;
+      const tx = c.x + c.w / 2 - 50 * a, ty = top + (ph - 100 * a) / 2;
+      const w = Math.max(2.7, Math.min(5.2, a * 3.1));
+      const m = [a, tx, ty];
+      for (const [color, pieces] of s.stat) addGroup({ sign: id, kind: 'static', color, w, items: pieces.map((piece) => ({ piece, m })) });
+      s.frames.forEach(([color, pieces], i) => addGroup({ sign: id, kind: 'frame', frame: i, of: s.frames.length, color, w, items: pieces.map((piece) => ({ piece, m })) }));
+      // the name, in tube letters, every sign at the same letter height
+      const capN = Math.min((c.w - 16) / wordEm, c.h * 0.1), nw = textWidth(s.word) * capN;
+      const nx = c.x + (c.w - nw) / 2, ny = c.y + c.h * 0.655;
+      const items = [];
+      for (const L of letters(s.word)) for (const piece of L.strokes) items.push({ piece, m: [capN, nx + L.x * capN, ny] });
+      addGroup({ sign: id, kind: 'static', word: true, color: s.accent, w: Math.max(2.1, capN * 0.16), items });
+      // the frame that lights round tonight's pick
+      const i0 = 3.5, R0 = 13, x0 = c.x + i0, y0 = c.y + i0, x1 = c.x + c.w - i0, y1 = c.y + c.h - i0;
+      addGroup({ sign: id, kind: 'sel', color: 'white', w: 2.5, items: [{ piece: P(`M${f(x0 + R0)} ${f(y0)}L${f(x1 - R0)} ${f(y0)}Q${f(x1)} ${f(y0)} ${f(x1)} ${f(y0 + R0)}L${f(x1)} ${f(y1 - R0)}Q${f(x1)} ${f(y1)} ${f(x1 - R0)} ${f(y1)}L${f(x0 + R0)} ${f(y1)}Q${f(x0)} ${f(y1)} ${f(x0)} ${f(y1 - R0)}L${f(x0)} ${f(y0 + R0)}Q${f(x0)} ${f(y0)} ${f(x0 + R0)} ${f(y0)}`), m: [1, 0, 0] }] });
+      centres.push((c.x + c.w / 2) * D, (top + ph * 0.5) * D);
+    }
+
+    paintWall(centres);
+    for (const g of groups) bake(g);
+
+    // on the dark wall: the cables, then every tube as cold glass (what an unlit sign looks like)
+    const k = bgC.getContext('2d');
+    k.lineCap = 'round'; k.lineJoin = 'round';
+    for (const g of groups) {
+      if (g.kind === 'sel') continue;
+      k.setTransform(D, 0, 0, D, 0, 0);
+      k.strokeStyle = 'rgba(5,4,5,0.9)'; k.lineWidth = 1.3;
+      let prev = null;
+      for (const it of g.items) {
+        const [a, tx, ty] = it.m, e0 = it.piece.ends[0], e1 = it.piece.ends[it.piece.ends.length - 1];
+        const p0 = [e0[0] * a + tx, e0[1] * a + ty], p1 = [e1[0] * a + tx, e1[1] * a + ty];
+        if (prev && Math.hypot(prev[0] - p0[0], prev[1] - p0[1]) < 46) { k.beginPath(); k.moveTo(prev[0], prev[1]); k.quadraticCurveTo((prev[0] + p0[0]) / 2, Math.max(prev[1], p0[1]) + 7, p0[0], p0[1]); k.stroke(); }
+        prev = p1;
+      }
+      k.setTransform(1, 0, 0, 1, 0, 0);
+      k.shadowColor = 'rgba(0,0,0,0.75)'; k.shadowBlur = 4 * D; k.shadowOffsetY = 2.5 * D; k.shadowOffsetX = 1.5 * D;
+      strokeAll(k, g, D, 0, 0, g.w, '#1d1c21');
+      k.shadowColor = 'transparent'; k.shadowBlur = 0; k.shadowOffsetX = k.shadowOffsetY = 0;
+      strokeAll(k, g, D, 0, 0, g.w * 0.5, '#2c2c34');
+      strokeAll(k, g, D, 0.6, 0.6, g.w * 0.14, 'rgba(255,255,255,0.2)');
+    }
+
+    // over everything: the black electrode boots where each tube turns back into the wall
+    hwC = mk(cv.width, cv.height);
+    const hk = hwC.getContext('2d');
+    hk.setTransform(D, 0, 0, D, 0, 0);
+    for (const g of groups) {
+      if (g.kind === 'sel' || g.word) continue;
+      for (const it of g.items) for (const en of it.piece.ends) {
+        const x = en[0] * it.m[0] + it.m[1], y = en[1] * it.m[0] + it.m[2], rr = g.w * 0.5;
+        hk.fillStyle = '#060506'; hk.beginPath(); hk.arc(x, y, rr, 0, 7); hk.fill();
+        hk.fillStyle = 'rgba(255,255,255,0.16)'; hk.beginPath(); hk.arc(x - rr * 0.3, y - rr * 0.3, rr * 0.3, 0, 7); hk.fill();
+      }
+    }
+
+    lightC = mk(W * LS, H * LS); lx = lightC.getContext('2d');
+    litC = mk(cv.width, cv.height); tx2 = litC.getContext('2d');
+    // the pavement's fade and ripples
+    const fh = H - FY;
+    fadeC = mk(8, fh * D);
+    const fk = fadeC.getContext('2d'), gr = fk.createLinearGradient(0, 0, 0, fh * D);
+    gr.addColorStop(0, 'rgba(4,4,7,0.05)'); gr.addColorStop(0.55, 'rgba(4,4,7,0.55)'); gr.addColorStop(1, 'rgba(4,4,7,0.96)');
+    fk.fillStyle = gr; fk.fillRect(0, 0, 8, fh * D);
+    fk.fillStyle = 'rgba(2,2,4,0.5)';
+    for (let y = 5 * D; y < fh * D; y += (3 + (y / (fh * D)) * 9) * D) fk.fillRect(0, y, 8, Math.max(1, D * 0.8));
+    draw(now());
+  }
+
+  // ---- how bright each group is right now --------------------------------------------------------
+  const STRIKE = [[0, 0], [0.05, 1], [0.1, 0.15], [0.17, 0.9], [0.22, 0.1], [0.3, 1], [0.36, 0.55], [0.44, 1]];
+  function strike(dt) { let v = 1; for (const [t, x] of STRIKE) if (dt >= t) v = x; return v; }
+  function level(g, t) {
+    const still = RM.matches;
+    const hum = still ? 1 : 0.972 + 0.028 * Math.sin(t * 31 + g.seed) * Math.sin(t * 17.3 + g.seed * 2.1);
+    if (g.sign === 'main') {
+      let a = hum;
+      if (g.buzz && !still) { const c = t % 7.3; if ((c > 5.0 && c < 5.07) || (c > 5.16 && c < 5.2) || (c > 5.5 && c < 5.62)) a *= 0.22; }
+      return a;
+    }
+    if (g.sign === OFF) return 0;
+    const on = g.sign === chosen, dt = t - st[g.sign].t0;
+    if (g.kind === 'sel') return on ? hum * (still ? 1 : strike(dt)) : 0;
+    let a = (on ? 1 : 0.6) * hum;
+    if (on && !still) a *= strike(dt);
+    if (g.kind === 'frame') {
+      let cur = g.of - 1; // an idle sign rests on its last picture
+      if (on && !still && dt > 0.5) { const step = Math.floor((dt - 0.5) / 0.3) % (g.of + 4); cur = step < g.of ? step : (step === g.of + 1 ? -1 : g.of - 1); }
+      if (g.frame !== cur) return 0;
+    }
+    return a;
+  }
+
+  function draw(t) {
+    const w = cv.width, h = cv.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(bgC, 0, 0);
+    // all the light in the air, at half size
+    lx.globalCompositeOperation = 'source-over'; lx.globalAlpha = 1; lx.fillStyle = '#000'; lx.fillRect(0, 0, lightC.width, lightC.height);
+    lx.globalCompositeOperation = 'lighter';
+    for (const g of groups) { g.a = level(g, t); if (g.a > 0.01) { lx.globalAlpha = Math.min(1, g.a); lx.drawImage(g.halo, g.hx0 * LS, g.hy0 * LS); } }
+    // that light on the brick
+    tx2.globalCompositeOperation = 'source-over'; tx2.drawImage(relC, 0, 0);
+    tx2.globalCompositeOperation = 'multiply'; tx2.drawImage(lightC, 0, 0, w, h);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(litC, 0, 0);
+    ctx.globalAlpha = 0.2; ctx.drawImage(lightC, 0, 0, w, h); // and a little of it in the lens
+    for (const g of groups) if (g.a > 0.01) { ctx.globalAlpha = Math.min(1, g.a); ctx.drawImage(g.core, g.cx0 * D, g.cy0 * D); }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(hwC, 0, 0);
+    // the wet pavement: the wall above, upside down and stretched
+    const FYd = Math.round(FY * D), fh = h - FYd, kf = 1.25, src = Math.min(FYd, Math.ceil(fh / kf));
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5;
+    ctx.setTransform(1, 0, 0, -kf, 0, FYd * (1 + kf));
+    ctx.drawImage(cv, 0, FYd - src, w, src, 0, FYd - src, w, src);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(fadeC, 0, FYd, w, fh);
+  }
+
+  // ---- running ----------------------------------------------------------------------------------
+  let raf = 0, last = 0;
+  function tick(ms) {
+    raf = requestAnimationFrame(tick);
+    if (ms - last < 30) return; // thirty a second is plenty for tubes
+    last = ms;
+    draw(ms / 1000);
+  }
+  function run() { cancelAnimationFrame(raf); raf = 0; if (!bgC) return; if (RM.matches || document.hidden) draw(now()); else raf = requestAnimationFrame(tick); }
+
+  function choose(id) {
+    chosen = id;
+    for (const b of buttons) b.setAttribute('aria-pressed', b.dataset.game === id ? 'true' : 'false');
+    st[id].t0 = now();
+    if (RM.matches) draw(now());
+  }
+  for (const b of buttons) {
+    if (b.dataset.game === OFF) b.setAttribute('aria-disabled', 'true');
+    b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') !== 'true') choose(b.dataset.game); });
+  }
+
+  let lastW = 0, timer = 0;
+  function relayout() { if (wall.offsetWidth === lastW && bgC) return; lastW = wall.offsetWidth; build(); run(); }
+  addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(relayout, 160); });
+  document.addEventListener('visibilitychange', run);
+  RM.addEventListener('change', run);
+  requestAnimationFrame(() => { relayout(); st[chosen].t0 = now(); });
+  window.__neon = { get groups() { return groups.length; }, get chosen() { return chosen; }, choose };
+})();
+</script>
+</body>
+</html>

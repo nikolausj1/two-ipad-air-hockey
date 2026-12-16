@@ -1,0 +1,59 @@
+<!-- Round two of design concepts for the "choose a game" page: an improved Neon Row, four new ones by Claude and four new ones by ChatGPT (2026-12-16). A review page, not part of the game. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Games page: round two</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #17181c; color: #e9e6df; font: 16px/1.4 system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p.lede { margin: 0 0 8px; color: #a9a59b; max-width: 62ch; }
+  p.lede a { color: #e9e6df; }
+  h2 { font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: #a9a59b; margin: 26px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (min-width: 760px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  a.card { display: block; color: inherit; text-decoration: none; background: #22242a; border: 1px solid #343741; border-radius: 12px; overflow: hidden; }
+  a.card:focus-visible { outline: 3px solid #f2c94c; outline-offset: 2px; }
+  a.card img { display: block; width: 100%; height: auto; aspect-ratio: 390 / 844; object-fit: cover; object-position: top; background: #000; }
+  .meta { padding: 10px 12px 12px; }
+  .meta b { display: block; font-size: 16px; }
+  .meta span { display: block; font-size: 13px; color: #a9a59b; margin-top: 2px; }
+  .meta span.tag { display: inline-block; font-size: 11px; margin-top: 0; }
+  .tag { display: inline-block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; margin-bottom: 6px; }
+  .tag.c { background: #5a3a1d; color: #ffd9ad; }
+  .tag.g { background: #173f33; color: #b6f0d6; }
+  .tag.n { background: #4a1d3f; color: #ffc4ec; }
+</style>
+</head>
+<body>
+<h1>Games page: round two</h1>
+<p class="lede">Nine new concepts. Tap a picture to open one full screen. Each is a working page: tap a game to choose it, and they move, so the pictures here undersell them. Use the browser's back button to return.</p>
+<p class="lede">The Claude pages use real-time miniatures built from the games' own models. <a href="../concepts/">Round one is still here.</a></p>
+
+<h2>Neon, again</h2>
+<div class="grid">
+  <a class="card" href="neon-2.html"><img src="thumbs/neon-2.jpg" alt="Neon Row 2, phone view"><div class="meta"><span class="tag n">Claude</span><b>Neon Row 2</b><span>Real tubes with white-hot cores, light raking across the brick, signs that play each game in three steps, a wet pavement below.</span></div></a>
+</div>
+
+<h2>By Claude</h2>
+<div class="grid">
+  <a class="card" href="claude-1.html"><img src="thumbs/claude-1.jpg" alt="The Room, phone view"><div class="meta"><span class="tag c">Claude 1</span><b>The Room</b><span>The menu is the room: a lamplit 3D games room with all six games in it. Tap a machine and the camera glides to it.</span></div></a>
+  <a class="card" href="claude-2.html"><img src="thumbs/claude-2.jpg" alt="Showroom, phone view"><div class="meta"><span class="tag c">Claude 2</span><b>Showroom</b><span>One game at a time on a white studio floor, rocking gently as it plays, in front of its name set enormous. Swipe for the next.</span></div></a>
+  <a class="card" href="claude-3.html"><img src="thumbs/claude-3.jpg" alt="Attract Mode, phone view"><div class="meta"><span class="tag c">Claude 3</span><b>Attract Mode</b><span>A dark wall of six live windows, every game playing itself in close-up. The chosen one runs at full speed and full light.</span></div></a>
+  <a class="card" href="claude-4.html"><img src="thumbs/claude-4.jpg" alt="Foil Cards, phone view"><div class="meta"><span class="tag c">Claude 4</span><b>Foil Cards</b><span>Each game a holographic collector's card that tilts in the hand, with the model standing up out of the card.</span></div></a>
+</div>
+
+<h2>By ChatGPT</h2>
+<div class="grid">
+  <a class="card" href="gpt-1.html"><img src="thumbs/gpt-1.jpg" alt="Frozen Impact, phone view"><div class="meta"><span class="tag g">ChatGPT 1</span><b>Frozen Impact</b><span>Six sporting moments hang in cobalt blue air until the chosen game breaks the freeze.</span></div></a>
+  <a class="card" href="gpt-2.html"><img src="thumbs/gpt-2.jpg" alt="The Velvet Turntable, phone view"><div class="meta"><span class="tag g">ChatGPT 2</span><b>The Velvet Turntable</b><span>Six miniatures circle on oxblood velvet and brass; the chosen one rises on a pedestal.</span></div></a>
+  <a class="card" href="gpt-3.html"><img src="thumbs/gpt-3.jpg" alt="Exploded Precision, phone view"><div class="meta"><span class="tag g">ChatGPT 3</span><b>Exploded Precision</b><span>Machines hover in pieces over a mint engineering grid and click together when chosen.</span></div></a>
+  <a class="card" href="gpt-4.html"><img src="thumbs/gpt-4.jpg" alt="The Great Descent, phone view"><div class="meta"><span class="tag g">ChatGPT 4</span><b>The Great Descent</b><span>A steel ball winds down a yellow pinball table and jumps into the game you choose.</span></div></a>
+</div>
+</body>
+</html>

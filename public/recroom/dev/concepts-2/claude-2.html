@@ -1,0 +1,406 @@
+<!-- Showroom: one game at a time, presented like a new car, a lit real miniature turning in front of enormous cropped type, on a seamless paper-white studio. Designed by Claude -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light">
+<title>Rec Room: Showroom</title>
+<style>
+  :root {
+    --paper: #f2f0eb;
+    --paper-deep: #e6e3dc;
+    --ink: #141414;
+    --ink-soft: #4d4a44;
+    --accent: #b78916;
+    --cond: "Avenir Next Condensed", "Futura Condensed ExtraBold", "Futura", "Arial Narrow", "Helvetica Neue", sans-serif;
+    --sans: "Avenir Next", "Helvetica Neue", system-ui, sans-serif;
+    --pad: 20px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink); }
+  body {
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(ellipse 85% 42% at 50% 38%, #fbfaf7 0%, rgba(251,250,247,0) 100%),
+      linear-gradient(180deg, var(--paper) 0%, var(--paper-deep) 100%);
+    background-attachment: fixed;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 2px; }
+
+  .page {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    max-width: 1000px; margin: 0 auto; overflow: hidden;
+  }
+
+  /* header */
+  header {
+    display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 8px;
+    padding: 8px var(--pad) 0; flex: none; position: relative; z-index: 5;
+  }
+  .back { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; gap: 6px; justify-self: start;
+    font-size: 15px; font-weight: 600; letter-spacing: .01em; margin-left: -8px; padding: 0 8px; }
+  .back svg { width: 9px; height: 15px; }
+  .brand { text-align: center; padding-top: 7px; }
+  .wordmark { font-family: var(--cond); font-weight: 800; font-size: 21px; letter-spacing: .015em; line-height: 1; margin: 0; }
+  .tagline { margin: 3px 0 0; font-size: 10px; letter-spacing: .05em; color: var(--ink-soft); white-space: nowrap; }
+  h1.title { margin: 0; padding-top: 7px; justify-self: end; text-align: right; font-size: 11px; line-height: 1.25; font-weight: 600;
+    letter-spacing: .02em; color: var(--ink); max-width: 7.5em; }
+
+  /* stage */
+  .stage { position: relative; flex: 1 1 0; min-height: 250px; margin-top: 2px; }
+  .scroller {
+    position: absolute; inset: 0; display: flex; overflow-x: auto; overflow-y: hidden;
+    scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; touch-action: pan-x;
+    -webkit-mask-image: linear-gradient(180deg, #000 0, #000 90%, transparent 100%); mask-image: linear-gradient(180deg, #000 0, #000 90%, transparent 100%);
+  }
+  .scroller::-webkit-scrollbar { display: none; }
+  .slide { position: relative; flex: 0 0 100%; height: 100%; scroll-snap-align: center; scroll-snap-stop: always; overflow: hidden; }
+  .type {
+    position: absolute; left: 0; right: 0; top: 7%; bottom: 36%; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; pointer-events: none; will-change: transform;
+    font-family: var(--cond); font-weight: 800; text-transform: uppercase; color: var(--ink);
+    letter-spacing: -.012em; line-height: .8; white-space: nowrap; user-select: none; opacity: 0; transition: opacity .5s ease;
+  }
+  .type span { display: block; }
+  .ready .type { opacity: 1; }
+  .type.settle { animation: settle .9s cubic-bezier(.2, 1.35, .35, 1) both; }
+  @keyframes settle { from { translate: var(--from, 14px) 0; } to { translate: 0 0; } }
+  .model { position: absolute; left: 0; right: 0; top: 15%; bottom: 7%; will-change: transform; opacity: 0; transition: opacity .7s ease .1s; }
+  .model.on { opacity: 1; }
+  .model canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .model canvas.hero { -webkit-box-reflect: below -14% linear-gradient(transparent 52%, rgba(0,0,0,.2)); }
+  .off .model canvas { opacity: .38; filter: grayscale(.6); }
+  .gutter { position: absolute; top: 0; bottom: 0; width: 13%; z-index: 3; touch-action: pan-x; }
+  .gutter.l { left: 0; } .gutter.r { right: 0; }
+  .stamp { position: absolute; left: 0; right: 0; bottom: 20%; text-align: center; z-index: 2; pointer-events: none; display: none; }
+  .stamp b { display: inline-block; background: var(--ink); color: var(--paper); font: 700 11px/1 var(--sans); letter-spacing: .12em;
+    text-transform: uppercase; padding: 8px 12px; }
+  .off .stamp { display: block; }
+
+  /* caption */
+  .caption { flex: none; padding: 6px var(--pad) 0; position: relative; z-index: 4; }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .label { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); margin: 0; }
+  .index { white-space: pre; font: 600 13px/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: .06em; margin: 0; overflow: hidden; display: inline-flex; gap: 0; }
+  .index .n { display: inline-block; }
+  .index .n.tick { animation: tick .45s cubic-bezier(.2, .9, .3, 1) both; }
+  @keyframes tick { from { transform: translateY(70%); opacity: 0; } to { transform: none; opacity: 1; } }
+  .rule { position: relative; height: 2px; background: rgba(20,20,20,.14); margin: 8px 0 11px; }
+  .rule i { position: absolute; top: 0; bottom: 0; left: 0; width: calc(100% / 6); background: var(--accent); transition: background-color .4s; will-change: transform; }
+  .name { font-family: var(--cond); font-weight: 800; font-size: 34px; line-height: 1; letter-spacing: .005em; margin: 0; }
+  .line { margin: 4px 0 0; font-size: 15px; line-height: 1.3; color: var(--ink-soft); min-height: 20px; }
+  .name, .line { transition: opacity .25s; }
+  .swap .name, .swap .line { opacity: 0; }
+  .nostamp { }
+  .flag { display: none; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; margin-left: 8px; vertical-align: 5px; }
+  .viewing-off .flag { display: inline; }
+
+  /* thumbnails */
+  .thumbs { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; padding: 8px 10px 0; }
+  .thumb { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 66px; padding: 0 0 8px; }
+  .thumb canvas { width: 100%; max-width: 76px; height: 44px; display: block; opacity: .62; transition: opacity .3s; }
+  .thumb .cap { margin-top: 2px; font: 600 10.5px/1.1 var(--cond); letter-spacing: .03em; text-transform: uppercase; color: var(--ink-soft); text-align: center; padding: 0 1px; }
+  .thumb::after { content: ""; position: absolute; left: 22%; right: 22%; bottom: 0; height: 3px; background: var(--ac, var(--ink)); transform: scaleX(0); transition: transform .35s cubic-bezier(.2, .9, .3, 1); }
+  .thumb[aria-pressed="true"] canvas { opacity: 1; }
+  .thumb[aria-pressed="true"] .cap { color: var(--ink); }
+  .thumb[aria-pressed="true"]::after { transform: scaleX(1); }
+  .thumb[aria-disabled="true"] canvas { opacity: .28; filter: grayscale(.7); }
+  .thumb[aria-disabled="true"] .cap { text-decoration: line-through; text-decoration-thickness: 1px; }
+  .thumb[aria-disabled="true"] { cursor: default; }
+  .viewing { }
+
+  .foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 var(--pad) 10px; min-height: 26px; }
+  .legend { margin: 0; font-size: 10.5px; color: var(--ink-soft); letter-spacing: .02em; }
+  .tickets { margin: 0 0 0 auto; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); white-space: nowrap; }
+  .tickets b { font-family: var(--cond); font-size: 19px; font-weight: 800; color: var(--ink); letter-spacing: .01em; margin-left: 4px; vertical-align: -1px; }
+
+  /* no WebGL: the type alone, text buttons */
+  .nogl .model { display: none; }
+  .nogl .type { bottom: 0; }
+  .nogl .thumbs { grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px var(--pad) 8px; }
+  .nogl .thumb { min-height: 44px; justify-content: center; padding: 6px 4px 9px; }
+  .nogl .thumb canvas { display: none; }
+  .nogl .thumb .cap { font-size: 14px; margin: 0; }
+
+  @media (min-width: 600px) {
+    :root { --pad: 44px; }
+    header { padding-top: 22px; }
+    .wordmark { font-size: 34px; } .tagline { font-size: 13px; margin-top: 5px; }
+    h1.title { font-size: 15px; padding-top: 12px; max-width: none; white-space: nowrap; } .brand { padding-top: 10px; }
+    .back { font-size: 18px; } .back svg { width: 11px; height: 18px; }
+    .caption { padding-top: 12px; }
+    .label { font-size: 13px; } .index { font-size: 17px; }
+    .rule { margin: 12px 0 18px; }
+    .name { font-size: 62px; } .line { font-size: 20px; margin-top: 8px; }
+    .thumbs { padding: 14px 34px 0; gap: 10px; }
+    .thumb { min-height: 120px; padding-bottom: 12px; }
+    .thumb canvas { height: 84px; max-width: 128px; }
+    .thumb .cap { font-size: 14px; margin-top: 4px; }
+    .thumb::after { height: 4px; }
+    .foot { padding-bottom: 20px; }
+    .legend { font-size: 13px; } .tickets { font-size: 13px; } .tickets b { font-size: 26px; }
+    .stamp b { font-size: 14px; padding: 10px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .type.settle, .index .n.tick { animation: none; }
+    .type, .model, .thumb::after, .rule i, .name, .line, .thumb canvas { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <header>
+    <button class="back" type="button"><svg viewBox="0 0 9 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 1.5 1.5 7.5l6 6"/></svg><span>Back</span></button>
+    <div class="brand"><p class="wordmark" id="wordmark"></p><p class="tagline" id="tagline"></p></div>
+    <h1 class="title" id="how"></h1>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="scroller" id="scroller" role="group" aria-label="Games"></div>
+  </main>
+
+  <section class="caption" id="caption" aria-live="polite">
+    <div class="row"><p class="label" id="label"></p><p class="index" id="index" aria-label=""></p></div>
+    <div class="rule"><i id="ruleFill"></i></div>
+    <p class="name"><span id="capName"></span><span class="flag" id="flag"></span></p>
+    <p class="line" id="capLine"></p>
+  </section>
+
+  <nav class="thumbs" id="thumbs" aria-label="Choose a game"></nav>
+
+  <div class="foot">
+    <p class="legend" id="legend" hidden></p>
+    <p class="tickets" aria-label="Tickets tonight">Tickets<b id="tickets"></b></p>
+  </div>
+</div>
+
+<script type="module">
+import { createMinis } from './minis/core.js';
+import { GAMES, WORDS } from './games.js';
+
+const qs = new URLSearchParams(location.search);
+const OFF = new Set((qs.get('off') || '').split(',').filter(Boolean));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = (id) => document.getElementById(id);
+const page = $('page'), scroller = $('scroller'), thumbsEl = $('thumbs');
+
+$('wordmark').textContent = WORDS.product;
+$('tagline').textContent = WORDS.tagline;
+$('how').textContent = WORDS.how;
+$('label').textContent = WORDS.label;
+$('tickets').textContent = WORDS.tickets;
+if (OFF.size) { const l = $('legend'); l.hidden = false; l.textContent = '“' + WORDS.stamp + '”: this game needs two iPads.'; }
+
+// Per game camera: yaw/pitch are added to the model's own frame; zoom 1 fits its sphere.
+const TUNE = {
+  shuffleboard: { yaw: 0, pitch: 0.2, zoom: 1.0 },
+  darts: { yaw: 0, pitch: 0, zoom: 1.1 },
+  bowling: { yaw: 0, pitch: 0.06, zoom: 0.95 },
+  cornhole: { yaw: 0, pitch: 0.04, zoom: 0.95 },
+  alley: { yaw: 0, pitch: 0.05, zoom: 1.13 },
+  hoops: { yaw: 0, pitch: 0, zoom: 1.0 },
+};
+const STILL = { yaw: 0, pitch: 0, zoom: 1.12 };
+
+const minis = (qs.has('nogl') ? null : createMinis({ maxDpr: 2, motion: 'auto' }));
+if (!minis) page.classList.add('nogl');
+
+const isOff = (id) => OFF.has(id);
+const firstOn = GAMES.find((g) => !isOff(g.id)) || GAMES[0];
+let chosen = (GAMES.find((g) => g.id === WORDS.chosen && !isOff(g.id)) || firstOn).id;
+let viewed = GAMES.findIndex((g) => g.id === chosen);
+
+// ---- slides
+const slides = GAMES.map((g, i) => {
+  const el = document.createElement('section');
+  el.className = 'slide' + (isOff(g.id) ? ' off' : '');
+  el.setAttribute('aria-roledescription', 'slide');
+  el.setAttribute('aria-label', g.name + ', ' + (i + 1) + ' of ' + GAMES.length);
+  const words = g.name.toUpperCase().split(/\s+/);
+  const type = document.createElement('div');
+  type.className = 'type'; type.setAttribute('aria-hidden', 'true');
+  if (qs.get('ink') === 'accent') type.style.color = g.accent;
+  for (const w of words) { const s = document.createElement('span'); s.textContent = w; type.appendChild(s); }
+  const model = document.createElement('div'); model.className = 'model';
+  const cv = document.createElement('canvas'); cv.className = 'hero'; cv.setAttribute('aria-hidden', 'true');
+  model.appendChild(cv);
+  const stamp = document.createElement('div'); stamp.className = 'stamp'; stamp.innerHTML = '<b></b>'; stamp.firstChild.textContent = WORDS.stamp;
+  const gl = document.createElement('div'); gl.className = 'gutter l'; const gr = document.createElement('div'); gr.className = 'gutter r';
+  el.append(type, model, stamp, gl, gr);
+  scroller.appendChild(el);
+  return { g, i, el, type, model, cv, view: null, thumbView: null };
+});
+
+// ---- thumbnails: six real buttons
+const thumbs = GAMES.map((g, i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'thumb'; b.style.setProperty('--ac', g.accent);
+  b.dataset.id = g.id;
+  const cv = document.createElement('canvas'); cv.setAttribute('aria-hidden', 'true');
+  const cap = document.createElement('span'); cap.className = 'cap'; cap.textContent = g.name;
+  b.append(cv, cap);
+  b.setAttribute('aria-pressed', String(g.id === chosen));
+  if (isOff(g.id)) { b.setAttribute('aria-disabled', 'true'); b.setAttribute('aria-describedby', 'legend'); }
+  b.addEventListener('click', () => { goTo(i); if (!isOff(g.id)) choose(g.id); });
+  thumbsEl.appendChild(b);
+  return { b, cv };
+});
+
+// ---- the giant type: sized so the widest line runs a little past both screen edges
+const meas = document.createElement('span');
+meas.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;left:-9999px;top:0;font:800 100px/1 var(--cond);letter-spacing:-.012em;text-transform:uppercase';
+document.body.appendChild(meas);
+function fitType() {
+  const W = scroller.clientWidth, H = scroller.clientHeight * 0.86;
+  for (const s of slides) {
+    const lines = [...s.type.children];
+    let wMax = 1;
+    for (const l of lines) { meas.textContent = l.textContent; wMax = Math.max(wMax, meas.getBoundingClientRect().width); }
+    let size = (W * 1.1) / wMax * 100;
+    size = Math.min(size, (H * 0.78) / (lines.length * 0.8));
+    s.type.style.fontSize = size + 'px';
+    s.size = size;
+  }
+}
+
+// ---- carousel
+const W = () => scroller.clientWidth || 1;
+let raf = 0, current = viewed, settleTimer = 0;
+function goTo(i, instant) {
+  scroller.scrollTo({ left: i * W(), behavior: (instant || reduce.matches) ? 'auto' : 'smooth' });
+}
+function parallax() {
+  raf = 0;
+  const w = W(), sl = scroller.scrollLeft;
+  for (const s of slides) {
+    const d = (s.i * w - sl) / w;               // -1..1 for the slides in view
+    if (Math.abs(d) > 1.2) { continue; }
+    if (reduce.matches) { s.type.style.transform = s.model.style.transform = ''; continue; }
+    s.type.style.transform = 'translate3d(' + (-d * w * 0.42).toFixed(1) + 'px,0,0)';
+    s.model.style.transform = 'translate3d(' + (d * w * 0.16).toFixed(1) + 'px,0,0)';
+  }
+  const frac = Math.max(0, Math.min(1, sl / (w * (GAMES.length - 1))));
+  $('ruleFill').style.transform = 'translateX(' + (frac * (GAMES.length - 1) * 100) + '%)';
+  const idx = Math.round(sl / w);
+  if (idx !== current && idx >= 0 && idx < GAMES.length) { current = idx; arrive(idx); }
+}
+scroller.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(parallax); }, { passive: true });
+
+function arrive(i) {
+  viewed = i;
+  const g = GAMES[i];
+  setCaption(i);
+  if (!isOff(g.id)) choose(g.id, true);
+  slides.forEach((s) => s.el.classList.toggle('viewing', s.i === i));
+  syncPlaying();
+  const s = slides[i];
+  if (!reduce.matches) {
+    s.type.classList.remove('settle'); void s.type.offsetWidth;
+    const dir = s.type.getBoundingClientRect().left < 0 ? 1 : -1;
+    s.type.style.setProperty('--from', (16 * dir) + 'px');
+    s.type.classList.add('settle');
+  }
+}
+
+let lastIdx = -1;
+function setCaption(i) {
+  const g = GAMES[i];
+  const cap = $('caption');
+  cap.classList.add('swap');
+  clearTimeout(setCaption.t);
+  const apply = () => {
+    $('capName').textContent = g.name;
+    $('capLine').textContent = g.line;
+    $('flag').textContent = WORDS.stamp;
+    cap.classList.toggle('viewing-off', isOff(g.id));
+    $('ruleFill').style.setProperty('background-color', g.accent);
+    page.style.setProperty('--accent', g.accent);
+    cap.classList.remove('swap');
+  };
+  if (reduce.matches || lastIdx < 0) apply(); else setCaption.t = setTimeout(apply, 140);
+  // the index number ticks over
+  const idx = $('index');
+  const txt = String(i + 1).padStart(2, '0') + ' / ' + String(GAMES.length).padStart(2, '0');
+  if (lastIdx !== i) {
+    idx.setAttribute('aria-label', 'Game ' + (i + 1) + ' of ' + GAMES.length);
+    idx.innerHTML = '<span class="n" aria-hidden="true">' + txt.slice(0, 2) + '</span><span aria-hidden="true">' + txt.slice(2) + '</span>';
+    if (lastIdx >= 0 && !reduce.matches) idx.firstChild.classList.add('tick');
+  }
+  lastIdx = i;
+}
+
+function choose(id, fromSwipe) {
+  const g = GAMES.find((x) => x.id === id);
+  if (!g || isOff(id)) return;
+  chosen = id;
+  thumbs.forEach((t, i) => t.b.setAttribute('aria-pressed', String(GAMES[i].id === id)));
+  if (!fromSwipe) syncPlaying();
+}
+
+// Only the slide in view runs its loop of play; the others stand at their best still picture.
+function syncPlaying() {
+  for (const s of slides) {
+    if (!s.view) continue;
+    const on = s.i === viewed && !reduce.matches;
+    if (s.playing !== on) { s.playing = on; s.view.set({ playing: on }); }
+  }
+}
+
+// ---- the models
+const ready = new Set();
+function addViews(id) {
+  const s = slides[GAMES.findIndex((g) => g.id === id)];
+  const t = thumbs[s.i];
+  const tune = TUNE[id] || {};
+  s.view = minis.view(s.cv, { game: id, mode: 'float', playing: s.i === viewed && !reduce.matches, drag: !isOff(id),
+    light: 'studio', frame: 'whole', yaw: tune.yaw || 0, pitch: tune.pitch || 0, zoom: tune.zoom || 1,
+    phase: s.i * 0.7, motion: undefined });
+  s.playing = s.i === viewed && !reduce.matches;
+  t.view = minis.view(t.cv, { game: id, mode: 'still', light: 'studio', frame: 'whole', zoom: tune.thumb || STILL.zoom, yaw: tune.yaw || 0, pitch: tune.pitch || 0 });
+  s.model.classList.add('on');
+  ready.add(id);
+}
+async function loadModels() {
+  const order = [chosen, ...GAMES.map((g) => g.id).filter((id) => id !== chosen)];
+  for (const id of order) {
+    try { await minis.load([id]); } catch (e) { /* a missing model: that slide carries on with type alone */ }
+    if (minis.ready(id)) addViews(id);
+  }
+  // a model finished late by another worker appears when it exists
+  const missing = () => GAMES.filter((g) => !ready.has(g.id));
+  if (missing().length) {
+    let tries = 0;
+    const iv = setInterval(async () => {
+      if (++tries > 20 || !missing().length) return clearInterval(iv);
+      for (const g of missing()) { try { await minis.load([g.id]); } catch (e) {} if (minis.ready(g.id)) addViews(g.id); }
+    }, 3000);
+  }
+}
+
+// ---- go
+function init() {
+  fitType();
+  scroller.scrollLeft = viewed * W();
+  current = viewed;
+  lastIdx = -1;
+  setCaption(viewed);
+  slides[viewed].el.classList.add('viewing');
+  parallax();
+  requestAnimationFrame(() => page.classList.add('ready'));
+  if (minis) loadModels();
+}
+addEventListener('resize', () => { fitType(); scroller.scrollLeft = viewed * W(); parallax(); });
+document.fonts && document.fonts.ready.then(() => { fitType(); });
+reduce.addEventListener && reduce.addEventListener('change', () => { syncPlaying(); parallax(); });
+init();
+
+window.__page = { get chosen() { return chosen; }, get viewed() { return viewed; }, choose: (id) => { const i = GAMES.findIndex((g) => g.id === id); if (i < 0) return; goTo(i); choose(id); }, minis };
+</script>
+</body>
+</html>
