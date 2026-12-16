@@ -1,0 +1,430 @@
+<!-- Prize Tickets: every game is a big fanfold prize ticket in its own paper stock, printed in wood type slightly off register, and the chosen one is lifted off the counter and rubber-stamped TONIGHT. Designed by Claude -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#232329">
+<title>Rec Room: Prize Tickets</title>
+<style>
+  :root{
+    --counter:#232329;
+    --cream:#f3ead5;
+    --ink:#1b1510;
+    --wood: "Impact", "Haettenschweiler", "Futura Condensed ExtraBold", "Arial Narrow Bold", "Arial Narrow", sans-serif;
+    --slab: "Rockwell", "Rockwell Nova", "American Typewriter", "Roboto Slab", Georgia, serif;
+    --type: "American Typewriter", "Courier New", Courier, monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{overflow-x:hidden;background:var(--counter);-webkit-text-size-adjust:100%}
+  body{
+    margin:0;min-height:100vh;position:relative;overflow-x:clip;color:var(--cream);font-family:var(--slab);
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    background-color:var(--counter);
+    background-image:
+      radial-gradient(circle at 18% 22%,#7a6638 0 1.7px,transparent 2.2px),
+      radial-gradient(circle at 63% 41%,#3b6068 0 1.6px,transparent 2.1px),
+      radial-gradient(circle at 84% 78%,#7b3d4b 0 1.8px,transparent 2.3px),
+      radial-gradient(circle at 37% 69%,#4d4688 0 1.5px,transparent 2.1px),
+      radial-gradient(circle at 8% 90%,#58763c 0 1.6px,transparent 2.1px),
+      radial-gradient(ellipse 90% 60% at 50% 18%,rgba(255,240,210,.09),transparent 70%);
+    background-size:73px 71px,97px 101px,111px 107px,131px 127px,89px 93px,100% 100%;
+  }
+  .laminate{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;opacity:.5;mix-blend-mode:overlay}
+  .defs{position:absolute;width:0;height:0;overflow:hidden}
+  .page{position:relative;z-index:1;max-width:460px;margin:0 auto;padding:0 14px calc(104px + env(safe-area-inset-bottom))}
+
+  /* ---------- top ---------- */
+  .top{height:58px;display:flex;align-items:center}
+  .back{
+    appearance:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;min-width:44px;padding:0 16px 0 10px;cursor:pointer;
+    background:var(--cream);color:var(--ink);border:2px dashed #7a6a4d;border-radius:6px;font:700 15px/1 var(--slab);letter-spacing:.04em;
+    transform:rotate(-1.5deg);box-shadow:0 2px 0 rgba(0,0,0,.5),0 6px 10px rgba(0,0,0,.4);
+  }
+  .back svg{width:20px;height:20px}
+  .back:focus-visible,.demo:focus-visible,.ticket:focus-visible{outline:3px solid #fff;outline-offset:4px}
+
+  .mast{
+    --ink:#17110d;
+    container-type:inline-size;position:relative;margin:2px 0 0;padding:12px 16px 22px;color:var(--ink);
+    background:linear-gradient(100deg,rgba(255,255,255,.35),rgba(255,255,255,0) 45%,rgba(120,90,30,.1)),#efe5cd;
+    clip-path:polygon(0 0,100% 0,100% calc(100% - 5px),96.64% calc(100% - 2px),93.87% calc(100% - 0px),90.15% calc(100% - 5px),87.26% calc(100% - 5px),84.23% calc(100% - 5px),81.67% calc(100% - 0px),79.25% calc(100% - 0px),75.85% calc(100% - 5px),73.35% calc(100% - 5px),69.69% calc(100% - 2px),67.96% calc(100% - 5px),65.78% calc(100% - 5px),61.97% calc(100% - 0px),59.97% calc(100% - 0px),56.02% calc(100% - 2px),52.44% calc(100% - 2px),50.1% calc(100% - 5px),46.6% calc(100% - 3px),43.35% calc(100% - 5px),41.35% calc(100% - 2px),37.93% calc(100% - 5px),35.8% calc(100% - 5px),31.3% calc(100% - 2px),29.4% calc(100% - 5px),26.3% calc(100% - 4px),23.45% calc(100% - 1px),20.26% calc(100% - 2px),18.35% calc(100% - 3px),15.38% calc(100% - 0px),11.94% calc(100% - 5px),8.81% calc(100% - 4px),6.43% calc(100% - 4px),3.2% calc(100% - 0px),0 calc(100% - 4px));filter:none;
+  }
+  .mast-wrap{filter:drop-shadow(0 3px 2px rgba(0,0,0,.5)) drop-shadow(0 10px 12px rgba(0,0,0,.35));transform:rotate(-.5deg)}
+  .mast .rules{border-top:3px double var(--ink);border-bottom:1px solid var(--ink);height:8px;opacity:.9}
+  .mast .name{
+    margin:6px 0 2px;text-align:center;white-space:nowrap;font:400 clamp(44px,21cqw,104px)/1 var(--wood);letter-spacing:.025em;text-transform:uppercase;
+    text-shadow:2.5px 2px 0 rgba(190,45,35,.6);filter:url(#rough);
+  }
+  .mast .line{display:flex;align-items:center;gap:10px;margin:2px 0 8px;font:italic 600 clamp(13px,4.2cqw,19px)/1.2 var(--slab);justify-content:center;text-align:center}
+  .mast .line::before,.mast .line::after{content:"";flex:1;height:1.5px;background:var(--ink);opacity:.8}
+  .mast .rules.b{border-top:1px solid var(--ink);border-bottom:3px double var(--ink)}
+  .mast .grain{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .mast .grain rect:first-child{mix-blend-mode:multiply;opacity:.35}
+  .mast .grain rect:last-child{opacity:.25}
+
+  .slip{
+    position:relative;display:block;width:max-content;max-width:94%;margin:22px 0 0 6px;padding:9px 16px 10px;
+    background:var(--cream);color:var(--ink);font:700 17px/1.2 var(--type);transform:rotate(-1.2deg);
+    box-shadow:0 2px 0 rgba(0,0,0,.45),0 8px 14px rgba(0,0,0,.4);
+  }
+  .slip::before,.slip::after{content:"";position:absolute;width:46px;height:16px;background:rgba(236,214,128,.72);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+  .slip::before{left:-18px;top:-6px;transform:rotate(-38deg)}
+  .slip::after{right:-18px;bottom:-6px;transform:rotate(-38deg)}
+  h1{margin:0;font:inherit}
+
+  .label{display:flex;align-items:center;gap:12px;margin:26px 4px 16px;font:700 12px/1 var(--slab);letter-spacing:.26em;text-transform:uppercase;color:#f0e4c8}
+  .label::after{content:"";flex:1;height:0;border-top:2px dashed rgba(240,228,200,.55)}
+
+  /* ---------- the strip ---------- */
+  .strip{margin:0;padding:0;list-style:none}
+  .strip li{margin:0;width:calc(100% - 10px);position:relative}
+  .strip li+li{margin-top:-14px}
+  .strip li:nth-child(even){margin-left:10px}
+  .strip li:nth-child(1){--r:-1.4deg}
+  .strip li:nth-child(2){--r:1.1deg}
+  .strip li:nth-child(3){--r:-.7deg}
+  .strip li:nth-child(4){--r:1.6deg}
+  .strip li:nth-child(5){--r:-1.1deg}
+  .strip li:nth-child(6){--r:.9deg}
+
+  .t-skee{--paper:#e9cf93;--ink:#33230f;--ink2:#8b2312;--i2:139,35,18}
+  .t-bowl{--paper:#f3a9bd;--ink:#3b0e27;--ink2:#0e3a7d;--i2:14,58,125}
+  .t-dart{--paper:#f5a24a;--ink:#391606;--ink2:#7d160c;--i2:125,22,12}
+  .t-shuf{--paper:#a9d18e;--ink:#10301a;--ink2:#7a1f12;--i2:122,31,18}
+  .t-corn{--paper:#9fc4ee;--ink:#0e2650;--ink2:#9a1b14;--i2:154,27,20}
+  .t-pop {--paper:#f4de6a;--ink:#352804;--ink2:#1e3f86;--i2:30,63,134}
+
+  .ticket{
+    appearance:none;border:0;background:none;padding:0;margin:0;display:block;width:100%;position:relative;z-index:1;
+    container-type:inline-size;font:inherit;color:var(--ink);text-align:left;cursor:pointer;touch-action:manipulation;
+    transform:rotate(var(--r,0deg));
+    filter:drop-shadow(0 2px 1px rgba(0,0,0,.6)) drop-shadow(0 5px 6px rgba(0,0,0,.35));
+    transition:transform .32s cubic-bezier(.2,.85,.3,1.2),filter .3s ease;
+  }
+  .paper{
+    position:relative;display:grid;grid-template-columns:14cqw 1fr 32cqw;aspect-ratio:2.3/1;overflow:hidden;
+    background:linear-gradient(100deg,rgba(255,255,255,.3),rgba(255,255,255,0) 40%,rgba(0,0,0,.08)),var(--paper);
+    -webkit-mask:radial-gradient(circle at 0 50%,transparent 9px,#000 9.6px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 9px,#000 9.6px) right/51% 100% no-repeat;
+            mask:radial-gradient(circle at 0 50%,transparent 9px,#000 9.6px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 9px,#000 9.6px) right/51% 100% no-repeat;
+    box-shadow:inset 0 0 0 1px rgba(0,0,0,.1),inset 0 0 18px rgba(110,70,10,.22),inset 0 -10px 12px -8px rgba(0,0,0,.18);
+  }
+  .paper::before,.paper::after{ /* perforation */
+    content:"";position:absolute;top:7px;bottom:7px;width:3px;z-index:1;
+    background:radial-gradient(circle,rgba(0,0,0,.55) 1.25px,rgba(255,255,255,.4) 1.6px,transparent 2px) 0 0/3px 6.4px repeat-y;
+  }
+  .paper::before{left:14cqw}
+  .paper::after{right:4.5cqw}
+  .grain{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
+  .grain rect:first-child{mix-blend-mode:multiply;opacity:.38}
+  .grain rect:last-child{opacity:.45}
+
+  .stub{display:flex;align-items:center;justify-content:center;padding-left:1.5cqw}
+  .stub i{font:700 clamp(10px,3cqw,13px)/1 var(--type);font-style:normal;letter-spacing:.16em;color:var(--ink2);writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
+  .main{display:flex;flex-direction:column;justify-content:center;min-width:0;padding:3cqw 1cqw 6cqw 3.6cqw}
+  .band{display:block;border-top:1.5px solid var(--ink2);border-bottom:1.5px solid var(--ink2);padding:2px 0 1px;margin-bottom:1.6cqw;
+    font:700 clamp(10px,3cqw,14px)/1.2 var(--slab);letter-spacing:.2em;text-transform:uppercase;color:var(--ink2);white-space:nowrap}
+  .band b{font-weight:700}
+  .name{display:block;font:400 8.3cqw/1.02 var(--wood);letter-spacing:.025em;text-transform:uppercase;white-space:nowrap;color:var(--ink);
+    text-shadow:1.6px 1.2px 0 rgba(var(--i2),.5);filter:url(#rough)}
+  .desc{display:block;margin-top:1.2cqw;font:600 clamp(12px,3.7cqw,17px)/1.25 var(--slab);color:var(--ink);text-wrap:balance}
+  .plate{display:grid;place-items:center;padding:1.5cqw 5.4cqw 4cqw 0}
+  .art{display:block;width:100%;height:auto;color:var(--ink2);mix-blend-mode:multiply;transform:translate(.7px,.6px) rotate(-3deg)}
+
+  /* stamps */
+  .stamp{position:absolute;z-index:4;pointer-events:none;mix-blend-mode:multiply;color:#a31f17;filter:url(#stampwear);display:none;
+    font-family:var(--wood);text-transform:uppercase;border:.2em double currentColor;border-radius:.12em}
+  .tonight{top:36%;right:5%;font-size:clamp(17px,6.2cqw,30px);letter-spacing:.14em;padding:.08em .4em .02em .54em;line-height:1.1;transform:rotate(8deg)}
+  .void{right:5cqw;bottom:3%;flex-direction:column;align-items:center;transform:rotate(-9deg);padding:.15em .5em .2em;border-style:solid;border-width:2.6px}
+  .void b{font:400 clamp(22px,8cqw,38px)/1 var(--wood);letter-spacing:.18em;padding-left:.18em}
+  .void em{font:700 clamp(10px,3cqw,13px)/1.15 var(--slab);font-style:normal;letter-spacing:.06em;white-space:nowrap;text-align:center}
+  .ticket[aria-pressed="true"] .tonight{display:block;animation:stampIn .34s cubic-bezier(.2,.9,.3,1.3) both}
+  .ticket[aria-disabled="true"] .void{display:flex}
+  .ticket[aria-disabled="true"]{cursor:not-allowed}
+  .ticket[aria-disabled="true"] .paper{filter:grayscale(.7) brightness(.97)}
+
+  /* lifted, pressed */
+  .ticket[aria-pressed="true"]{
+    z-index:6;transform:translateY(-9px) rotate(0deg) scale(1.03);
+    filter:drop-shadow(0 3px 2px rgba(0,0,0,.45)) drop-shadow(0 18px 14px rgba(0,0,0,.5));
+  }
+  .ticket:active{transform:translateY(2px) rotate(var(--r,0deg)) scale(.985);filter:drop-shadow(0 1px 0 rgba(0,0,0,.65));transition-duration:.07s}
+  .ticket[aria-pressed="true"]:active{transform:translateY(-2px) rotate(0deg) scale(1.005);filter:drop-shadow(0 2px 2px rgba(0,0,0,.55))}
+  .ticket[aria-disabled="true"]:active{transform:rotate(var(--r,0deg));filter:drop-shadow(0 2px 1px rgba(0,0,0,.6)) drop-shadow(0 5px 6px rgba(0,0,0,.35))}
+
+  /* ---------- legend + stub ---------- */
+  .legend{margin:34px 4px 0;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;justify-content:center;font:600 13px/1.35 var(--slab);color:#e6dcc2;text-align:center}
+  .legend .mini{display:inline-block;color:#e58a7f;border:2px solid currentColor;border-radius:2px;padding:1px 7px;font:400 17px/1.15 var(--wood);letter-spacing:.14em;transform:rotate(-6deg)}
+  .demo{appearance:none;cursor:pointer;min-height:44px;padding:0 16px;background:var(--cream);color:var(--ink);border:2px dashed #7a6a4d;border-radius:6px;font:700 13px/1 var(--slab);letter-spacing:.03em}
+
+  .countwrap{position:fixed;z-index:9;right:calc(8px + env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));
+    filter:drop-shadow(0 2px 1px rgba(0,0,0,.6)) drop-shadow(0 6px 8px rgba(0,0,0,.4));transform:rotate(-3deg)}
+  .count{position:relative;width:96px;min-height:58px;padding:6px 10px 6px 18px;color:var(--ink);
+    background:linear-gradient(100deg,rgba(255,255,255,.3),transparent 50%,rgba(0,0,0,.06)),#e9cf93;
+    clip-path:polygon(100% 0,100% 100%,0px 100.0%,7px 90.91%,3px 81.82%,5px 72.73%,8px 63.64%,9px 54.55%,5px 45.45%,3px 36.36%,3px 27.27%,0px 18.18%,2px 9.09%,0px 0.0%);display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .count small{font:700 10px/1 var(--slab);letter-spacing:.2em;text-transform:uppercase;color:#8b2312}
+  .count b{font:400 31px/1 var(--wood);letter-spacing:.04em;text-shadow:1.4px 1px 0 rgba(139,35,18,.5);font-variant-numeric:tabular-nums}
+  .count::after{content:"";position:absolute;right:5px;top:6px;bottom:6px;width:3px;background:radial-gradient(circle,rgba(0,0,0,.5) 1.2px,transparent 1.8px) 0 0/3px 6px repeat-y}
+
+  @keyframes stampIn{0%{transform:rotate(8deg) scale(1.9);opacity:0}60%{transform:rotate(8deg) scale(.94);opacity:1}100%{transform:rotate(8deg) scale(1);opacity:1}}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+  /* ---------- iPad upright ---------- */
+  @media (min-width:700px){
+    .top{height:70px}
+    .page{max-width:800px;padding-left:20px;padding-right:20px}
+    .mast{padding:20px 28px 34px}
+    .back{min-height:48px}
+    .label{margin-top:40px;font-size:14px}
+    .slip{font-size:22px;margin-top:28px}
+    .strip{display:grid;grid-template-columns:1fr 1fr;column-gap:8px;margin-top:22px}
+    .strip li{width:100%;margin:0 0 -8px}
+    .strip li+li{margin-top:0}
+    .strip li:nth-child(even){margin-left:0;margin-top:56px}
+    .strip li:nth-child(n+3):nth-child(odd){margin-top:-56px}
+    .strip li:nth-child(n+3):nth-child(even){margin-top:0}
+    .legend{font-size:15px}
+    .count{width:116px;min-height:70px}.count b{font-size:38px}.count small{font-size:11px}
+  }
+</style>
+</head>
+<body>
+
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <filter id="fibres"><feTurbulence type="fractalNoise" baseFrequency=".012 .55" numOctaves="3" seed="4"/><feColorMatrix type="matrix" values="0 0 0 0 .35  0 0 0 0 .24  0 0 0 0 .1  0 0 0 1.3 -.32"/></filter>
+    <filter id="speckle"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="8"/><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  14 0 0 0 -9.3"/></filter>
+    <filter id="rough" x="-3%" y="-8%" width="106%" height="116%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="2" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="1.7" xChannelSelector="R" yChannelSelector="G"/></filter>
+    <filter id="stampwear" x="-6%" y="-6%" width="112%" height="112%"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="2" seed="11" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2" xChannelSelector="R" yChannelSelector="G" result="d"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -8 0 0 0 6.2" result="m"/><feComposite in="d" in2="m" operator="in"/></filter>
+    <filter id="lam"><feTurbulence type="fractalNoise" baseFrequency=".6" numOctaves="2" seed="5"/><feColorMatrix type="matrix" values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1.4 -.5"/></filter>
+  </defs>
+</svg>
+<svg class="laminate" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#lam)"/></svg>
+
+<div class="page">
+  <div class="top">
+    <button class="back" type="button" aria-label="Back">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 3.5 L5.5 10 L12.5 16.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Back
+    </button>
+  </div>
+
+  <div class="mast-wrap">
+    <header class="mast">
+      <svg class="grain" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#fibres)"/><rect width="100%" height="100%" filter="url(#speckle)"/></svg>
+      <div class="rules"></div>
+      <p class="name">Rec Room</p>
+      <p class="line" style="margin-top:0;margin-bottom:6px"><span>A games room for two iPads</span></p>
+      <div class="rules b"></div>
+    </header>
+  </div>
+
+  <h1 class="slip">One iPad, on your own</h1>
+
+  <div class="label">Tonight's game</div>
+
+  <ul class="strip" id="strip">
+    <li class="t-shuf"><button class="ticket" type="button" aria-pressed="false">
+      <span class="paper">
+        <svg class="grain" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#fibres)"/><rect width="100%" height="100%" filter="url(#speckle)"/></svg>
+        <span class="stub" aria-hidden="true"><i>No. 004217</i></span>
+        <span class="main">
+          <span class="band"><b>Good for one game</b></span>
+          <span class="name">Shuffleboard</span>
+          <span class="desc">Slide pucks down the table</span>
+        </span>
+        <span class="plate"><svg class="art" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+<defs>
+<pattern id="ha-shuf" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="currentColor" stroke-width=".75"/></pattern>
+<pattern id="hb-shuf" width="1.8" height="1.8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 0V1.8" stroke="currentColor" stroke-width=".8"/></pattern>
+<pattern id="hh-shuf" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 1.2H2.4" stroke="currentColor" stroke-width=".6"/></pattern>
+<clipPath id="cl-shuf"><circle cx="50" cy="50" r="43"/></clipPath>
+</defs>
+<circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="1.8"/>
+<circle cx="50" cy="50" r="45.4" fill="rgba(255,255,255,.28)" stroke="currentColor" stroke-width=".7" stroke-dasharray=".9 1.5"/>
+<g clip-path="url(#cl-shuf)" fill="none" stroke="currentColor" stroke-width=".9" stroke-linejoin="round" stroke-linecap="round">
+<path d="M26 98 L74 98 L62 40 L38 40 Z" fill="url(#hh-shuf)"/><path d="M20 99 H80 M23 96 H77"/><path d="M32 78 H68 M39 54 H61"/>
+<ellipse cx="50" cy="80" rx="11" ry="4" fill="rgba(255,255,255,.62)"/><path d="M39 80 V86 A11 4 0 0 0 61 86 V80 Z" fill="url(#ha-shuf)"/><ellipse cx="50" cy="80" rx="11" ry="4" fill="rgba(255,255,255,.62)"/>
+<ellipse cx="55" cy="56" rx="7" ry="2.6" fill="rgba(255,255,255,.62)"/><path d="M48 56 V60 A7 2.6 0 0 0 62 60 V56 Z" fill="url(#ha-shuf)"/><ellipse cx="55" cy="56" rx="7" ry="2.6" fill="rgba(255,255,255,.62)"/>
+<path d="M88 98 L62 60" stroke-width="1.8"/><path d="M58 63 L63 57 L66 64"/>
+</g></svg></span>
+      </span>
+      <span class="stamp tonight" aria-hidden="true">Tonight</span>
+      <span class="stamp void" aria-hidden="true"><b>Void</b><em>One iPad<br>for now</em></span>
+    </button></li>
+    <li class="t-dart"><button class="ticket" type="button" aria-pressed="false">
+      <span class="paper">
+        <svg class="grain" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#fibres)"/><rect width="100%" height="100%" filter="url(#speckle)"/></svg>
+        <span class="stub" aria-hidden="true"><i>No. 004218</i></span>
+        <span class="main">
+          <span class="band"><b>Good for one game</b></span>
+          <span class="name">Darts</span>
+          <span class="desc">501, Cricket and more</span>
+        </span>
+        <span class="plate"><svg class="art" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+<defs>
+<pattern id="ha-dart" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="currentColor" stroke-width=".75"/></pattern>
+<pattern id="hb-dart" width="1.8" height="1.8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 0V1.8" stroke="currentColor" stroke-width=".8"/></pattern>
+<pattern id="hh-dart" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 1.2H2.4" stroke="currentColor" stroke-width=".6"/></pattern>
+<clipPath id="cl-dart"><circle cx="50" cy="50" r="43"/></clipPath>
+</defs>
+<circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="1.8"/>
+<circle cx="50" cy="50" r="45.4" fill="rgba(255,255,255,.28)" stroke="currentColor" stroke-width=".7" stroke-dasharray=".9 1.5"/>
+<g clip-path="url(#cl-dart)" fill="none" stroke="currentColor" stroke-width=".9" stroke-linejoin="round" stroke-linecap="round">
+<circle cx="46" cy="56" r="32" fill="rgba(255,255,255,.62)" stroke-width="1.4"/><path d="M43.34 39.21L41.31 26.37A30 30 0 0 1 50.69 26.37L48.66 39.21A17 17 0 0 0 43.34 39.21Z M53.72 40.85L59.62 29.27A30 30 0 0 1 67.21 34.79L58.02 43.98A17 17 0 0 0 53.72 40.85Z M61.15 48.28L72.73 42.38A30 30 0 0 1 75.63 51.31L62.79 53.34A17 17 0 0 0 61.15 48.28Z M62.79 58.66L75.63 60.69A30 30 0 0 1 72.73 69.62L61.15 63.72A17 17 0 0 0 62.79 58.66Z M58.02 68.02L67.21 77.21A30 30 0 0 1 59.62 82.73L53.72 71.15A17 17 0 0 0 58.02 68.02Z M48.66 72.79L50.69 85.63A30 30 0 0 1 41.31 85.63L43.34 72.79A17 17 0 0 0 48.66 72.79Z M38.28 71.15L32.38 82.73A30 30 0 0 1 24.79 77.21L33.98 68.02A17 17 0 0 0 38.28 71.15Z M30.85 63.72L19.27 69.62A30 30 0 0 1 16.37 60.69L29.21 58.66A17 17 0 0 0 30.85 63.72Z M29.21 53.34L16.37 51.31A30 30 0 0 1 19.27 42.38L30.85 48.28A17 17 0 0 0 29.21 53.34Z M33.98 43.98L24.79 34.79A30 30 0 0 1 32.38 29.27L38.28 40.85A17 17 0 0 0 33.98 43.98Z" fill="currentColor"/><path d="M48.66 39.21L50.69 26.37A30 30 0 0 1 59.62 29.27L53.72 40.85A17 17 0 0 0 48.66 39.21Z M58.02 43.98L67.21 34.79A30 30 0 0 1 72.73 42.38L61.15 48.28A17 17 0 0 0 58.02 43.98Z M62.79 53.34L75.63 51.31A30 30 0 0 1 75.63 60.69L62.79 58.66A17 17 0 0 0 62.79 53.34Z M61.15 63.72L72.73 69.62A30 30 0 0 1 67.21 77.21L58.02 68.02A17 17 0 0 0 61.15 63.72Z M53.72 71.15L59.62 82.73A30 30 0 0 1 50.69 85.63L48.66 72.79A17 17 0 0 0 53.72 71.15Z M43.34 72.79L41.31 85.63A30 30 0 0 1 32.38 82.73L38.28 71.15A17 17 0 0 0 43.34 72.79Z M33.98 68.02L24.79 77.21A30 30 0 0 1 19.27 69.62L30.85 63.72A17 17 0 0 0 33.98 68.02Z M29.21 58.66L16.37 60.69A30 30 0 0 1 16.37 51.31L29.21 53.34A17 17 0 0 0 29.21 58.66Z M30.85 48.28L19.27 42.38A30 30 0 0 1 24.79 34.79L33.98 43.98A17 17 0 0 0 30.85 48.28Z M38.28 40.85L32.38 29.27A30 30 0 0 1 41.31 26.37L43.34 39.21A17 17 0 0 0 38.28 40.85Z" fill="url(#hb-dart)"/>
+<circle cx="46" cy="56" r="17"/><circle cx="46" cy="56" r="11" fill="rgba(255,255,255,.9)"/><circle cx="46" cy="56" r="7" fill="url(#ha-dart)"/><circle cx="46" cy="56" r="2.6" fill="currentColor"/>
+<path d="M58 44 L86 14" stroke-width="2.2"/><path d="M80 20 L88 12 L96 14 L90 22 Z" fill="url(#hb-dart)"/><path d="M86 16 L84 6 L92 10 Z" fill="#fff"/>
+</g></svg></span>
+      </span>
+      <span class="stamp tonight" aria-hidden="true">Tonight</span>
+      <span class="stamp void" aria-hidden="true"><b>Void</b><em>One iPad<br>for now</em></span>
+    </button></li>
+    <li class="t-bowl"><button class="ticket" type="button" aria-pressed="false">
+      <span class="paper">
+        <svg class="grain" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#fibres)"/><rect width="100%" height="100%" filter="url(#speckle)"/></svg>
+        <span class="stub" aria-hidden="true"><i>No. 004219</i></span>
+        <span class="main">
+          <span class="band"><b>Good for one game</b></span>
+          <span class="name">Bowling</span>
+          <span class="desc">Ten pins. Flick, and hook it.</span>
+        </span>
+        <span class="plate"><svg class="art" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+<defs>
+<pattern id="ha-bowl" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="currentColor" stroke-width=".75"/></pattern>
+<pattern id="hb-bowl" width="1.8" height="1.8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 0V1.8" stroke="currentColor" stroke-width=".8"/></pattern>
+<pattern id="hh-bowl" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 1.2H2.4" stroke="currentColor" stroke-width=".6"/></pattern>
+<clipPath id="cl-bowl"><circle cx="50" cy="50" r="43"/></clipPath>
+<clipPath id="pc-bowl"><rect x="62" y="0" width="40" height="140"/></clipPath></defs>
+<circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="1.8"/>
+<circle cx="50" cy="50" r="45.4" fill="rgba(255,255,255,.28)" stroke="currentColor" stroke-width=".7" stroke-dasharray=".9 1.5"/>
+<g clip-path="url(#cl-bowl)" fill="none" stroke="currentColor" stroke-width=".9" stroke-linejoin="round" stroke-linecap="round">
+<path d="M0 84 H100 M0 90 H100 M0 98 H100"/><path d="M20 84 L16 100 M44 84 L42 100 M70 84 L72 100 M92 84 L98 100"/>
+<g transform="translate(-4.4 5) scale(.62)"><path id="pin-bowl" d="M62 8 C55 8 53 15 55 23 C57 30 59 34 56 42 C48 54 42 70 44 88 C45 102 52 114 53 128 L71 128 C72 114 79 102 80 88 C82 70 76 54 68 42 C65 34 67 30 69 23 C71 15 69 8 62 8 Z" fill="rgba(255,255,255,.62)" stroke-width="1.6"/>
+<use href="#pin-bowl" clip-path="url(#pc-bowl)" fill="url(#ha-bowl)" stroke="none"/><path d="M56 38 Q62 43 68 38 M56 46 Q62 51 68 46" stroke-width="3.2"/></g>
+<circle cx="70" cy="70" r="17" fill="rgba(255,255,255,.62)"/><circle cx="70" cy="70" r="17" fill="url(#hb-bowl)"/><circle cx="63" cy="63" r="3.4" fill="#fff" stroke="none"/>
+<circle cx="72" cy="63" r="1.9" fill="currentColor"/><circle cx="77" cy="68" r="1.9" fill="currentColor"/><circle cx="71" cy="70" r="1.9" fill="currentColor"/>
+</g></svg></span>
+      </span>
+      <span class="stamp tonight" aria-hidden="true">Tonight</span>
+      <span class="stamp void" aria-hidden="true"><b>Void</b><em>One iPad<br>for now</em></span>
+    </button></li>
+    <li class="t-corn"><button class="ticket" type="button" aria-pressed="false">
+      <span class="paper">
+        <svg class="grain" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#fibres)"/><rect width="100%" height="100%" filter="url(#speckle)"/></svg>
+        <span class="stub" aria-hidden="true"><i>No. 004220</i></span>
+        <span class="main">
+          <span class="band"><b>Good for one game</b></span>
+          <span class="name">Cornhole</span>
+          <span class="desc">Bags, a board and a backyard</span>
+        </span>
+        <span class="plate"><svg class="art" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+<defs>
+<pattern id="ha-corn" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="currentColor" stroke-width=".75"/></pattern>
+<pattern id="hb-corn" width="1.8" height="1.8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 0V1.8" stroke="currentColor" stroke-width=".8"/></pattern>
+<pattern id="hh-corn" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 1.2H2.4" stroke="currentColor" stroke-width=".6"/></pattern>
+<clipPath id="cl-corn"><circle cx="50" cy="50" r="43"/></clipPath>
+</defs>
+<circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="1.8"/>
+<circle cx="50" cy="50" r="45.4" fill="rgba(255,255,255,.28)" stroke="currentColor" stroke-width=".7" stroke-dasharray=".9 1.5"/>
+<g clip-path="url(#cl-corn)" fill="none" stroke="currentColor" stroke-width=".9" stroke-linejoin="round" stroke-linecap="round">
+<path d="M34 28 H70 L86 68 H18 Z" fill="rgba(255,255,255,.62)"/><path d="M40 28 L30 68 M64 28 L74 68" stroke-width=".6"/><path d="M18 68 V76 H86 V68" fill="url(#ha-corn)"/>
+<ellipse cx="52" cy="42" rx="6.5" ry="4" fill="currentColor"/>
+<path d="M52 82 L72 78 L77 92 L57 96 Z" fill="url(#hb-corn)"/><path d="M64 80 L67 94 M60 87 L72 85" stroke-width=".7" stroke="#fff"/>
+<path d="M18 84 L36 80 L40 94 L22 97 Z" fill="rgba(255,255,255,.62)"/><path d="M28 82 L31 96 M23 90 L38 88" stroke-width=".7"/>
+<path d="M0 99 H100 M8 99 l1.2 -4 l1.2 4 M44 99 l1.2 -4 l1.2 4 M88 99 l1.2 -4 l1.2 4"/>
+</g></svg></span>
+      </span>
+      <span class="stamp tonight" aria-hidden="true">Tonight</span>
+      <span class="stamp void" aria-hidden="true"><b>Void</b><em>One iPad<br>for now</em></span>
+    </button></li>
+    <li class="t-skee"><button class="ticket" type="button" aria-pressed="true">
+      <span class="paper">
+        <svg class="grain" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#fibres)"/><rect width="100%" height="100%" filter="url(#speckle)"/></svg>
+        <span class="stub" aria-hidden="true"><i>No. 004221</i></span>
+        <span class="main">
+          <span class="band"><b>Good for one game</b></span>
+          <span class="name">Skee Ball</span>
+          <span class="desc">Nine balls. Roll for the high rings.</span>
+        </span>
+        <span class="plate"><svg class="art" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+<defs>
+<pattern id="ha-skee" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="currentColor" stroke-width=".75"/></pattern>
+<pattern id="hb-skee" width="1.8" height="1.8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 0V1.8" stroke="currentColor" stroke-width=".8"/></pattern>
+<pattern id="hh-skee" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 1.2H2.4" stroke="currentColor" stroke-width=".6"/></pattern>
+<clipPath id="cl-skee"><circle cx="50" cy="50" r="43"/></clipPath>
+</defs>
+<circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="1.8"/>
+<circle cx="50" cy="50" r="45.4" fill="rgba(255,255,255,.28)" stroke="currentColor" stroke-width=".7" stroke-dasharray=".9 1.5"/>
+<g clip-path="url(#cl-skee)" fill="none" stroke="currentColor" stroke-width=".9" stroke-linejoin="round" stroke-linecap="round">
+<path d="M10 104 L38 60 H62 L90 104 Z" fill="url(#hh-skee)"/><path d="M30 104 L44 60 M50 104 V60 M70 104 L56 60"/>
+<ellipse cx="50" cy="38" rx="27" ry="19" fill="rgba(255,255,255,.62)"/><ellipse cx="50" cy="38" rx="27" ry="19" fill="url(#ha-skee)"/>
+<ellipse cx="50" cy="38" rx="19" ry="13" fill="rgba(255,255,255,.9)"/><ellipse cx="50" cy="38" rx="11" ry="7.6" fill="url(#hb-skee)"/>
+<ellipse cx="50" cy="38" rx="4.5" ry="3" fill="currentColor"/>
+<ellipse cx="17" cy="26" rx="7" ry="5" fill="rgba(255,255,255,.62)"/><ellipse cx="83" cy="26" rx="7" ry="5" fill="rgba(255,255,255,.62)"/>
+<circle cx="50" cy="80" r="10" fill="rgba(255,255,255,.62)"/><circle cx="50" cy="80" r="10" fill="url(#hb-skee)"/><circle cx="46" cy="76" r="2.6" fill="#fff" stroke="none"/>
+</g></svg></span>
+      </span>
+      <span class="stamp tonight" aria-hidden="true">Tonight</span>
+      <span class="stamp void" aria-hidden="true"><b>Void</b><em>One iPad<br>for now</em></span>
+    </button></li>
+    <li class="t-pop"><button class="ticket" type="button" aria-pressed="false">
+      <span class="paper">
+        <svg class="grain" aria-hidden="true" focusable="false"><rect width="100%" height="100%" filter="url(#fibres)"/><rect width="100%" height="100%" filter="url(#speckle)"/></svg>
+        <span class="stub" aria-hidden="true"><i>No. 004222</i></span>
+        <span class="main">
+          <span class="band"><b>Good for one game</b></span>
+          <span class="name">Pop-A-Shot</span>
+          <span class="desc">Forty seconds, four balls, one hoop</span>
+        </span>
+        <span class="plate"><svg class="art" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+<defs>
+<pattern id="ha-pop" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V2.4" stroke="currentColor" stroke-width=".75"/></pattern>
+<pattern id="hb-pop" width="1.8" height="1.8" patternUnits="userSpaceOnUse" patternTransform="rotate(-35)"><path d="M0 0V1.8" stroke="currentColor" stroke-width=".8"/></pattern>
+<pattern id="hh-pop" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><path d="M0 1.2H2.4" stroke="currentColor" stroke-width=".6"/></pattern>
+<clipPath id="cl-pop"><circle cx="50" cy="50" r="43"/></clipPath>
+</defs>
+<circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="1.8"/>
+<circle cx="50" cy="50" r="45.4" fill="rgba(255,255,255,.28)" stroke="currentColor" stroke-width=".7" stroke-dasharray=".9 1.5"/>
+<g clip-path="url(#cl-pop)" fill="none" stroke="currentColor" stroke-width=".9" stroke-linejoin="round" stroke-linecap="round">
+<path d="M26 8 H74 V44 H26 Z" fill="rgba(255,255,255,.62)" stroke-width="1.4"/><path d="M40 24 H60 V40 H40 Z" fill="url(#ha-pop)"/><path d="M31 13 H69 V39 H31 Z" stroke-width=".5"/>
+<ellipse cx="50" cy="52" rx="17" ry="4.6" stroke-width="2"/><path d="M50 44 V47.4"/>
+<path d="M33 52 L42 80 M67 52 L58 80 M40 55 L46 81 M60 55 L54 81 M50 57 V82 M36.5 62 Q50 68 63.5 62 M39.5 71 Q50 76.5 60.5 71 M42 80 Q50 84 58 80" stroke-width=".8"/>
+<circle cx="78" cy="80" r="12" fill="rgba(255,255,255,.62)"/><circle cx="78" cy="80" r="12" fill="url(#hb-pop)"/><path d="M66 80 Q78 76 90 80 M78 68 Q72 80 78 92" stroke="#fff" stroke-width=".7"/><circle cx="73" cy="75" r="2.6" fill="#fff" stroke="none"/>
+<path d="M0 96 H100"/>
+</g></svg></span>
+      </span>
+      <span class="stamp tonight" aria-hidden="true">Tonight</span>
+      <span class="stamp void" aria-hidden="true"><b>Void</b><em>One iPad<br>for now</em></span>
+    </button></li>
+  </ul>
+
+  <div class="legend">
+    <span class="mini" aria-hidden="true">Void</span>
+    <span>A voided ticket is not available this way.</span>
+    <button class="demo" type="button" id="demo" aria-pressed="false">Show it on Pop-A-Shot</button>
+  </div>
+</div>
+
+<div class="countwrap" role="status" aria-label="128 tickets tonight">
+  <div class="count"><small aria-hidden="true">Tickets</small><b aria-hidden="true">128</b></div>
+</div>
+
+<script>
+(function(){
+  var tix = Array.prototype.slice.call(document.querySelectorAll('.ticket'));
+  document.getElementById('strip').addEventListener('click', function(e){
+    var b = e.target.closest('.ticket');
+    if(!b || b.getAttribute('aria-disabled') === 'true') return;
+    tix.forEach(function(t){ t.setAttribute('aria-pressed', t === b ? 'true' : 'false'); });
+  });
+  var demo = document.getElementById('demo'), pop = tix[5];
+  demo.addEventListener('click', function(){
+    var on = demo.getAttribute('aria-pressed') !== 'true';
+    demo.setAttribute('aria-pressed', on ? 'true' : 'false');
+    demo.textContent = on ? 'Put it back' : 'Show it on Pop-A-Shot';
+    if(on){ pop.setAttribute('aria-disabled','true'); pop.setAttribute('aria-pressed','false'); }
+    else { pop.removeAttribute('aria-disabled'); }
+  });
+})();
+</script>
+</body>
+</html>

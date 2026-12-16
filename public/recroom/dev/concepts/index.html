@@ -1,0 +1,50 @@
+<!-- Eight design concepts for the "choose a game" page: four by Claude, four by ChatGPT (2026-12-16). A review page, not part of the game. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Games page: eight concepts</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #17181c; color: #e9e6df; font: 16px/1.4 system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p.lede { margin: 0 0 20px; color: #a9a59b; max-width: 60ch; }
+  h2 { font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: #a9a59b; margin: 26px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (min-width: 760px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  a.card { display: block; color: inherit; text-decoration: none; background: #22242a; border: 1px solid #343741; border-radius: 12px; overflow: hidden; }
+  a.card:focus-visible { outline: 3px solid #f2c94c; outline-offset: 2px; }
+  a.card img { display: block; width: 100%; height: auto; aspect-ratio: 390 / 844; object-fit: cover; object-position: top; background: #000; }
+  .meta { padding: 10px 12px 12px; }
+  .meta b { display: block; font-size: 16px; }
+  .meta span { display: block; font-size: 13px; color: #a9a59b; margin-top: 2px; }
+  .tag { display: inline-block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; margin-bottom: 6px; }
+  .tag.c { background: #5a3a1d; color: #ffd9ad; }
+  .tag.g { background: #173f33; color: #b6f0d6; }
+</style>
+</head>
+<body>
+<h1>Games page: eight concepts</h1>
+<p class="lede">Tap a picture to open that concept full screen. Each is a working page: tap a game to choose it. Use the browser's back button to return here.</p>
+
+<h2>By Claude</h2>
+<div class="grid">
+  <a class="card" href="claude-1.html"><img src="thumbs/claude-1.jpg" alt="Neon Row, phone view"><div class="meta"><span class="tag c">Claude 1</span><b>Neon Row</b><span>A brick wall at night; every game its own neon sign.</span></div></a>
+  <a class="card" href="claude-2.html"><img src="thumbs/claude-2.jpg" alt="Prize Tickets, phone view"><div class="meta"><span class="tag c">Claude 2</span><b>Prize Tickets</b><span>Each game a printed fanfold ticket in the colour it pays out.</span></div></a>
+  <a class="card" href="claude-3.html"><img src="thumbs/claude-3.jpg" alt="Lanes and Lounge, phone view"><div class="meta"><span class="tag c">Claude 3</span><b>Lanes &amp; Lounge</b><span>A 1958 bowling-alley poster: flat shapes on cream paper.</span></div></a>
+  <a class="card" href="claude-4.html"><img src="thumbs/claude-4.jpg" alt="Marquee Row, phone view"><div class="meta"><span class="tag c">Claude 4</span><b>Marquee Row</b><span>Swipe along a dark arcade floor of backlit machine marquees.</span></div></a>
+</div>
+
+<h2>By ChatGPT</h2>
+<div class="grid">
+  <a class="card" href="gpt-1.html"><img src="thumbs/gpt-1.jpg" alt="Pixel Harbor, phone view"><div class="meta"><span class="tag g">ChatGPT 1</span><b>Pixel Harbor</b><span>A sunset waterfront arcade in pixel art, with a gold cursor.</span></div></a>
+  <a class="card" href="gpt-2.html"><img src="thumbs/gpt-2.jpg" alt="The Sporting Atlas, phone view"><div class="meta"><span class="tag g">ChatGPT 2</span><b>The Sporting Atlas</b><span>A vintage field guide: green engravings, a red pencil circle.</span></div></a>
+  <a class="card" href="gpt-3.html"><img src="thumbs/gpt-3.jpg" alt="Toybox Arcade, phone view"><div class="meta"><span class="tag g">ChatGPT 3</span><b>Toybox Arcade</b><span>Chunky toy keys put a miniature game on a display stand.</span></div></a>
+  <a class="card" href="gpt-4.html"><img src="thumbs/gpt-4.jpg" alt="Impact League, phone view"><div class="meta"><span class="tag g">ChatGPT 4</span><b>Impact League</b><span>Sports-comic panels in halftone, yellow flash when picked.</span></div></a>
+</div>
+</body>
+</html>

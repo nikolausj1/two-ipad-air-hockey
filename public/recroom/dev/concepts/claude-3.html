@@ -1,0 +1,313 @@
+<!-- Lanes & Lounge: a 1958 bowling-alley and cocktail-lounge poster where every game is a flat, bold print panel and the chosen one gets a TONIGHT! starburst. Designed by Claude. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F4EBD6">
+<title>Rec Room: choose a game</title>
+<style>
+:root{
+  --cream:#F4EBD6; --paper:#FFF6DD;
+  --tom:#E4472C; --tomd:#BC301E;
+  --teal:#17757A; --tealb:#2A9D9A;
+  --mus:#EDB02F; --char:#2B2B2E; --pink:#F3C5BF;
+  --disp:"Futura","Futura-Medium","Gill Sans","Avenir Next","Trebuchet MS",system-ui,sans-serif;
+  --script:"Snell Roundhand","Apple Chancery","Bradley Hand","Didot",ui-serif,Georgia,serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  background:var(--cream); color:var(--char); font-family:var(--disp);
+  min-height:100vh; min-height:100dvh; overflow-x:hidden;
+  padding:max(env(safe-area-inset-top),14px) max(env(safe-area-inset-right),16px) 0 max(env(safe-area-inset-left),16px);
+}
+.grain{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:60;mix-blend-mode:multiply;opacity:.55}
+.wrap{max-width:780px;margin:0 auto;position:relative}
+
+/* ---------- header ---------- */
+.top{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.back{
+  display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 18px 0 12px;
+  font:700 14px/1 var(--disp);letter-spacing:.14em;text-transform:uppercase;color:var(--char);
+  background:var(--paper);border:3px solid var(--char);border-radius:999px;box-shadow:3px 3px 0 var(--char);cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+.back svg{width:18px;height:18px}
+.back:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--char)}
+.orn{display:flex;gap:6px;align-items:center}
+.orn svg{width:26px;height:26px}
+
+.sign{
+  display:flex;align-items:center;justify-content:center;gap:6px;margin:10px 0 2px;
+  font-weight:400;
+}
+.sign .w{display:flex;gap:5px}
+.sign .mid{width:34px;height:34px;flex:none;margin:0 2px}
+.tile{
+  position:relative;display:grid;place-items:center;width:38px;height:54px;border-radius:5px;
+  font:700 40px/1 var(--disp);letter-spacing:0;text-transform:uppercase;
+  transform:translateY(var(--off)) rotate(var(--rot));
+  box-shadow:3px 3px 0 var(--char);
+}
+.tile::after{content:"";position:absolute;inset:3px;border:1.5px solid currentColor;border-radius:3px;opacity:.55;pointer-events:none}
+.t-tm{background:var(--tomd);color:var(--paper)}
+.t-tl{background:var(--teal);color:var(--paper)}
+.t-mu{background:var(--mus);color:var(--char)}
+.t-ch{background:var(--char);color:var(--paper)}
+.tag{
+  text-align:center;font:700 21px/1.1 var(--script);color:var(--char);margin-top:6px;letter-spacing:.01em;
+}
+.boomrow{display:block;width:min(300px,80%);height:auto;margin:6px auto 0}
+
+.intro{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:8px 0 14px}
+.label{
+  display:inline-block;transform:rotate(-2deg);background:var(--mus);color:var(--char);
+  font:700 12px/1 var(--disp);letter-spacing:.2em;text-transform:uppercase;padding:7px 14px 7px 12px;
+  clip-path:polygon(0 0,100% 0,calc(100% - 9px) 50%,100% 100%,0 100%,9px 50%);padding-inline:20px;
+}
+.title{
+  font:700 22.5px/.95 var(--disp);letter-spacing:-.01em;text-transform:uppercase;color:var(--tomd);margin-top:10px;white-space:nowrap;
+}
+.title em{font:italic 400 1em/1 var(--script);text-transform:none;color:var(--char)}
+
+/* ---------- poster grid ---------- */
+.grid{
+  list-style:none;display:grid;gap:12px;
+  grid-template-columns:1fr 1fr;
+  grid-template-rows:174px 192px 192px 196px 174px;
+  grid-template-areas:"a a" "b c" "d c" "e e" "f f";
+  padding:0 5px 5px 0;
+}
+.cell{min-height:0;min-width:0}
+.cell:nth-child(1){grid-area:a}.cell:nth-child(2){grid-area:b}.cell:nth-child(3){grid-area:c}
+.cell:nth-child(4){grid-area:d}.cell:nth-child(5){grid-area:e}.cell:nth-child(6){grid-area:f}
+
+.p-shuf{--bg:var(--teal);--ink:var(--paper);--deep:var(--teal);--r:30px 4px 30px 4px}
+.p-darts{--bg:var(--tomd);--ink:var(--paper);--deep:var(--tomd);--r:4px 28px 4px 28px}
+.p-bowl{--bg:var(--mus);--ink:var(--char);--deep:#8F5C00;--r:28px 4px 28px 4px}
+.p-corn{--bg:var(--pink);--ink:var(--char);--deep:var(--tomd);--r:4px 4px 28px 4px}
+.p-skee{--bg:var(--char);--ink:var(--paper);--deep:var(--char);--r:4px 32px 4px 32px}
+.p-pop{--bg:var(--tomd);--ink:var(--paper);--deep:var(--tomd);--r:28px 4px 28px 4px}
+
+.panel{
+  position:relative;display:block;width:100%;height:100%;text-align:left;cursor:pointer;
+  border:0;border-radius:var(--r);background:var(--bg);color:var(--ink);font:inherit;
+  box-shadow:5px 5px 0 var(--char);
+  transition:transform .12s ease-out,box-shadow .12s ease-out,background-color .25s;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+.panel:active:not(:disabled){transform:translate(4px,4px);box-shadow:1px 1px 0 var(--char)}
+.panel:focus-visible{outline:4px solid var(--char);outline-offset:4px;box-shadow:5px 5px 0 var(--char),0 0 0 4px var(--paper)}
+.artwrap{position:absolute;inset:0;border-radius:inherit;overflow:hidden;display:block}
+.art{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ink{transform:translate(1.6px,1.2px)}
+
+/* art colours */
+.tm{fill:var(--tom)}.tl{fill:var(--tealb)}.mu{fill:var(--mus)}.ch{fill:var(--char)}.pk{fill:var(--pink)}.cr{fill:var(--paper)}
+.ray{fill:var(--ink);opacity:.1}
+
+.name{
+  position:absolute;left:15px;top:13px;right:12px;
+  font:700 27px/.9 var(--disp);letter-spacing:-.015em;text-transform:uppercase;color:var(--ink);
+  text-shadow:1.5px 1px 0 rgba(0,0,0,.18);
+}
+.line{
+  position:absolute;left:15px;top:46px;max-width:11.5em;
+  font:700 17px/1.05 var(--script);color:var(--ink);
+}
+.p-darts .name{font-size:34px}.p-darts .line{top:52px;max-width:7.4em}
+.p-corn .name{font-size:25px}.p-corn .line{top:42px;max-width:6.9em;font-size:16px}
+.p-bowl .name{font-size:27px;top:auto;bottom:70px}.p-bowl .line{top:auto;bottom:16px;max-width:8em;font-size:19px}
+.p-skee .name{font-size:36px}.p-skee .line{top:54px;max-width:8.2em;font-size:18px}
+.p-pop .name{font-size:28px}.p-pop .line{top:44px;max-width:8.6em}
+.p-shuf .name{font-size:28px}
+
+/* chosen: the colours invert and a starburst lands */
+.panel[aria-pressed="true"]{--bg:var(--paper);--ink:var(--char);box-shadow:5px 5px 0 var(--char),inset 0 0 0 4px var(--char)}
+.panel[aria-pressed="true"] .name{color:var(--deep);text-shadow:1.5px 1px 0 rgba(228,71,44,.35)}
+.panel[aria-pressed="true"] .artwrap{inset:4px;border-radius:calc(var(--r) * .8)}
+.panel[aria-pressed="true"]:focus-visible{box-shadow:5px 5px 0 var(--char),inset 0 0 0 4px var(--char),0 0 0 4px var(--paper)}
+.burst{
+  position:absolute;right:-8px;top:-14px;width:86px;height:86px;display:none;place-items:center;pointer-events:none;
+  transform:rotate(12deg);filter:drop-shadow(3px 3px 0 var(--char));z-index:3;
+}
+.burst svg{position:absolute;inset:0;width:100%;height:100%}
+.burst b{position:relative;font:700 10.5px/1 var(--disp);letter-spacing:0;text-transform:uppercase;color:var(--paper);transform:rotate(-4deg)}
+.panel[aria-pressed="true"] .burst{display:grid;animation:stamp .45s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes stamp{from{transform:rotate(-40deg) scale(2.2);opacity:0}to{transform:rotate(12deg) scale(1);opacity:1}}
+
+/* unavailable: a diagonal paper banner */
+.banner{position:absolute;inset:0;display:none;overflow:hidden;border-radius:inherit;pointer-events:none;z-index:2}
+.panel:disabled{cursor:default}
+.panel:disabled .banner{display:block}
+.panel:disabled .artwrap{opacity:.38}
+.panel:disabled .name,.panel:disabled .line{opacity:.7}
+.banner i{
+  position:absolute;left:-12%;right:-12%;top:50%;margin-top:-16px;height:32px;display:grid;place-items:center;
+  transform:rotate(-14deg);background:var(--paper);color:var(--char);
+  font:700 13px/1 var(--disp);font-style:normal;letter-spacing:.14em;text-transform:uppercase;
+  border-block:3px solid var(--char);box-shadow:0 3px 0 rgba(43,43,46,.25);
+}
+
+/* ---------- legend and tickets ---------- */
+.legend{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 14px;margin:22px 0 0;
+  font:700 11px/1 var(--disp);letter-spacing:.08em;text-transform:uppercase;color:var(--char)}
+.legend li{display:flex;align-items:center;gap:8px}
+.sw{position:relative;display:block;width:34px;height:22px;border-radius:3px 9px 3px 9px;overflow:hidden;box-shadow:2px 2px 0 var(--char)}
+.s1{background:var(--teal)}
+.s2{background:var(--paper);box-shadow:2px 2px 0 var(--char),inset 0 0 0 2px var(--char)}
+.s2 svg{position:absolute;right:1px;top:-1px;width:22px;height:22px}
+.s3{background:var(--pink)}
+.s3 i{position:absolute;left:-6px;right:-6px;top:8px;height:7px;background:var(--paper);border-block:1.5px solid var(--char);transform:rotate(-14deg)}
+.foot{height:calc(104px + env(safe-area-inset-bottom))}
+.foot2{margin-top:18px;text-align:center;font:italic 400 16px/1.2 var(--script);color:var(--char)}
+
+.tix{
+  position:fixed;right:max(env(safe-area-inset-right),8px);bottom:max(env(safe-area-inset-bottom),8px);
+  width:88px;height:88px;display:grid;place-items:center;z-index:30;pointer-events:none;
+  transform:rotate(-9deg);
+}
+.tix svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.tix span{position:relative;display:block;text-align:center;color:var(--char)}
+.tix strong{display:block;font:700 28px/.9 var(--disp);letter-spacing:-.02em}
+.tix small{display:block;font:700 10.5px/1 var(--disp);letter-spacing:.12em;text-transform:uppercase;margin-top:2px}
+
+/* ---------- iPad ---------- */
+@media (min-width:700px){
+  body{padding-left:max(env(safe-area-inset-left),30px);padding-right:max(env(safe-area-inset-right),30px)}
+  .tile{width:62px;height:84px;font-size:62px;border-radius:7px;box-shadow:4px 4px 0 var(--char)}
+  .sign{gap:10px;margin-top:16px}.sign .w{gap:8px}.sign .mid{width:54px;height:54px}
+  .tag{font-size:30px;margin-top:10px}
+  .back{font-size:15px}
+  .title{font-size:38px}
+  .label{font-size:14px}
+  .grid{gap:16px;grid-template-columns:repeat(6,1fr);grid-template-rows:230px 236px 214px;
+    grid-template-areas:"a a a a c c" "b b d d c c" "e e e f f f";padding:0 6px 6px 0}
+  .name{font-size:36px !important;left:20px;top:18px}
+  .line{left:20px;top:62px !important;font-size:21px !important}
+  .p-darts .name{font-size:44px !important}.p-darts .line{top:70px !important}
+  .p-corn .name{font-size:32px !important}.p-corn .line{top:56px !important;font-size:20px !important}
+  .p-bowl .name{bottom:92px !important;top:auto !important;font-size:40px !important}.p-bowl .line{bottom:22px !important;top:auto !important;font-size:24px !important}
+  .p-skee .name{font-size:40px !important}.p-skee .line{top:76px !important;font-size:23px !important}
+  .burst{width:100px;height:100px;right:-10px;top:-18px}.burst b{font-size:14px}
+  .banner i{font-size:15px;height:38px;margin-top:-19px}
+  .legend{font-size:13px}
+  .tix{width:104px;height:104px}.tix strong{font-size:34px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important}
+}
+</style>
+</head>
+<body>
+<svg class="grain" aria-hidden="true" width="100%" height="100%"><filter id="gr" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="7" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 .30  0 0 0 0 .22  0 0 0 0 .12  1.6 0 0 0 -.62"/></filter><rect width="100%" height="100%" filter="url(#gr)"/></svg>
+<div class="wrap">
+  <div class="top">
+    <button class="back" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 3L5 10l8 7" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Back</button>
+    <div class="orn" aria-hidden="true"></div>
+  </div>
+
+  <header>
+    <h1 class="sign" aria-label="Rec Room"><span class="w" aria-hidden="true"><b class="tile t-tm" style="--rot:-5deg;--off:0px">R</b><b class="tile t-tl" style="--rot:3deg;--off:-5px">E</b><b class="tile t-mu" style="--rot:-2deg;--off:3px">C</b></span><svg class="mid" viewBox="0 0 40 40" aria-hidden="true"><polygon points="20.0,1.0 23.1,12.6 33.4,6.6 27.4,16.9 39.0,20.0 27.4,23.1 33.4,33.4 23.1,27.4 20.0,39.0 16.9,27.4 6.6,33.4 12.6,23.1 1.0,20.0 12.6,16.9 6.6,6.6 16.9,12.6" fill="#EDB02F"/><polygon points="23.8,10.8 23.2,16.8 29.2,16.2 24.5,20.0 29.2,23.8 23.2,23.2 23.8,29.2 20.0,24.5 16.2,29.2 16.8,23.2 10.8,23.8 15.5,20.0 10.8,16.2 16.8,16.8 16.2,10.8 20.0,15.5" fill="#BC301E"/></svg><span class="w" aria-hidden="true"><b class="tile t-ch" style="--rot:4deg;--off:-3px">R</b><b class="tile t-tm" style="--rot:-3deg;--off:2px">O</b><b class="tile t-tl" style="--rot:2deg;--off:-5px">O</b><b class="tile t-mu" style="--rot:-4deg;--off:1px">M</b></span></h1>
+    <p class="tag">A games room for two iPads</p>
+    <svg class="boomrow" viewBox="0 0 300 30" aria-hidden="true"><path fill="#17757A" d="M10,22C40,-4 90,-4 118,10C92,6 50,8 30,26Z"/><path fill="#17757A" transform="translate(300 0) scale(-1 1)" d="M10,22C40,-4 90,-4 118,10C92,6 50,8 30,26Z"/><polygon points="150.0,2.0 152.3,9.5 159.2,5.8 155.5,12.7 163.0,15.0 155.5,17.3 159.2,24.2 152.3,20.5 150.0,28.0 147.7,20.5 140.8,24.2 144.5,17.3 137.0,15.0 144.5,12.7 140.8,5.8 147.7,9.5" fill="#BC301E"/></svg>
+  </header>
+
+  <main>
+    <div class="intro">
+      <div>
+        <span class="label">Tonight's game</span>
+        <h2 class="title">One iPad, on your own</h2>
+      </div>
+    </div>
+    <ul class="grid" aria-label="Games">
+      <li class="cell p-shuf">
+        <button class="panel" type="button" data-game="shuffleboard" aria-pressed="false">
+          <span class="artwrap"><svg class="art" viewBox="0 0 362 172" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g class="col"><polygon class="mu" points="320.2,10.3 321.1,28.0 334.5,16.4 326.4,32.2 343.8,28.8 328.9,38.4 345.7,44.2 328.0,45.1 339.6,58.5 323.8,50.4 327.2,67.8 317.6,52.9 311.8,69.7 310.9,52.0 297.5,63.6 305.6,47.8 288.2,51.2 303.1,41.6 286.3,35.8 304.0,34.9 292.4,21.5 308.2,29.6 304.8,12.2 314.4,27.1"/><polygon class="pk" points="314.4,23.2 315.1,32.6 322.5,26.6 318.4,35.2 327.8,33.6 319.9,39.0 328.8,42.4 319.4,43.1 325.4,50.5 316.8,46.4 318.4,55.8 313.0,47.9 309.6,56.8 308.9,47.4 301.5,53.4 305.6,44.8 296.2,46.4 304.1,41.0 295.2,37.6 304.6,36.9 298.6,29.5 307.2,33.6 305.6,24.2 311.0,32.1"/><path class="cr" d="M262,11 Q263.98,20.02 273,22 Q263.98,23.98 262,33 Q260.02,23.98 251,22 Q260.02,20.02 262,11Z"/><path class="cr" d="M346,83 Q347.62,90.38 355,92 Q347.62,93.62 346,101 Q344.38,93.62 337,92 Q344.38,90.38 346,83Z"/><path class="pk" d="M214,64 Q215.08,68.92 220,70 Q215.08,71.08 214,76 Q212.92,71.08 208,70 Q212.92,68.92 214,64Z"/><path class="pk" transform="translate(226 62) rotate(-18)" d="M0,0C18,-18 46,-18 66,2C48,-5 22,-4 8,16Z"/><polygon class="mu" points="0,108 362,96 362,172 0,172"/><polygon class="tm" points="0,150 362,138 362,172 0,172" opacity=".0"/><rect class="tm" x="60" y="106.0" width="3" height="60.0"/><rect class="tm" x="296" y="98.2" width="3" height="60.0"/><rect class="tm" x="306" y="97.9" width="3" height="60.0"/><rect class="tm" x="316" y="97.5" width="3" height="60.0"/><polygon class="cr" points="0,108 362,96 362,100 0,112"/><polygon class="cr" points="0,166 362,154 362,158 0,170"/></g><g class="ink"><path d="M3,125L75,125" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M25,134L75,134" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M42,143L75,143" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><circle class="cr" cx="98" cy="134" r="15"/><circle class="tm" cx="98" cy="134" r="9"/><circle class="ch" cx="98" cy="134" r="3"/><path d="M118,121L172,121" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M135,130L172,130" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M147,139L172,139" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><circle class="tm" cx="196" cy="130" r="16"/><circle class="cr" cx="196" cy="130" r="10"/><circle class="ch" cx="196" cy="130" r="3"/><path d="M233,117L269,117" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M244,126L269,126" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><path d="M252,135L269,135" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" fill="none"/><circle class="cr" cx="294" cy="126" r="17"/><circle class="ch" cx="294" cy="126" r="11"/><circle class="ch" cx="294" cy="126" r="3"/></g></svg></span>
+          <span class="name">Shuffleboard</span>
+          <span class="line">Slide pucks down the table</span>
+          <span class="burst" aria-hidden="true"><svg viewBox="0 0 80 80" aria-hidden="true"><polygon points="40.0,1.0 46.2,12.7 56.9,4.9 57.5,18.1 70.5,15.7 65.2,27.9 78.0,31.3 68.0,40.0 78.0,48.7 65.2,52.1 70.5,64.3 57.5,61.9 56.9,75.1 46.2,67.3 40.0,79.0 33.8,67.3 23.1,75.1 22.5,61.9 9.5,64.3 14.8,52.1 2.0,48.7 12.0,40.0 2.0,31.3 14.8,27.9 9.5,15.7 22.5,18.1 23.1,4.9 33.8,12.7" fill="#BC301E"/><polygon points="40.0,6.0 45.6,15.6 54.8,9.4 55.6,20.5 66.6,18.8 62.5,29.2 73.1,32.4 65.0,40.0 73.1,47.6 62.5,50.8 66.6,61.2 55.6,59.5 54.8,70.6 45.6,64.4 40.0,74.0 34.4,64.4 25.2,70.6 24.4,59.5 13.4,61.2 17.5,50.8 6.9,47.6 15.0,40.0 6.9,32.4 17.5,29.2 13.4,18.8 24.4,20.5 25.2,9.4 34.4,15.6" fill="none" stroke="#FFF6DD" stroke-width="1.3"/></svg><b>Tonight!</b></span>
+          <span class="banner" aria-hidden="true"><i>One iPad for now</i></span>
+        </button>
+      </li>
+      <li class="cell p-darts">
+        <button class="panel" type="button" data-game="darts" aria-pressed="false">
+          <span class="artwrap"><svg class="art" viewBox="0 0 176 190" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g class="col"><circle class="ch" cx="118" cy="146" r="79"/><path class="cr" d="M112.1,108.5A38,38 0 0 1 123.9,108.5L119.9,134.1A12,12 0 0 0 116.1,134.1ZM107.7,80.8A66,66 0 0 1 128.3,80.8L125.2,100.6A46,46 0 0 0 110.8,100.6ZM135.3,112.1A38,38 0 0 1 144.9,119.1L126.5,137.5A12,12 0 0 0 123.4,135.3ZM148.0,87.2A66,66 0 0 1 164.7,99.3L150.5,113.5A46,46 0 0 0 138.9,105.0ZM151.9,128.7A38,38 0 0 1 155.5,140.1L129.9,144.1A12,12 0 0 0 128.7,140.6ZM176.8,116.0A66,66 0 0 1 183.2,135.7L163.4,138.8A46,46 0 0 0 159.0,125.1ZM155.5,151.9A38,38 0 0 1 151.9,163.3L128.7,151.4A12,12 0 0 0 129.9,147.9ZM183.2,156.3A66,66 0 0 1 176.8,176.0L159.0,166.9A46,46 0 0 0 163.4,153.2ZM144.9,172.9A38,38 0 0 1 135.3,179.9L123.4,156.7A12,12 0 0 0 126.5,154.5ZM164.7,192.7A66,66 0 0 1 148.0,204.8L138.9,187.0A46,46 0 0 0 150.5,178.5ZM123.9,183.5A38,38 0 0 1 112.1,183.5L116.1,157.9A12,12 0 0 0 119.9,157.9ZM128.3,211.2A66,66 0 0 1 107.7,211.2L110.8,191.4A46,46 0 0 0 125.2,191.4ZM100.7,179.9A38,38 0 0 1 91.1,172.9L109.5,154.5A12,12 0 0 0 112.6,156.7ZM88.0,204.8A66,66 0 0 1 71.3,192.7L85.5,178.5A46,46 0 0 0 97.1,187.0ZM84.1,163.3A38,38 0 0 1 80.5,151.9L106.1,147.9A12,12 0 0 0 107.3,151.4ZM59.2,176.0A66,66 0 0 1 52.8,156.3L72.6,153.2A46,46 0 0 0 77.0,166.9ZM80.5,140.1A38,38 0 0 1 84.1,128.7L107.3,140.6A12,12 0 0 0 106.1,144.1ZM52.8,135.7A66,66 0 0 1 59.2,116.0L77.0,125.1A46,46 0 0 0 72.6,138.8ZM91.1,119.1A38,38 0 0 1 100.7,112.1L112.6,135.3A12,12 0 0 0 109.5,137.5ZM71.3,99.3A66,66 0 0 1 88.0,87.2L97.1,105.0A46,46 0 0 0 85.5,113.5Z"/><path class="ch" d="M123.9,108.5A38,38 0 0 1 135.3,112.1L123.4,135.3A12,12 0 0 0 119.9,134.1ZM128.3,80.8A66,66 0 0 1 148.0,87.2L138.9,105.0A46,46 0 0 0 125.2,100.6ZM144.9,119.1A38,38 0 0 1 151.9,128.7L128.7,140.6A12,12 0 0 0 126.5,137.5ZM164.7,99.3A66,66 0 0 1 176.8,116.0L159.0,125.1A46,46 0 0 0 150.5,113.5ZM155.5,140.1A38,38 0 0 1 155.5,151.9L129.9,147.9A12,12 0 0 0 129.9,144.1ZM183.2,135.7A66,66 0 0 1 183.2,156.3L163.4,153.2A46,46 0 0 0 163.4,138.8ZM151.9,163.3A38,38 0 0 1 144.9,172.9L126.5,154.5A12,12 0 0 0 128.7,151.4ZM176.8,176.0A66,66 0 0 1 164.7,192.7L150.5,178.5A46,46 0 0 0 159.0,166.9ZM135.3,179.9A38,38 0 0 1 123.9,183.5L119.9,157.9A12,12 0 0 0 123.4,156.7ZM148.0,204.8A66,66 0 0 1 128.3,211.2L125.2,191.4A46,46 0 0 0 138.9,187.0ZM112.1,183.5A38,38 0 0 1 100.7,179.9L112.6,156.7A12,12 0 0 0 116.1,157.9ZM107.7,211.2A66,66 0 0 1 88.0,204.8L97.1,187.0A46,46 0 0 0 110.8,191.4ZM91.1,172.9A38,38 0 0 1 84.1,163.3L107.3,151.4A12,12 0 0 0 109.5,154.5ZM71.3,192.7A66,66 0 0 1 59.2,176.0L77.0,166.9A46,46 0 0 0 85.5,178.5ZM80.5,151.9A38,38 0 0 1 80.5,140.1L106.1,144.1A12,12 0 0 0 106.1,147.9ZM52.8,156.3A66,66 0 0 1 52.8,135.7L72.6,138.8A46,46 0 0 0 72.6,153.2ZM84.1,128.7A38,38 0 0 1 91.1,119.1L109.5,137.5A12,12 0 0 0 107.3,140.6ZM59.2,116.0A66,66 0 0 1 71.3,99.3L85.5,113.5A46,46 0 0 0 77.0,125.1ZM100.7,112.1A38,38 0 0 1 112.1,108.5L116.1,134.1A12,12 0 0 0 112.6,135.3ZM88.0,87.2A66,66 0 0 1 107.7,80.8L110.8,100.6A46,46 0 0 0 97.1,105.0Z"/><path class="tl" d="M110.8,100.6A46,46 0 0 1 125.2,100.6L123.9,108.5A38,38 0 0 0 112.1,108.5ZM106.4,72.9A74,74 0 0 1 129.6,72.9L128.3,80.8A66,66 0 0 0 107.7,80.8ZM138.9,105.0A46,46 0 0 1 150.5,113.5L144.9,119.1A38,38 0 0 0 135.3,112.1ZM151.6,80.1A74,74 0 0 1 170.3,93.7L164.7,99.3A66,66 0 0 0 148.0,87.2ZM159.0,125.1A46,46 0 0 1 163.4,138.8L155.5,140.1A38,38 0 0 0 151.9,128.7ZM183.9,112.4A74,74 0 0 1 191.1,134.4L183.2,135.7A66,66 0 0 0 176.8,116.0ZM163.4,153.2A46,46 0 0 1 159.0,166.9L151.9,163.3A38,38 0 0 0 155.5,151.9ZM191.1,157.6A74,74 0 0 1 183.9,179.6L176.8,176.0A66,66 0 0 0 183.2,156.3ZM150.5,178.5A46,46 0 0 1 138.9,187.0L135.3,179.9A38,38 0 0 0 144.9,172.9ZM170.3,198.3A74,74 0 0 1 151.6,211.9L148.0,204.8A66,66 0 0 0 164.7,192.7ZM125.2,191.4A46,46 0 0 1 110.8,191.4L112.1,183.5A38,38 0 0 0 123.9,183.5ZM129.6,219.1A74,74 0 0 1 106.4,219.1L107.7,211.2A66,66 0 0 0 128.3,211.2ZM97.1,187.0A46,46 0 0 1 85.5,178.5L91.1,172.9A38,38 0 0 0 100.7,179.9ZM84.4,211.9A74,74 0 0 1 65.7,198.3L71.3,192.7A66,66 0 0 0 88.0,204.8ZM77.0,166.9A46,46 0 0 1 72.6,153.2L80.5,151.9A38,38 0 0 0 84.1,163.3ZM52.1,179.6A74,74 0 0 1 44.9,157.6L52.8,156.3A66,66 0 0 0 59.2,176.0ZM72.6,138.8A46,46 0 0 1 77.0,125.1L84.1,128.7A38,38 0 0 0 80.5,140.1ZM44.9,134.4A74,74 0 0 1 52.1,112.4L59.2,116.0A66,66 0 0 0 52.8,135.7ZM85.5,113.5A46,46 0 0 1 97.1,105.0L100.7,112.1A38,38 0 0 0 91.1,119.1ZM65.7,93.7A74,74 0 0 1 84.4,80.1L88.0,87.2A66,66 0 0 0 71.3,99.3Z"/><path class="mu" d="M125.2,100.6A46,46 0 0 1 138.9,105.0L135.3,112.1A38,38 0 0 0 123.9,108.5ZM129.6,72.9A74,74 0 0 1 151.6,80.1L148.0,87.2A66,66 0 0 0 128.3,80.8ZM150.5,113.5A46,46 0 0 1 159.0,125.1L151.9,128.7A38,38 0 0 0 144.9,119.1ZM170.3,93.7A74,74 0 0 1 183.9,112.4L176.8,116.0A66,66 0 0 0 164.7,99.3ZM163.4,138.8A46,46 0 0 1 163.4,153.2L155.5,151.9A38,38 0 0 0 155.5,140.1ZM191.1,134.4A74,74 0 0 1 191.1,157.6L183.2,156.3A66,66 0 0 0 183.2,135.7ZM159.0,166.9A46,46 0 0 1 150.5,178.5L144.9,172.9A38,38 0 0 0 151.9,163.3ZM183.9,179.6A74,74 0 0 1 170.3,198.3L164.7,192.7A66,66 0 0 0 176.8,176.0ZM138.9,187.0A46,46 0 0 1 125.2,191.4L123.9,183.5A38,38 0 0 0 135.3,179.9ZM151.6,211.9A74,74 0 0 1 129.6,219.1L128.3,211.2A66,66 0 0 0 148.0,204.8ZM110.8,191.4A46,46 0 0 1 97.1,187.0L100.7,179.9A38,38 0 0 0 112.1,183.5ZM106.4,219.1A74,74 0 0 1 84.4,211.9L88.0,204.8A66,66 0 0 0 107.7,211.2ZM85.5,178.5A46,46 0 0 1 77.0,166.9L84.1,163.3A38,38 0 0 0 91.1,172.9ZM65.7,198.3A74,74 0 0 1 52.1,179.6L59.2,176.0A66,66 0 0 0 71.3,192.7ZM72.6,153.2A46,46 0 0 1 72.6,138.8L80.5,140.1A38,38 0 0 0 80.5,151.9ZM44.9,157.6A74,74 0 0 1 44.9,134.4L52.8,135.7A66,66 0 0 0 52.8,156.3ZM77.0,125.1A46,46 0 0 1 85.5,113.5L91.1,119.1A38,38 0 0 0 84.1,128.7ZM52.1,112.4A74,74 0 0 1 65.7,93.7L71.3,99.3A66,66 0 0 0 59.2,116.0ZM97.1,105.0A46,46 0 0 1 110.8,100.6L112.1,108.5A38,38 0 0 0 100.7,112.1ZM84.4,80.1A74,74 0 0 1 106.4,72.9L107.7,80.8A66,66 0 0 0 88.0,87.2Z"/><circle class="mu" cx="118" cy="146" r="12"/><circle class="tm" cx="118" cy="146" r="5"/></g><g class="ink"><path d="M152,52Q138,70 128,84" stroke="var(--paper)" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".9"/><path d="M166,62Q150,84 138,100" stroke="var(--paper)" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".7"/><g transform="translate(112 104) rotate(130)"><polygon class="ch" points="0,0 -14,-3.6 -14,3.6"/><rect class="mu" x="-36" y="-4.2" width="22" height="8.4" rx="2"/><path d="M-31,-4.2L-29,4.2M-26,-4.2L-24,4.2M-21,-4.2L-19,4.2" stroke="#2B2B2E" stroke-width="1.2"/><rect class="ch" x="-48" y="-1.6" width="12" height="3.2"/><polygon class="cr" points="-48,0 -66,-13 -73,-13 -64,0 -73,13 -66,13"/><polygon class="tm" points="-56,0 -66,-8 -70,-8 -63,0 -70,8 -66,8"/></g></g></svg></span>
+          <span class="name">Darts</span>
+          <span class="line">501, Cricket and more</span>
+          <span class="burst" aria-hidden="true"><svg viewBox="0 0 80 80" aria-hidden="true"><polygon points="40.0,1.0 46.2,12.7 56.9,4.9 57.5,18.1 70.5,15.7 65.2,27.9 78.0,31.3 68.0,40.0 78.0,48.7 65.2,52.1 70.5,64.3 57.5,61.9 56.9,75.1 46.2,67.3 40.0,79.0 33.8,67.3 23.1,75.1 22.5,61.9 9.5,64.3 14.8,52.1 2.0,48.7 12.0,40.0 2.0,31.3 14.8,27.9 9.5,15.7 22.5,18.1 23.1,4.9 33.8,12.7" fill="#BC301E"/><polygon points="40.0,6.0 45.6,15.6 54.8,9.4 55.6,20.5 66.6,18.8 62.5,29.2 73.1,32.4 65.0,40.0 73.1,47.6 62.5,50.8 66.6,61.2 55.6,59.5 54.8,70.6 45.6,64.4 40.0,74.0 34.4,64.4 25.2,70.6 24.4,59.5 13.4,61.2 17.5,50.8 6.9,47.6 15.0,40.0 6.9,32.4 17.5,29.2 13.4,18.8 24.4,20.5 25.2,9.4 34.4,15.6" fill="none" stroke="#FFF6DD" stroke-width="1.3"/></svg><b>Tonight!</b></span>
+          <span class="banner" aria-hidden="true"><i>One iPad for now</i></span>
+        </button>
+      </li>
+      <li class="cell p-bowl">
+        <button class="panel" type="button" data-game="bowling" aria-pressed="false">
+          <span class="artwrap"><svg class="art" viewBox="0 0 176 392" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path class="ray" d="M100,118L100,-282L224,-262ZM100,118L335,-206L424,-117ZM100,118L480,-6L500,118ZM100,118L480,242L424,353ZM100,118L335,442L224,498ZM100,118L100,518L-24,498ZM100,118L-135,442L-224,353ZM100,118L-280,242L-300,118ZM100,118L-280,-6L-224,-117ZM100,118L-135,-206L-24,-262Z"/><g class="col"><g transform="translate(150 196) rotate(74) scale(0.62)"><clipPath id="pc2"><path d="M-9,-65C-16,-65 -17,-48 -9,-40C-6,-34 -10,-26 -17,-10C-26,10 -22,38 -13,52L-13,65L13,65L13,52C22,38 26,10 17,-10C10,-26 6,-34 9,-40C17,-48 16,-65 9,-65Z"/></clipPath><path class="tl" d="M-9,-65C-16,-65 -17,-48 -9,-40C-6,-34 -10,-26 -17,-10C-26,10 -22,38 -13,52L-13,65L13,65L13,52C22,38 26,10 17,-10C10,-26 6,-34 9,-40C17,-48 16,-65 9,-65Z"/><g clip-path="url(#pc2)"><rect class="cr" x="-30" y="-39" width="60" height="7"/><rect class="cr" x="-30" y="-27" width="60" height="7"/></g></g><path d="M-14,290C14,250 36,240 62,228" stroke="var(--tealb)" stroke-width="13" stroke-linecap="round" fill="none"/><path d="M-8,306C22,266 46,254 70,240" stroke="var(--tom)" stroke-width="9" stroke-linecap="round" fill="none"/><path d="M2,320C34,282 58,268 78,254" stroke="var(--paper)" stroke-width="5" stroke-linecap="round" fill="none"/><g transform="translate(96 104) rotate(12) scale(1.32)"><clipPath id="pc1"><path d="M-9,-65C-16,-65 -17,-48 -9,-40C-6,-34 -10,-26 -17,-10C-26,10 -22,38 -13,52L-13,65L13,65L13,52C22,38 26,10 17,-10C10,-26 6,-34 9,-40C17,-48 16,-65 9,-65Z"/></clipPath><path class="cr" d="M-9,-65C-16,-65 -17,-48 -9,-40C-6,-34 -10,-26 -17,-10C-26,10 -22,38 -13,52L-13,65L13,65L13,52C22,38 26,10 17,-10C10,-26 6,-34 9,-40C17,-48 16,-65 9,-65Z"/><g clip-path="url(#pc1)"><rect class="tm" x="-30" y="-39" width="60" height="7"/><rect class="tm" x="-30" y="-27" width="60" height="7"/></g></g><circle class="ch" cx="68" cy="226" r="44"/></g><g class="ink"><path d="M44,198A44,44 0 0 1 82,184" stroke="var(--paper)" stroke-width="3.5" fill="none" stroke-linecap="round" opacity=".55"/><circle class="mu" cx="76" cy="210" r="5.6"/><circle class="mu" cx="90" cy="218" r="5.6"/><circle class="mu" cx="78" cy="226" r="5.6"/><path class="tm" d="M30,57 Q32.34,67.66 43,70 Q32.34,72.34 30,83 Q27.66,72.34 17,70 Q27.66,67.66 30,57Z"/><path class="cr" d="M150,290 Q151.8,298.2 160,300 Q151.8,301.8 150,310 Q148.2,301.8 140,300 Q148.2,298.2 150,290Z"/><path class="tl" d="M146,20 Q147.44,26.56 154,28 Q147.44,29.44 146,36 Q144.56,29.44 138,28 Q144.56,26.56 146,20Z"/></g></svg></span>
+          <span class="name">Bowling</span>
+          <span class="line">Ten pins. Flick, and hook it.</span>
+          <span class="burst" aria-hidden="true"><svg viewBox="0 0 80 80" aria-hidden="true"><polygon points="40.0,1.0 46.2,12.7 56.9,4.9 57.5,18.1 70.5,15.7 65.2,27.9 78.0,31.3 68.0,40.0 78.0,48.7 65.2,52.1 70.5,64.3 57.5,61.9 56.9,75.1 46.2,67.3 40.0,79.0 33.8,67.3 23.1,75.1 22.5,61.9 9.5,64.3 14.8,52.1 2.0,48.7 12.0,40.0 2.0,31.3 14.8,27.9 9.5,15.7 22.5,18.1 23.1,4.9 33.8,12.7" fill="#BC301E"/><polygon points="40.0,6.0 45.6,15.6 54.8,9.4 55.6,20.5 66.6,18.8 62.5,29.2 73.1,32.4 65.0,40.0 73.1,47.6 62.5,50.8 66.6,61.2 55.6,59.5 54.8,70.6 45.6,64.4 40.0,74.0 34.4,64.4 25.2,70.6 24.4,59.5 13.4,61.2 17.5,50.8 6.9,47.6 15.0,40.0 6.9,32.4 17.5,29.2 13.4,18.8 24.4,20.5 25.2,9.4 34.4,15.6" fill="none" stroke="#FFF6DD" stroke-width="1.3"/></svg><b>Tonight!</b></span>
+          <span class="banner" aria-hidden="true"><i>One iPad for now</i></span>
+        </button>
+      </li>
+      <li class="cell p-corn">
+        <button class="panel" type="button" data-game="cornhole" aria-pressed="false">
+          <span class="artwrap"><svg class="art" viewBox="0 0 176 190" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g class="col"><polygon class="tl" points="0,190 0,150 8,176 14,142 22,176 30,152 36,190"/><polygon class="tl" points="150,190 156,150 162,176 170,138 176,168 176,190"/><polygon class="ch" points="14,180 168,170 168,179 14,189"/><polygon class="tl" points="40,118 150,109 168,170 14,180"/><polygon class="cr" points="40,118 150,109 154,121 46,128"/><polygon class="cr" points="14,180 168,170 164,158 20,167"/><polygon class="tm" points="30,142 36,140 34,152 22,153" opacity=".0"/><ellipse class="ch" cx="95" cy="143" rx="15" ry="9" transform="rotate(-4 95 143)"/><g transform="translate(138 148) rotate(-12)"><rect class="tm" x="-13" y="-12" width="26" height="24" rx="6"/></g><g transform="translate(142 84) rotate(28)"><rect class="mu" x="-18" y="-16" width="36" height="32" rx="8"/></g></g><g class="ink"><g transform="translate(138 148) rotate(-12)"><path d="M-8,-6L8,6M8,-6L-8,6" stroke="#2B2B2E" stroke-width="2" stroke-linecap="round"/></g><g transform="translate(142 84) rotate(28)"><path d="M-11,-9L11,9M11,-9L-11,9" stroke="#2B2B2E" stroke-width="2.4" stroke-linecap="round"/><rect x="-18" y="-16" width="36" height="32" rx="8" fill="none" stroke="#2B2B2E" stroke-width="2" stroke-dasharray="3 3"/></g><path d="M138,104Q124,112 106,132" stroke="#2B2B2E" stroke-width="2.4" fill="none" stroke-dasharray="1 6" stroke-linecap="round"/><path d="M168,64L158,72M172,80L162,86M170,96L162,98" stroke="#2B2B2E" stroke-width="2.4" stroke-linecap="round"/><path class="tm" d="M160,119 Q161.26,124.74 167,126 Q161.26,127.26 160,133 Q158.74,127.26 153,126 Q158.74,124.74 160,119Z"/><path class="cr" d="M22,92 Q23.44,98.56 30,100 Q23.44,101.44 22,108 Q20.56,101.44 14,100 Q20.56,98.56 22,92Z"/><path class="tl" d="M70,85 Q70.9,89.1 75,90 Q70.9,90.9 70,95 Q69.1,90.9 65,90 Q69.1,89.1 70,85Z"/></g></svg></span>
+          <span class="name">Cornhole</span>
+          <span class="line">Bags, a board and a backyard</span>
+          <span class="burst" aria-hidden="true"><svg viewBox="0 0 80 80" aria-hidden="true"><polygon points="40.0,1.0 46.2,12.7 56.9,4.9 57.5,18.1 70.5,15.7 65.2,27.9 78.0,31.3 68.0,40.0 78.0,48.7 65.2,52.1 70.5,64.3 57.5,61.9 56.9,75.1 46.2,67.3 40.0,79.0 33.8,67.3 23.1,75.1 22.5,61.9 9.5,64.3 14.8,52.1 2.0,48.7 12.0,40.0 2.0,31.3 14.8,27.9 9.5,15.7 22.5,18.1 23.1,4.9 33.8,12.7" fill="#BC301E"/><polygon points="40.0,6.0 45.6,15.6 54.8,9.4 55.6,20.5 66.6,18.8 62.5,29.2 73.1,32.4 65.0,40.0 73.1,47.6 62.5,50.8 66.6,61.2 55.6,59.5 54.8,70.6 45.6,64.4 40.0,74.0 34.4,64.4 25.2,70.6 24.4,59.5 13.4,61.2 17.5,50.8 6.9,47.6 15.0,40.0 6.9,32.4 17.5,29.2 13.4,18.8 24.4,20.5 25.2,9.4 34.4,15.6" fill="none" stroke="#FFF6DD" stroke-width="1.3"/></svg><b>Tonight!</b></span>
+          <span class="banner" aria-hidden="true"><i>One iPad for now</i></span>
+        </button>
+      </li>
+      <li class="cell p-skee">
+        <button class="panel" type="button" data-game="skee" aria-pressed="false">
+          <span class="artwrap"><svg class="art" viewBox="0 0 362 190" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><g class="col"><circle class="pk" cx="258" cy="80" r="50"/><circle class="tl" cx="258" cy="80" r="41"/><circle class="mu" cx="258" cy="80" r="32"/><circle class="tm" cx="258" cy="80" r="23"/><circle class="cr" cx="258" cy="80" r="13"/><circle class="ch" cx="258" cy="80" r="6"/><polygon class="tl" points="60,190 362,96 362,190"/></g><g class="ink"><path d="M100,190L362,116" stroke="var(--paper)" stroke-width="2.6" opacity=".85"/><path d="M143,190L362,137" stroke="var(--paper)" stroke-width="2.6" opacity=".85"/><path d="M186,190L362,159" stroke="var(--paper)" stroke-width="2.6" opacity=".85"/><path d="M118,151L176,132" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" opacity="1"/><path d="M124,161L176,142" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" opacity="0.8"/><path d="M130,171L176,152" stroke="var(--paper)" stroke-width="3" stroke-linecap="round" opacity="0.6"/><circle cx="196" cy="131" r="17" fill="#E4472C"/><circle cx="190" cy="125" r="5" fill="#FFF6DD"/><path class="mu" d="M176,102 Q177.8,110.2 186,112 Q177.8,113.8 176,122 Q174.2,113.8 166,112 Q174.2,110.2 176,102Z"/><path class="pk" d="M330,89 Q331.26,94.74 337,96 Q331.26,97.26 330,103 Q328.74,97.26 323,96 Q328.74,94.74 330,89Z"/><path class="cr" d="M340,142 Q341.44,148.56 348,150 Q341.44,151.44 340,158 Q338.56,151.44 332,150 Q338.56,148.56 340,142Z"/></g></svg></span>
+          <span class="name">Skee Ball</span>
+          <span class="line">Nine balls. Roll for the high rings.</span>
+          <span class="burst" aria-hidden="true"><svg viewBox="0 0 80 80" aria-hidden="true"><polygon points="40.0,1.0 46.2,12.7 56.9,4.9 57.5,18.1 70.5,15.7 65.2,27.9 78.0,31.3 68.0,40.0 78.0,48.7 65.2,52.1 70.5,64.3 57.5,61.9 56.9,75.1 46.2,67.3 40.0,79.0 33.8,67.3 23.1,75.1 22.5,61.9 9.5,64.3 14.8,52.1 2.0,48.7 12.0,40.0 2.0,31.3 14.8,27.9 9.5,15.7 22.5,18.1 23.1,4.9 33.8,12.7" fill="#BC301E"/><polygon points="40.0,6.0 45.6,15.6 54.8,9.4 55.6,20.5 66.6,18.8 62.5,29.2 73.1,32.4 65.0,40.0 73.1,47.6 62.5,50.8 66.6,61.2 55.6,59.5 54.8,70.6 45.6,64.4 40.0,74.0 34.4,64.4 25.2,70.6 24.4,59.5 13.4,61.2 17.5,50.8 6.9,47.6 15.0,40.0 6.9,32.4 17.5,29.2 13.4,18.8 24.4,20.5 25.2,9.4 34.4,15.6" fill="none" stroke="#FFF6DD" stroke-width="1.3"/></svg><b>Tonight!</b></span>
+          <span class="banner" aria-hidden="true"><i>One iPad for now</i></span>
+        </button>
+      </li>
+      <li class="cell p-pop">
+        <button class="panel" type="button" data-game="pop" aria-pressed="false">
+          <span class="artwrap"><svg class="art" viewBox="0 0 362 172" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g class="col"><rect class="cr" x="246" y="10" width="102" height="76" rx="6"/><rect class="tm" x="274" y="36" width="46" height="36" rx="2"/><rect class="cr" x="281" y="43" width="32" height="22" rx="1"/><path class="mu" d="M232,94C250,86 346,86 364,94L364,102C346,94 250,94 232,102Z"/><path class="cr" d="M256,98L340,98L324,150L272,150Z" opacity=".25"/><ellipse class="mu" cx="298" cy="98" rx="44" ry="9" fill="none" stroke="var(--mus)" stroke-width="6"/><circle class="mu" cx="214" cy="62" r="19"/><circle class="cr" cx="190" cy="136" r="22"/><path class="ch" d="M190,136L190,114A22,22 0 0 1 209,147Z"/><rect class="cr" x="185" y="107" width="10" height="5"/><polygon class="ch" points="28,148 144,158 144,172 28,172"/><circle class="mu" cx="44" cy="136" r="12"/><circle class="mu" cx="72" cy="139" r="12"/><circle class="mu" cx="100" cy="141" r="12"/><circle class="mu" cx="128" cy="143" r="12"/></g><g class="ink"><path d="M214,62C214,62 214,62 214,62" stroke="none"/><path d="M196,56C204,50 224,50 232,58M198,70C206,76 224,76 232,68M214,43L214,81" stroke="#2B2B2E" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M36,132Q44,138 52,132" stroke="#2B2B2E" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M64,135Q72,141 80,135" stroke="#2B2B2E" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M92,137Q100,143 108,137" stroke="#2B2B2E" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M120,139Q128,145 136,139" stroke="#2B2B2E" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M290,98L284,150M298,98L298,150M306,98L312,150M270,98L276,150M326,98L320,150" stroke="var(--paper)" stroke-width="2"/><path d="M268,120L330,120" stroke="var(--paper)" stroke-width="2"/><path d="M160,150C170,150 190,150 200,150" stroke="none"/><path d="M150,128C160,100 180,80 200,72" stroke="var(--paper)" stroke-width="2.4" stroke-dasharray="1 7" stroke-linecap="round" fill="none"/><path class="cr" d="M236,121 Q237.62,128.38 245,130 Q237.62,131.62 236,139 Q234.38,131.62 227,130 Q234.38,128.38 236,121Z"/><path class="mu" d="M344,119 Q345.26,124.74 351,126 Q345.26,127.26 344,133 Q342.74,127.26 337,126 Q342.74,124.74 344,119Z"/><path class="pk" d="M150,28 Q151.08,32.92 156,34 Q151.08,35.08 150,40 Q148.92,35.08 144,34 Q148.92,32.92 150,28Z"/></g></svg></span>
+          <span class="name">Pop-A-Shot</span>
+          <span class="line">Forty seconds, four balls, one hoop</span>
+          <span class="burst" aria-hidden="true"><svg viewBox="0 0 80 80" aria-hidden="true"><polygon points="40.0,1.0 46.2,12.7 56.9,4.9 57.5,18.1 70.5,15.7 65.2,27.9 78.0,31.3 68.0,40.0 78.0,48.7 65.2,52.1 70.5,64.3 57.5,61.9 56.9,75.1 46.2,67.3 40.0,79.0 33.8,67.3 23.1,75.1 22.5,61.9 9.5,64.3 14.8,52.1 2.0,48.7 12.0,40.0 2.0,31.3 14.8,27.9 9.5,15.7 22.5,18.1 23.1,4.9 33.8,12.7" fill="#BC301E"/><polygon points="40.0,6.0 45.6,15.6 54.8,9.4 55.6,20.5 66.6,18.8 62.5,29.2 73.1,32.4 65.0,40.0 73.1,47.6 62.5,50.8 66.6,61.2 55.6,59.5 54.8,70.6 45.6,64.4 40.0,74.0 34.4,64.4 25.2,70.6 24.4,59.5 13.4,61.2 17.5,50.8 6.9,47.6 15.0,40.0 6.9,32.4 17.5,29.2 13.4,18.8 24.4,20.5 25.2,9.4 34.4,15.6" fill="none" stroke="#FFF6DD" stroke-width="1.3"/></svg><b>Tonight!</b></span>
+          <span class="banner" aria-hidden="true"><i>One iPad for now</i></span>
+        </button>
+      </li>
+    </ul>
+    <ul class="legend" aria-hidden="true">
+      <li><span class="sw s1"></span>Open</li>
+      <li><span class="sw s2"><svg viewBox="0 0 20 20"><polygon points="10.0,0.5 12.2,3.9 16.1,2.7 15.6,6.8 19.4,8.4 16.4,11.1 18.2,14.8 14.2,15.0 13.2,18.9 10.0,16.5 6.8,18.9 5.8,15.0 1.8,14.8 3.6,11.1 0.6,8.4 4.4,6.7 3.9,2.7 7.8,3.9" fill="#BC301E"/></svg></span>Tonight's pick</li>
+      <li><span class="sw s3"><i></i></span>Not this way</li>
+    </ul>
+  </main>
+  <div class="foot"></div>
+</div>
+
+<p class="tix" aria-label="128 tickets tonight">
+  <svg viewBox="0 0 90 90" aria-hidden="true"><polygon points="45.0,1.0 51.4,12.6 61.8,4.3 63.3,17.6 76.1,13.9 72.4,26.7 85.7,28.2 77.4,38.6 89.0,45.0 77.4,51.4 85.7,61.8 72.4,63.3 76.1,76.1 63.3,72.4 61.8,85.7 51.4,77.4 45.0,89.0 38.6,77.4 28.2,85.7 26.7,72.4 13.9,76.1 17.6,63.3 4.3,61.8 12.6,51.4 1.0,45.0 12.6,38.6 4.3,28.2 17.6,26.7 13.9,13.9 26.7,17.6 28.2,4.3 38.6,12.6" fill="#2B2B2E" transform="translate(2.5 3)"/><polygon points="45.0,1.0 51.4,12.6 61.8,4.3 63.3,17.6 76.1,13.9 72.4,26.7 85.7,28.2 77.4,38.6 89.0,45.0 77.4,51.4 85.7,61.8 72.4,63.3 76.1,76.1 63.3,72.4 61.8,85.7 51.4,77.4 45.0,89.0 38.6,77.4 28.2,85.7 26.7,72.4 13.9,76.1 17.6,63.3 4.3,61.8 12.6,51.4 1.0,45.0 12.6,38.6 4.3,28.2 17.6,26.7 13.9,13.9 26.7,17.6 28.2,4.3 38.6,12.6" fill="#EDB02F"/><polygon points="45.0,8.0 50.7,16.6 59.2,10.8 61.1,20.9 71.2,18.8 69.1,28.9 79.2,30.8 73.4,39.3 82.0,45.0 73.4,50.7 79.2,59.2 69.1,61.1 71.2,71.2 61.1,69.1 59.2,79.2 50.7,73.4 45.0,82.0 39.3,73.4 30.8,79.2 28.9,69.1 18.8,71.2 20.9,61.1 10.8,59.2 16.6,50.7 8.0,45.0 16.6,39.3 10.8,30.8 20.9,28.9 18.8,18.8 28.9,20.9 30.8,10.8 39.3,16.6" fill="none" stroke="#2B2B2E" stroke-width="1.4"/></svg>
+  <span><strong>128</strong><small>Tickets</small></span>
+</p>
+
+<script>
+(function(){
+  var btns=[].slice.call(document.querySelectorAll('.panel'));
+  var na=(new URLSearchParams(location.search).get('na')||'').split(',');
+  btns.forEach(function(b){
+    if(na.indexOf(b.getAttribute('data-game'))>-1){b.disabled=true;}
+    b.addEventListener('click',function(){
+      if(b.disabled)return;
+      btns.forEach(function(o){o.setAttribute('aria-pressed',o===b?'true':'false');});
+    });
+  });
+  var first=document.querySelector('[data-game="skee"]');
+  if(first&&!first.disabled)first.setAttribute('aria-pressed','true');
+  var p=new URLSearchParams(location.search).get('pick');
+  if(p){var t=document.querySelector('[data-game="'+p+'"]');if(t&&!t.disabled){btns.forEach(function(o){o.setAttribute('aria-pressed',o===t?'true':'false');});}}
+})();
+</script>
+</body>
+</html>
