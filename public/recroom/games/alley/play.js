@@ -9,6 +9,8 @@ import { createArcade } from './arcade.js';
 import { createAlleySounds } from './sounds.js';
 import { createFront } from './front.js';
 import { createCabinetScene } from './cabinet.js';
+import { createFront3d } from './front3d.js';
+import { createGlideScene, glSupported } from './glide.js';
 import { ST } from './sim.js';
 import { createView } from './view.js';
 import { NAME, TICKET_TITLE } from './name.js';
@@ -367,13 +369,13 @@ export function createPlay(o) {
   const mySeat = solo ? 0 : me;
   const tickets = o.tickets || null;
   const strip = tickets ? tickets.strip(tickets.whoOf(mySeat, mySeat) || 'me', { title: TICKET_TITLE, paper: 'buff', kind: 'paper' }) : null;
-  const front = createFront({
+  const frontOpts = {
     strip: strip || undefined,
     onAgain: () => restart(),
     onLeave: () => onLeave && onLeave(),
     onTear: () => sfx.tear(),
     onButton: () => sfx.button(),
-  });
+  };
   /** The machine's rectangle on this screen (the lane's whole world through its map), clipped to the screen. */
   function machineRect() {
     const g = sim.geo;
@@ -386,7 +388,68 @@ export function createPlay(o) {
       bottom: Math.min(viewH, Math.max(a.y, b.y)),
     };
   }
-  const scene = createCabinetScene({ canvas, front, machine: machineRect, view: () => ({ w: viewW, h: viewH, dpr: pixelRatio }) });
+  // The result (CONTRACT 39.1): where WebGL2 is there, the camera glides from above the lane down to the 3D front
+  // of the machine (glide.js, front3d.js); where it is not, or the 3D fails, the lane tips back as it always did
+  // (cabinet.js, front.js; CONTRACT 33.5). Both are driven the same way: setResult, show/hide, print, busy.
+  const viewInfo = () => ({ w: viewW, h: viewH, dpr: pixelRatio });
+  let front = null;
+  let scene = null;
+  let glMode = false;
+  let lastResult = null;
+  let lock = { locked: false, why: null }; // CONTRACT 39.3: another player's tickets are still out
+  function applyLock() {
+    if (front && typeof front.setLocked === 'function') front.setLocked(lock.locked, lock.why);
+    else if (front && front.againBtn) front.againBtn.disabled = lock.locked;
+  }
+  function makeCss() {
+    glMode = false;
+    front = createFront(frontOpts);
+    scene = createCabinetScene({ canvas, front, machine: machineRect, view: viewInfo });
+    applyLock();
+  }
+  function makeGl() {
+    glMode = true;
+    front = createFront3d(frontOpts);
+    scene = createGlideScene({ canvas, lane, geo: () => sim.geo, bake: () => view.machineBake(), size: viewInfo, front });
+    scene.onArrive = () => startPrint();
+    scene.onFail = () => {
+      // The 3D could not start: the front the lane always had, now.
+      const wasOver = overShown;
+      front.dispose();
+      scene.dispose();
+      makeCss();
+      if (lastResult) front.setResult(lastResult);
+      if (wasOver) {
+        scene.show();
+        printAt(650);
+      }
+    };
+    applyLock();
+  }
+  let noGl = false;
+  try {
+    noGl = new URLSearchParams(location.search).get('gl') === '0';
+  } catch {
+    /* not in a page */
+  }
+  if (!noGl && glSupported()) {
+    try {
+      makeGl();
+    } catch (err) {
+      console.error('alley: 3D front unavailable', err);
+      makeCss();
+    }
+  } else makeCss();
+  let warmTimer = 0;
+  if (glMode) warmTimer = setTimeout(() => !disposed && !overShown && scene.warm && scene.warm(), 1500);
+  let offLock = null;
+  if (tickets && typeof tickets.onLock === 'function') {
+    lock = { locked: !!tickets.locked, why: null };
+    offLock = tickets.onLock((locked, why) => {
+      lock = { locked: !!locked, why: why || null };
+      applyLock();
+    });
+  }
   let printTimer = 0;
 
   function showOver() {
@@ -398,11 +461,13 @@ export function createPlay(o) {
         best = mine;
         saveBest(best);
       }
-      front.setResult({ headline: `${NAME} ${mine}`.toUpperCase(), sub: newBest ? 'A new high score on this iPad.' : verdict(mine) });
+      lastResult = { headline: `${NAME} ${mine}`.toUpperCase(), sub: newBest ? 'A new high score on this iPad.' : verdict(mine) };
+      front.setResult(lastResult);
       if (newBest) sfx.bell('best');
     } else {
       const won = match.winner === me;
-      front.setResult({ headline: won ? 'YOU WIN' : 'YOU LOSE', sub: `${mine} – ${match.scores[1 - me]}` });
+      lastResult = { headline: won ? 'YOU WIN' : 'YOU LOSE', sub: `${mine} – ${match.scores[1 - me]}` };
+      front.setResult(lastResult);
       // The winner's iPad rings and the other one does not, so the two are never a beat apart.
       if (won) sfx.bell('winner');
       else sfx.lose();
@@ -412,6 +477,7 @@ export function createPlay(o) {
     boardKey = '';
     if (board.style.display !== 'none') board.style.display = 'none';
     scene.show();
+    printDue = null;
     if (strip) {
       const seat = solo ? 0 : me;
       const won = solo ? null : match.winner === me;
@@ -422,14 +488,25 @@ export function createPlay(o) {
         won,
         ticketPoints: table.tuning.ticketPoints,
       });
-      // The tickets start once the front is up (at once with reduced motion).
-      clearTimeout(printTimer);
-      const go = () => {
-        if (!disposed && overShown) front.print(result.total, { lines: result.lines, onTicket: () => sfx.ticket() });
-      };
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) go();
-      else printTimer = setTimeout(go, 650);
+      printDue = result;
+      // The tickets start once the front is up: the glide's arrival (glMode: scene.onArrive), or a beat after
+      // the tip (the CSS front), or at once with reduced motion.
+      if (!glMode) printAt(650);
+      else if (scene.state === 'up') startPrint();
     }
+  }
+
+  let printDue = null;
+  function startPrint() {
+    if (disposed || !overShown || !printDue) return;
+    const result = printDue;
+    printDue = null;
+    front.print(result.total, { lines: result.lines, onTicket: () => sfx.ticket() });
+  }
+  function printAt(ms) {
+    clearTimeout(printTimer);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) startPrint();
+    else printTimer = setTimeout(startPrint, ms);
   }
 
   function hideOver() {
@@ -437,6 +514,7 @@ export function createPlay(o) {
     overShown = false;
     newBest = false;
     clearTimeout(printTimer);
+    printDue = null;
     front.clear();
     scene.hide();
     boardKey = '';
@@ -761,7 +839,10 @@ export function createPlay(o) {
       arcade.tick(now);
       const seat = step(now);
       sfx.rolling(blocked ? 0 : laneRoll());
-      draw(now, seat);
+      if (scene.wantsDraw !== false) {
+        draw(now, seat);
+        if (typeof scene.afterDraw === 'function') scene.afterDraw();
+      }
     },
 
     /** Keeps the game deciding while the tab is hidden and frames have stopped. */
@@ -791,6 +872,14 @@ export function createPlay(o) {
     },
 
     restart,
+
+    /** The result's scene and front, for tests and the console. */
+    get scene() {
+      return scene;
+    },
+    get front() {
+      return front;
+    },
 
     /** A slider moved. Saved at once; the machine is rebuilt once the slider rests. */
     setTuning(next) {
@@ -860,6 +949,8 @@ export function createPlay(o) {
       unbindArcade();
       sfx.quiet();
       clearTimeout(printTimer);
+      if (offLock) offLock();
+      clearTimeout(warmTimer);
       scene.dispose();
       front.dispose();
       if (strip) strip.dispose();

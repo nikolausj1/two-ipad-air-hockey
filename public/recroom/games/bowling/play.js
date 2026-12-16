@@ -2,6 +2,7 @@
 // throw, the view, the sound and a small DOM HUD, run from main.js. One iPad or two.
 // See docs/rec-room/CONTRACT-bowling.md section 14. The result card prints tickets from the booth (CONTRACT section 32).
 
+import { waitForTickets } from '../../ticketlock.js';
 import { bindFlickPointer } from '../../flick.js';
 import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, BALL_COLORS, sanitizeTuning, nearScale, ballSpec } from './tuning.js';
 import { returnPlan, CALL_MS } from './cycle.js';
@@ -587,6 +588,8 @@ export function createPlay(o) {
     });
   }
   card.append(overTitle, overScore, overNote, overSheets, overTickets, btnAgain, btnLeave);
+  // no new game while another player's tickets are still on a strip (CONTRACT 39.3)
+  const tixWait = waitForTickets(o.tickets, [btnAgain, btnLeave], { before: btnAgain, pass });
   // The strips hang off the card's bottom edge, and the card sits high so a few tickets show.
   card.style.position = 'relative';
   card.style.overflow = 'visible';
@@ -1315,6 +1318,7 @@ export function createPlay(o) {
       unbind();
       sfx.quiet();
       if (overWatch) overWatch.disconnect();
+      tixWait.dispose();
       for (const { strip } of printing) strip.dispose();
       tixLayer.remove();
       view.dispose();

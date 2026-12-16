@@ -6,6 +6,7 @@
 // The shell hands us its 2D canvas; this game draws in 3D, so it clears that canvas, leaves it
 // alone and lays its own WebGL canvas over it (under the HUD, the menu and the tickets).
 
+import { waitForTickets } from '../../ticketlock.js';
 import { bindFlickPointer } from '../../flick.js';
 import { TUNING, TUNING_META, LOOKS, BAG_STYLES, sanitizeTuning } from './tuning.js';
 import { soloWorld, project, unproject } from './camera.js';
@@ -244,27 +245,6 @@ export function createPlay(o) {
   const slotYs = [0, 0, 0, 0];
   const slotX = (i) => slotXs[i];
   const slotY = (i) => slotYs[i];
-  const tmpS = { x: 0, y: 0 };
-  let stackEdge = Infinity; // the last reading, kept for when the picture is turned
-  /**
-   * The world x of the left edge of the ticket stack in this screen's bottom-right corner, at the
-   * rack's depth, or Infinity. The pile is drawn over the game, so a bag under it would be
-   * hidden (touches pass through its art: only its brass tag is a button). Only read with the picture upright (the other end's stack mirrors it).
-   */
-  function stackEdgeX(v, halfPx) {
-    if (lane.angle !== 0 || typeof document === 'undefined') return stackEdge;
-    stackEdge = Infinity;
-    const hit = document.querySelector('.rr-stack.is-bottom-right .rr-stack-hit');
-    if (!hit) return stackEdge;
-    const r = hit.getBoundingClientRect();
-    if (!r.width || !r.height) return stackEdge;
-    const s = lane.laneToScreen(0, v, tmpS);
-    if (s.y + halfPx < r.top || s.y - halfPx > r.bottom) return stackEdge;
-    const l = lane.screenToLane(r.left, s.y, tmpS);
-    const p = unproject(table.cam, l.x, l.y, 0);
-    if (p.ok) stackEdge = p.x;
-    return stackEdge;
-  }
   const pileSpot = { x: 0.3, y: -0.1 }; // a phone: the other player's pile, at the right end of the line, above the row
   /** Where the four slots lie for this picture (again after a cfg change or a resize). */
   function layoutRack() {
@@ -300,10 +280,9 @@ export function createPlay(o) {
       }
       return;
     }
-    // One row. Clear of the ticket stack: closer together, and staggered, when it is in the way.
-    const pxPerM = Math.abs(lane.scale || 1) * (cam.W / Math.max(1e-6, span));
+    // One row, the whole width: the corner count is hidden in play, so nothing is in its way.
     const xl = left.x + half + 0.015;
-    const xr = Math.min(RACK_X0 + 1.5 * RACK_DX, stackEdgeX(v, half * pxPerM) - half - 0.012);
+    const xr = RACK_X0 + 1.5 * RACK_DX;
     const dx = Math.max(0.1, Math.min(RACK_DX, (xr - xl) / 3));
     const x3 = Math.min(RACK_X0 + 1.5 * RACK_DX, xl + 3 * dx);
     const tight = dx < RACK_DX - 0.005;
@@ -821,6 +800,8 @@ export function createPlay(o) {
     });
   }
   card.append(overTitle, overScore, overNote, overStats, overTickets, btnAgain, btnLeave);
+  // no new game while another player's tickets are still on a strip (CONTRACT 39.3)
+  const tixWait = waitForTickets(o.tickets, [btnAgain, btnLeave], { before: btnAgain, pass });
   card.style.position = 'relative';
   card.style.overflow = 'visible';
   card.style.maxHeight = 'none';
@@ -1474,6 +1455,7 @@ export function createPlay(o) {
       sfx.crickets(false);
       sfx.dispose();
       if (overWatch) overWatch.disconnect();
+      tixWait.dispose();
       for (const { strip } of printing) strip.dispose();
       tixLayer.remove();
       view.dispose();

@@ -134,7 +134,7 @@ export function tiltFor(m, L) {
 // ---------------------------------------------------------------------------- weathered paint
 
 /** A scuffed, chipped brick-red enamel surface (the panel's red), worn the way the lane's rails are. */
-function weatherRed(c, x0, y0, x1, y1, rng, o = {}) {
+export function weatherRed(c, x0, y0, x1, y1, rng, o = {}) {
   const w = x1 - x0;
   const h = y1 - y0;
   const dens = o.density === undefined ? 1 : o.density;
@@ -248,7 +248,7 @@ function weatherRed(c, x0, y0, x1, y1, rng, o = {}) {
 }
 
 /** The kick plate: the lane's own stamped alloy, dulled, with shoe marks and scratches. */
-function paintKick(c, x, y, w, h, rng) {
+export function paintKick(c, x, y, w, h, rng) {
   paintAlloyPlate(c, { r: h * 0.9 }, x, y, w, h, rng);
   c.save();
   roundRectPath(c, x, y, w, h, h * 0.2);
@@ -288,7 +288,7 @@ function paintKick(c, x, y, w, h, rng) {
 }
 
 /** A rail of the lane (yellow enamel, aluminium strip, rivets, scuffs, chips) laid along a line. */
-function paintTrim(c, x0, y0, x1, y1, horizontal, dir, rng, dpr) {
+export function paintTrim(c, x0, y0, x1, y1, horizontal, dir, rng, dpr) {
   const g = { r: 34 };
   c.save();
   if (horizontal) {
@@ -362,8 +362,11 @@ export function paintRoom(c, L, dpr, seed = 4242) {
 function paintWornPatch(c, L, rng) {
   const cx = L.vw / 2 + (rng() - 0.5) * 0.04 * L.vw;
   const cy = L.floorY + (L.vh - L.floorY) * 0.58;
-  const rx = L.faceW * 0.4;
-  const ry = (L.vh - L.floorY) * 0.34;
+  paintWorn(c, cx, cy, L.faceW * 0.4, (L.vh - L.floorY) * 0.34, rng);
+}
+
+/** A worn oval of carpet at (cx, cy), radii rx and ry (any units): the confetti rubbed flat, dirt, shoe prints. */
+export function paintWorn(c, cx, cy, rx, ry, rng) {
   c.save();
   c.translate(cx, cy);
   c.scale(rx, ry);
@@ -509,6 +512,44 @@ export function paintFront(c, L, dpr, seed = 7001) {
 
 // ---------------------------------------------------------------------------- wear over the panel
 
+/** The result window's glass: a haze, dust, fingerprints and fine scratches, kept light so the lettering reads. `r` is { x, y, w, h }. */
+export function paintGlassWear(c, r, rng) {
+  c.save();
+  roundRectPath(c, r.x, r.y, r.w, r.h, 4);
+  c.clip();
+  glow(c, r.x + r.w * 0.3, r.y + r.h * 0.2, r.w * 0.5, r.h * 0.6, [235, 226, 210], 0.07);
+  glow(c, r.x + r.w * 0.8, r.y + r.h * 0.85, r.w * 0.35, r.h * 0.4, [220, 210, 195], 0.06);
+  c.fillStyle = lin(c, 0, r.y + r.h * 0.6, 0, r.y + r.h, [[0, 'rgba(190,180,160,0)'], [1, 'rgba(190,180,160,0.1)']]);
+  c.fillRect(r.x, r.y + r.h * 0.6, r.w, r.h * 0.4);
+  for (let i = 0; i < 5; i++) {
+    c.strokeStyle = `rgba(240,230,215,${0.04 + rng() * 0.04})`;
+    c.lineWidth = 5 + rng() * 6;
+    c.beginPath();
+    c.arc(r.x + rng() * r.w, r.y + r.h * (0.5 + rng() * 0.5), 14 + rng() * 24, rng() * TAU, rng() * TAU + 1.6);
+    c.stroke();
+  }
+  c.lineCap = 'round';
+  for (let i = 0; i < r.w / 7; i++) {
+    const x = r.x + rng() * r.w;
+    const y = r.y + rng() * r.h;
+    const len = 5 + rng() * (rng() < 0.15 ? 90 : 36);
+    const ang = -0.6 + (rng() - 0.5) * 1.6;
+    c.strokeStyle = `rgba(255,248,235,${0.05 + rng() * (rng() < 0.2 ? 0.3 : 0.14)})`;
+    c.lineWidth = 0.4 + rng() * 0.5;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    c.stroke();
+  }
+  c.lineCap = 'butt';
+  c.fillStyle = 'rgba(255,245,230,0.3)';
+  c.beginPath();
+  for (let i = 0; i < r.w * 0.4; i++) c.rect(r.x + rng() * r.w, r.y + rng() * r.h, 0.6 + rng() * 0.9, 0.6 + rng() * 0.9);
+  c.fill();
+  for (const [gx, gy] of [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]]) glow(c, gx, gy, r.w * 0.12, r.h * 0.3, [8, 5, 3], 0.5);
+  c.restore();
+}
+
 /**
  * What CSS cannot paint over the panel: haze and fine scratches on the glass window, scratches and a
  * hand-polished patch on the steel by the buttons, grime in the corners, worn paint at the door's edges.
@@ -522,43 +563,7 @@ export function paintPanelWear(c, W, H, R, dpr, seed = 9100) {
   c.clearRect(0, 0, W, H);
 
   // The glass: a haze, dust, fingerprints and fine scratches, kept light so the lettering reads.
-  {
-    const r = R.window;
-    c.save();
-    roundRectPath(c, r.x, r.y, r.w, r.h, 4);
-    c.clip();
-    glow(c, r.x + r.w * 0.3, r.y + r.h * 0.2, r.w * 0.5, r.h * 0.6, [235, 226, 210], 0.07);
-    glow(c, r.x + r.w * 0.8, r.y + r.h * 0.85, r.w * 0.35, r.h * 0.4, [220, 210, 195], 0.06);
-    c.fillStyle = lin(c, 0, r.y + r.h * 0.6, 0, r.y + r.h, [[0, 'rgba(190,180,160,0)'], [1, 'rgba(190,180,160,0.1)']]);
-    c.fillRect(r.x, r.y + r.h * 0.6, r.w, r.h * 0.4);
-    for (let i = 0; i < 5; i++) {
-      c.strokeStyle = `rgba(240,230,215,${0.04 + rng() * 0.04})`;
-      c.lineWidth = 5 + rng() * 6;
-      c.beginPath();
-      c.arc(r.x + rng() * r.w, r.y + r.h * (0.5 + rng() * 0.5), 14 + rng() * 24, rng() * TAU, rng() * TAU + 1.6);
-      c.stroke();
-    }
-    c.lineCap = 'round';
-    for (let i = 0; i < r.w / 7; i++) {
-      const x = r.x + rng() * r.w;
-      const y = r.y + rng() * r.h;
-      const len = 5 + rng() * (rng() < 0.15 ? 90 : 36);
-      const ang = -0.6 + (rng() - 0.5) * 1.6;
-      c.strokeStyle = `rgba(255,248,235,${0.05 + rng() * (rng() < 0.2 ? 0.3 : 0.14)})`;
-      c.lineWidth = 0.4 + rng() * 0.5;
-      c.beginPath();
-      c.moveTo(x, y);
-      c.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-      c.stroke();
-    }
-    c.lineCap = 'butt';
-    c.fillStyle = 'rgba(255,245,230,0.3)';
-    c.beginPath();
-    for (let i = 0; i < r.w * 0.4; i++) c.rect(r.x + rng() * r.w, r.y + rng() * r.h, 0.6 + rng() * 0.9, 0.6 + rng() * 0.9);
-    c.fill();
-    for (const [gx, gy] of [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]]) glow(c, gx, gy, r.w * 0.12, r.h * 0.3, [8, 5, 3], 0.5);
-    c.restore();
-  }
+  paintGlassWear(c, R.window, rng);
 
   // The steel blocks: scratches everywhere, then the patch the hand has polished smooth by the button.
   for (const [key, btn] of [['left', R.leave], ['right', R.play]]) {

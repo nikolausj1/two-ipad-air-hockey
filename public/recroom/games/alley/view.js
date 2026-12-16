@@ -3059,7 +3059,8 @@ function bakeMachine(g, want) {
 
 // ---------------------------------------------------------------- the room behind the machine
 
-export function bakeBackdrop(w, h) {
+/** The arcade carpet. `opt.tile`: no light pool and no dark corners, and shapes wrap round the edges, so it repeats without a seam. */
+export function bakeBackdrop(w, h, opt = {}) {
   const cv = makeCanvas(w, h);
   const c = cv.getContext('2d');
   const rng = makeRng(77);
@@ -3078,9 +3079,13 @@ export function bakeBackdrop(w, h) {
     c.strokeStyle = col;
     c.fillStyle = col;
     c.lineWidth = unit * 0.14;
+    const rot = rng() * TAU;
+    const offs = opt.tile ? [-1, 0, 1] : [0];
+    for (const ox of offs) for (const oy of offs) {
+    if (opt.tile && ((ox < 0 && x > unit) || (ox > 0 && x < w - unit) || (oy < 0 && y > unit) || (oy > 0 && y < h - unit))) continue;
     c.save();
-    c.translate(x, y);
-    c.rotate(rng() * TAU);
+    c.translate(x + ox * w, y + oy * h);
+    c.rotate(rot);
     if (k < 0.3) {
       c.beginPath();
       c.moveTo(-unit * 0.5, 0);
@@ -3104,11 +3109,13 @@ export function bakeBackdrop(w, h) {
       c.fillRect(-unit * 0.2, -unit * 0.07, unit * 0.4, unit * 0.14);
     }
     c.restore();
+    }
   }
   c.globalAlpha = 1;
   // Weave: fine dark crosshatch.
   c.fillStyle = 'rgba(0,0,0,0.16)';
   for (let y = 0; y < h; y += 3) c.fillRect(0, y, w, 1);
+  if (opt.tile) return cv;
   // The machine's own light spills on the floor; the corners fall away.
   const rg = c.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45, Math.max(w, h) * 0.75);
   rg.addColorStop(0, 'rgba(255,170,90,0.16)');
@@ -3999,6 +4006,15 @@ export function createView({ geo, tuning }) {
       trace();
       ctx.stroke();
       ctx.restore();
+    },
+
+    /**
+     * The machine's baked picture, as the bands it is kept in: `{ tiles: [{ canvas, y0, h }], scale }`
+     * (lane units: a tile covers lane rows y0 .. y0 + h, `scale` px per lane unit), or null before the first
+     * draw. The 3D glide (glide.js) fills the part of the machine this screen did not show from it. Read only.
+     */
+    machineBake() {
+      return machine ? { tiles: machine.tiles, scale: machine.scale } : null;
     },
 
     /** Numbers for the art page. */

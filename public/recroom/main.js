@@ -60,6 +60,7 @@ import { NAME as HOOPS_NAME } from './games/hoops/name.js';
 import { NAME as ALLEY_NAME } from './games/alley/name.js';
 import { createBooth } from './tickets/booth.js';
 import { payout } from './tickets/payout.js';
+import { waitForTickets } from './ticketlock.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -176,6 +177,11 @@ const hud = createHud();
 const booth = createBooth({ audio });
 // This iPad's tally goes to the other one whenever it changes (shown there as "Them").
 booth.onMine(() => sendTix());
+// Shuffleboard's match-over card: no new game while another player's tickets are still on a strip (CONTRACT 39.3).
+waitForTickets(booth, ['hud-again', 'hud-options', 'hud-leave'].map((id) => document.getElementById(id)), {
+  before: document.getElementById('hud-again'),
+  pass: () => playersKind() === 'pass',
+});
 let shuffleTixRO = null; // watches the card's size for the paper strips
 let shuffleTix = null; // shuffleboard's match-over strips: [{ seat, strip }], or null
 const shuffleFacts = { hangers: [0, 0] }; // what a shuffleboard match paid for, counted as it is played
@@ -728,8 +734,14 @@ function measureLane() {
 // ---------------------------------------------------------------------------
 // Messages
 
+/** What the other iPad says of its tickets: still on the strip (true), torn or none (false), or it is gone (null). */
+function themOut(on) {
+  if (typeof booth.setThemOut === 'function') booth.setThemOut(on);
+}
+
 function onPeer(ev) {
   if (!session || isSolo()) return;
+  if (ev === 'left') themOut(null); // nobody there to wait for
   if (!running) {
     // In the room, or a guest waiting for its game's `cfg`.
     if (ev === 'left') {
@@ -798,6 +810,7 @@ function linkMessage(msg) {
     case 'bye':
       if (!host) return stop('The other iPad closed the table.');
       peerSaidBye = true;
+      themOut(null);
       if (inRoom) lobby.setRoomStatus(`The other iPad left. Table ${session.code} is still open.`);
       else toast(`The other iPad left. Table ${session.code} is still open.`, 0);
       return;
@@ -835,6 +848,7 @@ function linkMessage(msg) {
     case 'tix':
       // The other iPad's own tally tonight.
       if (Number.isFinite(Number(msg.n))) booth.setThem(Math.max(0, Math.floor(Number(msg.n))));
+      themOut(msg.out === true);
       return;
     default:
   }
@@ -1098,7 +1112,8 @@ function playersKind() {
 function sendTix() {
   if (!session || isSolo() || !session.transport) return;
   try {
-    session.transport.send({ t: 'tix', n: booth.wallet.session('me') });
+    // `out`: this iPad's tickets are still on their strip, so the other iPad's Play again and Leave wait (CONTRACT 39.3)
+    session.transport.send({ t: 'tix', n: booth.wallet.session('me'), out: !!booth.out });
   } catch {
     /* the link is down: it is sent again when the other iPad comes back */
   }
@@ -1111,6 +1126,7 @@ function lobbyScreen(name) {
     // The first Home of a page load is not a going-home (a reload keeps tonight's tally).
     if (seenOtherScreen) booth.resetSession();
     booth.setThem(null);
+    themOut(null);
     booth.show(false);
     return;
   }

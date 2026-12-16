@@ -1477,3 +1477,49 @@ the words changed, the look did not. `name.js` stays the only file that
 spells it, and the tests still scan the others. File names, storage keys
 and this document still say "alley". Checked in a browser at 820 by 1180:
 the marquee fits, the card and the panel read the name.
+
+### 39.1 The glide to the front: as built (worker S)
+
+At game over the lane is no longer tipped with CSS. Where WebGL2 is there, a GL canvas takes over from the 2D
+picture and the camera glides in 1.4 s (ease in-out) from straight above the lane to the front of the machine;
+Play again glides back and hands the screen to the 2D canvas. `?gl=0`, no WebGL2, or a failure at start keeps the
+old CSS tip (`cabinet.js`, `front.js`), which still works as it did.
+
+Technique: relief projection, not the flat-top fallback. `relief.js` (pure, node-tested in
+`tools/recroom-alley-glide-test.mjs`) reads the play picture as an orthographic camera pitched `atan(LEAN)` from
+vertical, so the machine is a rigid metric model (lane bed, ramp, lip drop, pit, a 24 degree board, ring walls,
+back panel and score glass, hood, rails following the lane's profile). `glide.js` textures every surface by
+projecting its position through that play camera into the game's last frame (projective texturing), so the first
+frame is the picture, and uses a depth pass from the play camera so a surface the play camera could not see
+(behind a ring wall, turned away) gets a painted colour instead. The lens blends orthographic to pinhole while
+the pitch, roll, centre and scale are interpolated. The board is built as a believable 24 degree plane whose
+projection through the play camera is the drawn (foreshortened) board; the rings are therefore slightly
+elliptical in the world.
+
+The front is textured geometry (`frontart.js` paints it with the lane's painters; `cabinet.js` exports
+`weatherRed`, `paintTrim`, `paintKick`, `paintWorn`, `paintGlassWear`): lip and posts, panel board, steel
+blocks, door and dispenser mouth, bevelled Leave and Play caps, kick plate, worn patch and shadow on a tiling
+carpet (`view.js` `bakeBackdrop(w, h, {tile: true})`), dark back wall, light pool. The words (window, plate, button
+caps) are dynamic canvases. `front3d.js` is the DOM: invisible real `<button>`s named "Play again" and "Leave"
+over the caps (as `games/hoops/result.js`), the layer for the ticket paper, a polite live region.
+
+Tickets: `strip.layout({vw, vh, dpr, slot, floorPx, floor: 'carpet', box})` from the final camera, as hoops;
+printing starts on arrival (`scene.onArrive`). `strip.setFloor` and the 2D layers are not used.
+
+Two iPads: each iPad draws what it showed (its half) as the first frame; where the projection falls outside
+this screen's picture, the view's own machine bake (`view.machineBake()`) supplies the rest, so the whole machine
+is there as the camera rises. A turned table (180 degrees) is a camera roll. Going back, play draws one 2D frame of
+the new game and the old picture dissolves into it over the first 40 percent of the glide.
+
+3D calls: `createGlideScene({canvas, lane, geo, bake, size, front})` gives `show`, `hide`, `afterDraw`,
+`relayout`, `warm`, `dispose`, `busy`, `state`, `wantsDraw`, `onArrive`. The runner skips its 2D draw while
+`wantsDraw` is false. Nothing is drawn once the camera has settled and nothing changes.
+
+### 39.3 Alley: the lock (worker S)
+
+`play.js` subscribes to `tickets.onLock` (only if it is a function) and passes the state to
+`front.setLocked(locked, why)`. Locked: both real buttons are `disabled` with `aria-disabled="true"`, the Play again
+lamp is off and both caps are dim, a line in the result window says why ('them': "Waiting for the other player to
+take their tickets"; 'strips': "The computer is taking its tickets"; 'both': "Tear off both strips to go on") and
+the same line is in the polite live region. A restart from the other iPad is still obeyed, and the corner menu
+still leaves. Unsubscribed on dispose.

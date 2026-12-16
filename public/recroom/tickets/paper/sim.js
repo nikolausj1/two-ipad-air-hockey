@@ -1447,6 +1447,19 @@ export function createPaperSim(options = {}) {
     stats.steps = 0; stats.tornAuto = 0; stats.maxSpeed = 0;
   }
 
+  // Put everything to sleep now (paper that has landed and only creeps a millimetre a second: a lying strip
+  // costs nothing). Anything that touches it, or a floor change, wakes it as before.
+  function sleepAll() {
+    if (feeding || grabbing) return;
+    for (let i = 0; i < nPart; i++) {
+      if (kin[i]) continue;
+      asleep[i] = 1;
+      v[i * 3] = v[i * 3 + 1] = v[i * 3 + 2] = 0;
+      xr[i * 3] = x[i * 3]; xr[i * 3 + 1] = x[i * 3 + 1]; xr[i * 3 + 2] = x[i * 3 + 2];
+      slow[i] = P.sleepSteps + 1;
+    }
+    dormant = true;
+  }
   function setFloor(y) { P.floorY = y; wakeAll(); }
   function set(name, value) { P[name] = value; applyParams(); wakeAll(); }
 
@@ -1454,7 +1467,7 @@ export function createPaperSim(options = {}) {
     params: P,
     dims: { C, R, V, dx, dr, TW, TH },
     feed, step, grab, pick, drag, release, hold, grabPoint, tearAtSlot, tearAt, reset, setFloor, set, fillMesh,
-    kinetic, awakeCount, components, penetrations, wakeAll,
+    kinetic, awakeCount, components, penetrations, wakeAll, sleepAll,
     stats,
     get x() { return x; },
     get v() { return v; },

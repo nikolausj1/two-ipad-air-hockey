@@ -5,13 +5,20 @@
 //   scene.append(strip.el);                       // a full-size layer: position absolute, inset 0, pointer-events none
 //   card.append(strip.label, strip.receipt);      // the same DOM as strip.js's
 //   strip.layout({ vw, vh, dpr, slot: { x, y, w }, floorPx, floor: 'carpet' | 'edge' });   // screen CSS px; again on resize
-//   strip.print(7, { lines, onTicket, onTear, onFold, onFolded: ({ rect, count, clone }) => {}, onPrinted });
+//   strip.print(7, { lines, onTicket, onTear, onFold, onFolded: ({ count }) => {}, onPrinted });
 //   strip.collect();  strip.clear();  strip.dispose();
-//   strip.count  strip.torn  strip.printed  strip.folded
+//   strip.count  strip.torn  strip.printed  strip.folded   // folded: the paper has landed
 //
-// Headless: with no document or no WebGL it still runs the sim and calls every callback (the
-// hand-off then carries rect null, which the corner stack handles); `_tick(seconds)` advances it by
-// hand for tests, and `opts.renderer` / `opts.reducedMotion` replace the renderer and the media query.
+// After the rip (or a tear, the computer's tear, collect(), reduced motion) the torn paper falls and lies
+// where it lands, in front of the machine or the card, until clear() or dispose() takes it away (CONTRACT
+// 39.2): no fold into a block, no flight. `onFold` then `onFolded({ count })` come once, when it has landed
+// (asleep, or at most SETTLE_MAX_S / SETTLE_HELD_S after the let-go); `folded` is true from then. Lying
+// there the sim is dormant, nothing is drawn, and the canvas (full screen during a hold) goes back to a box
+// that holds all the fallen paper. It is not picked up again (it would take touches meant for buttons).
+//
+// Headless: with no document or no WebGL it still runs the sim and calls every callback;
+// `_tick(seconds)` advances it by hand for tests, and `opts.renderer` / `opts.reducedMotion` replace the
+// renderer and the media query.
 //
 // Touches `document` only inside functions.
 
@@ -20,7 +27,7 @@ import * as renderModule from './render.js';
 import { printPlan, countWording, tornWording, HOUSE_TITLE } from '../strip.js';
 
 const FOV = 30;
-const SETTLE_MAX_S = 1.5; // after the tear, the pile is given this long (sim time) to settle before the hand-off
+const SETTLE_MAX_S = 3; // after the tear, the paper is given this long (sim time) to land before it counts as landed
 const MAX_PAPER = 100; // tickets the sim holds; more are counted and heard, not drawn
 const TAP_MS = 300;
 const TAP_PX = 8;
@@ -34,10 +41,14 @@ const DEG = Math.PI / 180;
 const EDGE_LIFT = 0.1;
 const EDGE_DEPTH = 0.066; // m from the face to the glass on an 'edge' floor: a little more than a ticket's length, so the folds can lie down
 // The hold (CONTRACT 38.5): after the rip the finger keeps the paper and carries it anywhere on the screen.
-const SETTLE_HELD_S = 2.2; // after a let-go from the hand the paper falls further: this long to land and fold before the hand-off
+const SETTLE_HELD_S = 3.5; // after a let-go from the hand the paper falls further: this long to land
 const HOLD_FLOOR = 0.006; // m: the finger cannot push the paper it holds lower than this above the floor
 const HOLD_WALL = 0.004; // m: nor nearer than this to the cabinet face or the glass
 const WIDE_PX = 4.5e6; // device px: a canvas widened to the whole screen for a hold is kept under this
+const FREEZE_S = 1.5; // landed and still creeping this long after: put it to sleep (a settled strip creeps ~1 mm/s)
+const FREEZE_SPEED = 0.06; // m/s: ... if nothing moves faster than this
+const FREEZE_MAX_S = 6; // ... and whatever it is doing after this
+const REST_MARGIN = 16; // px around the fallen paper kept in the canvas (its shadow and a ticket's thickness)
 const RUSTLE_MS = 110; // at most one rustle call this often
 
 // ---- the camera ---------------------------------------------------------------------------
@@ -217,6 +228,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
   let handing = false;
   let lastOpts = null;
   let settleFrom = 0;
+  let landedAt = 0; // sim time of the landing
   let timers = [];
   let prints = 0;
   let calm = false;
@@ -265,20 +277,48 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     return Object.assign({}, view.cam, { floor: place.floor });
   }
 
-  // The canvas over the box (normal), or over the whole screen (while the paper is in the hand, so it can be
-  // carried anywhere without being cut off at the box's edges). Same camera, same screen px either way.
+  // Where fallen paper lies on the screen, with a margin, as a rect (screen CSS px) united with the box; the
+  // box itself when there is none or all of it lies inside. Measured with the whole-screen camera, so it does
+  // not depend on the canvas that is up now.
+  function restRect() {
+    const b = place.box;
+    if (!isFolded || sim.particles === 0) return b;
+    const W = place.screenW, H = place.screenH;
+    const pr = projector(widenCamera(place.cam, b, W, H), W, H);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const x = sim.x;
+    for (let i = 0; i < sim.particles; i++) {
+      if (sim.kin[i]) continue;
+      const wz = x[i * 3 + 2];
+      if (wz < -0.001) continue;
+      const q = pr([x[i * 3], x[i * 3 + 1], wz]);
+      if (q[0] < x0) x0 = q[0];
+      if (q[0] > x1) x1 = q[0];
+      if (q[1] < y0) y0 = q[1];
+      if (q[1] > y1) y1 = q[1];
+    }
+    if (!(x0 <= x1)) return b;
+    x0 = Math.max(0, Math.floor(Math.min(x0 - REST_MARGIN, b.x)));
+    y0 = Math.max(0, Math.floor(Math.min(y0 - REST_MARGIN, b.y)));
+    x1 = Math.min(W, Math.ceil(Math.max(x1 + REST_MARGIN, b.x + b.w)));
+    y1 = Math.min(H, Math.ceil(Math.max(y1 + REST_MARGIN, b.y + b.h)));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
+  // The canvas over the box (normal), over the whole screen (while the paper is in the hand, so it can be
+  // carried anywhere without being cut off at the box's edges), or, once the paper lies on the floor, over
+  // the box united with the paper. Same camera, same screen px in every case: nothing moves when it changes.
   function setView(wide) {
     if (!place) return;
-    const full = place.box.x === 0 && place.box.y === 0 && place.box.w === place.screenW && place.box.h === place.screenH;
+    const b = place.box;
+    const full = b.x === 0 && b.y === 0 && b.w === place.screenW && b.h === place.screenH;
     if (wide && full) wide = false;
-    if (view && view.wide === wide && view.place === place) return;
-    if (wide) {
-      const W = place.screenW, H = place.screenH;
-      const dpr = Math.max(1, Math.min(place.dpr, Math.sqrt(WIDE_PX / (W * H))));
-      view = { place, wide: true, x: 0, y: 0, vw: W, vh: H, dpr, cam: widenCamera(place.cam, place.box, W, H) };
-    } else {
-      view = { place, wide: false, x: place.box.x, y: place.box.y, vw: place.vw, vh: place.vh, dpr: place.dpr, cam: place.cam };
-    }
+    const r = wide ? { x: 0, y: 0, w: place.screenW, h: place.screenH } : restRect();
+    if (view && view.place === place && view.wide === wide && view.x === r.x && view.y === r.y && view.vw === r.w && view.vh === r.h) return;
+    const isBox = r.x === b.x && r.y === b.y && r.w === b.w && r.h === b.h;
+    const dpr = isBox ? place.dpr : Math.max(1, Math.min(place.dpr, Math.sqrt(WIDE_PX / (r.w * r.h))));
+    const cam = isBox ? place.cam : widenCamera(place.cam, { x: b.x - r.x, y: b.y - r.y, w: b.w, h: b.h }, r.w, r.h);
+    view = { place, wide, x: r.x, y: r.y, vw: r.w, vh: r.h, dpr, cam };
     canvas.style.left = view.x + 'px';
     canvas.style.top = view.y + 'px';
     if (rend) rend.resize(view.vw, view.vh, view.dpr);
@@ -322,7 +362,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     advance(dt);
     draw();
     if (active()) rafId = schedule(frame);
-    else if (view && view.wide && !drag && !isTorn) setView(false); // let go before the rip, and it has settled
+    else if (view && !drag && ((view.wide && !isTorn) || (isFolded && sim.awakeCount() === 0))) setView(false); // let go before the rip and settled, or landed and asleep: back to a box
   }
 
   // The hand waving the paper: `onRustle(strength 0..1)` for a sound, if the caller gives one (print opts).
@@ -356,6 +396,10 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     if (!isTorn && sim.tears > 0) onTorn(); // a hard tug tore it inside the sim
     while (fired < fedN && fired < sim.ticketsOut) fireTicket();
     if (phase === 'printing' && !sim.feeding && fired >= fedN) finishPrinting();
+    if (isFolded && handing && !sim.grabbing && !sim.dormant) {
+      const since = sim.time - landedAt;
+      if ((since >= FREEZE_S && sim.stats.maxSpeed < FREEZE_SPEED) || since >= FREEZE_MAX_S) sim.sleepAll();
+    }
     if (isTorn && !handing) {
       if (sim.grabbing) settleFrom = sim.time;
       else if (sim.awakeCount() === 0 || sim.time - settleFrom >= (wasHeld ? SETTLE_HELD_S : SETTLE_MAX_S)) handOff();
@@ -417,68 +461,22 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     return true;
   }
 
-  // ---- the hand-off: snapshot the pile, take it out of the sim, tell the booth
-  function paperBox() {
-    // the screen bounding box of the paper that is out of the machine, CSS px
-    if (!place || !view) return null;
-    const pr = projector(view.cam, view.vw, view.vh);
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    const x = sim.x;
-    for (let i = 0; i < sim.particles; i++) {
-      if (sim.kin[i]) continue;
-      const wx = x[i * 3], wy = x[i * 3 + 1], wz = x[i * 3 + 2];
-      if (wz < -0.001) continue;
-      const q = pr([wx, wy, wz]);
-      if (q[0] < x0) x0 = q[0];
-      if (q[0] > x1) x1 = q[0];
-      if (q[1] < y0) y0 = q[1];
-      if (q[1] > y1) y1 = q[1];
-    }
-    if (!(x0 < x1)) return null;
-    const m = 3;
-    x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m));
-    x1 = Math.min(view.vw, Math.ceil(x1 + m)); y1 = Math.min(view.vh, Math.ceil(y1 + m));
-    if (x1 - x0 < 2 || y1 - y0 < 2) return null;
-    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-  }
-
-  function snapshot() {
-    if (!rend || !place) return { rect: null, clone: null };
-    const box = paperBox();
-    if (!box) return { rect: null, clone: null };
-    try {
-      // the paper alone if the renderer can (35.2), else the frame as it is; read in the same task as the draw
-      draw({ paperOnly: true });
-      const cv = mk('canvas');
-      cv.width = Math.max(1, Math.round(box.w * view.dpr));
-      cv.height = Math.max(1, Math.round(box.h * view.dpr));
-      cv.style.width = box.w + 'px';
-      cv.style.height = box.h + 'px';
-      cv.className = 'rr-ticket-clone';
-      const ctx = cv.getContext && cv.getContext('2d');
-      if (!ctx) return { rect: null, clone: null };
-      const k = view.dpr;
-      ctx.drawImage(canvas, Math.round(box.x * k), Math.round(box.y * k), Math.round(box.w * k), Math.round(box.h * k), 0, 0, cv.width, cv.height);
-      const r = canvas.getBoundingClientRect();
-      const left = r.left + box.x;
-      const top = r.top + box.y;
-      return { rect: { left, top, width: box.w, height: box.h, right: left + box.w, bottom: top + box.h, x: left, y: top }, clone: cv };
-    } catch {
-      return { rect: null, clone: null };
-    }
-  }
-
+  // ---- landed: the paper lies on the floor where it fell, asleep; the booth is told once
   function handOff() {
     if (handing || isFolded) return;
     handing = true;
     const opts = lastOpts;
     const count = total;
-    call(opts && opts.onFold);
-    const { rect, clone } = snapshot();
-    wipe();
+    drag = null;
     isFolded = true;
-    phase = 'idle';
-    call(opts && opts.onFolded, { rect, count, clone });
+    landedAt = sim.time;
+    phase = 'landed';
+    proxy.tabIndex = -1;
+    call(opts && opts.onFold);
+    call(opts && opts.onFolded, { count });
+    if (calm) sim.sleepAll(); // reduced motion: no wobble to watch, it lies still at once
+    // asleep already: the canvas goes back to a box that holds the paper (the frame loop does it once it sleeps)
+    if (sim.awakeCount() === 0) setView(false);
   }
 
   // Take all paper out of the sim and show an empty frame.
@@ -488,7 +486,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     sim.reset();
     sim.params.autoTear = false;
     proxy.tabIndex = -1;
-    if (view && view.wide) setView(false);
+    if (view && place && (view.wide || view.vw !== place.box.w || view.vh !== place.box.h)) setView(false);
     else if (rend && place) draw();
   }
 
@@ -584,6 +582,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     if (calm) {
       fastForward(SETTLE_MAX_S, true);
       handOff();
+      start();
     } else {
       settleFrom = sim.time;
       start();
@@ -595,6 +594,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     stopTimers();
     if (rafId) cancel(rafId);
     rafId = 0;
+    isFolded = false; // (before the wipe: the canvas goes back to the box, not to where the paper lay)
     if (total || sim.particles) wipe();
     total = 0;
     fedN = 0;
@@ -797,6 +797,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       if (tearNow() && calm) {
         fastForward(SETTLE_MAX_S, true);
         handOff();
+        start();
       }
     }
     if (isTorn && !handing) settleFrom = sim.time;
@@ -820,6 +821,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
         if (calm) {
           fastForward(SETTLE_MAX_S, true);
           handOff();
+          start();
         } else start();
       }
     }
@@ -858,7 +860,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     if (el.parentNode) el.parentNode.removeChild(el);
   }
 
-  return {
+  const api = {
     el,
     label,
     receipt,
@@ -880,4 +882,5 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     get _renderer() { return rend; },
     get _placement() { return place; },
   };
+  return api;
 }

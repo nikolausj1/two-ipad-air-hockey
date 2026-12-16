@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="robots" content="noindex">
-<title>Paper strip: createPaperStrip over a 2D scene, with the booth stack</title>
+<title>Paper strip: createPaperStrip over a 2D scene, with the booth's count tag</title>
 <style>
   html, body { margin: 0; height: 100%; background: #08080b; color: #f3e6c8; font: 13px/1.3 system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; }
   /* the stage: a painted cabinet face, a carpet, a slot; the paper layer goes over it */
@@ -120,18 +120,18 @@ function layout() {
 function refreshInfo() {
   const p = strip._placement;
   $('info').textContent = 'count ' + strip.count + '  printed ' + strip.printed + '  torn ' + strip.torn + '  folded ' + strip.folded +
-    '\nstack ' + wallet.session('me') + '  sim awake ' + strip.sim.awakeCount() + '  floorY ' + (p ? p.floorY.toFixed(3) : '-') + '\n' + log.join('\n');
+    '\ncount tag ' + wallet.session('me') + '  sim awake ' + strip.sim.awakeCount() + '  floorY ' + (p ? p.floorY.toFixed(3) : '-') + '\n' + log.join('\n');
 }
 
 function print(n) {
-  if (wrapped2) wrapped2.print(n, { lines: [n + ' for player 2'], onFolded: ({ rect, count }) => say('P2 folded ' + count + (rect ? ' rect ' + Math.round(rect.width) + 'x' + Math.round(rect.height) : ' none')) });
+  if (wrapped2) wrapped2.print(n, { lines: [n + ' for player 2'], onFolded: ({ count }) => say('P2 landed ' + count) });
   strip.print(n, {
     lines: [n + ' for a test'],
     onTicket: () => {},
     onTear: (c) => say('tear ' + c),
-    onFold: () => say('fold'),
+    onFold: () => say('landed (onFold)'),
     onPrinted: () => say('printed'),
-    onFolded: ({ rect, count, clone }) => say('folded ' + count + ' rect ' + (rect ? Math.round(rect.width) + 'x' + Math.round(rect.height) + ' at ' + Math.round(rect.left) + ',' + Math.round(rect.top) : 'none') + (clone ? ' clone ' + clone.width + 'x' + clone.height : '')),
+    onFolded: ({ count }) => say('landed ' + count + ': the number goes up now; the paper lies there until Clear'),
   });
 }
 for (const b of document.querySelectorAll('[data-print]')) b.addEventListener('click', () => print(+b.dataset.print));

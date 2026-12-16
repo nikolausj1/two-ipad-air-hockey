@@ -87,8 +87,14 @@ for (const n of [1, 9, 29]) {
   check(st.folded && c.folds === 1 && c.folded.length === 1, 'tear: onFold once, then onFolded once');
   check(c.order.join() === 'printed,tear,fold,folded', 'tear: order is printed, tear, fold, folded (' + c.order.join() + ')');
   check(c.folded[0].count === 12, 'tear: onFolded carries the count');
-  check(c.folded[0].rect === null && c.folded[0].clone === null, 'tear: headless (no GL) hands off rect null, which the stack handles');
-  check(st.sim.particles === 0, 'tear: the paper is gone from the sim after the hand-off');
+  check(c.folded[0].rect === undefined && c.folded[0].clone === undefined, 'tear: onFolded carries only { count }: no rect, no clone (the paper lies where it fell)');
+  check(st.sim.particles > 0 && st.sim.awakeCount() === 0 && st.sim.dormant, 'tear: the paper lies on in the sim, asleep and dormant after it has landed');
+  const lyingY = [];
+  for (let i = 0; i < st.sim.particles; i++) if (!st.sim.kin[i]) lyingY.push(st.sim.x[i * 3 + 1]);
+  check(Math.min(...lyingY) < st.sim.params.floorY + 0.02, 'tear: it lies on the floor');
+  const before = Array.from(st.sim.x.slice(0, st.sim.particles * 3));
+  run(st, 3);
+  check(Array.from(st.sim.x.slice(0, st.sim.particles * 3)).every((v, i) => v === before[i]), 'tear: lying there nothing moves');
   run(st, 3);
   check(c.folded.length === 1 && c.tears.length === 1, 'tear: nothing fires twice afterwards');
   st.dispose();
@@ -275,6 +281,35 @@ for (const n of [1, 9, 29]) {
 }
 
 
+// ---- clear() while the paper is still falling: nothing is lost, nothing fires after (CONTRACT 39.2) ---------------------
+{
+  const wallet = createWallet({ local: memory(), session: memory() });
+  const booth = createBooth({ wallet });
+  const s = booth.strip('me', { kind: 'paper' });
+  s.layout(LAYOUT);
+  const { c, o } = mkCalls();
+  s.print(9, o);
+  for (let i = 0; i < 60 * 8; i++) s.inner._tick(1 / 60);
+  s.collect();
+  for (let i = 0; i < 12; i++) s.inner._tick(1 / 60); // 0.2 s: torn, still falling
+  check(s.torn && !s.folded && c.folded.length === 0, 'clear mid-fall: torn and still falling, not landed yet');
+  s.clear();
+  for (let i = 0; i < 60 * 4; i++) s.inner._tick(1 / 60);
+  check(wallet.session('me') === 9 && c.folded.length === 0 && s.inner.sim.particles === 0, 'clear mid-fall: all 9 tickets are credited, the paper is gone, onFolded never fires');
+  // and landing once: print again, let it fall
+  const r = mkCalls();
+  s.print(9, r.o);
+  for (let i = 0; i < 60 * 8; i++) s.inner._tick(1 / 60);
+  s.collect();
+  for (let i = 0; i < 60 * 6; i++) s.inner._tick(1 / 60);
+  check(r.c.folded.length === 1 && r.c.folded[0].count === 9 && wallet.session('me') === 18, 'landing: onFolded once with { count: 9 }, the wallet at 18');
+  check(s.inner.sim.particles > 0 && s.inner.sim.dormant, 'landing: the paper still lies there, dormant');
+  s.clear();
+  check(s.inner.sim.particles === 0, 'clear: it takes the paper away');
+  s.dispose();
+  booth.dispose();
+}
+
 // ---- the hold (CONTRACT 38.5): the finger that rips it keeps it, carries it, lets it go ---------------------------
 {
   // A stand-in renderer: no GL, but a pickRay. The test aims each ray from the camera's eye through a point.
@@ -345,7 +380,9 @@ for (const n of [1, 9, 29]) {
   run(st, 5);
   check(st.folded && c.folds === 1 && c.folded.length === 1 && c.folded[0].count === 29, 'hold: let go, it folds and hands off once (onFold, onFolded with the count)');
   check(c.order.join() === 'printed,tear,fold,folded', 'hold: the booth sees printed, tear, fold, folded (' + c.order.join() + ')');
-  check(sizes[sizes.length - 1][0] === 360 && sizes[sizes.length - 1][1] === 870, 'hold: handed off, the canvas goes back to its box');
+  const last = sizes[sizes.length - 1];
+  check(last[0] < LAYOUT.vw || last[1] < LAYOUT.vh, 'hold: landed and asleep, the canvas is no longer the whole screen (' + last.join(' x ') + ')');
+  check(last[0] >= 360 && last[1] >= 870 && st.sim.dormant && st.folded, 'hold: and it still holds the whole box; the paper lies, dormant');
   st.dispose();
 }
 {

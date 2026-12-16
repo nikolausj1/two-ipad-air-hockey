@@ -1728,3 +1728,105 @@ paper physics, 60 fps on an iPad, asleep when nothing moves.
   - `print(..., { onRustle(strength 0..1) })`: the hand moving the paper, at most every 110 ms, for a paper-rustle sound. Not wired in the booth yet.
   - `sim.hold()`, `sim.pick(o, d)`, and `sim.holding`, `held`, `holdPoint`, `dormant`.
   - `widenCamera(cam, box, W, H)`.
+
+## 39. The glide in Skee Ball, and no ticket pile (the owner, 2026-12-16)
+
+The owner, after playing the 38 build on an iPhone: Pop-A-Shot's move from play to the tickets is
+"a perfect transition"; Skee Ball's "does not look believable" and should do the same. And "remove
+the concept of having a stack of tickets that go from game to game. We can keep the quantity of them
+in the bottom right but remove the stack and just have the tickets coming out for that game."
+Asked, the owner chose: a 3D machine for the glide only (play stays as it is); the strip falls and
+stays on the floor; the count shows in the lobby and at the payout, not during play.
+
+Two workers on disjoint files: **S** owns `games/alley/` (and `dev/alley-*`, the alley tools and
+CONTRACT-alley.md); **P** owns `tickets/`, `dev/tickets.html`, `dev/paper*.html`, `dev/stack3d.html`,
+the tickets, paper and stack tools, and the one stack helper in `games/cornhole/play.js`. Neither
+edits the other's files; the seam is the strip API below. The lead keeps `main.js`, `lobby.js`,
+`index.html`, this file and the README.
+
+### 39.1 Skee Ball's ending is a camera glide over a real 3D machine (worker S)
+
+Play does not change: the same 2D picture, input, rules and sounds. At game over the picture becomes
+the top of a real 3D cabinet and the camera glides, in one continuous move of about 1.4 s (ease in
+and out, as `games/hoops/play.js` does with `glideCamera`), from straight above the lane down to the
+machine's front. Play again, or a restart from the other iPad, glides back up. Reduced motion: a cut.
+
+1. **It starts as the picture.** The first 3D frame is the 2D picture, pixel for pixel in the
+   machine's rectangle, so the swap from the 2D canvas to the WebGL canvas cannot be seen. The way
+   to get there: the game's last frame becomes a texture **projected from the play camera** onto a
+   relief model of the machine (lane bed, raised side rails, the ball hop, the target board tilted up
+   at its real angle with its rings and nets, the hood and score glass, the ball return). From the
+   play camera every surface shows exactly what the picture showed; as the camera leaves, the relief
+   has real parallax. Faces the play camera could not see (the outer sides, the front) are painted
+   materials of their own. A flat textured top is the fallback if the relief cannot be made clean.
+2. **It ends as the front the owner already likes** (33.5): the yellow lip, the red enamel face
+   with the result window, Leave and the steel blocks, the ticket door and Play again, the kick
+   plate, the arcade carpet with its worn patch, the dark room. Now textured 3D geometry, weathered
+   with `view.js`'s own painters (no copies), lit like the lane, with the lane and target board
+   receding above the lip. The words in the window and on the buttons are painted textures; real
+   `<button>`s sit invisible over the 3D ones for touch, keyboard and VoiceOver, as
+   `games/hoops/result.js` does. Nothing fades in: everything on the front is there in 3D for the
+   whole glide.
+3. **The tickets** come from the dispenser in the front as 3D paper (`strip.layout`, as
+   `games/hoops/play.js` uses it; `setFloor` and the 2D cabinet layers of 33.5 and 35 go), printing
+   when the camera arrives.
+4. Hand-written WebGL2 on `gl/kit.js`, no libraries, no build. No draw calls once the front has
+   settled and the paper sleeps. Works at 820 × 1180, on a tall phone (38.2), and on each of two
+   iPads (each shows its own half of the machine in play; the front is the whole machine on each).
+   Where WebGL2 is missing, today's CSS tip stays as the fallback.
+
+### 39.2 No ticket pile; the count stays (worker P)
+
+1. **The corner is a count only.** `stack.js` keeps the brass tag with the number (and its tap
+   sheet, name and "them" line); the pile, the bricks, their 3D scene (`paper/stack3d.js`), the 2D
+   fallback art and the remembered paper runs (`recRoom.tickets.runs.v1`) go, with their dev page
+   and test. The tag keeps its corners and its 44 px touch target, and never takes a touch meant
+   for a game. Shown as in 38.1: lobby lists, and in a game only while a strip is out.
+2. **The strip stays on the floor.** After the let-go (38.5), or a tear without a hold, the
+   computer's own tear, `collect()` or reduced motion, the paper falls and lies where it lands, in
+   front of the machine or the card, asleep, until `clear()` (Play again, leaving), which takes it
+   away. No fold into a block, no flight, no clone. The count goes up once, with the landing sound,
+   when the paper has landed (`onFolded` keeps its name and its place in the order of callbacks, and
+   now means "landed"; it is called with `{ count }` and no rect or clone). The paper that lies
+   there must be cheap: dormant, no draw calls, and the canvas goes back from full screen to a box
+   that still holds all of it.
+3. **The API the games use does not change**: `booth.strip(who, { title, paper, kind })`,
+   `print`, `clear`, `dispose`, `collect`, `layout`, `label`, `receipt`, `count`, `setPlaying`,
+   `setPlayers`, `whoOf`, `show`. `setFloor` stays until S has stopped calling it (the lead removes
+   it after).
+
+### 39.3 No new game until the other player has their tickets (booth: worker P; Skee Ball: worker S; the other games and `main.js`: the lead)
+
+The owner: "don't allow player to play a new game and press the leave or play again until the other
+player has removed their tickets." A result's Play again and Leave / Change game are locked while
+another player's tickets are still on a strip (printing, or printed and not torn off):
+
+| players | locked while |
+|---|---|
+| one | never |
+| computer | the computer's strip is not torn (it tears itself 1.2 s after it has printed) |
+| pass and play | either strip is not torn |
+| two iPads | the other iPad says its strip is not torn |
+
+A strip of no tickets locks nothing. "Torn" is the rip (`onTear`), not the landing.
+
+**The booth (P).**
+- `booth.out`: true while a strip of `'me'` on this device has tickets printing or printed and not torn.
+  The `onMine` listeners are also called when it changes (`main.js` sends it to the other iPad).
+- `booth.setThemOut(on)`: what the other iPad said (`true` / `false`; `null`: gone, forget it).
+- Two iPads: from this device's own `print()` the booth also holds the lock for up to 3 s, until the
+  other iPad's first word arrives, so there is no gap in which a button works. It lets go at once on
+  `setThemOut(false)` that follows a `true`, on `setThemOut(null)`, and after the 3 s with no word.
+- `booth.locked` (boolean) and `booth.onLock((locked, why) => {})` → an unsubscribe function; `why` is
+  `'them'` (the other iPad), `'strips'` (a strip on this device) or `null`. Called on every change.
+  `clear()`/`dispose()` of a strip, `setPlayers` and `resetSession` let go of what they held.
+
+**The link (lead).** `tix` messages carry `out: booth.out` beside `n`; a `tix` without `out` reads as
+false; the other iPad leaving is `setThemOut(null)`.
+
+**The results (S for Skee Ball, the lead for the rest).** While `locked`, Play again and Leave /
+Change game are disabled (`disabled` and `aria-disabled`, drawn dim; on a 3D front the button's lamp
+is off and its texture dim) and a line says why: `'them'`: "Waiting for the other player to take
+their tickets"; `'strips'`: pass and play "Tear off both strips to go on", computer "The computer is
+taking its tickets". The corner menu still leaves a game at any time: that is the way out if the
+other player has walked off. A restart that arrives from the other iPad is obeyed as before.

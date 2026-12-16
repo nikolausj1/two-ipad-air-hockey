@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Tickets: strip, fold, stack, fanfold</title>
+<title>Tickets: strip, count tag, fanfold</title>
 <style>
   :root { --walnut-dark: #2b1810; --walnut: #6b3f24; --felt: #1f5a3a; --brass: #c9a24a; --brass-light: #e6c877; --brass-dark: #8a6a26; --slate: #1d2a26; --chalk: #f1efe6; --cream: #f3e6c8; --dim: #b9a98a; --serif: "Hoefler Text", Baskerville, Georgia, serif; --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); }
   html, body { margin: 0; min-height: 100%; background: radial-gradient(ellipse at 50% 30%, var(--felt), #0f2e1e 80%); color: var(--cream); font: 14px/1.35 system-ui, sans-serif; }
@@ -24,7 +24,7 @@
   .cols { display: flex; justify-content: space-around; gap: 8px; min-height: 90px; }
   .cols > div { flex: 1; }
   .gal { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; padding: 10px 6px; border-radius: 8px; background: rgba(0, 0, 0, 0.18); }
-  .cell { position: relative; width: 170px; height: 150px; }
+  .cell { position: relative; width: 170px; height: 60px; }
   .cell .cap { position: absolute; left: 0; bottom: -2px; font: 11px/1 ui-monospace, Menlo, monospace; color: var(--dim); }
   .cell .rr-stack { position: absolute; left: 0; bottom: 14px; right: auto; top: auto; }
   .big { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; padding: 10px 6px; border-radius: 8px; background: rgba(0, 0, 0, 0.18); }
@@ -52,24 +52,25 @@
     <button class="b" id="clear">Clear the card</button>
   </div>
 
-  <h2>Stacks (session count, bricks at 100s)</h2>
+  <h2>The corner count (a brass tag only: no pile since CONTRACT 39.2)</h2>
   <div class="row" id="stacks"></div>
 
-  <h2>Stacks side by side (the real stack.js, mixed paper runs)</h2>
+  <h2>Count tags side by side (the real stack.js)</h2>
   <div class="gal" id="gallery"></div>
 
-  <h2>fanfold.js large: paintPile at size 160, loose 0 and 3, and paintBrick</h2>
+  <h2>fanfold.js large: paintPile at size 160, loose 0 and 3 (the DOM strip's block and Skee Ball's floor pile)</h2>
+  <p>These strips are the DOM strips (strip.js, the default kind). The 3D paper that lies on the floor after a tear is on <a href="paper-strip.html" style="color:var(--brass-light)">paper-strip.html</a> and <a href="paper.html" style="color:var(--brass-light)">paper.html</a>.</p>
   <div class="row"><label>surface <select id="surf"><option value="">felt</option><option value="surf-wood">wood</option><option value="surf-carpet">carpet</option></select></label>
   <label>packed <input type="range" id="packed" min="0" max="1" step="0.05" value="0.6"></label><span id="packedv">0.6</span></div>
   <div class="big" id="big"></div>
 
   <h2>Other</h2>
   <div class="row">
-    <label><input type="checkbox" id="reduced"> Reduced motion (pretends the media query matches; applies to the next print, fold or flight)</label>
+    <label><input type="checkbox" id="reduced"> Reduced motion (pretends the media query matches; applies to the next print)</label>
     <label><input type="checkbox" id="them"> "Them 21" line (duo)</label>
     <button class="b" id="sheet">Tap the stack (open its sheet)</button>
     <button class="b" id="hide">Hide / show stacks</button>
-    <button class="b" id="snd">Sounds only: fold, land small, land big</button>
+    <button class="b" id="snd">Sounds only: land small, land big</button>
   </div>
 
   <div id="stage"><div id="card"><h3>Final score</h3><p class="sub" id="sub">Tap the card buttons above.</p><div class="cols" id="cols"></div></div></div>
@@ -81,7 +82,7 @@ import { createWallet } from '../tickets/wallet.js';
 import { createBooth } from '../tickets/booth.js';
 import { createTicketSounds } from '../tickets/sounds.js';
 import { createStack } from '../tickets/stack.js';
-import { paintPile, paintBrick, pileBox, PAPERS } from '../tickets/fanfold.js';
+import { paintPile, pileBox } from '../tickets/fanfold.js';
 
 const $ = (id) => document.getElementById(id);
 const audio = createAudio();
@@ -121,7 +122,7 @@ function seat(who, heading, n, at, title) {
   strips.push(s);
   s.print(n, {
     lines: lines(n),
-    onFolded: ({ rect, count }) => log(who + ': folded, ' + count + ' tickets, rect ' + (rect ? Math.round(rect.left) + ',' + Math.round(rect.top) + ' ' + Math.round(rect.width) + 'x' + Math.round(rect.height) : 'null')),
+    onFolded: ({ count }) => log(who + ': landed, ' + count + ' tickets (the number goes up now)'),
     onTear: (c) => log(who + ': torn (' + c + ')'),
   });
 }
@@ -170,43 +171,27 @@ $('them').addEventListener('change', () => {
 let shown = true;
 $('hide').addEventListener('pointerdown', () => { shown = !shown; booth.show(shown); });
 $('sheet').addEventListener('pointerdown', press(() => { const hit = document.querySelector('.rr-stack-hit'); if (hit) hit.click(); }));
-$('snd').addEventListener('pointerdown', press(() => { sounds.fold(); setTimeout(() => sounds.land(0.2), 500); setTimeout(() => sounds.land(1), 1000); }));
+$('snd').addEventListener('pointerdown', press(() => { sounds.land(0.2); setTimeout(() => sounds.land(1), 500); }));
 booth.setPlayers('one');
 refresh();
 
-// Stacks side by side: the real stack.js with runs of paper, laid out in a grid instead of the corner.
-const MIX = {
-  0: [],
-  7: [{ paper: 'pink', n: 7 }],
-  23: [{ paper: 'buff', n: 10 }, { paper: 'pink', n: 13 }],
-  57: [{ paper: 'orange', n: 20 }, { paper: 'green', n: 17 }, { paper: 'buff', n: 20 }],
-  99: [{ paper: 'buff', n: 40 }, { paper: 'pink', n: 30 }, { paper: 'orange', n: 29 }],
-  100: [{ paper: 'green', n: 100 }],
-  250: [{ paper: 'buff', n: 100 }, { paper: 'pink', n: 80 }, { paper: 'orange', n: 70 }],
-  1234: [{ paper: 'buff', n: 400 }, { paper: 'pink', n: 300 }, { paper: 'orange', n: 250 }, { paper: 'green', n: 284 }],
-};
+// Count tags side by side: the real stack.js, laid out in a grid instead of the corner.
+const MIX = { 0: 0, 7: 7, 23: 23, 57: 57, 99: 99, 100: 100, 250: 250, 1234: 1234 };
 const gallery = [];
 for (const n of Object.keys(MIX).map(Number)) {
   const cell = document.createElement('div');
   cell.className = 'cell';
   const st = createStack({ who: 'g' + n, name: 'Tonight', corner: 'bottom-left' });
   st.el.style.position = 'absolute';
-  st.setRuns(MIX[n]);
   st.set(n);
   const cap = document.createElement('span');
   cap.className = 'cap';
-  cap.textContent = n + ' tickets';
+  cap.textContent = 'set(' + n + ')';
   cell.append(st.el, cap);
   $('gallery').append(cell);
   gallery.push(st);
 }
-// a stack's flight, on the first gallery cell with 57: the strip's own clone is not needed
-add('stacks', 'fly a block into the 57 stack', () => {
-  const st = gallery[3];
-  st.arrive({ left: 40, top: 40, width: 60, height: 90 }, 64, () => log('landed: 64'));
-});
-
-// The big look: paintPile at size 160 and paintBrick.
+// The big look: paintPile at size 160.
 const big = $('big');
 function bigCanvas(w, h, caption, draw) {
   const fig = document.createElement('figure');
@@ -239,9 +224,6 @@ function drawBig() {
       const w = Math.ceil(b.right - b.left), h = Math.ceil(b.bottom - b.top);
       bigCanvas(w, h, n + ' tickets, loose ' + loose + ', packed ' + packed, (ctx) => paintPile(ctx, { x: -b.left, y: -b.top, size: SZ, runs, loose, packed, seed: 3 }));
     }
-  }
-  for (const paper of Object.keys(PAPERS)) {
-    bigCanvas(200, 130, 'brick, ' + paper, (ctx) => paintBrick(ctx, { x: 100, y: 100, size: 150, paper, angle: paper === 'pink' ? -0.04 : 0.02, seed: 4 }));
   }
   const runs300 = [{ paper: 'buff', n: 300 }];
   const t0 = performance.now();

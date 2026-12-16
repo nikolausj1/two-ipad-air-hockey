@@ -4,6 +4,7 @@ import { RATES, MIN_TICKETS, payout, bowlingStats } from '../public/recroom/tick
 import { PAPERS, PAPER_OF, paperOf } from '../public/recroom/tickets/fanfold.js';
 import { createWallet, LIFETIME_KEY, SESSION_KEY } from '../public/recroom/tickets/wallet.js';
 import { createMatch } from '../public/recroom/games/bowling/rules.js';
+import { createBooth, LOCK_HOLD_MS } from '../public/recroom/tickets/booth.js';
 
 let failures = 0;
 let checks = 0;
@@ -292,6 +293,140 @@ function fakeStore(init = {}) {
   if (saved) Object.defineProperty(globalThis, 'localStorage', saved);
   else delete globalThis.localStorage;
   delete globalThis.sessionStorage;
+}
+
+// ---- the booth's lock: no new game until the other player has their tickets (CONTRACT 39.3) --------
+{
+  const mem = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; } }; };
+  // a fake clock for the 3 s hold
+  const timers = new Map();
+  let nextId = 1;
+  const setTimer = (fn, ms) => { const id = nextId++; timers.set(id, { fn, ms }); return id; };
+  const clearTimer = (id) => timers.delete(id);
+  const fire = () => { for (const [id, t] of [...timers]) { timers.delete(id); t.fn(); } };
+  const mk = (kind) => {
+    const booth = createBooth({ wallet: createWallet({ local: mem(), session: mem() }), setTimer, clearTimer });
+    booth.setPlayers(kind);
+    const log = [];
+    booth.onLock((l, why) => log.push(l + ':' + why));
+    const mine = [];
+    booth.onMine(() => mine.push(booth.out));
+    return { booth, log, mine };
+  };
+  const tick = (s, sec) => { for (let i = 0; i < Math.round(sec * 60); i++) s.inner._tick(1 / 60); };
+  const LAY = { vw: 768, vh: 1024, dpr: 1, slot: { x: 384, y: 205, w: 130 }, floorPx: 757, floor: 'carpet' };
+  const strip = (booth, who) => { const s = booth.strip(who, { kind: 'paper' }); s.layout(LAY); return s; };
+  const tearOff = (s) => { s.collect(); tick(s, 8); };
+
+  check(LOCK_HOLD_MS === 3000, 'lock: the hold is 3 s');
+  {
+    const { booth, log, mine } = mk('one');
+    const s = strip(booth, 'me');
+    s.print(5, {});
+    check(booth.out && !booth.locked && booth.lockWhy === null && log.length === 0, 'lock, one iPad: tickets out lock nothing (booth.out is true)');
+    check(mine.includes(true), 'lock: onMine listeners are called when out changes');
+    tearOff(s);
+    check(!booth.out && !booth.locked, 'lock: torn off, out is false again');
+    booth.dispose();
+  }
+  {
+    const { booth, log } = mk('bot');
+    const me = strip(booth, 'me');
+    const bot = strip(booth, 'bot');
+    me.print(5, {});
+    check(!booth.locked, 'lock, computer: my own strip does not lock it');
+    bot.print(0, {});
+    check(!booth.locked, 'lock: a strip of 0 tickets locks nothing');
+    bot.print(6, {});
+    check(booth.locked && booth.lockWhy === 'strips' && log[log.length - 1] === 'true:strips', "lock, computer: the computer's untorn strip locks ('strips')");
+    tick(bot, 8);
+    check(booth.locked, 'lock: printed but not torn is still locked');
+    tearOff(bot);
+    check(!booth.locked && log[log.length - 1] === 'false:null', "lock: the computer's rip (not the landing) lets go");
+    booth.dispose();
+  }
+  {
+    const { booth } = mk('bot');
+    const bot = strip(booth, 'bot');
+    bot.print(4, {});
+    check(booth.locked, 'lock, computer: locked while printing');
+    bot.clear();
+    check(!booth.locked, 'lock: clear() lets go');
+    bot.print(4, {});
+    bot.dispose();
+    check(!booth.locked, 'lock: dispose() lets go');
+    booth.dispose();
+  }
+  {
+    const { booth, log } = mk('pass');
+    const a = strip(booth, 'me');
+    const b = strip(booth, 'p2');
+    a.print(3, {});
+    check(booth.locked && booth.lockWhy === 'strips', "lock, pass and play: one untorn strip locks ('strips')");
+    b.print(8, {});
+    tearOff(a);
+    check(booth.locked, 'lock: still locked while the other strip is untorn');
+    tearOff(b);
+    check(!booth.locked && log.filter((x) => x === 'false:null').length === 1, 'lock: both torn, free, and said once');
+    booth.dispose();
+  }
+  {
+    const { booth } = mk('pass');
+    const a = strip(booth, 'p2');
+    a.print(3, {});
+    booth.resetSession();
+    check(!booth.locked && !booth.out, 'lock: resetSession lets go');
+    a.print(3, {});
+    booth.setPlayers('one');
+    check(!booth.locked, 'lock: and one iPad never locks');
+    booth.dispose();
+  }
+  {
+    const { booth, log } = mk('duo');
+    check(!booth.locked, 'lock, two iPads: nothing out, nothing said: free');
+    booth.setThemOut(true);
+    check(booth.locked && booth.lockWhy === 'them' && log[log.length - 1] === 'true:them', "lock: the other iPad's word locks ('them')");
+    booth.setThemOut(false);
+    check(!booth.locked && log[log.length - 1] === 'false:null', 'lock: its false lets go');
+    booth.setThemOut(true);
+    booth.setThemOut(null);
+    check(!booth.locked, 'lock: null (it is gone) lets go');
+    booth.setThemOut(true);
+    booth.setPlayers('duo');
+    check(!booth.locked, 'lock: setPlayers lets go of what the other iPad said');
+    booth.dispose();
+  }
+  {
+    const { booth, log } = mk('duo');
+    const s = strip(booth, 'me');
+    s.print(5, {});
+    check(booth.locked && booth.lockWhy === 'them' && timers.size === 1, 'lock, two iPads: my own print holds the lock until the other iPad speaks');
+    fire();
+    check(!booth.locked && log[log.length - 1] === 'false:null', 'lock: after 3 s with no word the hold lets go');
+    s.print(5, {});
+    check(booth.locked, 'lock: a new print holds again');
+    booth.setThemOut(false);
+    check(!booth.locked && timers.size === 0, "lock: the other iPad's first word (false) lets the hold go at once");
+    s.print(5, {});
+    booth.setThemOut(true);
+    check(booth.locked && timers.size === 0, 'lock: its word true keeps it locked, and the 3 s timer is not needed');
+    booth.setThemOut(false);
+    s.clear();
+    check(!booth.locked && !booth.out, 'lock: clear() lets go');
+    s.print(5, {});
+    booth.resetSession();
+    check(!booth.locked && timers.size === 0, 'lock: resetSession lets go of the hold');
+    s.print(0, {});
+    check(!booth.locked && timers.size === 0, 'lock: a strip of 0 tickets starts no hold');
+    booth.dispose();
+  }
+  {
+    const { booth } = mk('duo');
+    const off = booth.onLock(() => {});
+    check(typeof off === 'function', 'lock: onLock returns an unsubscribe function');
+    off();
+    booth.dispose();
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

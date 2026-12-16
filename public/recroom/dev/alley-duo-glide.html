@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skee Ball: two iPads, the glide (dev harness)</title>
+<!-- One page is one iPad: open it twice, ?role=host and ?role=guest, on the same origin. The two talk through a
+     BroadcastChannel in place of the link. Used by the glide checks (CONTRACT 39.1); not part of the game. -->
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas#lane{position:fixed;inset:0;width:100%;height:100%;touch-action:none}</style>
+<canvas id="lane"></canvas>
+<script type="module">
+import { createPlay } from '../games/alley/play.js';
+import { createBooth } from '../tickets/booth.js';
+const role = new URLSearchParams(location.search).get('role') === 'guest' ? 'guest' : 'host';
+const ch = new BroadcastChannel('alley-duo-glide');
+const canvas = document.getElementById('lane');
+const ctx = canvas.getContext('2d');
+const dpr = window.devicePixelRatio || 1;
+const size = () => { canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr); };
+size();
+const booth = createBooth({});
+booth.setPlayers('duo');
+booth.setPlaying(true);
+booth.show(true);
+let play = null;
+const send = (msg) => { ch.postMessage({ from: role, msg }); return true; };
+function start(cfg, tuning) {
+  play = createPlay({ tickets: booth, canvas, ctx, cw: innerWidth, ch: innerHeight, dpr, onLeave() {}, mode: role,
+    cfg, tuning, send, rtt: () => 30, peerPresent: () => true, onNotice() {} });
+  window.__rr = { play, table: play.table, sim: play.sim, match: play.match, lane: play.lane, flick: play.flick, booth };
+  const loop = (now) => { play.frame(now, false); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+  window.addEventListener('resize', () => { size(); play.resize(innerWidth, innerHeight, dpr, role === 'host' ? { W: innerWidth, H: innerHeight, G: cfg.G } : undefined); });
+  if (role === 'host') play.sync();
+}
+ch.onmessage = (e) => {
+  const { from, msg } = e.data;
+  if (from === role) return;
+  if (msg.t === 'dev-cfg' && role === 'guest' && !play) { start(msg.cfg, msg.tuning); ch.postMessage({ from: role, msg: { t: 'dev-guest-up' } }); return; }
+  if (msg.t === 'dev-guest-up' && role === 'host' && play) { play.onPeer('paired'); return; }
+  if (play) play.onMessage(msg);
+};
+if (role === 'host') {
+  const cfg = { W: innerWidth, H: innerHeight, G: 83 };
+  start(cfg);
+  const announce = () => { if (!window.__guestUp) ch.postMessage({ from: role, msg: { t: 'dev-cfg', cfg, tuning: play.table.tuning } }); };
+  setInterval(announce, 400);
+  ch.addEventListener('message', (e) => { if (e.data.msg && e.data.msg.t === 'dev-guest-up') window.__guestUp = true; });
+}
+</script>
