@@ -24,6 +24,11 @@ const SETTLE_MAX_S = 1.5; // after the tear, the pile is given this long (sim ti
 const MAX_PAPER = 100; // tickets the sim holds; more are counted and heard, not drawn
 const TAP_MS = 300;
 const TAP_PX = 8;
+// A rip: pull the held paper this far (screen CSS px) from where the finger went down and it tears at
+// the slot, as on the old strip (TEAR_PX 36 there). The finger keeps the torn run: swing it, let go,
+// it drops onto the pile. (The sim's own tug is measured in m/s of the finger in the world, which at
+// the scene's scale asked for thousands of px a second: no real hand ripped it.)
+const RIP_PX = 40;
 const EXTRA_GAP_MS = 45;
 const DEG = Math.PI / 180;
 const EDGE_LIFT = 0.1;
@@ -307,6 +312,10 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       });
     }
     call(lastOpts && lastOpts.onPrinted);
+    if (ripPending) {
+      ripPending = false;
+      if (!isTorn) tearNow(); // the finger may still hold it: it keeps the torn run
+    }
     if (collecting) {
       if (sim.grabbing) sim.release();
       tearNow();
@@ -420,6 +429,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
   function print(count, opts) {
     if (gone) return;
     clear();
+    ripPending = false;
     const n = whole(count);
     total = n;
     lastOpts = opts || null;
@@ -558,6 +568,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
 
   // ---- touch: grab, swing, tug to tear, tap to tear
   let drag = null; // { id, t, x0, y0, t0, moved }
+  let ripPending = false; // pulled hard while still printing: rip as the last ticket comes out
 
   function rayAt(e) {
     if (!rend) return null;
@@ -587,6 +598,15 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
     const ray = rayAt(e);
     if (ray) sim.drag([ray.o[0] + ray.d[0] * drag.t, ray.o[1] + ray.d[1] * drag.t, ray.o[2] + ray.d[2] * drag.t]);
+    // Pulled far enough: rip it off at the slot, and keep hold of the torn run.
+    if (!isTorn && drag.moved >= RIP_PX) {
+      if (isPrinted) drag.ripped = tearNow();
+      else if (!ripPending) {
+        // still printing: the rest comes out fast and rips off the moment the last ticket is out
+        ripPending = true;
+        sim.params.feedRate = Math.max(sim.params.feedRate, 34);
+      }
+    }
     start();
   }
   function onUp(e) {

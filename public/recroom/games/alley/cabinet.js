@@ -49,9 +49,9 @@ export function tixStyleFromPage() {
 const EASE = 'cubic-bezier(0.45, 0, 0.25, 1)';
 
 // Where things stand, as fractions of the screen's height (CONTRACT 33.5).
-export const LIP = 0.18; // the machine's near end meets the lip here
-export const PANEL_TOP = 0.2;
-export const PANEL_BOTTOM = 0.5; // the dispenser slot
+export const LIP = 0.085; // the machine's near end meets the lip here (raised 2026-12-15: more room for the paper to come out)
+export const PANEL_TOP = 0.1;
+export const PANEL_BOTTOM = 0.38; // the dispenser slot
 export const FLOOR = 0.74; // the foot of the cabinet, where the carpet begins in front of it: room below for the paper pile (CONTRACT 35)
 const TOP_AIM = 0.02; // the tipped lane's far end reaches this far from the top, when the angle allows
 
