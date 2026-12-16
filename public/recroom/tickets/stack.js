@@ -2,7 +2,8 @@
 // brick beside it for every 100, a brass tag with the count. The pile and the bricks are a small lit
 // 3D scene (paper/stack3d.js, CONTRACT 37) in the paper colour of each run; where WebGL2 is missing
 // they are painted on a 2D canvas by fanfold.js, as before. A block the strip folded flies in an arc
-// down into it and its pleats drop onto the pile. Tap the stack for a small sheet of numbers. The
+// down into it and its pleats drop onto the pile. Tap the brass tag for a small sheet of numbers (the
+// art lets touches through to the game under it). The
 // styles are added once. Touches `document` only inside functions.
 //
 //   const stack = createStack({ who: 'me', name: 'Player 1', corner: 'bottom-left', flipped: false });
@@ -60,7 +61,7 @@ const CSS = `
 .rr-stack.is-bottom-right .rr-stack-box { right: 0; bottom: 0; align-items: flex-end; }
 .rr-stack.is-bottom-right .rr-stack-hit { align-items: flex-end; }
 .rr-stack.is-flipped .rr-stack-box { -webkit-transform: rotate(180deg); transform: rotate(180deg); }
-.rr-stack-hit { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; pointer-events: auto; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+.rr-stack-hit { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; pointer-events: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 .rr-stack-hit:focus-visible { outline: 2px solid var(--brass-light, #e6c877); outline-offset: 3px; border-radius: 6px; }
 .rr-stack-art { position: relative; width: ${ART_W}px; height: ${ART_H}px; }
 .rr-stack-canvas { position: absolute; left: 0; top: 0; width: ${ART_W}px; height: ${ART_H}px; display: block; transform-origin: ${Math.round(PILE_X * SCALE)}px ${Math.round(PILE_Y * SCALE)}px; }
@@ -70,6 +71,11 @@ const CSS = `
 @keyframes rr-stack-hop { 0% { transform: translateY(0); } 40% { transform: translateY(-5px); } 100% { transform: translateY(0); } }
 .rr-stack-times { position: absolute; z-index: 10; box-sizing: border-box; padding: 1px 4px 2px; border-radius: 4px; border: 1px solid var(--brass, #c9a24a); background: var(--slate, #1d2a26); font: 700 11px/1 var(--serif, Georgia, serif); color: var(--chalk, #f1efe6); font-variant-numeric: tabular-nums; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
 .rr-stack-times:empty { display: none; }
+/* Only the brass tag takes the tap. The art's frame is far bigger than the pile drawn in it (276 x 174
+   px), and as part of the button it swallowed every touch under it: most of the bottom of a phone's
+   screen, where the bags and the balls wait (2026-12-16). Its ::before pads the tag to a 44 px target. */
+.rr-stack-tag { position: relative; pointer-events: auto; cursor: pointer; }
+.rr-stack-tag::before { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; margin-top: -22px; }
 .rr-stack-tag { display: inline-flex; align-items: baseline; gap: 6px; box-sizing: border-box; min-height: 22px; padding: 1px 9px 2px; border-radius: 6px; border: 1.5px solid var(--brass, #c9a24a); background: var(--slate, #1d2a26); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07); font-family: var(--serif, Georgia, serif); }
 .rr-stack-name { font-size: 11px; line-height: 18px; letter-spacing: 0.04em; color: var(--dim, #b9a98a); }
 .rr-stack-name:empty { display: none; }

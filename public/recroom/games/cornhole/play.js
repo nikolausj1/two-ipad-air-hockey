@@ -241,8 +241,8 @@ export function createPlay(o) {
   let stackEdge = Infinity; // the last reading, kept for when the picture is turned
   /**
    * The world x of the left edge of the ticket stack in this screen's bottom-right corner, at the
-   * rack's depth, or Infinity. The stack is a button (tap for the tally), so a bag under it could
-   * not be touched. Only read with the picture upright (the other end's stack mirrors it).
+   * rack's depth, or Infinity. The pile is drawn over the game, so a bag under it would be
+   * hidden (touches pass through its art: only its brass tag is a button). Only read with the picture upright (the other end's stack mirrors it).
    */
   function stackEdgeX(v, halfPx) {
     if (lane.angle !== 0 || typeof document === 'undefined') return stackEdge;
