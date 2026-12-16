@@ -29,8 +29,15 @@
   <h2>Volume</h2>
   <div class="row">
     <label>Volume <input type="range" id="vol" min="0" max="1.5" step="0.05" value="1"> <output id="volOut">1.00</output></label>
-    <button id="crickets">Crickets: off</button>
+    <button id="crickets">Ambience: off</button>
   </div>
+  <div class="row">
+    <span class="name">Place</span>
+    <button id="place-yard" class="on">Backyard (crickets)</button>
+    <button id="place-arcade">Arcade (machines, coins)</button>
+    <button id="place-beach">Beach (surf, gulls)</button>
+  </div>
+  <p class="note">The place changes the ambience (switching while it plays crossfades) and the landing off the board: grass in the yard, carpet in the arcade, sand on the beach (the "grass" row below).</p>
 
   <h2>Each sound at three strengths (soft, medium, hard)</h2>
   <div id="sounds"></div>
@@ -60,6 +67,10 @@
     <li><b>hole</b>: 0.4 to 0.7 s. A bag brushing a rim and falling through a round hole, then a boxy thump from inside or under a hollow wooden box on grass or ground. Low, closed, no echo.</li>
     <li><b>foul</b>: 0.3 to 0.5 s. Two soft knocks on wood, second a little lower. Not a buzzer.</li>
     <li><b>crickets</b>: a loop of 20 to 60 s, seamless, of evening crickets from several insects in a stereo field with a quiet night-air background (no dogs, cars, voices or birds), recorded at low level so it can sit under everything.</li>
+    <li><b>carpet</b> (the arcade's "grass"): 0.2 to 0.3 s. A bean bag dropped on thick carpet: a dull pat, no rustle, almost nothing.</li>
+    <li><b>sand</b> (the beach's "grass"): 0.3 to 0.4 s. A bean bag dropped on dry beach sand: a soft sunk thump and a short hiss of grains falling back.</li>
+    <li><b>arcade ambience</b>: a seamless loop of 30 to 90 s of an arcade heard from a quiet corner: a low room tone, machines' attract-mode music far off and blurred (no recognisable game's music, no voices), now and then coins or tokens dropping. Low level.</li>
+    <li><b>beach ambience</b>: a seamless loop of 30 to 90 s of gentle surf on a sandy beach heard from a few metres up the sand (waves breaking and the swash running back), a light breeze, gulls far off. No voices, music, boats or wind noise on the microphone.</li>
     <li><b>calls</b> (cornhole, airmail, four-bagger, wash, win, lose): 0.5 to 1.5 s short stingers. Light, friendly, backyard in feel (wood block, plucked strings, soft chimes), not casino or arcade. These are tones, so a recording would be a musical sting rather than a field recording.</li>
   </ul>
   <p class="note">Honest caveat: these sounds are synthesised and checked by numbers only (the right frequency band, no clipping, no clicks). Only a listener can say if the bag sounds like corn and the deck like a box.</p>

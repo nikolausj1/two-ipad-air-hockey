@@ -97,7 +97,8 @@ function makeAudio(ctx) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const NAMES = ['pickup', 'whoosh', 'thud', 'grass', 'scuff', 'slide', 'hole', 'foul', 'call', 'crickets', 'dispose'];
+const NAMES = ['pickup', 'whoosh', 'thud', 'grass', 'scuff', 'slide', 'hole', 'foul', 'call', 'crickets', 'setPlace', 'dispose'];
+const PLACES = ['yard', 'arcade', 'beach'];
 const KINDS = ['cornhole', 'airmail', 'fourbagger', 'wash', 'win', 'lose'];
 const JUNK = [undefined, null, NaN, Infinity, -Infinity, -3, 7, 'x', {}, [], 0, 1, 0.5, true];
 
@@ -117,6 +118,10 @@ function everything(s) {
   for (const k of KINDS) s.call(k);
   s.call('nonsense');
   s.crickets(true);
+  for (const p of [...PLACES, 'nowhere', undefined, 7, 'yard']) {
+    s.setPlace(p);
+    s.grass(0.5);
+  }
 }
 
 // ---- the module's shape -------------------------------------------------------------------------
@@ -159,7 +164,9 @@ function everything(s) {
       s.hole(j);
       s.call(j);
       s.crickets(j);
+      s.setPlace(j);
     }
+    s.crickets(true);
     s.slide(0);
     for (let t = 0.05; t < 4; t += 0.05) {
       ctx.advance(t);
@@ -234,6 +241,65 @@ function CRICKETS_MIN() {
   return _bake.voices + 1;
 }
 
+// ---- the places: each has its own ambience, a change crossfades, junk names are the yard ------------------
+{
+  const ctx = makeCtx();
+  ctxRef = ctx;
+  problems.length = 0;
+  const s = createCornholeSounds(makeAudio(ctx));
+  check(s.place === 'yard', 'the place starts as the yard');
+  s.setPlace('nowhere');
+  check(s.place === 'yard', 'an unknown place is the yard');
+  const live = () => ctx.sources.filter((x) => x.loop && x.startT !== null && x.stopT === null && x.kind === 'bufsrc');
+  const lengths = () => new Set(live().map((x) => x.buffer && x.buffer.length));
+  s.crickets(true);
+  const yard = lengths();
+  check(live().length === _bake.voices + 1, 'yard: the crickets and the night air (' + live().length + ' loops)');
+  s.setPlace('arcade');
+  const arcadeAll = live().length;
+  check(arcadeAll >= _bake.voices + 1 + 2 + _bake.chipVoices + 1, 'arcade: its loops start while the yard\'s fade (' + arcadeAll + ' loops)');
+  await sleep(3400);
+  const arc = lengths();
+  check(live().length === 2 + _bake.chipVoices + 1, 'arcade: room tone, hum, ' + _bake.chipVoices + ' machines and the coins, the crickets gone (' + live().length + ' loops)');
+  check([...arc].every((n) => !yard.has(n) || n === _bake.noiseAir().length), 'arcade: no cricket among them');
+  s.setPlace('beach');
+  await sleep(3400);
+  check(live().length === 4, 'beach: two surf voices, the breeze and the gulls (' + live().length + ' loops)');
+  s.setPlace('beach');
+  check(live().length === 4, 'setting the same place again changes nothing');
+  // the same graph comes back after an off and on in the same place
+  s.crickets(false);
+  s.crickets(true);
+  check(live().length === 4, 'off then on at once keeps the same beach graph');
+  // a change of place while it is off: the next on is the new place
+  s.crickets(false);
+  await sleep(2800);
+  check(live().length === 0, 'off: every loop stopped after the fade');
+  s.setPlace('yard');
+  check(live().length === 0, 'a change of place while off starts nothing');
+  s.crickets(true);
+  check(live().length === _bake.voices + 1, 'on again: the yard\'s crickets');
+  s.setPlace('arcade');
+  s.dispose();
+  check(live().length === 0, 'dispose stops the ambience and anything still fading');
+  check(problems.length === 0, 'changing place adds no bad values' + (problems.length ? ': ' + problems.slice(0, 5).join('; ') : ''));
+  // the landing follows the place: the buffer played for grass() is a different one in each place
+  const ctx2 = makeCtx();
+  ctxRef = ctx2;
+  const s2 = createCornholeSounds(makeAudio(ctx2));
+  const played = {};
+  for (const p of PLACES) {
+    s2.setPlace(p);
+    ctx2.advance(ctx2.currentTime + 0.1);
+    const n0 = ctx2.sources.length;
+    s2.grass(0.6);
+    const src = ctx2.sources[n0];
+    played[p] = src && src.buffer ? src.buffer.length : -1;
+  }
+  check(played.yard > 0 && played.arcade > 0 && played.beach > 0 && new Set(Object.values(played)).size === 3, 'grass() lands on grass, carpet or sand by the place (' + JSON.stringify(played) + ')');
+  s2.dispose();
+}
+
 // ---- the baked sounds: finite, in range, the right band ------------------------------------------------
 const R = _bake.rate;
 function stats(d) {
@@ -281,6 +347,14 @@ const baked = {
   air: _bake.noiseAir(),
 };
 for (let v = 0; v < _bake.voices; v++) baked['chirp' + v] = _bake.chirp(v);
+baked.carpet = _bake.carpet(0);
+baked.sand = _bake.sand(0);
+baked.hum = _bake.hum();
+for (let v = 0; v < _bake.chipVoices; v++) baked['chip' + v] = _bake.chip(v);
+baked.coins = _bake.coins();
+baked.surf = _bake.surf();
+baked.wind = _bake.wind();
+baked.gulls = _bake.gulls();
 
 for (const [name, d] of Object.entries(baked)) {
   const st = stats(d);
@@ -343,6 +417,63 @@ for (const k of ['slide', 'air']) {
   const jump = Math.abs(d[0] - d[d.length - 1]);
   check(jump < step * 8 + 0.02, 'noise loop ' + k + ': seam jump ' + jump.toFixed(3) + ' against a mean step ' + step.toFixed(3));
 }
+// sand: softer than grass (lower level, the deck's body nowhere), with its hiss of grains after the thump
+{
+  const sd = baked.sand, gr = baked.grass, th = baked.thud0;
+  const sdPeak = stats(sd).peak, grPeak = stats(gr).peak;
+  check(sdPeak < grPeak, 'sand: baked softer than grass (peak ' + sdPeak.toFixed(2) + ' against ' + grPeak.toFixed(2) + ')');
+  const from = Math.round(0.04 * R), to = Math.round(0.3 * R);
+  check(bandSum(sd, 2000, 5000, 250, from, to) > 1e-9, 'sand: a hiss of grains after the thump');
+  const n = Math.round(0.08 * R);
+  check(bandSum(sd, 110, 230, 10, 0, n) < bandSum(th, 110, 230, 10, 0, n) * 0.5, 'sand: no hollow wooden body like the deck');
+}
+// carpet: duller than grass (less above 1.5 kHz)
+{
+  const c = baked.carpet, g = baked.grass;
+  check(bandSum(c, 1500, 6000, 300, 0, c.length) < bandSum(g, 1500, 6000, 300, 0, g.length), 'carpet: duller than grass');
+}
+// the hum loops on a whole number of cycles; the event loops (machines, coins, gulls) are silent at the seam
+{
+  const d = baked.hum;
+  check(Math.abs(d[0] - d[d.length - 1]) < 0.05 && band(d, 120) > band(d, 1000) * 100, 'hum: 60 Hz and its harmonics, seamless');
+}
+for (const k of ['chip0', 'chip1', 'chip2', 'chip3', 'coins', 'gulls']) {
+  const d = baked[k];
+  const edge = Math.max(Math.abs(d[0]), Math.abs(d[d.length - 1]), Math.abs(d[d.length - 2]));
+  check(edge < 0.02, k + ': ' + (d.length / R).toFixed(1) + ' s loop, silent at the seam');
+}
+{
+  const lens = new Set();
+  for (let v = 0; v < _bake.chipVoices; v++) lens.add(baked['chip' + v].length);
+  check(lens.size === _bake.chipVoices, 'the machines have different loop lengths (they drift)');
+  // far off: little above 4 kHz
+  const d = baked.chip0;
+  check(bandSum(d, 4000, 8000, 250, 0, d.length) < bandSum(d, 200, 1200, 50, 0, d.length) * 0.05, 'machines: dulled, as from across the room');
+}
+// the surf and the breeze: seamless noise loops; the surf rises and falls with the waves
+for (const k of ['surf', 'wind']) {
+  const d = baked[k];
+  let step = 0;
+  for (let i = 1; i < d.length; i++) step += Math.abs(d[i] - d[i - 1]);
+  step /= d.length;
+  const jump = Math.abs(d[0] - d[d.length - 1]);
+  check(jump < step * 8 + 0.02, 'noise loop ' + k + ': seam jump ' + jump.toFixed(3) + ' against a mean step ' + step.toFixed(3));
+}
+{
+  const d = baked.surf;
+  const P = _bake.surfPeriod;
+  check(Math.abs(d.length / R - 2 * P) < 0.01, 'surf: two waves a loop (' + (d.length / R).toFixed(2) + ' s, the beach draws one every ' + P + ' s)');
+  // loudness in 0.5 s windows: the loudest is well above the quietest (waves, not a steady hiss)
+  const w = Math.round(0.5 * R);
+  let lo = Infinity, hi = 0;
+  for (let i = 0; i + w <= d.length; i += w) { const r = stats(d.subarray(i, i + w)).rms; lo = Math.min(lo, r); hi = Math.max(hi, r); }
+  check(hi > lo * 2.5, 'surf: the waves rise and fall (' + (hi / lo).toFixed(1) + 'x between the loudest and quietest half second)');
+}
+{
+  const d = baked.gulls;
+  check(bandSum(d, 800, 2500, 100, 0, d.length) > bandSum(d, 5000, 9000, 250, 0, d.length) * 20, 'gulls: cries in 0.8 to 2.5 kHz, dulled by distance');
+}
+
 // the night air is much quieter-sounding (darker) than the slide hiss
 {
   const a = bandSum(baked.air, 2000, 6000, 400, 0, baked.air.length);

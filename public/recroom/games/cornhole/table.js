@@ -70,6 +70,7 @@ function cleanShot(s) {
  * @param {number|null} [o.botSeat] the computer's seat (the runner plays it; the table picks its bags)
  * @param {boolean} [o.turns] the table turns to face each thrower (two iPads, pass and play)
  * @param {boolean} [o.wind] the breeze option
+ * @param {string} [o.place] where it is played: carried in the cfg message for the other iPad, nothing more
  * @param {(msg: object) => boolean} [o.send] to the other device
  * @param {() => number|null} [o.rtt] round trip to the other device, ms
  * @param {() => boolean} [o.peerPresent]
@@ -185,7 +186,7 @@ export function createCornholeTable(o) {
     emit('cfg');
   }
 
-  const cfgMsg = () => ({ t: 'cfg', game: 'cornhole', W: cfg.W, H: cfg.H, G: cfg.G, tuning, wind: !!match.windOn });
+  const cfgMsg = () => ({ t: 'cfg', game: 'cornhole', W: cfg.W, H: cfg.H, G: cfg.G, tuning, wind: !!match.windOn, place: typeof o.place === 'string' ? o.place : 'yard' });
 
   /**
    * The table as the host sees it now. `full` carries the sim; otherwise it does only when the sim

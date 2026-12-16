@@ -19,14 +19,19 @@
 //  11 PANEL    the back wall under the board (panelTex, tinted by the shader)  uv 0..1
 //  12 MARQUEE  the backlit sign at the top (marqueeTex, tinted)   uv 0..1
 //  13 ROOM     the arcade's walls, with neon     param = 1 on a neon strip
+//  14 FRONT    the cabinet's front face, weathered (front.js's wear masks over the team paint)
+//  15 WORN     scratched steel; param 1 the kick plate, 2 the coin door (black enamel worn to steel)
+//  16 DISPLAY  the result's dot display behind glass (a texture the runner paints)  uv 0..1
+//  17 BUTTON   a push button's cap: param 1 PLAY AGAIN (lit), 2 CHANGE GAME; 3 the dispenser's printed face
 //
 // The textures are painted team-neutral (channels are masks the shader colours), so the red and
 // the blue machine share them.
 
 import { mat4, boxGeometry, cylinderGeometry, latheGeometry, transformGeometry, mergeGeometry, rng, canvas2d } from '../../gl/kit.js';
 import { NAME } from './name.js';
+import { FRONT } from './front.js';
 
-export const MAT = { TRAY: 0, RAMP: 1, PAINT: 2, BOARD: 3, DARK: 4, STEEL: 5, RIM: 6, LED: 7, VINYL: 8, CARPET: 9, BULB: 10, PANEL: 11, MARQUEE: 12, ROOM: 13 };
+export const MAT = { TRAY: 0, RAMP: 1, PAINT: 2, BOARD: 3, DARK: 4, STEEL: 5, RIM: 6, LED: 7, VINYL: 8, CARPET: 9, BULB: 10, PANEL: 11, MARQUEE: 12, ROOM: 13, FRONT: 14, WORN: 15, DISPLAY: 16, BUTTON: 17 };
 
 // The sim's fixed pieces it does not export (games/hoops/sim.js): keep these equal to its numbers.
 export const SIMFIX = {
@@ -177,6 +182,77 @@ export function sphere(r, seg = 32, rings = 16) {
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * The lower front, where the result shows (CONTRACT.md 38.3): every place comes from front.js's FRONT.
+ * The face and the control panel are FRONT (the wear masks); the steel is WORN; the display, the
+ * buttons and the dispenser are their own pieces. `add(geometry, mat, param)` merges into the cabinet.
+ */
+function buildFront(add) {
+  const f = FRONT;
+  const y = f.y;
+  const p = f.panel;
+  const PY = y - p.d; // the control panel's face
+  const screw = (x, yy, z, r = 0.0055) => add(rod([x, yy, z], [x, yy - 0.003, z], r, 10), MAT.STEEL, 3);
+  // the face, floor to rail, and the control panel proud of it
+  add(box(f.x0 - 0.0012, f.x1 + 0.0012, y - 0.0012, y + 0.004, f.z0, f.z1), MAT.FRONT); // a hair proud of the side panels' ends
+  add(box(p.x0, p.x1, PY, y, p.z0, p.z1), MAT.FRONT);
+  for (const [x, z] of [[p.x0 + 0.016, p.z0 + 0.016], [p.x1 - 0.016, p.z0 + 0.016], [p.x0 + 0.016, p.z1 - 0.014], [p.x1 - 0.016, p.z1 - 0.014], [0, p.z0 + 0.016]]) screw(x, PY, z);
+  // the kick plate, screwed at its ends and middle
+  const k = f.kick;
+  add(box(f.x0 + 0.004, f.x1 - 0.004, y - k.d, y, k.z0, k.z1), MAT.WORN, 1);
+  for (const x of [f.x0 + 0.03, 0, f.x1 - 0.03]) screw(x, y - k.d, (k.z0 + k.z1) / 2 + 0.01, 0.006);
+
+  // the dot display: a black bezel framing a window of glass, screwed at the corners
+  const d = f.display;
+  const bz = d.bezel;
+  const by = PY - 0.012; // the bezel's face
+  add(box(d.x0 - bz, d.x1 + bz, by, PY, d.z1, d.z1 + bz), MAT.DARK);
+  add(box(d.x0 - bz, d.x1 + bz, by, PY, d.z0 - bz, d.z0), MAT.DARK);
+  add(box(d.x0 - bz, d.x0, by, PY, d.z0, d.z1), MAT.DARK);
+  add(box(d.x1, d.x1 + bz, by, PY, d.z0, d.z1), MAT.DARK);
+  add(quad([d.x0, PY - 0.004, d.z0], [d.x1 - d.x0, 0, 0], [0, 0, d.z1 - d.z0], 1, 1), MAT.DISPLAY);
+  for (const [x, z] of [[d.x0 - bz / 2, d.z0 - bz / 2], [d.x1 + bz / 2, d.z0 - bz / 2], [d.x0 - bz / 2, d.z1 + bz / 2], [d.x1 + bz / 2, d.z1 + bz / 2]]) screw(x, by, z, 0.0045);
+
+  // the buttons: a chrome bezel and a deep plastic cap
+  for (const [b, param] of [[f.play, 1], [f.change, 2]]) {
+    const r = 0.013;
+    add(box(b.x0 - r, b.x1 + r, PY - 0.007, PY, b.z0 - r, b.z1 + r), MAT.STEEL);
+    add(box(b.x0, b.x1, PY - b.d, PY - 0.007, b.z0, b.z1), MAT.BUTTON, param);
+  }
+
+  // the ticket dispenser: a black housing with a scratched steel face, the slot at its foot
+  const t = f.disp;
+  const ty = PY - t.d;
+  add(box(t.x0, t.x1, ty + 0.002, PY, t.z0, t.z1), MAT.DARK);
+  add(box(t.x0 + 0.008, t.x1 - 0.008, ty, ty + 0.002, t.slotZ1 + 0.012, t.z1 - 0.008), MAT.BUTTON, 3); // its printed face
+  add(quad([-t.slotW / 2, ty - 0.0004, t.slotZ0], [t.slotW, 0, 0], [0, 0, t.slotZ1 - t.slotZ0], 1, 1), MAT.DARK, 1);
+  add(box(-t.slotW / 2 - 0.006, t.slotW / 2 + 0.006, ty - 0.004, ty, t.slotZ1, t.slotZ1 + 0.006), MAT.STEEL); // the slot's lip
+  add(box(-0.011, 0.011, ty - 0.003, ty, t.z1 - 0.032, t.z1 - 0.022), MAT.LED, 1); // the dispenser's lamp
+  for (const [x, z] of [[t.x0 + 0.016, t.z1 - 0.016], [t.x1 - 0.016, t.z1 - 0.016], [t.x0 + 0.016, t.slotZ1 + 0.022], [t.x1 - 0.016, t.slotZ1 + 0.022]]) screw(x, ty, z, 0.0042);
+
+  // the coin door: scratched steel, two coin mechs with lit slots and reject buttons, a lock, hinges
+  const c = f.door;
+  const cy = y - c.d;
+  add(box(c.x0, c.x1, cy, y, c.z0, c.z1), MAT.WORN, 2); // black enamel over steel
+  const mid = (c.x0 + c.x1) / 2;
+  for (const x of [mid - 0.058, mid + 0.058]) {
+    add(box(x - 0.03, x + 0.03, cy - 0.007, cy, -0.715, -0.565), MAT.STEEL);
+    add(box(x - 0.0035, x + 0.0035, cy - 0.0075, cy - 0.007, -0.62, -0.588), MAT.LED, 1); // the lit coin slot
+    add(rod([x, cy - 0.007, -0.672], [x, cy - 0.016, -0.672], 0.012, 16), MAT.STEEL, 1); // coin reject
+    add(box(x - 0.016, x + 0.016, cy - 0.0075, cy - 0.007, -0.708, -0.697), MAT.DARK, 1); // the return cup
+  }
+  add(rod([mid, cy, -0.755], [mid, cy - 0.01, -0.755], 0.012, 16), MAT.STEEL); // the lock
+  add(box(mid - 0.0015, mid + 0.0015, cy - 0.0102, cy - 0.01, -0.762, -0.748), MAT.DARK, 1); // its keyway
+  for (const z of [c.z0 + 0.04, c.z1 - 0.04]) add(rod([c.x0 - 0.002, cy - 0.003, z - 0.022], [c.x0 - 0.002, cy - 0.003, z + 0.022], 0.005, 10), MAT.STEEL, 1);
+
+  // the service plate on the right, screwed down, with the scraped sticker on it (painted)
+  const q = f.plate;
+  add(box(q.x0, q.x1, y - q.d, y, q.z0, q.z1), MAT.FRONT);
+  for (const [x, z] of [[q.x0 + 0.012, q.z0 + 0.012], [q.x1 - 0.012, q.z0 + 0.012], [q.x0 + 0.012, q.z1 - 0.012], [q.x1 - 0.012, q.z1 - 0.012]]) screw(x, y - q.d, z, 0.005);
+  // the face's own screws at the corners
+  for (const [x, z] of [[f.x0 + 0.018, f.kick.z1 + 0.02], [f.x1 - 0.018, f.kick.z1 + 0.02], [f.x0 + 0.018, p.z0 - 0.025], [f.x1 - 0.018, p.z0 - 0.025]]) screw(x, y, z, 0.0055);
+}
+
+/**
  * The machine's meshes.
  * @param {object} geo machineGeometry()
  * @returns {{ cabinet, netting, gate, room, bulbs: Array<{x,y,z,k}>, hooks: number[][], led }}
@@ -205,15 +281,9 @@ export function buildMachine(geo) {
   // --- the front rail: the sim's box with its round top, padded vinyl; the cabinet front below ---
   add(box(-W - S, W + S, yFront, 0, -0.002, geo.railZ - railR), MAT.VINYL);
   add(rod([-W - S, -railR, geo.railZ - railR], [W + S, -railR, geo.railZ - railR], railR, 20), MAT.VINYL);
-  add(box(-W - S, W + S, yFront - 0.004, 0, F + 0.06, -0.002), MAT.PAINT);
-  add(box(-W - S + 0.004, W + S - 0.004, yFront - 0.002, 0, F, F + 0.06), MAT.DARK); // kick plate
-  // a chrome strip under the rail, the coin door and its two slots
+  // a chrome strip under the rail; the weathered lower front (front.js: CONTRACT.md 38.3)
   add(box(-W - S, W + S, yFront - 0.007, yFront, -0.03, -0.012), MAT.STEEL);
-  add(box(-0.11, 0.11, yFront - 0.012, yFront, -0.52, -0.2), MAT.DARK);
-  for (const x of [-0.05, 0.05]) {
-    add(box(x - 0.026, x + 0.026, yFront - 0.018, yFront - 0.01, -0.34, -0.27), MAT.STEEL);
-    add(box(x - 0.012, x + 0.012, yFront - 0.02, yFront - 0.017, -0.29, -0.282), MAT.LED, 1); // the lit coin slot
-  }
+  buildFront(add);
 
   // --- the side panels: solid to sideH over the tray and the ramp, netting above ---
   const prof = [

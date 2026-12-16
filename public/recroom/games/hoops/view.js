@@ -20,6 +20,8 @@
 import { createKit, mat4 } from '../../gl/kit.js';
 import { pictureMatrix, screenMatrix, mul4, project, scaleAt } from './camera.js';
 import { buildMachine, paintBoard, paintSign, gateBar, machinePitch, MAT, SIMFIX, CAB } from './machine.js';
+import { FRONT, LABEL_ROWS, dispenserFace, paintFrontWear, paintSteel, paintLabels, paintDisplay, displayBits, displayText } from './front.js';
+import { canvas2d } from '../../gl/kit.js';
 import { ballGeometry, BALL_GLSL } from './ballart.js';
 import { createNet } from './net.js';
 import { TEAMS, LIGHT, MATS, lin } from './theme.js';
@@ -241,6 +243,17 @@ uniform vec3 uInk[4];
 uniform vec3 uCarpet;
 uniform vec3 uWood;
 uniform vec3 uWoodDark;
+uniform sampler2D uFrontTex;  // the front's wear masks (front.js): R paint left, G grime, B pale marks
+uniform sampler2D uSteelTex;  // brushed, scratched steel (grey, tiles)
+uniform sampler2D uLabelTex;  // the buttons' printed caps
+uniform sampler2D uDispTex;   // the dot display
+uniform vec4 uFrontRect;      // the face: x0, x1, z0, z1
+uniform vec4 uBtnPlay;        // the caps: x0, x1, z0, z1
+uniform vec4 uBtnChange;
+uniform vec4 uBtnDisp;        // the dispenser's printed face
+uniform vec4 uDoorRect;       // the coin door: x0, x1, z0, z1
+uniform vec2 uBtnGlow;        // PLAY AGAIN's light, CHANGE GAME's (a press)
+uniform float uDispK;         // the display's brightness (0: off)
 in vec3 vPos; in vec3 vLoc; in vec3 vN; in vec2 vUV; flat in vec2 vEx;
 out vec4 fragColor;
 
@@ -346,10 +359,12 @@ void main() {
   } else if (mat == ${MAT.DARK}) {
     albedo = vec3(0.025, 0.025, 0.03) * (0.85 + 0.3 * vnoise(vPos.xz * 300.0));
     gloss = 0.35; specK = 0.2;
+    if (param > 0.5) { albedo = vec3(0.003); gloss = 0.1; specK = 0.02; } // a hole: the slot, the keyway
   } else if (mat == ${MAT.STEEL}) {
     albedo = vec3(0.55, 0.56, 0.6) * (0.9 + 0.15 * vnoise(vec2(L.x + L.y, L.z) * 200.0));
     gloss = 0.88; specK = 1.0;
-    if (param > 1.5) { albedo = vec3(0.022, 0.022, 0.026); gloss = 0.55; specK = 0.35; } // black powder coat
+    if (param > 2.5) { albedo = vec3(0.16, 0.155, 0.145) * (0.6 + 0.6 * vnoise(L.xz * 900.0)); gloss = 0.45; specK = 0.35; } // a zinc screw, dulled
+    else if (param > 1.5) { albedo = vec3(0.022, 0.022, 0.026); gloss = 0.55; specK = 0.35; } // black powder coat
     else if (param > 0.5) { albedo *= 0.35; gloss = 0.8; specK = 0.6; }
   } else if (mat == ${MAT.RIM}) {
     // orange paint over steel, chipped where the balls hit (the tube's top and front)
@@ -436,6 +451,81 @@ void main() {
     albedo = base;
     gloss = 0.6; specK = 0.3;
     if (mat == ${MAT.MARQUEE}) { emit = base * 0.9 * uBulbs; gloss = 0.85; specK = 0.4; }
+  } else if (mat == ${MAT.FRONT}) {
+    // the front's enamel, worn by the masks: thin where hands go, chipped to primer and metal at the
+    // edges and at shoe height, grime in the corners and under every ledge, pale scratches and scuffs
+    vec2 fuv = vec2((L.x - uFrontRect.x) / (uFrontRect.y - uFrontRect.x), (uFrontRect.w - L.z) / (uFrontRect.w - uFrontRect.z));
+    vec3 wm = texture(uFrontTex, fuv).rgb;
+    float keep = wm.r, grime = wm.g, marks = wm.b;
+    vec3 enamel = uPaint * (0.9 + 0.14 * vnoise(L.xz * 40.0)) * (0.88 + 0.16 * fbm(L.xz * 5.0 + 3.0));
+    vec3 primer = vec3(0.13, 0.12, 0.11) * (0.8 + 0.4 * vnoise(L.xz * 300.0));
+    vec3 metal = vec3(0.4, 0.4, 0.42) * (0.75 + 0.4 * vnoise(L.xz * 500.0));
+    float bare = smoothstep(0.22, 0.06, keep);
+    albedo = mix(enamel, enamel * 0.62 + primer * 0.3, smoothstep(0.9, 0.55, keep));
+    albedo = mix(albedo, primer, smoothstep(0.5, 0.38, keep));
+    albedo = mix(albedo, metal, bare);
+    // years of dust and hand grease dull the red, most of all low down
+    float dust = (0.12 + 0.2 * smoothstep(-0.3, -0.85, L.z)) * (0.6 + 0.8 * fbm(L.xz * 9.0 + 11.0));
+    albedo = mix(albedo, vec3(0.16, 0.12, 0.1), dust * (1.0 - bare));
+    albedo = mix(albedo, vec3(0.022, 0.018, 0.015), grime * 0.88);
+    albedo = mix(albedo, vec3(0.6, 0.56, 0.5), marks * 0.5);
+    gloss = mix(0.72, 0.25, max(max(grime, dust * 1.2), smoothstep(0.95, 0.45, keep)));
+    gloss = mix(gloss, 0.62, bare);
+    specK = mix(0.5, 0.06, grime) * (1.0 - marks * 0.5);
+    specK = mix(specK, 0.55, bare);
+    h = keep * 0.7 + marks * 0.15 - grime * 0.1; bk = 0.0003;
+  } else if (mat == ${MAT.WORN}) {
+    // steel that has been kicked and keyed: brushed grain, scratches, dull where hands and rags went
+    float st = texture(uSteelTex, vec2(L.x, L.z) * 2.4 + vec2(0.0, L.y * 4.0)).r;
+    vec2 fuv = vec2((L.x - uFrontRect.x) / (uFrontRect.y - uFrontRect.x), (uFrontRect.w - L.z) / (uFrontRect.w - uFrontRect.z));
+    vec3 wm = texture(uFrontTex, fuv).rgb;
+    float kick = param > 0.5 && param < 1.5 ? 1.0 : 0.0;
+    albedo = vec3(0.2, 0.205, 0.22) * (0.25 + 2.4 * st * st);
+    if (param > 1.5) {
+      // black enamel over the steel (the coin door), worn through to silver at its edges and by keys
+      vec4 dr = uDoorRect;
+      vec2 duv = vec2((L.x - dr.x) / (dr.y - dr.x), (L.z - dr.z) / (dr.w - dr.z));
+      float e = min(min(duv.x, 1.0 - duv.x), min(duv.y, 1.0 - duv.y));
+      float through = smoothstep(0.7, 0.8, fbm(L.xz * 140.0) * 0.8 + (1.0 - smoothstep(0.0, 0.05, e)) * 0.45 + wm.b * 0.6);
+      albedo = mix(vec3(0.018, 0.018, 0.02) * (0.8 + 0.4 * st), albedo, through);
+    }
+    albedo = mix(albedo, vec3(0.02, 0.018, 0.016), wm.g * (0.55 + 0.35 * kick));
+    albedo = mix(albedo, vec3(0.7), wm.b * 0.45 * kick);
+    gloss = mix(0.74, 0.3, wm.g) * (0.7 + 0.3 * st);
+    specK = mix(0.9, 0.18, wm.g);
+    if (kick > 0.5) { gloss *= 0.75; specK *= 0.55; }
+    h = st; bk = 0.00012;
+  } else if (mat == ${MAT.DISPLAY}) {
+    // the dot display behind a scratched, hazy glass
+    vec3 dt = texture(uDispTex, vec2(vUV.x, 1.0 - vUV.y)).rgb;
+    albedo = vec3(0.008) + dt * 0.03 * step(0.001, uDispK); // a machine switched off shows black glass
+    emit = dt * uDispK;
+    float sc = texture(uSteelTex, vUV * vec2(1.3, 0.45) + 0.37).r;
+    emit += vec3(0.012, 0.006, 0.002) * uDispK * (0.2 + 0.5 * fbm(vUV * vec2(7.0, 2.5)));
+    gloss = 0.93 - abs(sc - 0.55) * 0.9; specK = 0.35;
+  } else if (mat == ${MAT.BUTTON}) {
+    // a push button's deep plastic cap, its label printed on the face, grubby at the edges
+    int which = int(param + 0.5); // 1 play, 2 change, 3 the dispenser's face
+    vec4 br = which == 1 ? uBtnPlay : which == 2 ? uBtnChange : uBtnDisp;
+    vec2 buv = clamp(vec2((L.x - br.x) / (br.y - br.x), (br.w - L.z) / (br.w - br.z)), 0.0, 1.0);
+    float face = step(0.8, -N0.y);
+    float lab = face * texture(uLabelTex, vec2(buv.x, (buv.y + float(which - 1)) / ${LABEL_ROWS.toFixed(1)})).r;
+    vec3 plastic = which == 1 ? vec3(0.62, 0.3, 0.04) : which == 2 ? vec3(0.7, 0.68, 0.62) : vec3(0.03, 0.03, 0.032);
+    plastic *= 0.86 + 0.2 * vnoise(L.xz * 300.0);
+    float edge = min(min(buv.x, 1.0 - buv.x), min(buv.y, 1.0 - buv.y));
+    float dirt = (1.0 - smoothstep(0.0, 0.14, edge)) * 0.55 + smoothstep(0.62, 0.9, fbm(L.xz * 60.0)) * 0.25;
+    vec3 ink = which == 3 ? vec3(0.62, 0.6, 0.55) : vec3(0.025);
+    float worn = which == 3 ? smoothstep(0.45, 0.75, fbm(L.xz * 160.0)) : 0.0; // the print rubbed off in places
+    albedo = mix(plastic, ink, lab * 0.93 * (1.0 - worn));
+    albedo = mix(albedo, vec3(0.05, 0.04, 0.03), dirt * (which == 1 ? 0.45 : 0.7));
+    gloss = 0.72 - dirt * 0.3; specK = 0.45;
+    if (which == 1) {
+      // lit from inside: brightest in the middle, the print dark over it
+      float mid = 1.0 - smoothstep(0.1, 0.75, length((buv - 0.5) * vec2(1.0, 1.6)));
+      emit = vec3(1.0, 0.46, 0.05) * uBtnGlow.x * (0.45 + 0.75 * mid) * (1.0 - lab * 0.92) * (1.0 - dirt * 0.6) * (0.7 + 0.3 * face);
+    } else if (which == 2) {
+      emit = vec3(0.9, 0.88, 0.8) * uBtnGlow.y * 0.3 * (1.0 - lab * 0.9);
+    }
   } else {
     // the arcade's walls: dark paint, neon tubes
     albedo = vec3(0.025, 0.02, 0.035) * (0.8 + 0.4 * vnoise(vUV * 3.0));
@@ -573,10 +663,14 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
   let cw = canvas.clientWidth || 820, ch = canvas.clientHeight || 1180, dpr = 1;
   let dirty = true;
   let lastSig = NaN;
+  let dispVersion = 0;
   let orbit = null;
   let net = null;
   let lastNow = -1;
   let neighbours = true;
+  // The front's painted pieces, kept so a lost context can be rebuilt without painting again.
+  const art = { wear: null, steel: null, labels: null, disp: canvas2d(8, 8), dispKey: '' };
+  paintDisplay(art.disp, displayBits(displayText(null)));
 
   // per-frame scratch, made once
   const picM = new Float32Array(16);
@@ -641,7 +735,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
   function buildScene() {
     const r = res;
     if (!r) return;
-    for (const key of ['cabinet', 'netting', 'gate', 'room', 'ball', 'net', 'boardTex', 'panelTex', 'marqTex']) {
+    for (const key of ['cabinet', 'netting', 'gate', 'room', 'ball', 'net', 'boardTex', 'panelTex', 'marqTex', 'frontTex', 'steelTex', 'labelTex', 'dispTex']) {
       if (r[key]) { r[key].dispose(); r[key] = null; }
     }
     const m = buildMachine(geo);
@@ -656,6 +750,13 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     r.boardTex = kit.texture(paintBoard(geo), { mipmap: true, srgb: true, aniso: 8 });
     r.panelTex = kit.texture(paintSign(geo, 'panel'), { mipmap: true, srgb: false, aniso: 8 });
     r.marqTex = kit.texture(paintSign(geo, 'marquee', 1024), { mipmap: true, srgb: false, aniso: 8 });
+    if (!art.wear) art.wear = paintFrontWear();
+    if (!art.steel) art.steel = paintSteel();
+    if (!art.labels) art.labels = paintLabels();
+    r.frontTex = kit.texture(art.wear, { mipmap: true, srgb: false, aniso: 8 });
+    r.steelTex = kit.texture(art.steel, { mipmap: true, srgb: false, aniso: 8, repeat: true });
+    r.labelTex = kit.texture(art.labels, { mipmap: true, srgb: false, aniso: 8 });
+    r.dispTex = kit.texture(art.disp, { mipmap: true, srgb: true, aniso: 8 });
     net = createNet(geo, m.hooks);
     r.net = kit.mesh({ position: net.position, normal: net.normal, uv: net.uv, index: net.index, dynamic: ['position', 'normal'] });
     r.gb = gateBar(geo, null);
@@ -788,6 +889,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     s += (model.hot ? 1 : 0) * 41 + (model.lit ? 1 : 0) * 43 + (model.gate01 || 0) * 47 + (model.flashScore01 || 0) * 53;
     s += (model.countdown || 0) * 59 + (model.phase ? model.phase.length * 61 + model.phase.charCodeAt(0) : 0);
     s += model.held ? (model.held.x * 67 + model.held.y * 71 + model.held.z * 73) : 0;
+    s += (model.front01 || 0) * 79 + (model.dispK || 0) * 83 + (model.btnGlow || 0) * 89 + (model.btnPress || 0) * 97 + dispVersion * 101;
     if (model.lane) s += model.lane.angle * 3331 + model.lane.L * 0.13 + model.lane.cfg.W * 0.7;
     if (orbit) s += orbit.eye[0] * 101 + orbit.eye[1] * 103 + orbit.eye[2] * 107 + orbit.target[0] * 109 + orbit.target[1] * 113 + orbit.target[2] * 127;
     return s + sideI * 7;
@@ -836,6 +938,14 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     setLight(2, 0, 0.45, 1.15, -0.12, LIGHT.hotWash[0] * hk, LIGHT.hotWash[1] * hk, LIGHT.hotWash[2] * hk);
     const mk = 0.03;
     setLight(3, 0, 0.3, 1.0, -0.1, team.led[0] * mk, team.led[1] * mk, team.led[2] * mk);
+    // At the machine's front (the result): a warm room spot on it, and the display's amber spill.
+    const fr = Math.max(0, Math.min(1, model.front01 || 0));
+    if (fr > 0 && !hot) {
+      const k = LIGHT.frontSpot * fr;
+      setLight(2, 0.2, -1.1, 0.75, 0.3, 2.5 * k, 2.05 * k, 1.6 * k);
+      const dk = LIGHT.dispSpill * fr * Math.max(0, model.dispK || 0);
+      setLight(3, 0, FRONT.y - 0.12, (FRONT.display.z0 + FRONT.display.z1) / 2, -0.02, 1.0 * dk, 0.45 * dk, 0.1 * dk);
+    }
   }
 
   function setLight(i, x, y, z, soft, r, g, b) {
@@ -867,7 +977,11 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
       gl.uniform1f(u.uChase, 0.35);
       gl.uniform1f(u.uBulbs, 0.55);
       gl.uniform1f(u.uLit, 0);
+      gl.uniform1f(u.uDispK, 0);
+      gl.uniform2f(u.uBtnGlow, 0.25, 0);
     } else {
+      gl.uniform1f(u.uDispK, Math.max(0, model.dispK == null ? 0.5 : model.dispK));
+      gl.uniform2f(u.uBtnGlow, Math.max(0, model.btnGlow == null ? 0.3 : model.btnGlow), Math.max(0, model.btnPress || 0));
       const flash = model.flashScore01 || 0;
       const hot = !!model.hot;
       const blink = hot && model.phase === 'play' ? 0.75 + 0.25 * (Math.sin(tS * 12) > 0 ? 1 : 0) : 1;
@@ -977,6 +1091,15 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     kit.bindTexture(p.u.uBoardTex, 0, r.boardTex);
     kit.bindTexture(p.u.uPanelTex, 1, r.panelTex);
     kit.bindTexture(p.u.uMarqTex, 2, r.marqTex);
+    kit.bindTexture(p.u.uFrontTex, 3, r.frontTex);
+    kit.bindTexture(p.u.uSteelTex, 4, r.steelTex);
+    kit.bindTexture(p.u.uLabelTex, 5, r.labelTex);
+    kit.bindTexture(p.u.uDispTex, 6, r.dispTex);
+    gl.uniform4f(p.u.uFrontRect, FRONT.x0, FRONT.x1, FRONT.z0, FRONT.z1);
+    gl.uniform4f(p.u.uBtnPlay, FRONT.play.x0, FRONT.play.x1, FRONT.play.z0, FRONT.play.z1);
+    gl.uniform4f(p.u.uBtnChange, FRONT.change.x0, FRONT.change.x1, FRONT.change.z0, FRONT.change.z1);
+    { const d = dispenserFace(); gl.uniform4f(p.u.uBtnDisp, d.x0, d.x1, d.z0, d.z1); }
+    gl.uniform4f(p.u.uDoorRect, FRONT.door.x0, FRONT.door.x1, FRONT.door.z0, FRONT.door.z1);
     gl.uniform1f(p.u.uTime, tS);
     gl.uniform3fv(p.u.uRimGlow, LIGHT.rimGlow);
     gl.uniform3fv(p.u.uBulbCol, LIGHT.bulbCol);
@@ -1114,6 +1237,25 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
         if (d < rad && d < bd) { bd = d; best = b.id; }
       }
       return best;
+    },
+    /**
+     * What the front's dot display says: front.js `displayText(...)`'s result (null: the idle line).
+     * Painted and uploaded only when it changes.
+     */
+    setDisplay(t) {
+      const text = t || displayText(null);
+      const key = JSON.stringify(text);
+      if (key === art.dispKey) return;
+      art.dispKey = key;
+      paintDisplay(art.disp, displayBits(text));
+      dispVersion = (dispVersion + 1) % 1000;
+      if (res && res.dispTex && gl && !kit.lost) {
+        gl.bindTexture(gl.TEXTURE_2D, res.dispTex.tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, art.disp);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+      } else if (res && geo) buildScene();
+      dirty = true;
     },
     /** Draw on the next call even if nothing changed. */
     invalidate() { dirty = true; },

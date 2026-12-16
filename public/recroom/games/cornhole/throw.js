@@ -244,7 +244,15 @@ export function createThrow({ cam, geo, zone, tuning, solo, onHold, onShot, onFo
       if (onLift) onLift(x, y);
       return false;
     }
-    let range = num(tu.powerRange, 1.45) * Math.pow(sp / num(tu.powerSpeed, 2.6), num(tu.powerCurve, 1.4));
+    // A tall screen (a phone, camera `tall` 0..1) is twice as tall as it is wide, so the same
+    // thumb is a faster speed in screen heights: ask for `soloTallSpeed` times more, and let the
+    // range grow more gently with speed, so a comfortable flick lands on the board and a firm one
+    // reaches the hole instead of flying over it. `tall` is 0 on every two-iPad camera and on
+    // the reference picture, so nothing changes there.
+    const tall = solo1 && typeof c.tall === 'number' ? clamp(c.tall, 0, 1) : 0;
+    const speed0 = num(tu.powerSpeed, 2.6) * (1 + (num(tu.soloTallSpeed, 1) - 1) * tall);
+    const curve = num(tu.powerCurve, 1.4) + (num(tu.soloTallCurve, num(tu.powerCurve, 1.4)) - num(tu.powerCurve, 1.4)) * tall;
+    let range = num(tu.powerRange, 1.45) * Math.pow(sp / speed0, curve);
     if (solo1) range *= num(tu.soloFlick, 0.6);
     range = Math.min(range, num(tu.maxRange, 3.2));
     const aim = clamp(num(tu.aimGain, 1) * (vx / -vy), -AIM_MAX, AIM_MAX);

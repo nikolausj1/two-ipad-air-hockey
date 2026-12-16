@@ -1659,3 +1659,72 @@ The corner stack is a small lit 3D scene. It uses the same paper, shading, shado
 ### 37.4 Bigger (2026-12-16)
 
 The user asked for the stack to be bigger. The corner art is now `SCALE` 1.45 times its 190×120 frame, which is 276×174 CSS px. The 3D camera fits the box, so the pile grows with it. The 2D fallback draws in the old frame, scaled.
+
+## 38. After the first play on an iPhone (the owner, 2026-12-16)
+
+The owner played Cornhole and Pop-A-Shot solo on an iPhone (nothing on iPads yet) and asked for the
+six things below. Four workers in parallel on disjoint files; the lead keeps `main.js`, `lobby.js`,
+`index.html`, `tickets/booth.js`, `tickets/stack.js` and the wiring between packages. Nobody commits
+but the lead. Two iPads must look and play exactly as before unless a line here says otherwise.
+
+### 38.1 The corner stack is hidden during play (lead)
+
+"I don't need to see the tickets during gameplay." The stacks show in the lobby's games and setup
+screens as before. In a game a stack shows only while one of its strips is out: from `print(n > 0)`
+until that strip's `clear()` or `dispose()`. `booth.setPlaying(on)`; `main.js` calls it.
+
+### 38.2 Tall screens: use the height (workers H and CV)
+
+On one device the picture was a fixed 820 : 1180 frame, cropped at the sides on a phone, so the game
+filled only part of a tall screen. On one device (`kind 'solo'`) the picture now takes the screen's
+own shape when the screen is taller than 820 : 1180, and each game's camera composes for it: the
+play reaches from the bottom edge to near the top, with nothing dead below the hand. At 820 : 1180
+and wider nothing changes. The two-iPad cameras do not change. Flick strength stays in screen
+heights per second, so check that a comfortable thumb flick on a phone is neither an air ball nor
+over the top, and retune only solo, tall-screen values if it is.
+
+Cornhole's scores (worker CV): on a tall screen the scoreboard leaves the top middle for a slim
+column at a side edge, clear of the board and the flight, readable at a glance.
+
+### 38.3 Pop-A-Shot's result is the front of the machine (worker H)
+
+As Skee Ball's (33.5, 35.4): at the horn the view goes down to the lower front of the machine,
+weathered and real (worn paint, scuffs, a coin door, a ticket dispenser), the result reads on the
+machine, PLAY AGAIN and CHANGE GAME are on it, and the real paper strip hangs from the dispenser
+to the floor. It is the 3D machine itself (34.6), not a CSS panel; the two buttons keep real DOM
+buttons over them for touch and for reading aloud. No real logos; the name still comes only from
+`games/hoops/name.js`.
+
+### 38.4 Cornhole in three places (worker CA, wiring by the lead)
+
+`place`: `'yard'` (as built, the default) | `'arcade'` (indoors: carpet, neon, machines along the
+walls) | `'beach'` (sand, the sea and its surf beyond the board, late sun). The same board, bags and
+physics everywhere. `view.setPlace(name)`; the runner gets `o.place` and the lobby's setup screen
+asks, as it asks for the breeze; on two iPads the host's choice goes in the start message. CV keeps
+every camera's top edge on ground no farther than 12 m past the foul line; CA dresses each place out
+to 14 m and to the sides of the widest picture, so no camera sees an end of the world.
+
+### 38.5 Hold the torn strip (worker T)
+
+After the rip the strip stays in the hand: its torn end follows the finger, the rest hangs and
+drags as paper does, and the pleats lying on the floor open again as they are lifted. Taking the
+finger off lets it go: it falls, folds and goes to the pile as today (`onFolded`, the flight to the
+stack). The strip API to the booth and the games does not change. It must look and feel right: real
+paper physics, 60 fps on an iPad, asleep when nothing moves.
+
+**As built (worker T, 2026-12-16).**
+
+- **The hold (`sim.js`).** At the rip, `sim.hold()` turns the finger's grab into a hold: the particle under the finger (or, on the stub left in the slot, the torn end just below it) gets infinite mass and follows the finger, smoothed (`holdTau` 16 ms, at most `holdSpeed` 6 m/s). Before the rip the grab stays the soft pull it was.
+- **The paper keeps its length.** While held, each particle of the held piece is kept no farther from the hand than the paper between them is long (long-range tethers, after the stretch pass). The softer perforation edges count as plain paper once torn off.
+- **Pleats.** Nothing is animated. Lifted creases open under the hanging weight, one after another as they leave the pile. Lowered, they fold back by the fold memory they always had. In the hand the creases are a little stiffer (`holdHinge` 0.6), so a held strip hangs in a loose zigzag, not a flat ribbon.
+- **Let go.** The throw is capped at 1.6 m/s. For 3 s after a let-go, and while held, fast paper takes 5 substeps instead of 3, so a dropped strip piles up instead of passing through itself.
+- **Sleep.** A hand holding still lets the paper settle and go dormant, about 1–2 s; it then costs nothing. A finger moving more than 0.4 mm wakes it. In the hand, paper resting on the floor may sleep a particle at a time.
+- **Where the finger is (`strip3d.js`).** The finger moves in the upright plane through the grabbed point that faces the camera, parallel to the cabinet face. It is clamped 6 mm above the floor, 4 mm in front of the face, and 4 mm behind the glass on `'edge'` floors.
+- **The canvas widens.** From the press until the hand-off, the canvas covers the whole screen instead of its `box` (`widenCamera`: the same camera, the same screen px), so carried paper is never cut off. Its DPR is capped so that it stays under about 4.5 M device px.
+- **The callbacks.** `onTear` comes at the rip. `onFold` and `onFolded` come only after the let-go, once landed: when the pile sleeps, or at most 2.2 s later. `collect()`, the computer's timer and reduced motion are unchanged.
+- **The hold ends safely.** It ends, and the paper falls and is handed off as usual, on any of these: pointer up, pointer cancel, a second finger on the same paper (a touch elsewhere is left alone, for the other player), the page hidden, window blur, a mouse button released outside the window, `collect()`, or a `layout()` that changes the placement. The same `layout()` again does not end it. `clear()` and `dispose()` mid-hold remove the paper at once, and nothing fires afterwards.
+- **Additions to the API.**
+  - `strip.holding`.
+  - `print(..., { onRustle(strength 0..1) })`: the hand moving the paper, at most every 110 ms, for a paper-rustle sound. Not wired in the booth yet.
+  - `sim.hold()`, `sim.pick(o, d)`, and `sim.holding`, `held`, `holdPoint`, `dormant`.
+  - `widenCamera(cam, box, W, H)`.

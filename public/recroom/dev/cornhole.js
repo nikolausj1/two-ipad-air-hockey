@@ -23,6 +23,7 @@ const role = qs.get('role'); // 'host' | 'guest' inside a duo page
 const modeQ = qs.get('mode') || 'solo';
 const levelQ = ['easy', 'medium', 'hard'].includes(qs.get('level')) ? qs.get('level') : 'medium';
 const windQ = qs.get('wind') === '1';
+const placeQ = qs.get('place') || 'yard'; // &place=arcade | beach
 if (qs.get('bare') === '1') document.body.classList.add('bare');
 
 if (modeQ === 'duo' && !role) duoPage();
@@ -102,6 +103,7 @@ function devicePage() {
       bot,
       pass,
       wind: mode === 'guest' ? !!cfgFromHost.wind : windQ,
+      place: mode === 'guest' ? cfgFromHost.place : placeQ,
     });
     window.__h.play = play;
     cancelAnimationFrame(raf);

@@ -26,6 +26,7 @@ const DEFAULT_GAME = 'shuffleboard';
 const DART_GAMES = ['301', '501', '701', 'cricket', 'clock', 'countup'];
 const DEFAULT_DART_GAME = '501';
 const LEVELS = ['easy', 'medium', 'hard'];
+const CORN_PLACES = ['yard', 'arcade', 'beach']; // cornhole's places (CONTRACT 38.4)
 const DEFAULT_LEVEL = 'medium';
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const REJOIN_KEY = 'recRoom.rejoin.v1';
@@ -69,6 +70,7 @@ function sanitize(s) {
     dartCricket: src.dartCricket === 'quick' ? 'quick' : 'points',
     dartSolo: src.dartSolo === 'bot' ? 'bot' : 'score',
     wind: src.wind === true,
+    place: CORN_PLACES.includes(src.place) ? src.place : 'yard', // cornhole: 'yard' | 'arcade' | 'beach'
     cornSolo: src.cornSolo === 'score' ? 'score' : 'bot',
   };
 }
@@ -474,6 +476,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       pass: (bowling || darts || corn) && mode === 'solo' && way === 'pass', // bowling, darts or cornhole, one iPad, two players
       frames: settings.frames, // a guest's is ignored: the host's cfg decides
       wind: corn && settings.wind, // cornhole's breeze
+      place: corn ? settings.place : 'yard', // and where it is played
     };
     if (darts) session.darts = dartsConfig();
     return session;
@@ -482,7 +485,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   /** The game and its options as set on this iPad, for a start from the room. */
   function roomChoice() {
     way = 'duo';
-    const choice = { game: settings.game, target: settings.target, frames: settings.frames, wind: settings.game === 'cornhole' && settings.wind };
+    const choice = { game: settings.game, target: settings.target, frames: settings.frames, wind: settings.game === 'cornhole' && settings.wind, place: settings.game === 'cornhole' ? settings.place : 'yard' };
     if (settings.game === 'darts') choice.darts = dartsConfig();
     return choice;
   }
@@ -743,6 +746,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     markSeg('setup-dcricket', 'dcricket', settings.dartCricket);
     markSeg('setup-solo', 'solo', settings.game === 'darts' ? settings.dartSolo : settings.game === 'cornhole' ? settings.cornSolo : settings.bowlSolo);
     markSeg('setup-wind', 'wind', settings.wind ? 'on' : 'off');
+    markSeg('setup-place', 'place', settings.place);
     markSeg('opt-target', 'target', settings.target);
     markSeg('opt-level', 'level', settings.level);
     const snd = $('btn-sound');
@@ -781,6 +785,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('setup-frames-label').classList.toggle('hidden', !bowl);
     $('setup-frames').classList.toggle('hidden', !bowl);
     $('setup-wind-row').classList.toggle('hidden', !corn);
+    $('setup-place-row').classList.toggle('hidden', !corn);
     $('setup-dgame-row').classList.toggle('hidden', !dart);
     $('setup-dout-row').classList.toggle('hidden', !(dart && x01));
     // Alone there is nobody to win a second leg from: a solo game is one leg, so the row goes.
@@ -832,6 +837,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       if (settings.game === 'darts') settings.dartSolo = v;
       else if (settings.game === 'cornhole') settings.cornSolo = v;
       else settings.bowlSolo = v;
+      changed();
+    });
+  }
+  for (const b of document.querySelectorAll('#setup-place .seg-btn')) {
+    b.addEventListener('click', () => {
+      settings.place = CORN_PLACES.includes(b.dataset.place) ? b.dataset.place : 'yard';
       changed();
     });
   }

@@ -33,6 +33,12 @@ const EXTRA_GAP_MS = 45;
 const DEG = Math.PI / 180;
 const EDGE_LIFT = 0.1;
 const EDGE_DEPTH = 0.066; // m from the face to the glass on an 'edge' floor: a little more than a ticket's length, so the folds can lie down
+// The hold (CONTRACT 38.5): after the rip the finger keeps the paper and carries it anywhere on the screen.
+const SETTLE_HELD_S = 2.2; // after a let-go from the hand the paper falls further: this long to land and fold before the hand-off
+const HOLD_FLOOR = 0.006; // m: the finger cannot push the paper it holds lower than this above the floor
+const HOLD_WALL = 0.004; // m: nor nearer than this to the cabinet face or the glass
+const WIDE_PX = 4.5e6; // device px: a canvas widened to the whole screen for a hold is kept under this
+const RUSTLE_MS = 110; // at most one rustle call this often
 
 // ---- the camera ---------------------------------------------------------------------------
 // W5's fitCamera when render.js has it; otherwise this one, which does the same (35.2): the slot
@@ -96,6 +102,20 @@ export function fitPlacement(o) {
   }
   floorY = Math.max(-1.2, Math.min(-0.05, floorY));
   return { cam, floorY };
+}
+
+// The same camera for a larger canvas: a placement fitted to `box` (w x h at box.x, box.y on a W x H screen),
+// re-aimed so that every point lands on the same screen px when the canvas covers the whole screen.
+export function widenCamera(cam, box, W, H) {
+  const w = box.w, h = box.h;
+  const fov = cam.fov || FOV;
+  const focal = h / 2 / Math.tan((fov * DEG) / 2);
+  const sx = cam.shift ? cam.shift[0] : 0;
+  const sy = cam.shift ? cam.shift[1] : 0;
+  return Object.assign({}, cam, {
+    fov: (2 * Math.atan(H / 2 / focal)) / DEG,
+    shift: [(w / 2 + (sx * w) / 2 + box.x - W / 2) / (W / 2), (H / 2 - h / 2 + (sy * h) / 2 - box.y) / (H / 2)],
+  });
 }
 
 // ---- small DOM helpers (work without a document: a stub that swallows everything) ---------------
@@ -183,6 +203,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
   let rend = null;
   let rendTried = false;
   let place = null; // { vw, vh, dpr, slot, floorPx, floor, cam, floorY }
+  let view = null; // what the canvas covers now: { x, y, vw, vh, dpr, cam, wide } (the box, or the whole screen during a hold)
   let gone = false;
 
   // ---- state of the current print
@@ -240,12 +261,36 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
   }
 
   function currentCam() {
-    if (!place) return null;
-    return Object.assign({}, place.cam, { floor: place.floor });
+    if (!place || !view) return null;
+    return Object.assign({}, view.cam, { floor: place.floor });
+  }
+
+  // The canvas over the box (normal), or over the whole screen (while the paper is in the hand, so it can be
+  // carried anywhere without being cut off at the box's edges). Same camera, same screen px either way.
+  function setView(wide) {
+    if (!place) return;
+    const full = place.box.x === 0 && place.box.y === 0 && place.box.w === place.screenW && place.box.h === place.screenH;
+    if (wide && full) wide = false;
+    if (view && view.wide === wide && view.place === place) return;
+    if (wide) {
+      const W = place.screenW, H = place.screenH;
+      const dpr = Math.max(1, Math.min(place.dpr, Math.sqrt(WIDE_PX / (W * H))));
+      view = { place, wide: true, x: 0, y: 0, vw: W, vh: H, dpr, cam: widenCamera(place.cam, place.box, W, H) };
+    } else {
+      view = { place, wide: false, x: place.box.x, y: place.box.y, vw: place.vw, vh: place.vh, dpr: place.dpr, cam: place.cam };
+    }
+    canvas.style.left = view.x + 'px';
+    canvas.style.top = view.y + 'px';
+    if (rend) rend.resize(view.vw, view.vh, view.dpr);
+    else {
+      canvas.style.width = view.vw + 'px';
+      canvas.style.height = view.vh + 'px';
+    }
+    draw(); // a resized canvas is blank until drawn: draw in the same task
   }
 
   function draw(opts) {
-    if (!rend || !place) return;
+    if (!rend || !place || !view) return;
     lastCam = currentCam();
     try {
       rend.render(lastCam, opts);
@@ -254,8 +299,13 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     }
   }
 
+  // Something to draw: paper moving, the finger moving it, or torn paper still to hand off. A hand holding
+  // the paper still lets it settle and sleep: nothing runs until the finger moves again.
   function active() {
-    return !gone && (sim.awakeCount() > 0 || sim.feeding || sim.grabbing || (torn() && !handing && !isFolded));
+    if (gone) return false;
+    if (sim.feeding || sim.awakeCount() > 0) return true;
+    if (sim.grabbing) return !sim.dormant;
+    return torn() && !handing && !isFolded;
   }
   const torn = () => isTorn;
 
@@ -272,6 +322,26 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     advance(dt);
     draw();
     if (active()) rafId = schedule(frame);
+    else if (view && view.wide && !drag && !isTorn) setView(false); // let go before the rip, and it has settled
+  }
+
+  // The hand waving the paper: `onRustle(strength 0..1)` for a sound, if the caller gives one (print opts).
+  let rustleAt = 0;
+  let rustleT = 0;
+  let lastHold = null;
+  function rustle(dt) {
+    const hp = sim.holding ? sim.holdPoint : null;
+    if (!hp) { lastHold = null; return; }
+    if (lastHold && dt > 0) {
+      const sp = Math.hypot(hp[0] - lastHold[0], hp[1] - lastHold[1], hp[2] - lastHold[2]) / dt;
+      rustleT += dt * 1000;
+      const k = Math.min(1, Math.max(0, (sp - 0.05) / 0.6)); // m/s of the hand: a slow carry is a whisper, a wave a rustle
+      if (k > 0.05 && rustleT - rustleAt >= RUSTLE_MS) {
+        rustleAt = rustleT;
+        call(lastOpts && lastOpts.onRustle, k);
+      }
+    }
+    lastHold = hp;
   }
 
   // one frame of the paper's life (also what tests call)
@@ -279,6 +349,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     if (gone || phase === 'idle') return;
     sim.step(dt);
     afterStep();
+    rustle(dt);
   }
 
   function afterStep() {
@@ -287,7 +358,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     if (phase === 'printing' && !sim.feeding && fired >= fedN) finishPrinting();
     if (isTorn && !handing) {
       if (sim.grabbing) settleFrom = sim.time;
-      else if (sim.awakeCount() === 0 || sim.time - settleFrom >= SETTLE_MAX_S) handOff();
+      else if (sim.awakeCount() === 0 || sim.time - settleFrom >= (wasHeld ? SETTLE_HELD_S : SETTLE_MAX_S)) handOff();
     }
   }
 
@@ -318,7 +389,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       if (!isTorn) tearNow(); // the finger may still hold it: it keeps the torn run
     }
     if (collecting) {
-      if (sim.grabbing) sim.release();
+      endHold();
       tearNow();
     }
   }
@@ -332,6 +403,8 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     proxy.tabIndex = -1;
     label.textContent = tornWording(total);
     el.setAttribute('aria-label', tornWording(total));
+    // the finger that ripped it keeps it: from here on it carries the torn run
+    if (drag && sim.grabbing && sim.hold() >= 0) wasHeld = true;
     call(lastOpts && lastOpts.onTear, total);
   }
 
@@ -347,8 +420,8 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
   // ---- the hand-off: snapshot the pile, take it out of the sim, tell the booth
   function paperBox() {
     // the screen bounding box of the paper that is out of the machine, CSS px
-    if (!place) return null;
-    const pr = projector(place.cam, place.vw, place.vh);
+    if (!place || !view) return null;
+    const pr = projector(view.cam, view.vw, view.vh);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const x = sim.x;
     for (let i = 0; i < sim.particles; i++) {
@@ -364,7 +437,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     if (!(x0 < x1)) return null;
     const m = 3;
     x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m));
-    x1 = Math.min(place.vw, Math.ceil(x1 + m)); y1 = Math.min(place.vh, Math.ceil(y1 + m));
+    x1 = Math.min(view.vw, Math.ceil(x1 + m)); y1 = Math.min(view.vh, Math.ceil(y1 + m));
     if (x1 - x0 < 2 || y1 - y0 < 2) return null;
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
@@ -377,14 +450,14 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       // the paper alone if the renderer can (35.2), else the frame as it is; read in the same task as the draw
       draw({ paperOnly: true });
       const cv = mk('canvas');
-      cv.width = Math.max(1, Math.round(box.w * place.dpr));
-      cv.height = Math.max(1, Math.round(box.h * place.dpr));
+      cv.width = Math.max(1, Math.round(box.w * view.dpr));
+      cv.height = Math.max(1, Math.round(box.h * view.dpr));
       cv.style.width = box.w + 'px';
       cv.style.height = box.h + 'px';
       cv.className = 'rr-ticket-clone';
       const ctx = cv.getContext && cv.getContext('2d');
       if (!ctx) return { rect: null, clone: null };
-      const k = place.dpr;
+      const k = view.dpr;
       ctx.drawImage(canvas, Math.round(box.x * k), Math.round(box.y * k), Math.round(box.w * k), Math.round(box.h * k), 0, 0, cv.width, cv.height);
       const r = canvas.getBoundingClientRect();
       const left = r.left + box.x;
@@ -410,11 +483,13 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
 
   // Take all paper out of the sim and show an empty frame.
   function wipe() {
+    drag = null;
     if (sim.grabbing) sim.release();
     sim.reset();
     sim.params.autoTear = false;
     proxy.tabIndex = -1;
-    if (rend && place) draw();
+    if (view && view.wide) setView(false);
+    else if (rend && place) draw();
   }
 
   // ---- headless stepping (reduced motion, collect before the last ticket is out)
@@ -486,6 +561,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       // the moment the last ticket is out; with reduced motion all of that happens off-screen now
       sim.params.feedRate = Math.max(sim.params.feedRate, 34);
       collecting = true;
+      endHold();
       if (!calm) {
         start();
         return true;
@@ -499,7 +575,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       sim.params.autoTear = true;
     }
     stopTimers();
-    if (sim.grabbing) sim.release();
+    endHold();
     if (!isTorn && !tearNow()) {
       // nothing could be torn (no free perforation): hand off what is there
       isTorn = true;
@@ -529,6 +605,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     isFolded = false;
     handing = false;
     collecting = false;
+    wasHeld = false;
     lastOpts = null;
     drag = null;
     label.textContent = '';
@@ -538,6 +615,11 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
 
   function layout(o) {
     if (gone || !o) return;
+    // the same placement again (a ResizeObserver's echo): nothing changes, a hold goes on
+    const key = JSON.stringify([o.vw, o.vh, o.dpr, o.slot, o.floorPx, o.floor, o.box, !!o.flipped, o.faceShadow]);
+    if (place && key === layoutKey) return;
+    layoutKey = key;
+    endHold(); // a resize or a table turn: the hand lets go
     const vw = Math.max(1, Number(o.vw) || 1);
     const vh = Math.max(1, Number(o.vh) || 1);
     const dpr = Math.max(1, Math.min(3, Number(o.dpr) || 1));
@@ -595,18 +677,12 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     sim.params.frontZ = floor === 'edge' ? sim.params.faceZ + EDGE_DEPTH : Infinity;
     if (Math.abs(sim.params.floorY - fit.floorY) > 1e-6) sim.setFloor(fit.floorY);
     ensureRenderer();
-    canvas.style.left = box.x + 'px';
-    canvas.style.top = box.y + 'px';
-    if (rend) rend.resize(box.w, box.h, dpr);
-    else {
-      canvas.style.width = box.w + 'px';
-      canvas.style.height = box.h + 'px';
-    }
     if (rend && typeof rend.setFaceShadow === 'function') rend.setFaceShadow(cam.faceShadow);
+    view = null;
+    setView(false);
     // the proxy button sits where the strip leaves the slot
     proxy.style.left = slot.x - 22 + 'px';
     proxy.style.top = (flipped ? slot.y - 50 : slot.y + 6) + 'px';
-    draw();
     if (active()) start();
   }
 
@@ -615,8 +691,39 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
   }
 
   // ---- touch: grab, swing, tug to tear, tap to tear
-  let drag = null; // { id, t, x0, y0, t0, moved }
+  let drag = null; // { id, t, x0, y0, t0, moved, n, d }: the finger, and the plane (n . p = d) it moves the paper in
   let ripPending = false; // pulled hard while still printing: rip as the last ticket comes out
+  let wasHeld = false; // the torn paper was carried by the hand: it falls further when let go
+  let layoutKey = '';
+
+  // Where the finger is in the world: on the upright plane through the grabbed point that faces the camera, kept
+  // above the floor, in front of the cabinet face, behind the glass, and in front of the camera.
+  function fingerAt(e) {
+    const ray = rayAt(e);
+    if (!ray) return null;
+    const P = sim.params;
+    const den = ray.d[0] * drag.n[0] + ray.d[1] * drag.n[1] + ray.d[2] * drag.n[2];
+    let t = drag.t;
+    if (den > 1e-4) {
+      const tt = (drag.d - (ray.o[0] * drag.n[0] + ray.o[1] * drag.n[1] + ray.o[2] * drag.n[2])) / den;
+      if (tt > 0.05 && tt < drag.t * 4) t = tt;
+    }
+    const p = [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t, ray.o[2] + ray.d[2] * t];
+    p[1] = Math.max(P.floorY + HOLD_FLOOR, p[1]);
+    p[2] = Math.max(P.faceZ + HOLD_WALL, p[2]);
+    if (Number.isFinite(P.frontZ)) p[2] = Math.min(P.frontZ - HOLD_WALL, p[2]);
+    return p;
+  }
+
+  // The hand lets go (a lifted finger, a cancelled touch, the page hidden, a resize): the paper drops from
+  // where it is, lands, folds and goes to the pile as after any tear.
+  function endHold() {
+    if (!drag) return;
+    drag = null;
+    if (sim.grabbing) sim.release();
+    if (isTorn && !handing) settleFrom = sim.time;
+    start();
+  }
 
   function rayAt(e) {
     if (!rend) return null;
@@ -628,6 +735,16 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
   }
 
   function onDown(e) {
+    if (drag && e.pointerId !== drag.id && !gone && rend) {
+      // a second finger on this paper: the hand lets go (a second touch elsewhere is someone else's)
+      const r2 = rayAt(e);
+      if (r2 && paperUnder(r2)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        endHold();
+      }
+      return;
+    }
     if (gone || drag || !rend || !place || phase === 'idle' || isFolded || handing) return;
     if (e.button !== undefined && e.button > 0) return;
     const ray = rayAt(e);
@@ -636,16 +753,28 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     if (!hit) return;
     e.preventDefault();
     e.stopImmediatePropagation(); // one strip takes the touch: another strip's listener on `document` must not also get it
-    drag = { id: e.pointerId, t: hit.t, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0 };
+    // the finger moves the paper in the upright plane through the grabbed point that faces the camera (parallel
+    // to the cabinet face): up the screen is up in the room, and the paper never runs into the machine
+    const cam = view.cam;
+    const f3 = sub(cam.target, cam.eye);
+    const fwd = norm([f3[0], 0, f3[2]]);
+    const hp = hit.point || [ray.o[0] + ray.d[0] * hit.t, ray.o[1] + ray.d[1] * hit.t, ray.o[2] + ray.d[2] * hit.t];
+    drag = { id: e.pointerId, t: hit.t, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0, n: fwd, d: dot(fwd, hp) };
+    setView(true); // the paper may now go anywhere on the screen
     start();
   }
   function onMove(e) {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
     e.stopImmediatePropagation(); // one strip takes the touch: another strip's listener on `document` must not also get it
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      // the button came up outside the window: no pointerup was seen
+      endHold();
+      return;
+    }
     drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
-    const ray = rayAt(e);
-    if (ray) sim.drag([ray.o[0] + ray.d[0] * drag.t, ray.o[1] + ray.d[1] * drag.t, ray.o[2] + ray.d[2] * drag.t]);
+    const at = fingerAt(e);
+    if (at) sim.drag(at);
     // Pulled far enough: rip it off at the slot, and keep hold of the torn run.
     if (!isTorn && drag.moved >= RIP_PX) {
       if (isPrinted) drag.ripped = tearNow();
@@ -662,9 +791,8 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     e.preventDefault();
     e.stopImmediatePropagation(); // one strip takes the touch: another strip's listener on `document` must not also get it
     const d = drag;
-    drag = null;
     const cancelled = e.type === 'pointercancel';
-    sim.release();
+    endHold();
     if (!cancelled && !isTorn && isPrinted && d.moved < TAP_PX && performance.now() - d.t0 <= TAP_MS) {
       if (tearNow() && calm) {
         fastForward(SETTLE_MAX_S, true);
@@ -673,6 +801,16 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     }
     if (isTorn && !handing) settleFrom = sim.time;
     start();
+  }
+  // is there paper under this ray (without grabbing it)?
+  function paperUnder(ray) {
+    return !!sim.pick([ray.o[0], ray.o[1], ray.o[2]], ray.d);
+  }
+  function onHide() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') endHold();
+  }
+  function onBlur() {
+    endHold();
   }
   function onKey(e) {
     if (e.target !== proxy) return;
@@ -694,6 +832,8 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     document.addEventListener('pointerup', onUp, true);
     document.addEventListener('pointercancel', onUp, true);
     document.addEventListener('keydown', onKey, true);
+    document.addEventListener('visibilitychange', onHide);
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('blur', onBlur);
   }
 
   function dispose() {
@@ -706,6 +846,8 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       document.removeEventListener('pointerup', onUp, true);
       document.removeEventListener('pointercancel', onUp, true);
       document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('visibilitychange', onHide);
+      if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('blur', onBlur);
     }
     try {
       if (rend && rend.dispose) rend.dispose();
@@ -730,10 +872,11 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     get torn() { return isTorn; },
     get printed() { return isPrinted; },
     get folded() { return isFolded; },
+    get holding() { return !!drag && sim.holding; }, // the torn paper is in the player's hand (38.5)
     // for tests and the dev page
     sim,
     _tick: (dt) => { advance(dt); },
-    _pointer: { down: onDown, move: onMove, up: onUp },
+    _pointer: { down: onDown, move: onMove, up: onUp, hide: endHold },
     get _renderer() { return rend; },
     get _placement() { return place; },
   };

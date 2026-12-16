@@ -1,5 +1,5 @@
-// The owner's page for the cornhole sounds: each sound at three strengths, a crickets switch,
-// the slide held at a speed, whole moments, and the calls.
+// The owner's page for the cornhole sounds: each sound at three strengths, the ambience switch and
+// the three places (yard, arcade, beach), the slide held at a speed, whole moments, and the calls.
 import { createAudio } from '../audio.js';
 import { createCornholeSounds } from '../games/cornhole/sounds.js';
 
@@ -102,13 +102,25 @@ const cb = $('crickets');
 cb.addEventListener('pointerdown', () => {
   audio.unlock();
   crick = !crick;
-  cb.textContent = 'Crickets: ' + (crick ? 'on' : 'off');
+  cb.textContent = 'Ambience: ' + (crick ? 'on' : 'off');
   cb.classList.toggle('on', crick);
   setTimeout(() => {
     S.crickets(crick);
     refresh();
   }, 30);
 });
+
+// ---- the place ----------------------------------------------------------------------------------------
+for (const p of ['yard', 'arcade', 'beach']) {
+  $('place-' + p).addEventListener('pointerdown', () => {
+    audio.unlock();
+    for (const q of ['yard', 'arcade', 'beach']) $('place-' + q).classList.toggle('on', q === p);
+    setTimeout(() => {
+      S.setPlace(p);
+      refresh();
+    }, 30);
+  });
+}
 
 // ---- the slide, driven every frame as the game would -----------------------------------------------------
 const speed = () => Number($('slideSpeed').value);

@@ -56,6 +56,8 @@ export const DEFAULTS = {
   maxTears: 60,
   dt: 1 / 120,
   substeps: 3,
+  substepsFast: 5, // substeps while held or just let-go paper moves faster than fastSpeed
+  fastSpeed: 0.6, // m/s
   gravity: 9.81,
   hingeStiffness: 0.1, // 0 soft .. 1 stiff (the perforation hinge)
   memory: 0.9, // 0 .. 1 of the fold memory angle (the perforation's rest fold)
@@ -72,6 +74,14 @@ export const DEFAULTS = {
   firstFold: 1, // sign of the first perforation's rest fold
   grabSpeed: 4.5, // m/s, the most the finger drags paper at
   grabCompliance: 1.5e-4,
+  // the hold (CONTRACT 38.5): once torn off, the paper under the finger is carried by it
+  holdTau: 0.016, // s: the held point closes on the finger with this time constant (smooths a touch's jitter)
+  holdSpeed: 6, // m/s: the most the held point moves at
+  holdThrow: 1.6, // m/s: the most a let-go throws the paper with
+  holdQuietMove: 0.0004, // m: a finger moving less than this per drag is holding still
+  maxSpeed: Infinity, // m/s: no paper moves faster than this (air: a dropped strip does not plummet through its own pile)
+  tethers: true, // the held piece cannot stretch away from the hand (long-range attachments)
+  holdHinge: 0.6, // the hinge's compliance in the held piece, times this: a creased strip in the hand keeps a loose zigzag
   bendIters: 2, // passes of the in-ticket bending per substep
   stretchIters: 2,
   restDamp: 0.05, // per substep drag on slow particles that touch something: a pile grips and stops creeping
@@ -185,6 +195,12 @@ export function createPaperSim(options = {}) {
   const grabT = [0, 0, 0];
   let grabbing = false;
   let grabRow = 0;
+  // the hold: one particle carried by the finger (infinite mass), the rest hangs from it
+  let holdId = -1;
+  const holdPos = [0, 0, 0];
+  let holdQuiet = 0; // fixed steps since the finger last moved
+  let holdCol = 0;
+  let fastUntil = -1; // fine steps for a while after a let-go (the strip falls onto its own pile)
 
   // compliances (from the sliders)
   const alphaS = [1e-9, 2e-8];
@@ -217,6 +233,7 @@ export function createPaperSim(options = {}) {
   const pieceBusy = new Uint8Array(P.maxTears + 8);
   const pieceWoke = new Uint8Array(P.maxTears + 8);
   const woke = new Uint8Array(maxPart);
+  const touch = new Uint8Array(maxPart); // touched something (floor, face, paper) in the last fixed step
 
   // ----- building the strip -----
   function slotOf(k, lr, c) {
@@ -527,6 +544,42 @@ export function createPaperSim(options = {}) {
 
   // ----- grab -----
   function grab(o, d) {
+    const h = rayHit(o, d);
+    if (!h) return null;
+    const { bestT, pts } = h;
+    // all must be free paper
+    let bigW = 0;
+    let bigI = pts[0][0];
+    for (let k = 0; k < 3; k++) {
+      grabP[k] = pts[k][0];
+      grabW[k] = pts[k][1];
+      if (pts[k][1] > bigW) { bigW = pts[k][1]; bigI = pts[k][0]; }
+    }
+    if (kin[bigI]) return null;
+    grabbing = true;
+    grabRow = row[bigI];
+    let gx = 0, gy = 0, gz = 0;
+    for (let k = 0; k < 3; k++) {
+      gx += grabW[k] * x[grabP[k] * 3]; gy += grabW[k] * x[grabP[k] * 3 + 1]; gz += grabW[k] * x[grabP[k] * 3 + 2];
+    }
+    grabT[0] = gx; grabT[1] = gy; grabT[2] = gz;
+    tugAt[0] = gx; tugAt[1] = gy; tugAt[2] = gz; tugT = time; tugged = false;
+    for (let k = 0; k < 3; k++) { asleep[grabP[k]] = 0; slow[grabP[k]] = 0; }
+    wakeAll();
+    return { t: bestT, row: grabRow, point: [gx, gy, gz], particle: bigI, piece: piece[bigI] };
+  }
+
+  // Is there free paper under this ray? { t, particle } or null; changes nothing.
+  function pick(o, d) {
+    const h = rayHit(o, d);
+    if (!h) return null;
+    let bi = h.pts[0][0];
+    let bw = -1;
+    for (let k = 0; k < 3; k++) if (h.pts[k][1] > bw) { bw = h.pts[k][1]; bi = h.pts[k][0]; }
+    return kin[bi] ? null : { t: h.bestT, particle: bi };
+  }
+
+  function rayHit(o, d) {
     // the nearest triangle hit by the ray (Moller-Trumbore, both sides), else the nearest particle within 1.2 cm
     let bestT = Infinity;
     let bt = -1;
@@ -579,26 +632,7 @@ export function createPaperSim(options = {}) {
       bestT = bpt;
       pts = [[bi, 1], [bi, 0], [bi, 0]];
     }
-    // all must be free paper
-    let bigW = 0;
-    let bigI = pts[0][0];
-    for (let k = 0; k < 3; k++) {
-      grabP[k] = pts[k][0];
-      grabW[k] = pts[k][1];
-      if (pts[k][1] > bigW) { bigW = pts[k][1]; bigI = pts[k][0]; }
-    }
-    if (kin[bigI]) return null;
-    grabbing = true;
-    grabRow = row[bigI];
-    let gx = 0, gy = 0, gz = 0;
-    for (let k = 0; k < 3; k++) {
-      gx += grabW[k] * x[grabP[k] * 3]; gy += grabW[k] * x[grabP[k] * 3 + 1]; gz += grabW[k] * x[grabP[k] * 3 + 2];
-    }
-    grabT[0] = gx; grabT[1] = gy; grabT[2] = gz;
-    tugAt[0] = gx; tugAt[1] = gy; tugAt[2] = gz; tugT = time; tugged = false;
-    for (let k = 0; k < 3; k++) { asleep[grabP[k]] = 0; slow[grabP[k]] = 0; }
-    wakeAll();
-    return { t: bestT, row: grabRow, point: [gx, gy, gz], particle: bigI, piece: piece[bigI] };
+    return { bestT, pts };
   }
 
   // The finger's target. A sharp tug (the target moving faster than `tugSpeed` m/s, measured over
@@ -609,6 +643,18 @@ export function createPaperSim(options = {}) {
   const tugAt = [0, 0, 0];
   function drag(target) {
     if (!grabbing) return;
+    if (holdId >= 0) {
+      const mv = hyp(target[0] - grabT[0], target[1] - grabT[1], target[2] - grabT[2]);
+      grabT[0] = target[0]; grabT[1] = target[1]; grabT[2] = target[2];
+      if (mv > P.holdQuietMove) {
+        // the hand moves: its particle wakes, and the paper wakes from there as it is pulled (not the whole pile)
+        holdQuiet = 0;
+        dormant = false;
+        const h3 = holdId * 3;
+        if (asleep[holdId]) { asleep[holdId] = 0; slow[holdId] = 0; xr[h3] = x[h3]; xr[h3 + 1] = x[h3 + 1]; xr[h3 + 2] = x[h3 + 2]; }
+      }
+      return;
+    }
     grabT[0] = target[0]; grabT[1] = target[1]; grabT[2] = target[2];
     const dt = time - tugT;
     if (dt >= 0.03) {
@@ -622,12 +668,101 @@ export function createPaperSim(options = {}) {
   }
 
   function release() {
+    if (holdId >= 0) {
+      const h = holdId, h3 = h * 3;
+      w[h] = 1;
+      // let go: it keeps the hand's motion, but a flick does not throw it across the room
+      const sp = hyp(v[h3], v[h3 + 1], v[h3 + 2]);
+      if (sp > P.holdThrow) { const k = P.holdThrow / sp; v[h3] *= k; v[h3 + 1] *= k; v[h3 + 2] *= k; }
+      const pc = piece[h];
+      for (let i = 0; i < nPart; i++) {
+        if (piece[i] !== pc || kin[i]) continue;
+        const i3 = i * 3;
+        const s2 = hyp(v[i3], v[i3 + 1], v[i3 + 2]);
+        if (s2 > P.holdThrow) { const k = P.holdThrow / s2; v[i3] *= k; v[i3 + 1] *= k; v[i3 + 2] *= k; }
+      }
+      holdId = -1;
+      fastUntil = time + 3;
+      wakeAll();
+    }
     grabbing = false;
     grabP[0] = grabP[1] = grabP[2] = -1;
   }
 
+  // The grab becomes a hold: the paper is off the machine, so the finger carries it. The particle the
+  // finger has (or, if that is still on the stub in the slot, the torn end of the newest free piece
+  // nearest to it) gets infinite mass and follows the finger; the rest of its piece hangs from it.
+  // Returns the held particle, or -1.
+  function hold() {
+    if (!grabbing) return -1;
+    if (holdId >= 0) return holdId;
+    let best = grabP[0];
+    let bw = -1;
+    for (let k = 0; k < 3; k++) if (grabW[k] > bw) { bw = grabW[k]; best = grabP[k]; }
+    if (best < 0) return -1;
+    if (kin[best] || piece[best] === attached) {
+      // the finger is on the stub: take the torn end just below it
+      const g = grabPoint();
+      let bd = Infinity;
+      let bi = -1;
+      for (let i = 0; i < nPart; i++) {
+        if (kin[i] || piece[i] === attached) continue;
+        const d = hyp(x[i * 3] - g[0], x[i * 3 + 1] - g[1], x[i * 3 + 2] - g[2]);
+        if (d < bd) { bd = d; bi = i; }
+      }
+      if (bi < 0 || bd > TH * 1.5) return -1;
+      best = bi;
+    }
+    holdId = best;
+    holdCol = best % C;
+    w[best] = 0;
+    const b3 = best * 3;
+    holdPos[0] = x[b3]; holdPos[1] = x[b3 + 1]; holdPos[2] = x[b3 + 2];
+    grabRow = row[best];
+    holdQuiet = 0;
+    wakeAll();
+    return best;
+  }
+
+  function wakePiece(pc) {
+    for (let i = 0; i < nPart; i++) {
+      if (piece[i] !== pc || !asleep[i]) continue;
+      asleep[i] = 0;
+      slow[i] = 0;
+      xr[i * 3] = x[i * 3]; xr[i * 3 + 1] = x[i * 3 + 1]; xr[i * 3 + 2] = x[i * 3 + 2];
+    }
+  }
+
+  // the held point has caught up with a finger that is holding still
+  function holdStill() {
+    return holdId >= 0 && holdQuiet > P.sleepSteps && hyp(grabT[0] - holdPos[0], grabT[1] - holdPos[1], grabT[2] - holdPos[2]) < 1e-4;
+  }
+
+  // No point of the held piece can be farther from the hand than the paper between them is long
+  // (a long-range attachment: the hanging paper does not stretch like rubber under its own weight).
+  function solveTethers() {
+    const h = holdId;
+    const pc = piece[h];
+    const hr = row[h];
+    const hx = holdPos[0], hy = holdPos[1], hz = holdPos[2];
+    for (let i = 0; i < nPart; i++) {
+      if (piece[i] !== pc || i === h || kin[i]) continue;
+      const along = (row[i] - hr) * dr;
+      const across = ((i % C) - holdCol) * dx;
+      const r = Math.sqrt(along * along + across * across);
+      const i3 = i * 3;
+      const ex = x[i3] - hx, ey = x[i3 + 1] - hy, ez = x[i3 + 2] - hz;
+      const d2 = ex * ex + ey * ey + ez * ez;
+      if (d2 <= r * r) continue;
+      if (asleep[i]) { asleep[i] = 0; slow[i] = 0; xr[i3] = x[i3]; xr[i3 + 1] = x[i3 + 1]; xr[i3 + 2] = x[i3 + 2]; }
+      const k = r / Math.sqrt(d2);
+      x[i3] = hx + ex * k; x[i3 + 1] = hy + ey * k; x[i3 + 2] = hz + ez * k;
+    }
+  }
+
   function grabPoint() {
     if (!grabbing) return null;
+    if (holdId >= 0) return [holdPos[0], holdPos[1], holdPos[2]];
     let gx = 0, gy = 0, gz = 0;
     for (let k = 0; k < 3; k++) {
       gx += grabW[k] * x[grabP[k] * 3]; gy += grabW[k] * x[grabP[k] * 3 + 1]; gz += grabW[k] * x[grabP[k] * 3 + 2];
@@ -805,7 +940,8 @@ export function createPaperSim(options = {}) {
     const g2x = (k2a * nax + k2b * nbx), g2y = (k2a * nay + k2b * nby), g2z = (k2a * naz + k2b * nbz);
     const s1 = w[a] * (g1x * g1x + g1y * g1y + g1z * g1z) + w[b] * (g2x * g2x + g2y * g2y + g2z * g2z) +
       w[c3] * (g3x * g3x + g3y * g3y + g3z * g3z) + w[c4] * (g4x * g4x + g4y * g4y + g4z * g4z);
-    const at = alphaD[kind] * invdt2;
+    // a creased perforation in the hand keeps a little more of its fold (the held strip hangs in a loose zigzag)
+    const at = (kind === 1 && holdId >= 0 && piece[a] === piece[holdId] ? alphaD[1] * P.holdHinge : alphaD[kind]) * invdt2;
     const dl = (-C0 - at * dLam[k]) / (s1 + at);
     dLam[k] += dl;
     x[a3] += w[a] * g1x * dl; x[a3 + 1] += w[a] * g1y * dl; x[a3 + 2] += w[a] * g1z * dl;
@@ -903,8 +1039,9 @@ export function createPaperSim(options = {}) {
     const fy = P.floorY + P.thickness * 0.5;
     const fz = P.faceZ + P.thickness * 0.5;
     const gz = P.frontZ - P.thickness * 0.5;
+    const hp = holdId >= 0 ? piece[holdId] : -1;
     for (let i = 0; i < nPart; i++) {
-      if (kin[i] || asleep[i]) continue;
+      if (kin[i] || (asleep[i] && piece[i] !== hp)) continue; // (in the hand a sleeper can be pulled: it still meets the floor)
       const i3 = i * 3;
       if (x[i3 + 2] > gz) {
         // the glass: the paper bunches up against it instead of coming out at the viewer
@@ -944,6 +1081,7 @@ export function createPaperSim(options = {}) {
   }
 
   function solveStretch(invdt2) {
+    const hp = holdId >= 0 ? piece[holdId] : -1;
     for (let k = 0; k < nS; k++) {
       if (!sLive[k]) continue;
       const a = sA[k], b = sB[k];
@@ -954,7 +1092,8 @@ export function createPaperSim(options = {}) {
       if (l < 1e-12) continue;
       const ws = w[a] + w[b];
       if (ws === 0) continue;
-      const at = alphaS[sKind[k]] * invdt2;
+      // (the softer edges by a perforation are the weak link a tug tears at the slot; torn off and in the hand, paper is paper)
+      const at = alphaS[sKind[k] && piece[a] !== hp ? 1 : 0] * invdt2;
       const dl = (-(l - sRest[k]) - at * sLam[k]) / (ws + at);
       sLam[k] += dl;
       const cc = dl / l;
@@ -968,6 +1107,7 @@ export function createPaperSim(options = {}) {
     const g = P.gravity;
     const kN = 1 - Math.exp(-P.airNormal * ds);
     const kT = Math.exp(-P.airTangent * ds);
+    const vCap2 = P.maxSpeed * P.maxSpeed;
     // feeder moves, then predict
     for (let i = 0; i < nPart * 3; i++) { xo[i] = x[i]; cn[i] = 0; }
     stepFeeder(ds);
@@ -978,6 +1118,8 @@ export function createPaperSim(options = {}) {
       const nx = pn[i3], ny = pn[i3 + 1], nz = pn[i3 + 2];
       const vn = vx * nx + vy * ny + vz * nz;
       vx -= nx * vn * kN; vy -= ny * vn * kN; vz -= nz * vn * kN;
+      const s2 = vx * vx + vy * vy + vz * vz;
+      if (s2 > vCap2) { const k = Math.sqrt(vCap2 / s2); vx *= k; vy *= k; vz *= k; }
       v[i3] = vx; v[i3 + 1] = vy; v[i3 + 2] = vz;
       vp[i3] = vx; vp[i3 + 1] = vy; vp[i3 + 2] = vz;
       x[i3] += vx * ds; x[i3 + 1] += vy * ds; x[i3 + 2] += vz * ds;
@@ -985,8 +1127,19 @@ export function createPaperSim(options = {}) {
     // kinematic rows: their old positions are what the feeder just set; velocity from the step
     for (let k = 0; k < nS; k++) sLam[k] = 0;
     for (let k = 0; k < nD; k++) dLam[k] = 0;
-    // the finger
-    if (grabbing) {
+    // the finger: a hold carries its particle; a grab on paper still in the machine pulls softly
+    if (holdId >= 0 && !(asleep[holdId] && holdStill())) {
+      const k = 1 - Math.exp(-ds / P.holdTau);
+      let ddx = (grabT[0] - holdPos[0]) * k, ddy = (grabT[1] - holdPos[1]) * k, ddz = (grabT[2] - holdPos[2]) * k;
+      const dl = hyp(ddx, ddy, ddz);
+      const maxStep = P.holdSpeed * ds;
+      if (dl > maxStep) { const s = maxStep / dl; ddx *= s; ddy *= s; ddz *= s; }
+      holdPos[0] += ddx; holdPos[1] += ddy; holdPos[2] += ddz;
+      if (dl < 2e-6) { holdPos[0] = grabT[0]; holdPos[1] = grabT[1]; holdPos[2] = grabT[2]; }
+      const h3 = holdId * 3;
+      x[h3] = holdPos[0]; x[h3 + 1] = holdPos[1]; x[h3 + 2] = holdPos[2];
+      asleep[holdId] = 0;
+    } else if (grabbing) {
       let cx = 0, cy = 0, cz = 0, wEff = 0;
       for (let k = 0; k < 3; k++) {
         const id = grabP[k];
@@ -1013,9 +1166,12 @@ export function createPaperSim(options = {}) {
     if (!P.noPaperContact) for (let k = 0; k < nCand; k++) contactPt(candP[k], candQ[k], candT[k], muP);
     collideWorld();
     for (let it = 0; it < P.stretchIters; it++) solveStretch(invdt2);
+    // the hand's tethers: the hanging paper does not stretch like rubber under its own weight
+    if (holdId >= 0 && P.tethers) solveTethers();
     // card stock bends little inside a ticket: a second pass of the in-ticket bending after the stretch and contacts
     for (let it = 1; it < P.bendIters; it++) if (!P.noBend) for (let k = 0; k < nD; k++) if (dLive[k] && dKind[k] !== 1) solveDihedral(k, invdt2);
     collideWorld();
+    if (holdId >= 0 && !asleep[holdId]) { const h3 = holdId * 3; x[h3] = holdPos[0]; x[h3 + 1] = holdPos[1]; x[h3 + 2] = holdPos[2]; }
     // velocities, sleeping and waking
     const inv = 1 / ds;
     let maxV = 0;
@@ -1030,6 +1186,7 @@ export function createPaperSim(options = {}) {
       v[i3] = mx * inv; v[i3 + 1] = my * inv; v[i3 + 2] = mz * inv;
       const cl = hyp(cn[i3], cn[i3 + 1], cn[i3 + 2]);
       if (cl > 1e-9) {
+        touch[i] = 1;
         const nx = cn[i3] / cl, ny = cn[i3 + 1] / cl, nz = cn[i3 + 2] / cl;
         const vn = v[i3] * nx + v[i3 + 1] * ny + v[i3 + 2] * nz;
         const vpn = vp[i3] * nx + vp[i3 + 1] * ny + vp[i3 + 2] * nz;
@@ -1072,7 +1229,8 @@ export function createPaperSim(options = {}) {
       if (d2 > hot2) cellHot[h] = 1;
       if (d2 < still2) { if (slow[i] < 65000) slow[i]++; } else { slow[i] = 0; xr[i3] = x[i3]; xr[i3 + 1] = x[i3 + 1]; xr[i3 + 2] = x[i3 + 2]; }
       if (slow[i] <= P.sleepSteps) pieceBusy[pc] = 1;
-      if (grabbing && (i === grabP[0] || i === grabP[1] || i === grabP[2])) pieceBusy[pc] = 1;
+      if (holdId >= 0) { if (i === holdId && !holdStill()) pieceBusy[pc] = 1; }
+      else if (grabbing && (i === grabP[0] || i === grabP[1] || i === grabP[2])) pieceBusy[pc] = 1;
     }
     for (let i = 0; i < nPart; i++) {
       if (kin[i]) continue;
@@ -1080,9 +1238,23 @@ export function createPaperSim(options = {}) {
         if (cellHot[partCell[i]] || woke[i]) pieceWoke[piece[i]] = 1;
       }
     }
+    // In the hand, the paper still lying on the floor sleeps a particle at a time (a long strip waved by
+    // its end costs only what hangs and moves): a particle at rest on something sleeps on its own, and
+    // wakes on its own when it is pulled or something fast comes near.
+    const hp = holdId >= 0 && !holdStill() ? piece[holdId] : -1;
     for (let i = 0; i < nPart; i++) {
       if (kin[i]) continue;
       const pc = piece[i];
+      if (pc === hp) {
+        const i3 = i * 3;
+        if (asleep[i]) {
+          if (woke[i] || cellHot[partCell[i]]) { asleep[i] = 0; slow[i] = 0; xr[i3] = x[i3]; xr[i3 + 1] = x[i3 + 1]; xr[i3 + 2] = x[i3 + 2]; }
+        } else if (i !== holdId && slow[i] > P.sleepSteps && !cellHot[partCell[i]] && touch[i]) {
+          asleep[i] = 1;
+          v[i3] = v[i3 + 1] = v[i3 + 2] = 0;
+        }
+        continue;
+      }
       if (asleep[i]) {
         if (pieceWoke[pc]) { asleep[i] = 0; slow[i] = 0; xr[i * 3] = x[i * 3]; xr[i * 3 + 1] = x[i * 3 + 1]; xr[i * 3 + 2] = x[i * 3 + 2]; }
       } else if (!pieceBusy[pc] && !cellHot[partCell[i]]) {
@@ -1091,9 +1263,10 @@ export function createPaperSim(options = {}) {
       }
     }
     woke.fill(0);
+    touch.fill(0);
     let any = false;
     for (let i = 0; i < nPart; i++) if (!kin[i] && !asleep[i]) { any = true; break; }
-    dormant = !any && !feeding && !grabbing;
+    dormant = !any && !feeding && (!grabbing || holdStill());
   }
 
   function autoTear() {
@@ -1130,8 +1303,10 @@ export function createPaperSim(options = {}) {
   }
 
   function stepFixed() {
-    if (dormant && !feeding && !grabbing) { time += P.dt; return; }
-    const n = Math.max(1, P.substeps | 0);
+    if (holdId >= 0) holdQuiet++;
+    if (dormant && !feeding && (!grabbing || holdStill())) { time += P.dt; return; }
+    // fast paper (a dropped or waved strip) takes finer steps, so it piles up instead of passing through itself
+    const n = Math.max(1, ((holdId >= 0 || time < fastUntil) && stats.maxSpeed > P.fastSpeed ? Math.max(P.substeps, P.substepsFast) : P.substeps) | 0);
     const ds = P.dt / n;
     applyParams();
     updateNormals();
@@ -1266,7 +1441,7 @@ export function createPaperSim(options = {}) {
 
   function reset() {
     nMid = 0; nPart = 0; nS = 0; nD = 0; nTri = 0; rowsCreated = 0; tickets = 0; u = 0; guidedFrom = 0; nPieces = 1; attached = 0;
-    tears = 0; acc = 0; time = 0; version++; feeding = false; grabbing = false;
+    tears = 0; acc = 0; time = 0; version++; feeding = false; grabbing = false; holdId = -1; holdQuiet = 0; dormant = false; fastUntil = -1;
     rnd = mulberry32(P.seed >>> 0 || 1);
     rowPart.fill(-1); vEdge.fill(-1); slotPart.fill(-1); torn.fill(0);
     stats.steps = 0; stats.tornAuto = 0; stats.maxSpeed = 0;
@@ -1278,7 +1453,7 @@ export function createPaperSim(options = {}) {
   const api = {
     params: P,
     dims: { C, R, V, dx, dr, TW, TH },
-    feed, step, grab, drag, release, grabPoint, tearAtSlot, tearAt, reset, setFloor, set, fillMesh,
+    feed, step, grab, pick, drag, release, hold, grabPoint, tearAtSlot, tearAt, reset, setFloor, set, fillMesh,
     kinetic, awakeCount, components, penetrations, wakeAll,
     stats,
     get x() { return x; },
@@ -1299,6 +1474,11 @@ export function createPaperSim(options = {}) {
     get time() { return time; },
     get tears() { return tears; },
     get grabbing() { return grabbing; },
+    get holding() { return holdId >= 0; },
+    get held() { return holdId; },
+    get holdPoint() { return holdId >= 0 ? [holdPos[0], holdPos[1], holdPos[2]] : null; },
+    get dormant() { return dormant; },
+    get attachedPiece() { return attached; },
     get feedU() { return u; },
     // tickets whose end perforation has cleared the slot (drives the print sound): the last one counts when the feed stops, 4 mm out
     get ticketsOut() { return Math.min(tickets, Math.max(0, Math.floor((u - 0.0035) / (R * dr) + 1e-9))); },

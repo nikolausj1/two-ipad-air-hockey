@@ -83,6 +83,7 @@ const ease = (t) => t * t * (3 - 2 * t);
 /**
  * @param {object} o the options main.js's startRunner builds (see games/bowling/play.js), plus
  * @param {boolean} [o.wind] the breeze option (the authority's choice; a guest takes the host's)
+ * @param {string} [o.place] 'yard' | 'arcade' | 'beach' (the same way; default the yard)
  */
 export function createPlay(o) {
   const { canvas, ctx, onLeave } = o;
@@ -149,13 +150,14 @@ export function createPlay(o) {
 
   const table = createCornholeTable({
     mode,
-    cfg: solo ? soloWorld(viewH) : o.cfg,
+    cfg: solo ? soloWorld(viewH, viewW) : o.cfg,
     tuning: authority ? saved : o.tuning,
     view: { w: viewW, h: viewH },
     players,
     botSeat: bot ? BOT_SEAT : null,
     turns: !solo || pass,
     wind: !!o.wind,
+    place: o.place,
     send: o.send,
     rtt: o.rtt,
     peerPresent: o.peerPresent,
@@ -164,7 +166,9 @@ export function createPlay(o) {
   const { sim, match, lane } = table;
   const me = table.localSeat();
 
-  const view = createView({ canvas: glCanvas, tuning: table.tuning, look: lookI });
+  // Where it is played (CONTRACT 38.4): the same on both iPads (a guest's comes from the host's cfg).
+  const view = createView({ canvas: glCanvas, tuning: table.tuning, look: lookI, place: o.place });
+  sfx.setPlace(view.place);
   view.resize(viewW, viewH, Math.min(MAX_DPR, pixelRatio) * RENDER_SCALE);
   view.setScene(sim.geo, table.cam, table.zone);
 
@@ -173,6 +177,9 @@ export function createPlay(o) {
   const isBotTurn = () => !!bot && match.turn === BOT_SEAT;
   /** This screen shows the throwing end (two iPads: the table faces this player). */
   const showsThrower = () => solo || table.facing === me;
+  /** A phone: the picture is the screen's own tall shape (camera.js `tall`), and the scores go to a side column. */
+  const tallScreen = () => solo && table.cam.tall >= 0.5;
+
   /** Pass and play: the second player sits at the top edge, so what is for the thrower is turned to them. */
   const throwerTurned = () => pass && table.facing === 1;
 
@@ -258,6 +265,7 @@ export function createPlay(o) {
     if (p.ok) stackEdge = p.x;
     return stackEdge;
   }
+  const pileSpot = { x: 0.3, y: -0.1 }; // a phone: the other player's pile, at the right end of the line, above the row
   /** Where the four slots lie for this picture (again after a cfg change or a resize). */
   function layoutRack() {
     const cam = table.cam;
@@ -267,9 +275,25 @@ export function createPlay(o) {
     const left = unproject(cam, 0, v, 0);
     const right = unproject(cam, cam.W, v, 0);
     const span = left.ok && right.ok ? right.x - left.x : 1;
+    if (cam.tall > 0.3) {
+      pileSpot.x = right.ok ? right.x - half - 0.03 : 0.3;
+      pileSpot.y = rackY + 0.17;
+    }
+    if (cam.tall > 0.3 && span > 4 * half + 0.1) {
+      // A phone: one row of four across the bottom, edge to edge under the thumb, staggered a
+      // little in depth when the screen is too narrow for them to sit side by side.
+      const dx = clamp((span - 2 * half - 0.03) / 3, 0.1, RACK_DX);
+      const tightRow = dx < 2 * half;
+      for (let i = 0; i < 4; i++) {
+        slotXs[i] = (i - 1.5) * dx + RACK_JIT[i][0];
+        slotYs[i] = rackY + RACK_JIT[i][0] * 1.5 + (tightRow ? (i % 2 ? 0.04 : -0.04) : 0);
+      }
+      return;
+    }
     if (span < RACK_ROW_SPAN) {
       // the thrower's iPad of two: two rows of two, left of the middle, clear of the pile
-      const c0 = Math.max(left.x + 0.11, -0.2);
+      // (a tall one-device picture, a phone: the cluster sits in the middle, under the thumb)
+      const c0 = cam.tall > 0.3 ? -RACK_DX / 2 : Math.max(left.x + 0.11, -0.2);
       for (let i = 0; i < 4; i++) {
         slotXs[i] = c0 + (i % 2) * RACK_DX + RACK_JIT[i][0];
         slotYs[i] = rackY + (i >> 1) * RACK_DX + RACK_JIT[i][0] * 1.5;
@@ -429,6 +453,21 @@ export function createPlay(o) {
     }
     // One iPad: the board in the upper half (for whoever the table faces), the line low down.
     const top = (f) => (throwerTurned() ? h * (1 - f) : h * f);
+    if (tallScreen()) {
+      // A phone: the board fills the upper half of a tall picture and the grass in front of it
+      // is the open ground, so the count sits there and the calls ride the board's front edge.
+      // (Pass and play: the far reader's copy is the same spot turned round.)
+      if (pass) {
+        a.y = kind === 'count' ? h * 0.72 : kind === 'banner' ? h * 0.66 : h * 0.56;
+        b.y = h - a.y;
+        // the table turned for Player 2: the board is low, so Player 1's far-end count goes
+        // behind it, clear of the hole
+        if (throwerTurned() && kind === 'count') a.y = h * 0.84;
+        return spotsA;
+      }
+      a.y = kind === 'count' ? h * 0.72 : kind === 'banner' ? h * 0.62 : h * 0.5;
+      return spotsOne;
+    }
     if (pass) {
       // seat 0 reads from the bottom edge, seat 1 from the top
       if (kind === 'count') {
@@ -459,7 +498,7 @@ export function createPlay(o) {
   function placeHint() {
     if (!showsThrower()) return null;
     // on the grass just past the foul line, where nothing waits and the hand is not
-    toScreen(0, 0.22, 0, hintSpot);
+    toScreen(0, tallScreen() ? 0.34 : 0.22, 0, hintSpot);
     hintSpot.turned = throwerTurned();
     if (!solo) hintSpot.y = clamp(hintSpot.y, 60, viewH - 60);
     return hintSpot;
@@ -540,6 +579,21 @@ export function createPlay(o) {
     return Math.min(140, Math.round(inset));
   }
 
+  /** The scoreboard column at a side edge, pushed in from its end to clear a ticket tag in that corner (as `boardInset`). */
+  function sideInset(turned) {
+    if (typeof document === 'undefined') return 0;
+    const lo = turned ? viewW - 76 : 0;
+    const hi = turned ? viewW : 76;
+    let inset = 0;
+    for (const hit of document.querySelectorAll('.rr-stack .rr-stack-tag')) {
+      const r = hit.getBoundingClientRect();
+      if (!r.width || r.right < lo || r.left > hi) continue;
+      if (!turned && r.top < viewH / 2) inset = Math.max(inset, r.bottom - 4);
+      if (turned && r.bottom > viewH / 2) inset = Math.max(inset, viewH - r.top - 4);
+    }
+    return Math.min(260, Math.round(inset));
+  }
+
   function updateBoard() {
     if (!hudDirty) return;
     hudDirty = false;
@@ -568,6 +622,7 @@ export function createPlay(o) {
         boardB.pips = match.left[1];
       }
       boardData.midTop = alone ? `Round ${Math.min(match.round, SOLO_ROUNDS)} of ${SOLO_ROUNDS}` : `Round ${match.round}`;
+      boardData.midTopSide = alone ? `Rd ${Math.min(match.round, SOLO_ROUNDS)} of ${SOLO_ROUNDS}` : `Round ${match.round}`;
       boardData.midVal = alone ? `+${runRaw[0]}` : `${runRaw[0]} – ${runRaw[1]}`;
       boardData.midSub = 'this round';
       if (match.windOn && match.wind) {
@@ -580,7 +635,8 @@ export function createPlay(o) {
       }
       boardData.width = clamp(viewW - 2 * 214, 260, 400);
       boardData.turned = throwerTurned();
-      boardData.inset = boardInset(boardData.width, boardData.turned);
+      boardData.side = tallScreen();
+      boardData.inset = boardData.side ? sideInset(boardData.turned) : boardInset(boardData.width, boardData.turned);
       hud.setBoard(boardData);
     }
     updateChooser();
@@ -1110,6 +1166,7 @@ export function createPlay(o) {
     rack: [],
     rackOther: 0,
     rackOtherOwner: null,
+    pileAt: null, // a phone: where the other player's pile lies (the view's own place otherwise)
     held: null,
     dropped: null,
     wind: 0,
@@ -1151,6 +1208,7 @@ export function createPlay(o) {
     const other = 1 - seat;
     m.rackOther = players === 2 && ph !== 'count' && ph !== 'over' ? (ph === 'choose' ? 0 : match.left[other]) : 0;
     m.rackOtherOwner = other;
+    m.pileAt = tallScreen() ? pileSpot : null;
     // The bag in a hand.
     const g = sim.geo;
     if (thrower.held) {
@@ -1309,7 +1367,7 @@ export function createPlay(o) {
       if (thrower.held) thrower.cancel();
       table.setView(w, h);
       view.resize(w, h, Math.min(MAX_DPR, pixelRatio) * RENDER_SCALE);
-      if (solo) table.requestCfg(soloWorld(h), saved);
+      if (solo) table.requestCfg(soloWorld(h, w), saved);
       else if (authority && cfg) table.requestCfg(cfg, saved);
       hudDirty = true;
       helpKey = '#';

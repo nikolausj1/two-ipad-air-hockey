@@ -21,6 +21,8 @@ import { createThrow, perfectSpeed } from './throw.js';
 import { createView } from './view.js';
 import { createHoopsSounds } from './sounds.js';
 import { createHoopsHud } from './hud.js';
+import { FRONT, frontPose, glideCamera, slotPoint, buttonFace, displayText, ease } from './front.js';
+import { createFrontResult } from './result.js';
 import { TEAMS } from './theme.js';
 import { NAME, TICKET_TITLE } from './name.js';
 import { createLane } from '../../lane.js';
@@ -33,10 +35,11 @@ const TPS = 120; // ticks a second (sim.js DT)
 const GATE_TICKS = 42; // the coin drops through the mech, then the gate drops (0.35 s)
 const ROLL_TICKS = 132; // the balls roll down before the countdown starts (1.1 s)
 const MAX_CATCHUP_S = 3; // the most sim time made up in one frame (a tab that was hidden)
-const OVER_CARD_MS = 900; // the beat between the final score and the card
+const OVER_CARD_MS = 900; // the beat between the final score and the result
+const GLIDE_MS = 1400; // the camera's glide down to the machine's front, and back up (38.3)
 const ATTRACT_FRAME_MS = 40; // the idle attract screen draws at most 25 times a second
 const LOG_MAX = 4000;
-const CAMERA_KEYS = ['soloPitchDeg', 'soloDist', 'soloRailFrac', 'soloTopFrac'];
+const CAMERA_KEYS = ['soloPitchDeg', 'soloDist', 'soloRailFrac', 'soloTopFrac', 'soloTallPitchDeg', 'soloTallDist', 'soloTallRailFrac', 'soloTallTopFrac', 'soloTallFlick'];
 const LOOKS = TEAMS.map((t) => t.name[0].toUpperCase() + t.name.slice(1)); // 'Red', 'Blue'
 
 function loadJson(key) {
@@ -345,14 +348,101 @@ export function createPlay(o) {
   const geo = mach.geo;
 
   function layoutScene() {
-    const cfg = soloWorld(viewH);
+    const cfg = soloWorld(viewH, viewW); // a tall screen: the picture is the screen (38.2)
     lane = createLane(cfg);
     lane.setView('solo', viewW, viewH);
     cam = makeCamera(cfg, tune, 'solo');
     view.resize(viewW, viewH, pixelRatio);
-    view.setScene(geo, cam);
+    poseFront();
     for (const p of pointers.values()) p.thrower.setCamera(cam, geo, tune);
     placeHud();
+    placeFront();
+  }
+
+  // --- the glide to the machine's front (38.3) ------------------------------------------------
+  // `glide` 0 is the shooter's camera, 1 the front's; it moves toward `glideTo` in wall time (a
+  // cut with reduced motion). The sim never sees it: it only moves the view's camera.
+  let glide = 0;
+  let glideTo = 0;
+  let frontAt = null; // the front's pose for this screen
+  let viewCam = null; // the camera the view draws with now
+  const glideCam = {};
+  let printDue = null; // the tickets, printed once the camera has arrived
+
+  function poseFront() {
+    if (!cam || !lane) return;
+    const o = lane.laneToScreen(0, 0, { x: 0, y: 0 });
+    frontAt = frontPose(cam, { k: lane.scale, ox: o.x, oy: o.y }, viewW, viewH);
+    viewCam = glide > 0 ? glideCamera(cam, frontAt, glide, glideCam) : cam;
+    view.setScene(geo, viewCam);
+  }
+
+  /** A machine point to screen CSS px through a given camera. */
+  function toScreenWith(c, x, y, z, out = { x: 0, y: 0 }) {
+    project(c, x, y, z, tmpP);
+    lane.laneToScreen(tmpP.u, tmpP.v, tmpS);
+    out.x = tmpS.x;
+    out.y = tmpS.y;
+    return out;
+  }
+
+  function rectOf(c, f) {
+    const a = toScreenWith(c, f.x0, f.y, f.z1);
+    const b = toScreenWith(c, f.x1, f.y, f.z0);
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
+  }
+
+  /** The buttons over the caps, and the paper at the slot (where the camera is going: it prints on arrival). */
+  function placeFront() {
+    if (!overShown || !frontAt || !cam) return;
+    const c = viewCam || cam;
+    result.place({ play: rectOf(c, buttonFace('play')), change: rectOf(c, buttonFace('change')) });
+    if (strip && typeof strip.layout === 'function') {
+      const fc = glideCamera(cam, frontAt, 1, {});
+      const sp = slotPoint();
+      const mid = toScreenWith(fc, 0, sp.y, sp.z);
+      const l = toScreenWith(fc, -sp.w / 2, sp.y, sp.z);
+      const r = toScreenWith(fc, sp.w / 2, sp.y, sp.z);
+      const floor = toScreenWith(fc, 0, FRONT.y, FRONT.z0);
+      const half = Math.min(viewW / 2, Math.max(150, (r.x - l.x) * 4.5));
+      const x0 = Math.max(0, mid.x - half);
+      const y0 = Math.max(0, mid.y - 12);
+      strip.layout({
+        vw: viewW, vh: viewH, dpr: pixelRatio,
+        slot: { x: mid.x, y: mid.y, w: r.x - l.x },
+        floorPx: floor.y, floor: 'carpet',
+        box: { x: x0, y: y0, w: Math.min(viewW - x0, 2 * half), h: viewH - y0 },
+      });
+    }
+  }
+
+  function setGlide(t) {
+    glide = Math.max(0, Math.min(1, t));
+    viewCam = glide > 0 && frontAt ? glideCamera(cam, frontAt, glide, glideCam) : cam;
+    view.setScene(geo, viewCam);
+  }
+
+  /** Moves the glide on by `dtMs`; arrival does what waits for it. */
+  function stepGlide(dtMs) {
+    if (glide === glideTo) return;
+    const step = reducedMotion ? 1 : dtMs / GLIDE_MS;
+    setGlide(glideTo > glide ? Math.min(glideTo, glide + step) : Math.max(glideTo, glide - step));
+    if (overShown) placeFront();
+    if (glide === 1 && glideTo === 1) arrived();
+    if (glide === 0 && glideTo === 0) {
+      placeHud(); // the coin, back over the tray
+      syncHelp(true);
+    }
+  }
+
+  function arrived() {
+    if (!overShown) return;
+    result.arm(true, false);
+    if (strip && printDue) {
+      const due = printDue;
+      printDue = null;
+      strip.print(due.total, { lines: due.lines });
+    }
   }
 
   // --- screen places ------------------------------------------------------------------------
@@ -385,12 +475,20 @@ export function createPlay(o) {
   // --- the HUD --------------------------------------------------------------------------------
   const hud = createHoopsHud({ onCoin: () => dropCoin(), reducedMotion });
   const strip = o.tickets ? o.tickets.strip(o.tickets.whoOf(0, 0) || 'me', { title: TICKET_TITLE, paper: 'yellow', kind: 'paper' }) : null;
-  const card = hud.makeCard({
+  // The result is the machine's own front (38.3): the DOM only lays real buttons over its caps.
+  let press = 0; // a cap's flash when pressed, 0..1
+  let pressWhich = '';
+  const result = createFrontResult({
     strip,
-    title: NAME,
     onAgain: () => restart(),
     onLeave: () => onLeave && onLeave(),
+    onPress: (which) => {
+      press = 1;
+      pressWhich = which;
+    },
   });
+  let resultInfo = null; // what the display says, less the ticket count
+  let ticketWordNow = '';
   let overAt = 0; // when the result card is due, or 0
   let overShown = false;
   let shotsTaken = 0; // shots this page view (the help line goes once the first is away)
@@ -398,7 +496,7 @@ export function createPlay(o) {
   function placeHud() {
     if (!cam) return;
     const c = toScreen(0, geo.trayLen * 0.45, 0.02);
-    hud.showCoin(mach.stage === 'attract' && !overShown && !blockedNow, c.x, Math.min(viewH - 120, c.y - 20));
+    hud.showCoin(mach.stage === 'attract' && !overShown && !blockedNow && glide === 0, c.x, Math.min(viewH - 120, c.y - 20));
     syncHelp(true);
   }
 
@@ -448,7 +546,7 @@ export function createPlay(o) {
   }
 
   function startHold(e) {
-    if (!mach.canGrab || blockedNow || overShown || !lane) return false;
+    if (!mach.canGrab || blockedNow || overShown || glide > 0 || !lane) return false;
     const r = glCanvas.getBoundingClientRect();
     modelForPick.lane = lane;
     modelForPick.balls = mach.sim.balls;
@@ -661,29 +759,52 @@ export function createPlay(o) {
     const parts = [`${st.baskets} of ${st.shots} ${st.shots === 1 ? 'shot' : 'shots'}`, `best streak ${st.bestStreak}`];
     if (st.swishes) parts.push(`${st.swishes} ${st.swishes === 1 ? 'swish' : 'swishes'}`);
     if (st.banks) parts.push(`${st.banks} ${st.banks === 1 ? 'bank' : 'banks'}`);
-    card.show({
-      score: st.score,
-      newBest,
-      stats: parts.join(' · '),
-      note: newBest ? 'A new high score on this iPad.' : `${verdict(st.score)} Best on this iPad: ${best}.`,
-    });
+    const pay = payout('hoops', { score: st.score, baskets: st.baskets, bestStreak: st.bestStreak, won: null });
+    resultInfo = { ...st, newBest, best, ticketLines: pay.lines.map((l) => l.text), total: pay.total };
+    ticketWordNow = '';
+    view.setDisplay(displayText({ ...resultInfo, ticketWord: ticketWord(0, false) }));
+    const note = newBest ? 'A new high score on this device.' : `${verdict(st.score)} Best on this device: ${best}.`;
+    result.show(`${NAME}: ${st.score} points${newBest ? ', a new best' : ''}. ${parts.join(', ')}. ${note}`);
+    result.arm(false);
     hud.help('');
     helpKey = '';
-    if (strip) {
-      const result = payout('hoops', { score: st.score, baskets: st.baskets, bestStreak: st.bestStreak, won: null });
-      strip.print(result.total, { lines: result.lines });
-    }
+    printDue = strip ? { total: pay.total, lines: pay.lines } : null;
+    // the camera glides down to the machine's front; the tickets print when it gets there
+    glideTo = 1;
+    placeFront();
+    if (reducedMotion) stepGlide(GLIDE_MS);
+  }
+
+  /** The display's ticket line: the count as it prints, then torn off. */
+  function ticketWord(n, torn) {
+    if (!resultInfo) return '';
+    if (resultInfo.total === 0) return 'NO TICKETS';
+    return `${n} ${n === 1 ? 'TICKET' : 'TICKETS'}${torn ? ' - TORN' : ''}`;
+  }
+
+  /** Follow the strip's own count line (the booth updates it as tickets print and tear) on the display. */
+  function syncDisplay() {
+    if (!overShown || !resultInfo || !strip || !strip.label) return;
+    const t = strip.label.textContent || '';
+    if (t === ticketWordNow) return;
+    ticketWordNow = t;
+    const m = /(\d+)/.exec(t);
+    const n = m ? Number(m[1]) : 0;
+    view.setDisplay(displayText({ ...resultInfo, ticketWord: ticketWord(n, /torn/i.test(t)) }));
   }
 
   function hideOver() {
     overAt = 0;
     overShown = false;
     newBest = false;
+    printDue = null;
+    resultInfo = null;
     if (strip) strip.clear();
-    card.hide();
+    result.hide();
+    view.setDisplay(null);
   }
 
-  /** A new game on this machine: back to the coin, as Skee Ball does. */
+  /** A new game on this machine: back to the coin, as Skee Ball does. The camera glides back up. */
   function restart() {
     cancelHolds();
     hideOver();
@@ -691,12 +812,14 @@ export function createPlay(o) {
     view.resetMotion();
     hud.countdown('');
     flash = 0;
+    glideTo = 0;
+    if (reducedMotion || glide === 0) stepGlide(GLIDE_MS);
     placeHud();
   }
 
   // --- the coin ---------------------------------------------------------------------------------
   function dropCoin() {
-    if (disposed || blockedNow) return false;
+    if (disposed || blockedNow || glide > 0) return false;
     return mach.coin();
   }
 
@@ -739,9 +862,10 @@ export function createPlay(o) {
   const model = {
     lane: null, balls: proxies, spinAngles: null, held: null, side: look, score: 0, timeLeftS: 0, hot: false, lit: false,
     phase: 'attract', countdown: 0, gate01: 0, gate: null, netKick: [], flashScore01: 0, otherScore: null,
-    timeS: 0, reducedMotion, grabbable: [],
+    timeS: 0, reducedMotion, grabbable: [], front01: 0, dispK: 0.5, btnGlow: 0.3, btnPress: 0,
   };
   let lastDrawMs = 0;
+  let frameNow = 0;
 
   function buildModel(now) {
     const m = mach;
@@ -789,6 +913,10 @@ export function createPlay(o) {
     model.gate01 = m.gate01();
     model.gate = m.sim.gate;
     model.flashScore01 = quiet ? 0 : flash;
+    model.front01 = ease(glide);
+    model.dispK = overShown ? 2.4 : 0.55;
+    model.btnGlow = (overShown ? 1.1 : 0.25) + (pressWhich === 'play' ? press * 1.5 : 0);
+    model.btnPress = pressWhich === 'change' ? press * 2 : 0;
     model.timeS = now / 1000;
     m.sim.grabbable(model.grabbable);
     return model;
@@ -798,7 +926,7 @@ export function createPlay(o) {
     if (!lane) return;
     const md = buildModel(now);
     // The idle attract screen needs only the slow chase of the bulbs.
-    if (md.phase === 'attract' && now - lastDrawMs < ATTRACT_FRAME_MS) return;
+    if (md.phase === 'attract' && glide === glideTo && now - lastDrawMs < ATTRACT_FRAME_MS) return;
     lastDrawMs = now;
     view.draw(md, now);
   }
@@ -886,6 +1014,10 @@ export function createPlay(o) {
         if (blockedNow) cancelHolds();
         placeHud();
       }
+      const wallDt = frameNow ? Math.min(100, now - frameNow) : 0;
+      frameNow = now;
+      stepGlide(wallDt);
+      if (press > 0) press = Math.max(0, press - wallDt / 260);
       if (blockedNow) {
         lastNow = now; // the clock waits while the menu is open
         sfx.roll(0);
@@ -896,6 +1028,7 @@ export function createPlay(o) {
         sfx.roll(rollLevel());
       }
       if (overAt && now >= overAt && !overShown) showOver();
+      syncDisplay();
       syncHelp();
       draw(now);
     },
@@ -921,7 +1054,6 @@ export function createPlay(o) {
       pixelRatio = ratio;
       cancelHolds();
       layoutScene();
-      card.layout();
     },
 
     restart,
@@ -966,6 +1098,11 @@ export function createPlay(o) {
     coin: () => dropCoin(),
     /** For the console and tests: a machine point on screen (CSS px). */
     toScreen: (x, y, z) => toScreen(x, y, z),
+    /** The result at the machine's front: 0 the shooter's view .. 1 at the front (38.3). */
+    get glide() {
+      return glide;
+    },
+    result,
 
     dispose() {
       if (disposed) return;
@@ -981,7 +1118,7 @@ export function createPlay(o) {
       sfx.arcade(false);
       sfx.dispose();
       if (strip) strip.dispose();
-      card.dispose();
+      result.dispose();
       hud.dispose();
       view.dispose();
       // The kit frees what it made but keeps the context; let it go now (a page may only hold a

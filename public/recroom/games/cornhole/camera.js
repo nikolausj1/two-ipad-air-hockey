@@ -12,9 +12,31 @@
 
 import { TUNING, WORLD, REF_W, REF_H } from './tuning.js';
 
-/** The world on one iPad: one screen is the whole picture (so H is half of it and G is 0). */
-export function soloWorld(h) {
-  return { W: (h * REF_W) / REF_H, H: h / 2, G: 0 };
+/**
+ * The world on one device: one screen is the whole picture (so H is half of it and G is 0).
+ * The picture is as tall as the screen and REF_W : REF_H wide, unless the screen is narrower
+ * than that (a phone): then it is the screen's own shape, so the play uses the whole height.
+ * `w` is the screen's width in the same px as `h`; left out, the reference shape.
+ */
+export function soloWorld(h, w) {
+  const ref = REF_W / REF_H;
+  const a = typeof w === 'number' && w > 0 && h > 0 ? Math.min(ref, w / h) : ref;
+  return { W: a === ref ? (h * REF_W) / REF_H : h * a, H: h / 2, G: 0 };
+}
+
+/**
+ * How far a one-device picture of this shape has moved from the reference camera to the tall
+ * one: 0 at REF_W : REF_H and wider (nothing changes there), 1 at `soloTallAspect` and narrower,
+ * smooth in between.
+ * @param {number} aspect picture width over picture height
+ */
+export function tallness(aspect, tuning) {
+  const t = tuning || TUNING;
+  const ref = REF_W / REF_H;
+  const to = t.soloTallAspect;
+  if (!(aspect < ref - 1e-6)) return 0;
+  const k = Math.min(1, Math.max(0, (ref - aspect) / (ref - to)));
+  return k * k * (3 - 2 * k);
 }
 
 /**
@@ -30,13 +52,15 @@ export function makeCamera(cfg, tuning, kind) {
   const W = cfg.W;
   const L = 2 * cfg.H + cfg.G;
   const solo = kind === 'solo';
-  const pitch = ((solo ? t.soloPitchDeg : t.duoPitchDeg) * Math.PI) / 180;
+  const tall = solo ? tallness(W / L, t) : 0;
+  const mix = (a, b) => a + (b - a) * tall;
+  const pitch = ((solo ? mix(t.soloPitchDeg, t.soloTallPitchDeg) : t.duoPitchDeg) * Math.PI) / 180;
   const c = Math.cos(pitch);
   const s = Math.sin(pitch);
   // Where the pinned things are in the picture (px from the top).
-  const v0 = solo ? t.soloFoulFrac * L : cfg.H + cfg.G + t.duoFoulFrac * cfg.H; // the foul line (0, 0, 0)
-  const v1 = solo ? t.soloFrontFrac * L : cfg.H - t.duoFrontFrac * cfg.H; // the board's front top edge
-  const D = solo ? t.soloDist : t.duoDist; // depth of the foul line's middle along the view
+  const v0 = solo ? mix(t.soloFoulFrac, t.soloTallFoulFrac) * L : cfg.H + cfg.G + t.duoFoulFrac * cfg.H; // the foul line (0, 0, 0)
+  const v1 = solo ? mix(t.soloFrontFrac, t.soloTallFrontFrac) * L : cfg.H - t.duoFrontFrac * cfg.H; // the board's front top edge
+  const D = solo ? mix(t.soloDist, t.soloTallDist) : t.duoDist; // depth of the foul line's middle along the view
   const cx = W / 2;
   const cy = L / 2;
   // A point's depth is a(P) + D and its height in the camera is b(P) + K, with
@@ -51,6 +75,7 @@ export function makeCamera(cfg, tuning, kind) {
   const height = D * s - K * c;
   return {
     kind: solo ? 'solo' : 'duo',
+    tall, // 0 on the reference picture, 1 on a phone's
     W,
     L,
     F,

@@ -21,6 +21,59 @@ export const LIGHT = {
   exposure: 1.0,
 };
 
+/**
+ * Where the game is played (view.setPlace, sounds.setPlace). The same board, bags and physics in
+ * each; only the scenery, the light and the ambience change. 'yard' is the default.
+ */
+export const PLACES = [
+  { id: 'yard', name: 'Backyard' },
+  { id: 'arcade', name: 'Arcade' },
+  { id: 'beach', name: 'Beach' },
+];
+
+/** A known place id, or 'yard'. */
+export function placeId(name) {
+  for (const p of PLACES) if (p.id === name) return p.id;
+  return 'yard';
+}
+
+/**
+ * The light of each place, in LIGHT's shape (the yard's is LIGHT itself). `pool` makes the key a
+ * pool of light: [x, y, radius, level outside it] (none when missing).
+ */
+export const PLACE_LIGHT = {
+  yard: LIGHT,
+  // Indoors, the Rec Room's own arcade: one warm spot over the board, the room dim and purple, the
+  // machines' neon spilling coloured light on the carpet (arcade.js adds those as lights).
+  arcade: {
+    keyDir: [0.1, -0.3, 0.95],
+    keyCol: [1.55, 1.22, 0.86],
+    pool: [0.0, 0.6, 1.9, 0.1],
+    skyCol: [0.055, 0.04, 0.095],
+    groundCol: [0.03, 0.02, 0.045],
+    fillDir: [0.0, 0.85, 0.5],
+    fillCol: [0.09, 0.035, 0.14],
+    envZenith: [0.04, 0.03, 0.08],
+    envHorizon: [0.32, 0.1, 0.36],
+    envSun: [0.35, 0.3, 0.6],
+    exposure: 1.05,
+  },
+  // Late afternoon on the sand: a low golden sun over the sea (ahead and to the right), a bright
+  // sky, warm light bounced off the sand.
+  beach: {
+    keyDir: [0.62, 0.66, 0.36],
+    keyCol: [2.3, 1.5, 0.82],
+    skyCol: [0.2, 0.25, 0.4],
+    groundCol: [0.17, 0.12, 0.075],
+    fillDir: [-0.4, -0.5, 0.75],
+    fillCol: [0.1, 0.12, 0.2],
+    envZenith: [0.22, 0.32, 0.55],
+    envHorizon: [0.5, 0.56, 0.7],
+    envSun: [2.4, 1.35, 0.55],
+    exposure: 0.92,
+  },
+};
+
 /** The lawn. */
 export const GRASS = {
   base: [0.17, 0.27, 0.09], // the lawn's average blade colour

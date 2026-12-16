@@ -1,7 +1,7 @@
 // Headless test for the cornhole rules and the throw (no sim: the shot's path is integrated here).
 // Run: node tools/recroom-cornhole-rules-test.mjs   (exit 1 on a failure)
 import { TUNING, sanitizeTuning, yardGeometry, BAG_STYLES } from '../public/recroom/games/cornhole/tuning.js';
-import { makeCamera, handZone, soloWorld, project } from '../public/recroom/games/cornhole/camera.js';
+import { makeCamera, handZone, soloWorld, project, unproject, tallness } from '../public/recroom/games/cornhole/camera.js';
 import { TARGET, SOLO_ROUNDS, scoreRound, createMatch } from '../public/recroom/games/cornhole/rules.js';
 import { launch, createThrow } from '../public/recroom/games/cornhole/throw.js';
 
@@ -507,6 +507,123 @@ function shotFor(cam, zone, pxs, dirU, dirV, over) {
   sw2.th.setCamera(camDuo, geo, zoneDuo, { ...tune, powerRange: 2 });
   stroke(sw2.th, flickPts(camDuo, camDuo.cx, camDuo.L - 260, 0, -1, tune.powerSpeed * camDuo.L / 2));
   check(near(hdist(sw2.log.shot[0]), 2, 1e-6), 'setCamera takes the new tuning too');
+}
+
+// ---- tall screens: a phone uses the height (CONTRACT 38.2) ------------------------------
+{
+  const REF = 820 / 1180;
+  // the reference shape and anything wider: the same world and the same camera as before
+  const w0 = soloWorld(1180);
+  const w1 = soloWorld(1180, 820);
+  const w2 = soloWorld(1180, 1600); // wider than the reference: still the reference picture
+  check(w0.W === w1.W && w0.W === w2.W && w0.H === w1.H && w1.G === 0, 'soloWorld: 820 x 1180 and wider give the reference picture');
+  check(tallness(REF, tune) === 0 && tallness(0.9, tune) === 0 && tallness(0.9) === 0, 'tallness: 0 at 820 : 1180 and wider (no jump at the reference)');
+  check(tallness(tune.soloTallAspect, tune) === 1 && tallness(0.3, tune) === 1, 'tallness: 1 at a phone and narrower');
+  let mono = true;
+  let prevT = -1;
+  for (let a = REF; a >= 0.4; a -= 0.005) {
+    const k = tallness(a, tune);
+    if (k < prevT - 1e-12) mono = false;
+    prevT = k;
+  }
+  check(mono, 'tallness: grows steadily as the screen gets taller');
+  const base = makeCamera(soloWorld(1180), tune, 'solo');
+  const edit = { ...tune, soloTallPitchDeg: 20, soloTallDist: 4, soloTallFoulFrac: 0.9, soloTallFrontFrac: 0.3 };
+  const base2 = makeCamera(soloWorld(1180), edit, 'solo');
+  check(base.tall === 0 && base.F === base2.F && base.ey === base2.ey && base.ez === base2.ez && base.pitch === base2.pitch, 'the reference solo camera does not depend on the tall numbers at all');
+  check(near(project(base, 0, 0, 0).v, 0.8 * 1180, 1e-6) && near(project(base, 0, 0.55, 0.1).v, 0.5 * 1180, 1e-6), 'the reference solo camera still pins the foul line at 0.8 and the board at 0.5');
+  // two iPads: not touched by any of it
+  const d1 = makeCamera(cfgDuo, tune, 'duo');
+  const d2 = makeCamera(cfgDuo, edit, 'duo');
+  check(d1.tall === 0 && d1.F === d2.F && d1.ey === d2.ey && d1.ez === d2.ez, 'the two-iPad camera ignores the tall numbers');
+  const dn = makeCamera({ W: 390, H: 422, G: 0 }, edit, 'duo'); // a narrow screen's duo picture
+  const dn2 = makeCamera({ W: 390, H: 422, G: 0 }, tune, 'duo');
+  check(dn.F === dn2.F && dn.tall === 0, 'a narrow two-iPad picture is still the two-iPad camera');
+  // aspect interpolation: the board's width as a fraction of the picture's grows smoothly
+  const frac = (a) => {
+    const c = makeCamera(soloWorld(1000, 1000 * a), tune, 'solo');
+    const l = project(c, -0.305, 0.55, 0.1);
+    const r = project(c, 0.305, 0.55, 0.1);
+    return (r.u - l.u) / c.W;
+  };
+  const f0 = frac(REF);
+  let smooth = true;
+  let prevF = f0;
+  for (let a = REF - 0.01; a >= 0.4; a -= 0.01) {
+    const f = frac(a);
+    if (f < prevF - 1e-9 || f - prevF > 0.04) smooth = false;
+    prevF = f;
+  }
+  check(smooth && near(frac(REF - 1e-4), f0, 5e-3), 'camera by aspect: no jump at the reference shape, and no jumps after');
+  // the phones
+  const dist12 = [];
+  for (const [w, h] of [[375, 812], [390, 844], [430, 932], [375, 667], [360, 800], [412, 915]]) {
+    const cfg = soloWorld(h, w);
+    check(near(cfg.W, w, 1e-9) && near(2 * cfg.H, h, 1e-9), `phone ${w}x${h}: the picture is the screen's own shape`);
+    const cam = makeCamera(cfg, tune, 'solo');
+    const top = unproject(cam, cam.cx, 0, 0);
+    const corner = unproject(cam, 0, 0, 0);
+    check(top.ok && top.y <= 12, `phone ${w}x${h}: the top edge sees ground ${top.y.toFixed(1)} m past the line (at most 12)`);
+    dist12.push(top.y);
+    const line = project(cam, 0, 0, 0).v;
+    const front = project(cam, 0, 0.55, 0.1).v;
+    const hole = project(cam, geo.holeX, geo.holeY, geo.holeZ);
+    check(line > 0.7 * h && line < 0.9 * h, `phone ${w}x${h}: the foul line is low, ${(line / h).toFixed(2)} of the height`);
+    check(hole.v > 0.08 * h && hole.u > 0.25 * w && hole.u < 0.75 * w && front < 0.65 * h, `phone ${w}x${h}: the hole is on the screen, high, and not hidden`);
+    check(line - front > 0.22 * h, `phone ${w}x${h}: a long run of grass between the line and the board`);
+    const wB = project(cam, 0.305, 0.55, 0.1).u - project(cam, -0.305, 0.55, 0.1).u;
+    check(wB > 0.5 * w && wB < 0.8 * w, `phone ${w}x${h}: the board is ${((100 * wB) / w).toFixed(0)}% of the width (readable, and room at the sides)`);
+    const zone = handZone(cam);
+    const rv = project(cam, 0, zone.rackY, 0).v;
+    check(rv > line + 0.03 * h && rv < h - 0.02 * h, `phone ${w}x${h}: the bags' row is under the line and on the screen`);
+    const edge = unproject(cam, cam.cx, cam.L, geo.handZ);
+    check(edge.ok && zone.holdMinY >= edge.y - 1e-9, `phone ${w}x${h}: a held bag may be carried to the bottom edge, not off it`);
+    check(corner.ok && Math.abs(corner.x) < 3, `phone ${w}x${h}: widest half-width at the top edge ${Math.abs(corner.x).toFixed(2)} m`);
+  }
+  check(dist12.every((d) => d > 2), 'a phone sees a good run of the yard (more than 2 m)');
+  // every camera keeps its top edge on ground within 12 m
+  for (const [name, cam] of [['reference solo', base], ['duo thrower', d1], ['duo far', makeCamera(cfgDuo, tune, 'duo')]]) {
+    const top = unproject(cam, cam.cx, 0, 0);
+    check(top.ok && top.y <= 12, `${name}: the top edge is ground at most 12 m past the line (${top.y.toFixed(1)})`);
+  }
+  // the flick on a phone
+  const phoneCam = makeCamera(soloWorld(812, 375), tune, 'solo');
+  const phoneZone = handZone(phoneCam);
+  const flickAt = (cam, zone, tu, u, v, dist, ms) => {
+    let shot = null;
+    let foul = false;
+    const th = createThrow({ cam, geo, zone, tuning: tu, solo: true, onShot: (x) => (shot = x), onFoul: () => (foul = true) });
+    th.down(u, v, 1000);
+    th.move(u, v, 1150);
+    for (let t = 8; t <= ms && th.held; t += 8) th.move(u, v - dist * Math.pow(t / ms, 1.7), 1150 + t);
+    if (th.held) th.up(1150 + ms + 4);
+    return { shot, foul };
+  };
+  let comfy = true;
+  let any = true;
+  for (const d of [200, 260, 330, 400]) {
+    for (const ms of [100, 130, 160]) {
+      const r = flickAt(phoneCam, phoneZone, tune, 187, 760, d, ms);
+      if (r.foul || !r.shot) any = false;
+      else {
+        const range = hdist(r.shot);
+        if (range < 0.7 || range > 1.75) comfy = false;
+      }
+    }
+  }
+  check(any, 'phone: thumb flicks of 200 to 400 px in 100 to 160 ms are all throws (none a foul or a set-down)');
+  check(comfy, 'phone: and every one lands on the board (a range of 0.7 to 1.75 m), none an air ball or over the top');
+  const firm = flickAt(phoneCam, phoneZone, tune, 187, 760, 330, 100);
+  check(firm.shot && hdist(firm.shot) > 1.15 && hdist(firm.shot) < 1.75, `phone: a firm flick reaches the hole band (range ${firm.shot ? hdist(firm.shot).toFixed(2) : "none"} m, the hole takes 1.15 to 1.7)`);
+  const slowish = flickAt(phoneCam, phoneZone, tune, 187, 760, 150, 160);
+  check(slowish.shot && hdist(slowish.shot) < hdist(firm.shot), 'phone: a gentler flick goes shorter than a firm one');
+  // the reference iPad's flick is the old one, whatever the tall flick numbers are
+  const refA = flickAt(base, handZone(base), tune, 410, 1130, 300, 130);
+  const refB = flickAt(base, handZone(base), { ...tune, soloTallSpeed: 3, soloTallCurve: 0.3 }, 410, 1130, 300, 130);
+  check(refA.shot && refB.shot && hdist(refA.shot) === hdist(refB.shot), 'the reference iPad flick does not depend on the tall flick numbers');
+  // the computer throws in world units: its launch does not know about screens
+  const bt = launch({ x: 0, y: -0.2, range: 1.45, aim: 0, spin: 0, roll: 0.5 }, geo, { ...tune, soloTallSpeed: 3, soloTallCurve: 0.3 });
+  check(near(hdist(bt), 1.45, 1e-9), 'launch (the computer) ignores the tall flick numbers');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

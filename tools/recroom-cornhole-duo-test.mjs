@@ -1077,6 +1077,19 @@ function finishMatch(w) {
 }
 
 // ---------------------------------------------------------------------------
+{
+  // A phone: one device on a tall screen takes the screen's shape (CONTRACT 38.2); the table's camera is the tall one,
+  // and a resize to the reference shape and back rebuilds it, as the runner does.
+  const mk = (cfg) => createCornholeTable({ mode: 'solo', cfg, tuning: TUNE, view: { w: 375, h: 812 }, players: 1, turns: false, random: mulberry32(7), now: () => 0, on: () => {}, send: () => false });
+  const ph = mk(soloWorld(812, 375));
+  check('T12 a phone table: the camera is the tall one and the picture is the screen', ph.cam.tall > 0.99 && Math.abs(ph.cam.W - 375) < 1e-9 && Math.abs(ph.cam.L - 812) < 1e-9, `tall ${ph.cam.tall} ${ph.cam.W}x${ph.cam.L}`);
+  const ip = mk(soloWorld(1180, 820));
+  const ip0 = mk(SOLO_CFG);
+  check('T12 an iPad table: the reference camera, exactly as before', ip.cam.tall === 0 && ip.cam.F === ip0.cam.F && ip.cam.ez === ip0.cam.ez && ip.zone.rackY === ip0.zone.rackY);
+  const duo = createCornholeTable({ mode: 'host', cfg: { ...CFG }, tuning: TUNE, view: { w: CFG.W, h: CFG.H }, players: 2, turns: true, random: mulberry32(8), now: () => 0, on: () => {}, send: () => false });
+  check('T12 two iPads: the duo camera, never tall', duo.cam.kind === 'duo' && duo.cam.tall === 0);
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) {
   console.log(`${failures} FAILED`);

@@ -4,14 +4,13 @@
 //   - the big 3-2-1 and GO over the playfield;
 //   - the calls ("+2", "Swish!", "Rim lit!") as brief pops beside the hoop;
 //   - one line of help over the ramp, and the best score in the top-left corner;
-//   - the result card, with the dispenser slot the ticket paper feeds from (CONTRACT.md 36.3).
+//   (the result is the machine's own front: front.js, result.js, CONTRACT.md 38.3).
 // The machine itself (LED score and clock, lights, the lit rim) is drawn by view.js.
 // See docs/rec-room/CONTRACT-hoops.md section 9.
 
 import { HUD } from './theme.js';
 
 const STYLE_ID = 'hoops-hud-styles';
-const HOLE_W = 68; // the card's dispenser bezel; the opening is 6 px less (CONTRACT 36.4)
 
 const CSS = `
 .hp-layer { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden;
@@ -64,10 +63,6 @@ const CSS = `
   text-shadow: 0 0 6px rgba(255, 42, 18, 0.9); animation: hp-blink 1.1s steps(2, start) infinite; }
 .hp-coin.hot .hp-coin-slot { box-shadow: inset 0 1px 0 #fff8, 0 0 0 3px ${HUD.hot}, 0 2px 6px #000a; }
 @keyframes hp-blink { to { visibility: hidden; } }
-.hp-tix-layer { position: fixed; inset: 0; z-index: 22; pointer-events: none; }
-.hp-stats { margin: 0; font-size: 17px; text-align: center; color: #e6dcc4; line-height: 1.35; }
-.hp-newbest { margin: 0; text-align: center; font-family: ${HUD.numFont}; font-size: 24px; letter-spacing: 0.06em;
-  color: ${HUD.hot}; text-shadow: 0 0 10px rgba(255, 178, 46, 0.55); }
 @media (prefers-reduced-motion: reduce) {
   .hp-count.pop, .hp-call { animation-duration: 0.01s; }
   .hp-coin-led { animation: none; }
@@ -221,8 +216,6 @@ export function createHoopsHud({ onCoin, reducedMotion = false }) {
     insert();
   });
 
-  // --- the result card (bowling's card, with one dispenser slot) ---
-  let card = null;
 
   const hud = {
     layer,
@@ -300,139 +293,9 @@ export function createHoopsHud({ onCoin, reducedMotion = false }) {
       best.style.display = 'block';
     },
 
-    /**
-     * The result card. `strip` is the booth's strip (or null): its label and receipt go on the
-     * card and its paper feeds from the slot on the card's bottom edge.
-     */
-    makeCard({ strip, title, onAgain, onLeave }) {
-      const over = document.createElement('div');
-      over.className = 'overlay hidden';
-      over.setAttribute('role', 'dialog');
-      over.setAttribute('aria-modal', 'true');
-      over.setAttribute('aria-label', 'Game over');
-      const c = document.createElement('div');
-      c.className = 'card';
-      const h = document.createElement('h2');
-      h.className = 'card-title';
-      h.textContent = title;
-      const score = document.createElement('p');
-      score.className = 'card-text';
-      score.style.cssText = `font-size:54px;line-height:1;margin:2px 0 0;font-family:${HUD.numFont};font-weight:700;color:${HUD.led};text-shadow:0 0 12px rgba(255,42,18,0.55);font-variant-numeric:tabular-nums lining-nums;`;
-      const newBest = document.createElement('p');
-      newBest.className = 'hp-newbest';
-      const stats = document.createElement('p');
-      stats.className = 'hp-stats';
-      const note = document.createElement('p');
-      note.className = 'note';
-      const tix = document.createElement('div');
-      tix.style.cssText = 'width:100%;text-align:center;';
-      const again = document.createElement('button');
-      again.type = 'button';
-      again.className = 'btn primary';
-      again.textContent = 'Play again';
-      again.addEventListener('click', () => onAgain && onAgain());
-      const leave = document.createElement('button');
-      leave.type = 'button';
-      leave.className = 'btn';
-      leave.textContent = 'Change game';
-      leave.addEventListener('click', () => onLeave && onLeave());
-      const tixLayer = document.createElement('div');
-      tixLayer.className = 'hp-tix-layer';
-      let hole = null;
-      const paper = !!(strip && typeof strip.layout === 'function');
-      if (strip) {
-        strip.label.style.cssText += ';margin:2px 0 0;';
-        strip.receipt.style.cssText += ';margin:2px 0 0;font-size:12px;color:#cfc3a6;';
-        tix.append(strip.label, strip.receipt);
-        hole = document.createElement('div');
-        hole.style.cssText =
-          `position:absolute;left:50%;bottom:-8px;width:${HOLE_W}px;height:14px;margin-left:${-HOLE_W / 2}px;` +
-          'box-sizing:border-box;padding:3px;border-radius:5px;pointer-events:none;' +
-          'background:linear-gradient(180deg,#e2dccb,#8f8873 48%,#4b4639);' +
-          'box-shadow:0 2px 4px rgba(0,0,0,0.6),inset 0 1px 0 rgba(255,255,255,0.55),inset 0 -1px 0 rgba(0,0,0,0.5);';
-        const dark = document.createElement('div');
-        dark.style.cssText = 'width:100%;height:100%;border-radius:2px;background:#050403;box-shadow:inset 0 2px 3px #000;';
-        hole.append(dark);
-        if (paper) tixLayer.append(strip.el);
-        else {
-          const mount = document.createElement('div');
-          mount.style.cssText = 'position:absolute;left:50%;top:50%;width:0;height:0;';
-          mount.append(strip.el);
-          hole.append(mount);
-        }
-        c.append(hole);
-      }
-      c.append(h, score, newBest, stats, note, tix, again, leave);
-      c.style.position = 'relative';
-      c.style.overflow = 'visible';
-      c.style.maxHeight = 'none';
-      if (strip) {
-        over.style.alignItems = 'flex-start';
-        over.style.paddingTop = '8vh';
-      }
-      over.append(c);
-      document.body.append(over, tixLayer);
-      let shown = false;
-      let watch = null;
-
-      function layout() {
-        if (!shown || !paper || !hole) return;
-        const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
-        const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
-        const dpr = window.devicePixelRatio || 1;
-        const r = hole.getBoundingClientRect();
-        if (!r.width) return;
-        const sx = r.left + r.width / 2;
-        const sy = r.top + r.height / 2;
-        const x0 = Math.max(0, sx - 190);
-        const x1 = Math.min(vw, sx + 190);
-        const box = { x: x0, y: Math.max(0, sy - 8), w: x1 - x0, h: vh - Math.max(0, sy - 8) };
-        strip.layout({ vw, vh, dpr, slot: { x: sx, y: sy, w: r.width - 6 }, floorPx: vh, floor: 'edge', box, flipped: false, faceShadow: 0.5 });
-      }
-      if (paper && typeof ResizeObserver === 'function') {
-        watch = new ResizeObserver(() => layout());
-        watch.observe(over);
-        watch.observe(c);
-      }
-      card = {
-        el: over,
-        card: c,
-        againBtn: again,
-        leaveBtn: leave,
-        get shown() {
-          return shown;
-        },
-        show({ score: s, newBest: nb, stats: st, note: nt }) {
-          score.textContent = String(s);
-          newBest.textContent = nb ? 'New best!' : '';
-          newBest.style.display = nb ? 'block' : 'none';
-          stats.textContent = st || '';
-          note.textContent = nt || '';
-          note.style.display = nt ? 'block' : 'none';
-          shown = true;
-          over.classList.remove('hidden');
-          layout();
-        },
-        hide() {
-          shown = false;
-          over.classList.add('hidden');
-        },
-        layout,
-        dispose() {
-          if (watch) watch.disconnect();
-          watch = null;
-          over.remove();
-          tixLayer.remove();
-          card = null;
-        },
-      };
-      return card;
-    },
-
     dispose() {
       for (const t of timers) clearTimeout(t);
       timers.clear();
-      if (card) card.dispose();
       layer.remove();
       if (ownStyle) style.remove();
     },

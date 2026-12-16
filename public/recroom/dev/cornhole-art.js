@@ -1,23 +1,30 @@
 // Cornhole's style page: the yard, the board and the bags in the real view (games/cornhole/view.js)
 // in three framings, three paint schemes, every bag style, a bag on the lip, a pile, a bag in the
 // air with its shadow, and a slow replay of a throw through the real sim (sim.js) when it loads.
-// URL: ?frame=all|pair|near|far|solo|close &scene=show|styles|lip|pile|air|replay &look=0..2
-//      &t=seconds &dpr=1|2 &shot=1 (no controls, for screenshots) &foul=1
+// URL: ?frame=all|pair|near|far|solo|tall|tallfar|close &scene=show|styles|lip|pile|air|replay &look=0..2
+//      &place=yard|arcade|beach &angle=0|90|180 (the table's turn) &wind=-0.5..0.5 (m/s^2)
+//      &range=m &aim=x (the replayed throw) &t=seconds &dpr=1|2 &shot=1 (no controls, for screenshots) &foul=1 &w=&h= (the tall frame's CSS px)
+// 'tall' is a phone held upright with the game's own camera (camera.js: the picture takes the
+// screen's shape). 'tallfar' is the same screen with the camera pitched until its top edge meets
+// the ground 11.5 m past the foul line, the most any camera may see (CONTRACT.md 38.4), so the far
+// scenery of each place can be judged; its numbers are this page's own, not the game's.
 // See docs/rec-room/CONTRACT-cornhole.md section 9.2.
 
 import { createView } from '../games/cornhole/view.js';
 import { poseBag } from '../games/cornhole/bagmesh.js';
 import { deckFrame } from '../games/cornhole/board.js';
-import { makeCamera, soloWorld, handZone } from '../games/cornhole/camera.js';
+import { makeCamera, soloWorld, handZone, unproject } from '../games/cornhole/camera.js';
 import { TUNING, yardGeometry, REF_W, REF_H, BAG_STYLES, WORLD } from '../games/cornhole/tuning.js';
 import { createLane } from '../lane.js';
-import { LIGHT } from '../games/cornhole/theme.js';
+import { LIGHT, PLACES } from '../games/cornhole/theme.js';
+void PLACES;
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const shot = qs.get('shot') === '1';
 if (shot) document.body.classList.add('shot');
-for (const k of ['frame', 'scene', 'look', 't', 'dpr']) if (qs.has(k)) $(k).value = qs.get(k);
+for (const k of ['frame', 'scene', 'look', 't', 'dpr', 'place', 'angle', 'wind']) if (qs.has(k)) $(k).value = qs.get(k);
+$('windOut').value = (+$('wind').value).toFixed(2);
 if (qs.get('foul') === '1') $('foul').checked = true;
 $('tOut').value = (+$('t').value).toFixed(2);
 
@@ -119,7 +126,8 @@ function setupReplay() {
   sim.throwBag({ ...first, owner: 1 });
   for (let i = 0; i < 1400 && sim.moving; i++) sim.step();
   simState0 = sim.getState();
-  simShot = makeShot({ x: -0.04, y: -0.25, range: 1.42, aim: 0.0, spin: 0.55, roll: 0.4 });
+  // &range= &aim= move the replayed throw (a short one lands on the ground: the beach's sand puff)
+  simShot = makeShot({ x: -0.04, y: -0.25, range: +(qs.get('range') || 1.42), aim: +(qs.get('aim') || 0), spin: 0.55, roll: 0.4 });
   simAt = -1;
 }
 
@@ -159,7 +167,7 @@ function rackRow(owner, n) {
 
 function buildModel(scene, tS) {
   nextId = 1;
-  const m = { bags: [], styles: [0, 1], rack: [], rackOther: 0, held: null, dropped: null, wind: 0, foulFlash: $('foul').checked ? 1 : 0, holeGlow: 0, timeS: tS, reducedMotion: false };
+  const m = { bags: [], styles: [0, 1], rack: [], rackOther: 0, held: null, dropped: null, wind: +$('wind').value, foulFlash: $('foul').checked ? 1 : 0, holeGlow: 0, timeS: tS, reducedMotion: false };
   if (scene === 'show') {
     m.styles = [0, 1];
     m.bags.push(bag(1, onDeck(0.09, 0.36, 1.35, 11)));
@@ -223,6 +231,18 @@ function closeCam() {
   return { kind: 'solo', W: REF_W, L: REF_H, F: 1500, cx: REF_W / 2, cy: REF_H / 2, pitch, ex: T[0], ey: T[1] - c * dist, ez: T[2] + s * dist, f: [0, c, -s], u: [0, s, c] };
 }
 
+/** A tall phone's camera: the solo camera's shape, pitched so the top edge meets the ground at `far` m. */
+function tallCam(cfg, far = 11.5) {
+  let best = null;
+  for (let deg = 18; deg <= 60; deg += 0.25) {
+    const t = { ...tuning, soloPitchDeg: deg, soloFoulFrac: 0.86, soloFrontFrac: 0.62, soloDist: 1.7, soloTallPitchDeg: deg, soloTallFoulFrac: 0.86, soloTallFrontFrac: 0.62, soloTallDist: 1.7 };
+    const c = makeCamera(cfg, t, 'solo');
+    const top = unproject(c, c.cx, 0, 0);
+    if (top.ok && top.y <= far) { best = c; break; }
+  }
+  return best || makeCamera(cfg, tuning, 'solo');
+}
+
 function makeStage(kind, w, h, dpr, parent, cap) {
   const wrap = document.createElement('div');
   wrap.className = 'stage' + (kind === 'far' ? ' far' : '');
@@ -232,12 +252,14 @@ function makeStage(kind, w, h, dpr, parent, cap) {
   parent.appendChild(wrap);
   let cfg, camKind, role;
   if (kind === 'near' || kind === 'far') { cfg = { W: REF_W, H: REF_H, G: 100 }; camKind = 'duo'; role = kind === 'near' ? 'host' : 'guest'; }
+  else if (kind === 'tall' || kind === 'tallfar') { cfg = { W: w, H: h / 2, G: 0 }; camKind = 'solo'; role = 'solo'; }
   else { cfg = soloWorld(REF_H); camKind = 'solo'; role = 'solo'; }
   const lane = createLane(cfg);
   lane.setView(role, w, h);
-  const cam = kind === 'close' ? closeCam() : makeCamera(cfg, tuning, camKind);
+  if (kind === 'near' || kind === 'far') lane.setAngle((+$('angle').value * Math.PI) / 180);
+  const cam = kind === 'close' ? closeCam() : kind === 'tallfar' ? tallCam(cfg) : makeCamera(cfg, tuning, camKind);
   const z = kind === 'close' ? zone : handZone(cam);
-  const view = createView({ canvas: cv, tuning, look: +$('look').value });
+  const view = createView({ canvas: cv, tuning, look: +$('look').value, place: $('place').value });
   view.resize(w, h, dpr);
   view.setScene(geo, cam, z);
   return { kind, view, lane, cam, zone: z, canvas: cv, el: wrap };
@@ -265,10 +287,13 @@ function rebuild() {
     stages.push(makeStage('far', REF_W * k, REF_H * k, dpr, col, ''));
     stages.push(makeStage('near', REF_W * k, REF_H * k, dpr, col, ''));
     stages[0].el.classList.add('far');
+  } else if (frame === 'tall' || frame === 'tallfar') {
+    stages.push(makeStage(frame, +(qs.get('w') || 390), +(qs.get('h') || 844), dpr, stagesEl, ''));
   } else {
     stages.push(makeStage(frame, w, h, dpr, stagesEl, ''));
   }
   for (const s of stages) s.view.setLook(+$('look').value);
+  for (const s of stages) if (s.view.setPlace) s.view.setPlace($('place').value);
 }
 
 function drawAll() {
@@ -318,6 +343,28 @@ $('look').addEventListener('change', () => { for (const s of stages) s.view.setL
 $('scene').addEventListener('change', () => { $('t').value = $('scene').value === 'replay' ? 0 : 0.4; $('tOut').value = (+$('t').value).toFixed(2); drawAll(); });
 $('t').addEventListener('input', () => { $('tOut').value = (+$('t').value).toFixed(2); drawAll(); });
 $('foul').addEventListener('change', drawAll);
+$('place').addEventListener('change', () => { for (const s of stages) if (s.view.setPlace) s.view.setPlace($('place').value); drawAll(); });
+$('angle').addEventListener('change', () => { rebuild(); drawAll(); });
+$('wind').addEventListener('input', () => { $('windOut').value = (+$('wind').value).toFixed(2); });
+// The scenery's own motion (the breeze, the surf, the neon): keep drawing; each view draws only
+// when its place asks for a new picture, as in the game.
+let idleOn = true;
+function idle() {
+  if (!idleOn) return;
+  if (!playing) drawAllAt(+$('t').value, performance.now() / 1000);
+  requestAnimationFrame(idle);
+}
+function drawAllAt(tS, clockS) {
+  const model = buildModel($('scene').value, tS);
+  model.timeS = clockS;
+  for (const s of stages) {
+    model.lane = s.lane;
+    for (const r of model.rack) r.y = s.zone.rackY + (r.dy || 0);
+    if (model.held) model.held.y = Math.max(model.held.y, s.zone.holdMinY + 0.05);
+    s.view.draw(model, performance.now());
+  }
+}
+window.cornholeArt = { get stages() { return stages; }, drawAllAt, stopIdle() { idleOn = false; }, setPlace(p) { $('place').value = p; for (const s of stages) if (s.view.setPlace) s.view.setPlace(p); } };
 $('bench').addEventListener('click', () => {
   const s = stages[0];
   const model = buildModel($('scene').value, +$('t').value);
@@ -328,7 +375,7 @@ $('bench').addEventListener('click', () => {
   for (let i = 0; i < 200; i++) { s.view.invalidate(); s.view.draw(model, t0); }
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const ms = (performance.now() - t0) / 200;
-  $('out').textContent = `${ms.toFixed(2)} ms a draw (${s.kind}, ${s.canvas.width} x ${s.canvas.height})\n${simNote}`;
+  $('out').textContent = `${ms.toFixed(2)} ms a draw (${s.kind}, ${$('place').value}, ${s.canvas.width} x ${s.canvas.height})\n${simNote}`;
 });
 
 await loadSim();
@@ -339,3 +386,4 @@ drawAll();
 const tFirst = performance.now() - t0;
 $('out').textContent = `${simNote}\nfirst draw ${tFirst.toFixed(0)} ms`;
 document.title = 'Cornhole art check (drawn)';
+if (!shot) requestAnimationFrame(idle);

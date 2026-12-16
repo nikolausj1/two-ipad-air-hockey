@@ -1,7 +1,8 @@
 // Headless test for the hoops rules and the throw (no sim: the shot's path is integrated here).
 // Run: node tools/recroom-hoops-rules-test.mjs   (exit 1 on a failure)
 import { TUNING, MACHINE, machineGeometry } from '../public/recroom/games/hoops/tuning.js';
-import { makeCamera, soloWorld, project, unproject } from '../public/recroom/games/hoops/camera.js';
+import { makeCamera, soloWorld, project, unproject, tallness, poseCamera } from '../public/recroom/games/hoops/camera.js';
+import { FRONT, frontPose, glideCamera, slotPoint, buttonFace, displayText, displayBits, dotSafe, DOT_CHARS } from '../public/recroom/games/hoops/front.js';
 import { createRound, createMatch } from '../public/recroom/games/hoops/rules.js';
 import { perfectSpeed, launch, createThrow } from '../public/recroom/games/hoops/throw.js';
 
@@ -318,13 +319,97 @@ const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
   check(th.up(10) === false, 'up without a hold does nothing');
 }
 
+// ---- tall screens (CONTRACT.md 38.2) ---------------------------------------------
+{
+  // 820 : 1180 and wider: the picture and the camera are exactly as before (the old formula, by hand).
+  const old = (h) => {
+    const W = (h * 820) / 1180, L = h, t = TUNING, pitch = (t.soloPitchDeg * Math.PI) / 180;
+    const c = Math.cos(pitch), s = Math.sin(pitch), v0 = t.soloRailFrac * L, v1 = t.soloTopFrac * L, D = t.soloDist, cy = L / 2;
+    const a1 = MACHINE.backY * c - MACHINE.boardZ1 * s, b1 = MACHINE.backY * s + MACHINE.boardZ1 * c;
+    const FK = (cy - v0) * D, F = ((cy - v1) * (a1 + D) - FK) / b1, K = FK / F;
+    return { W, L, F, ey: -(D * c + K * s), ez: D * s - K * c };
+  };
+  for (const [w, h] of [[820, 1180], [1180, 820], [1440, 840], [768, 1024]]) {
+    const cfg = soloWorld(h, w);
+    const c = makeCamera(cfg, TUNING, 'solo');
+    const o = old(h);
+    check(tallness(cfg) === 0 && c.flickScale === 1 && c.W === o.W && c.L === o.L && c.F === o.F && c.ey === o.ey && c.ez === o.ez, `${w} x ${h}: not tall, the camera unchanged`);
+  }
+  check(eq(soloWorld(1180), soloWorld(1180, 820)), 'soloWorld without a width is the 820 : 1180 picture');
+  // A phone: the picture is the screen; the machine fills the width, the balls are at the bottom, the marquee shows.
+  for (const [w, h] of [[375, 812], [390, 844], [430, 932]]) {
+    const cfg = soloWorld(h, w);
+    const c = makeCamera(cfg, TUNING, 'solo');
+    const rail = project(c, MACHINE.halfW + 0.028, -0.044, MACHINE.railZ, {});
+    const marquee = project(c, 0, MACHINE.backY, MACHINE.wallZ, {});
+    const ball = project(c, 0, MACHINE.ballR + 0.02, MACHINE.ballR, {});
+    const rimC = project(c, 0, MACHINE.rimY, MACHINE.rimZ, {});
+    check(cfg.W === w && 2 * cfg.H === h && tallness(cfg) > 0.98, `${w} x ${h}: the picture is the screen, fully tall`);
+    check(rail.u > 0.9 * w && rail.u < 1.06 * w, `${w} x ${h}: the cabinet fills the width at the rail (${(rail.u / w).toFixed(2)})`);
+    check(ball.v / h > 0.8 && rail.v / h > 0.9 && rail.v / h < 0.99, `${w} x ${h}: the balls and the rail at the bottom edge (${(ball.v / h).toFixed(2)}, ${(rail.v / h).toFixed(2)})`);
+    check(marquee.v > 0 && marquee.v / h < 0.2 && rimC.v / h > 0.3 && rimC.v / h < 0.55, `${w} x ${h}: the marquee's lettering on screen at the top, the hoop above the middle`);
+  }
+  // Between the two, a blend: no jump at 820 : 1180.
+  const just = makeCamera(soloWorld(1181, 820), TUNING, 'solo');
+  const at = makeCamera(soloWorld(1180, 820), TUNING, 'solo');
+  check(just.tall > 0 && just.tall < 0.01 && Math.abs(just.pitch - at.pitch) < 0.002, 'the tall camera blends in from 820 : 1180 (no jump)');
+  // The flick on a phone: flickScale asks for a faster finger, so the perfect flick stays a comfortable thumb flick.
+  const pc = makeCamera(soloWorld(812, 375), T, 'solo');
+  const shots = [];
+  const pt = createThrow({ cam: pc, geo, tuning: T, onShot: (s) => shots.push(s) });
+  const hp = project(pc, 0, 0.1, geo.handZ, {});
+  const pxs = T.powerSpeed * pc.L * pc.flickScale;
+  let t = 0;
+  pt.down(hp.u, hp.v, t);
+  for (let i = 1; i <= 15; i++) { t += 8; pt.move(hp.u, hp.v - (pxs * i * 8) / 1000, t); }
+  pt.up(t + 4);
+  const shot = shots[0];
+  const sp = shot && Math.hypot(shot.vx, shot.vy, shot.vz) / perfectSpeed(geo, T, shot.x, shot.y);
+  check(pc.flickScale > 1.2 && near(sp, 1, 0.01), `a phone: powerSpeed x flickScale screen heights a second is power 1 (${(sp || 0).toFixed(3)})`);
+  check(pxs > 2300 && pxs < 3100, `a phone's perfect flick is ${Math.round(pxs)} px/s: a 300-400 px thumb flick in 110-150 ms`);
+}
+
+// ---- the machine's front (CONTRACT.md 38.3) ----------------------------------------
+{
+  for (const [w, h] of [[375, 812], [820, 1180], [1440, 840]]) {
+    const cfg = soloWorld(h, w);
+    const c = makeCamera(cfg, TUNING, 'solo');
+    const L = 2 * cfg.H;
+    const k = Math.min(w / cfg.W, h / L);
+    const map = { k, ox: (w - cfg.W * k) / 2, oy: (h - L * k) / 2 };
+    const pose = frontPose(c, map, w, h);
+    const fc = poseCamera(c, pose.pitch, pose.ey, pose.ez);
+    const S = (x, y, z) => { const p = project(fc, x, y, z, {}); return { x: map.ox + p.u * k, y: map.oy + p.v * k, d: p.d }; };
+    const floor = S(0, FRONT.y, FRONT.z0);
+    const l = S(FRONT.x0, FRONT.y, -0.5), r = S(FRONT.x1, FRONT.y, -0.5);
+    check(Math.abs(floor.y / h - 0.84) < 0.01 && Math.abs(floor.x - w / 2) < 1, `${w} x ${h}: the front's foot meets the carpet at 84% of the height`);
+    check(l.x >= 0 && r.x <= w && (r.x - l.x) / w > 0.25, `${w} x ${h}: the whole front's width on screen (${Math.round(l.x)} .. ${Math.round(r.x)})`);
+    const top = S(0, -0.02, 0.1);
+    check(top.y > 0 && top.y < floor.y, `${w} x ${h}: the rail's top on screen above the front`);
+    const sp = slotPoint();
+    const slot = S(0, sp.y, sp.z);
+    const pb = buttonFace('play'), cb = buttonFace('change');
+    const pbx = S((pb.x0 + pb.x1) / 2, pb.y, pb.z0), cbx = S((cb.x0 + cb.x1) / 2, cb.y, cb.z0);
+    check(slot.y < floor.y - 0.12 * h && pbx.x > slot.x && cbx.x < slot.x, `${w} x ${h}: the slot high enough for the paper to hang; PLAY AGAIN right of it, CHANGE GAME left`);
+    const half = glideCamera(c, pose, 0.5, {});
+    const g0 = glideCamera(c, pose, 0, {}), g1 = glideCamera(c, pose, 1, {});
+    check(near(g0.ey, c.ey) && near(g0.pitch, c.pitch) && near(g1.ey, pose.ey) && near(g1.ez, pose.ez) && half.ez < c.ez && half.ez > pose.ez, `${w} x ${h}: the glide runs from the shooter's camera down to the front`);
+  }
+  const t = displayText({ score: 42, newBest: true, best: 42, shots: 20, baskets: 12, bestStreak: 5, swishes: 2, banks: 1, ticketLines: ['7 for 42 points', '2 for 12 baskets', '3 for a hot streak'], ticketWord: '12 TICKETS' });
+  check(t.big === '42' && t.side[0] === 'NEW BEST!' && t.left[0] === '12 OF 20 SHOTS' && t.right[3] === '12 TICKETS' && t.right.length === 4, 'the display says the score, the new best, shots made of taken and the tickets');
+  check(t.left.concat(t.right).every((x) => x.length <= 18 && [...x].every((ch) => DOT_CHARS.includes(ch))), 'every display line fits its column and the 5 x 7 font');
+  const bits = displayBits(t);
+  check(bits.length === FRONT.display.cols * FRONT.display.rows && bits.some((b) => b) && displayBits(displayText(null)).some((b) => b), 'the dots light for the result and for the idle line');
+  check(dotSafe('3 for a hot streak · ok?') === '3 FOR A HOT STREAK - OK', 'dotSafe: upper case, only drawable characters');
+}
+
 // ---- the name ------------------------------------------------------------------
 {
   const fs = await import('node:fs');
-  const files = ['rules.js', 'throw.js'].map((f) => new URL('../public/recroom/games/hoops/' + f, import.meta.url));
+  const files = ['rules.js', 'throw.js', 'camera.js', 'front.js', 'result.js'].map((f) => new URL('../public/recroom/games/hoops/' + f, import.meta.url));
   files.push(new URL(import.meta.url), new URL('../public/recroom/tickets/payout.js', import.meta.url));
   const bad = files.filter((f) => /pop.?a.?shot/i.test(fs.readFileSync(f, 'utf8')));
-  check(bad.length === 0, 'the trademarked name appears in none of rules.js, throw.js, payout.js or this test');
+  check(bad.length === 0, 'the trademarked name appears in none of rules.js, throw.js, camera.js, front.js, result.js, payout.js or this test');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

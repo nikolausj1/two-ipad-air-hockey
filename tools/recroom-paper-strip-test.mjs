@@ -274,5 +274,183 @@ for (const n of [1, 9, 29]) {
   booth.dispose();
 }
 
+
+// ---- the hold (CONTRACT 38.5): the finger that rips it keeps it, carries it, lets it go ---------------------------
+{
+  // A stand-in renderer: no GL, but a pickRay. The test aims each ray from the camera's eye through a point.
+  let aim = null;
+  const fakeRenderer = () => ({ resize() {}, render() {}, dispose() {}, setFaceShadow() {}, pickRay: () => aim });
+  const sizes = [];
+  const mkStrip = (seed, extra) => {
+    const st = createPaperStrip({ seed, reducedMotion: false, renderer: (cv, sim, o) => { const r = fakeRenderer(); r.resize = (w, h) => sizes.push([w, h]); return r; } });
+    st.layout({ ...LAYOUT, ...(extra || {}) });
+    return st;
+  };
+  const eye = (st) => st._placement.cam.eye;
+  const rayTo = (st, p) => { const e = eye(st); const d = [p[0] - e[0], p[1] - e[1], p[2] - e[2]]; const l = Math.hypot(...d); return { o: e.slice(), d: d.map((v) => v / l) }; };
+  const ev = (type, x, y, id = 1) => ({ type, pointerId: id, pointerType: 'touch', button: 0, buttons: 1, clientX: x, clientY: y, preventDefault() {}, stopImmediatePropagation() {} });
+  const hanging = (st) => { const sim = st.sim; let best = -1, by = -1e9; for (let i = 0; i < sim.particles; i++) { if (sim.kin[i] || i % 3 !== 1) continue; const y = sim.x[i * 3 + 1]; if (y < -0.03 && y > by) { by = y; best = i; } } return [sim.x[best * 3], sim.x[best * 3 + 1], sim.x[best * 3 + 2]]; };
+  // press on the hanging strip and pull it 64 px: it rips and stays in the hand
+  const press = (st) => {
+    const p = hanging(st);
+    aim = rayTo(st, p);
+    st._pointer.down(ev('pointerdown', 300, 300));
+    return p;
+  };
+  const pull = (st, p, to, px = 64) => { aim = rayTo(st, to || [p[0], p[1] - 0.03, p[2]]); st._pointer.move(ev('pointermove', 300, 300 + px)); };
+
+  const st = mkStrip(11, { box: { x: 200, y: 150, w: 360, h: 870 } });
+  const { c, o } = mkCalls();
+  let rustles = 0;
+  st.print(29, { ...o, onRustle: (k) => { if (k > 0 && k <= 1) rustles++; } });
+  run(st, 6);
+  const w0 = sizes.length;
+  const p0 = press(st);
+  check(st.sim.grabbing && !st.torn, 'hold: a press on the hanging paper grabs it');
+  check(sizes.length > w0 && sizes[sizes.length - 1][0] === LAYOUT.vw && sizes[sizes.length - 1][1] === LAYOUT.vh, 'hold: the canvas widens from its box to the whole screen while the paper is in the hand');
+  pull(st, p0);
+  check(st.torn && c.tears.length === 1 && st.holding, 'hold: pulled 64 px it rips (onTear once) and stays in the hand');
+  // carry it up and across, above the slot: the end follows the finger
+  const goal = [0.06, 0.05, 0.03];
+  for (let i = 1; i <= 60; i++) {
+    const f = i / 60;
+    aim = rayTo(st, [p0[0] + (goal[0] - p0[0]) * f, p0[1] + (goal[1] - p0[1]) * f, goal[2]]);
+    st._pointer.move(ev('pointermove', 300 + i, 300 - i * 4));
+    st._tick(1 / 60);
+  }
+  run(st, 1);
+  const hp = st.sim.holdPoint;
+  // the plane through the grabbed point facing the camera: the finger's point is where the aimed ray meets it
+  const e = eye(st);
+  const cam = st._placement.cam;
+  const fwd = (() => { const d = [cam.target[0] - cam.eye[0], cam.target[1] - cam.eye[1], cam.target[2] - cam.eye[2]]; const l = Math.hypot(...d); return d.map((v) => v / l); })();
+  const onRay = (() => { const r = aim; const v = [hp[0] - r.o[0], hp[1] - r.o[1], hp[2] - r.o[2]]; const t = v[0] * r.d[0] + v[1] * r.d[1] + v[2] * r.d[2]; const q = [r.o[0] + r.d[0] * t, r.o[1] + r.d[1] * t, r.o[2] + r.d[2] * t]; return Math.hypot(hp[0] - q[0], hp[1] - q[1], hp[2] - q[2]); })();
+  check(onRay < 0.001 && hp[1] > 0.02, 'hold: the torn end is under the finger, up above the slot (' + (onRay * 1000).toFixed(2) + ' mm off the finger\'s ray, ' + (hp[1] * 100).toFixed(1) + ' cm above the slot)');
+  check(rustles > 0, 'hold: carrying it rustles (onRustle ' + rustles + ' times, strength 0..1)');
+  run(st, 6);
+  check(c.folds === 0 && c.folded.length === 0 && st.holding, 'hold: while in the hand nothing folds or flies, however long');
+  check(st.sim.dormant, 'hold: held still, the paper settles and sleeps in the hand');
+  // the finger cannot take it through the floor or behind the face
+  aim = rayTo(st, [0, st.sim.params.floorY - 0.2, 0.03]);
+  st._pointer.move(ev('pointermove', 300, 900));
+  run(st, 1);
+  check(st.sim.holdPoint[1] >= st.sim.params.floorY + 0.005, 'hold: pushed down through the floor, the held end stops above it');
+  aim = rayTo(st, [0.0, 0.0, -0.5]);
+  st._pointer.move(ev('pointermove', 300, 400));
+  run(st, 0.5);
+  check(st.sim.holdPoint[2] >= st.sim.params.faceZ + 0.003, 'hold: it cannot be pushed into the machine');
+  // let go: it falls, folds and goes to the pile, once
+  st._pointer.up(ev('pointerup', 300, 400));
+  check(!st.holding && !st.sim.grabbing, 'hold: the finger lifted lets go');
+  run(st, 5);
+  check(st.folded && c.folds === 1 && c.folded.length === 1 && c.folded[0].count === 29, 'hold: let go, it folds and hands off once (onFold, onFolded with the count)');
+  check(c.order.join() === 'printed,tear,fold,folded', 'hold: the booth sees printed, tear, fold, folded (' + c.order.join() + ')');
+  check(sizes[sizes.length - 1][0] === 360 && sizes[sizes.length - 1][1] === 870, 'hold: handed off, the canvas goes back to its box');
+  st.dispose();
+}
+{
+  // a quick yank: down, pulled, up in the same instant
+  let aim = null;
+  const st = createPaperStrip({ seed: 12, renderer: () => ({ resize() {}, render() {}, dispose() {}, pickRay: () => aim }) });
+  st.layout(LAYOUT);
+  const { c, o } = mkCalls();
+  st.print(12, o);
+  run(st, 5);
+  const sim = st.sim;
+  let best = -1, by = -1e9;
+  for (let i = 0; i < sim.particles; i++) { if (sim.kin[i] || i % 3 !== 1) continue; const y = sim.x[i * 3 + 1]; if (y < -0.03 && y > by) { by = y; best = i; } }
+  const p = [sim.x[best * 3], sim.x[best * 3 + 1], sim.x[best * 3 + 2]];
+  const e = st._placement.cam.eye;
+  const toward = (q) => { const d = [q[0] - e[0], q[1] - e[1], q[2] - e[2]]; const l = Math.hypot(...d); return { o: e.slice(), d: d.map((v) => v / l) }; };
+  const ev = (type, y) => ({ type, pointerId: 3, pointerType: 'touch', button: 0, buttons: 1, clientX: 100, clientY: y, preventDefault() {}, stopImmediatePropagation() {} });
+  aim = toward(p);
+  st._pointer.down(ev('pointerdown', 100));
+  aim = toward([p[0], p[1] - 0.04, p[2]]);
+  st._pointer.move(ev('pointermove', 150));
+  st._pointer.up(ev('pointerup', 150));
+  check(st.torn && !st.holding && c.tears.length === 1, 'yank: torn and let go in the same instant');
+  run(st, 5);
+  check(st.folded && c.folded.length === 1 && c.order.join() === 'printed,tear,fold,folded', 'yank: it drops, folds and hands off once');
+  st.dispose();
+}
+{
+  // the hold ends safely: pointer cancel, a second finger on the paper, the page hidden, a resize; clear() and collect() mid-hold
+  let aim = null;
+  const ends = [
+    ['pointer cancel', (st) => st._pointer.up({ type: 'pointercancel', pointerId: 1, pointerType: 'touch', clientX: 0, clientY: 0, preventDefault() {}, stopImmediatePropagation() {} })],
+    ['a second finger on the paper', (st, p) => { aim = toward(st, p()); st._pointer.down({ type: 'pointerdown', pointerId: 2, pointerType: 'touch', button: 0, clientX: 10, clientY: 10, preventDefault() {}, stopImmediatePropagation() {} }); }],
+    ['the page hidden', (st) => st._pointer.hide()],
+    ['a resize', (st) => st.layout({ ...LAYOUT, vw: 1024, vh: 768, slot: { x: 512, y: 150, w: 120 }, floorPx: 600 })],
+    ['collect()', (st) => st.collect()],
+  ];
+  function toward(st, q) { const e = st._placement.cam.eye; const d = [q[0] - e[0], q[1] - e[1], q[2] - e[2]]; const l = Math.hypot(...d); return { o: e.slice(), d: d.map((v) => v / l) }; }
+  const ev = (type, y, id = 1) => ({ type, pointerId: id, pointerType: 'touch', button: 0, buttons: 1, clientX: 100, clientY: y, preventDefault() {}, stopImmediatePropagation() {} });
+  const start = (seed) => {
+    const st = createPaperStrip({ seed, renderer: () => ({ resize() {}, render() {}, dispose() {}, pickRay: () => aim }) });
+    st.layout(LAYOUT);
+    const k = mkCalls();
+    st.print(15, k.o);
+    run(st, 5);
+    const sim = st.sim;
+    let best = -1, by = -1e9;
+    for (let i = 0; i < sim.particles; i++) { if (sim.kin[i] || i % 3 !== 1) continue; const y = sim.x[i * 3 + 1]; if (y < -0.03 && y > by) { by = y; best = i; } }
+    const p = [sim.x[best * 3], sim.x[best * 3 + 1], sim.x[best * 3 + 2]];
+    aim = toward(st, p);
+    st._pointer.down(ev('pointerdown', 100));
+    aim = toward(st, [p[0], p[1] - 0.04, p[2]]);
+    st._pointer.move(ev('pointermove', 170));
+    run(st, 0.5);
+    const held = () => st.sim.holdPoint || [0, 0, 0];
+    return { st, k, held };
+  };
+  for (const [name, end] of ends) {
+    const { st, k, held } = start(21);
+    const was = st.holding;
+    end(st, held);
+    const off = !st.holding && !st.sim.grabbing;
+    // a finger still on the glass moves on and lifts: nothing happens
+    st._pointer.move(ev('pointermove', 400));
+    st._pointer.up(ev('pointerup', 400));
+    run(st, 6);
+    check(was && off && st.folded && k.c.folded.length === 1 && k.c.tears.length === 1, 'hold ends on ' + name + ': let go, folded and handed off once');
+    st.dispose();
+  }
+  {
+    const { st, k } = start(22);
+    st.layout({ ...LAYOUT }); // the same placement again (a ResizeObserver's echo)
+    check(st.holding, 'hold: the same layout again does not end it');
+    st.clear();
+    check(!st.holding && st.sim.particles === 0 && st.count === 0, 'hold: clear() mid-hold takes the paper away at once');
+    st._pointer.move(ev('pointermove', 400));
+    st._pointer.up(ev('pointerup', 400));
+    run(st, 4);
+    check(k.c.folded.length === 0 && k.c.folds === 0, 'hold: after clear() mid-hold nothing fires');
+    st.print(3, k.o);
+    run(st, 5);
+    check(st.printed && st.count === 3, 'hold: after clear() mid-hold it prints again');
+    st.dispose();
+  }
+  {
+    const { st } = start(23);
+    st.dispose();
+    check(!st.holding && st.sim.particles === 0, 'hold: dispose() mid-hold is clean');
+  }
+}
+{
+  // the booth: the computer's strip is torn by collect() on a timer, with no hand, and still folds and flies
+  const wallet = createWallet({ local: memory(), session: memory() });
+  const booth = createBooth({ wallet });
+  const s = booth.strip('bot', { kind: 'paper' });
+  s.layout(LAYOUT);
+  const { c, o } = mkCalls();
+  s.print(9, o);
+  for (let i = 0; i < 60 * 6; i++) s.inner._tick(1 / 60);
+  await new Promise((r) => setTimeout(r, 1300)); // the booth's BOT_TEAR_MS
+  for (let i = 0; i < 60 * 6; i++) s.inner._tick(1 / 60);
+  check(s.torn && c.tears.length === 1 && c.folded.length === 1 && !s.inner.holding, "booth: the computer's strip tears itself, folds and hands off with no hand");
+  s.dispose();
+  booth.dispose();
+}
+
 console.log(failures ? '\n' + failures + ' FAILED' : '\nall paper strip checks passed');
 process.exit(failures ? 1 : 0);

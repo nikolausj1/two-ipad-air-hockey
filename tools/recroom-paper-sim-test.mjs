@@ -152,5 +152,93 @@ let ref;
   check(sim.stats.maxSpeed < 0.15, '100 tickets: the pile has stopped moving (top speed ' + sim.stats.maxSpeed.toFixed(3) + ' m/s, awake ' + sim.awakeCount() + ')');
 }
 
+
+// ---- the hold (CONTRACT 38.5): torn off, the finger carries it; pleats open as they are lifted ----------------
+{
+  const mkHeld = (seed) => {
+    const sim = createPaperSim({ seed, floorY: FLOOR });
+    sim.feed(30);
+    run(sim, 20);
+    sim.tearAtSlot();
+    run(sim, 4);
+    let pid = -1;
+    for (let i = 0; i < sim.particles; i++) if (sim.row[i] === 0 && i % 3 === 1) pid = i;
+    const p = [sim.x[pid * 3], sim.x[pid * 3 + 1], sim.x[pid * 3 + 2]];
+    sim.grab([p[0], p[1] + 0.3, p[2] + 0.001], [0, -1, 0]);
+    return { sim, p, held: sim.hold() };
+  };
+  const { sim, p, held } = mkHeld(7);
+  check(held >= 0 && sim.holding && sim.grabbing, 'hold: the torn strip is taken in the hand');
+  const pc = sim.piece[held];
+  // the first three tickets from the held end: how far apart their ends are, against the paper between them
+  const at = (r) => { for (let i = 0; i < sim.particles; i++) if (sim.piece[i] === pc && sim.row[i] === r && i % 3 === 1) return [sim.x[i * 3], sim.x[i * 3 + 1], sim.x[i * 3 + 2]]; return null; };
+  const hr = sim.row[held];
+  const dir = at(hr + 12) ? 1 : -1; // the three tickets that hang below the hand (the run toward the far end of the strip)
+  const spread = () => { const a = at(hr), b = at(hr + 12 * dir); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / (12 * sim.dims.dr); };
+  const chain = () => {
+    const ids = [];
+    for (let i = 0; i < sim.particles; i++) if (sim.piece[i] === pc && i % 3 === 1) ids.push(i);
+    ids.sort((a, b) => sim.row[a] - sim.row[b]);
+    let len = 0, rest = 0, worst = 0;
+    for (let k = 1; k < ids.length; k++) {
+      const a = ids[k - 1], b = ids[k];
+      if (sim.row[b] - sim.row[a] !== 1) continue;
+      const d = Math.hypot(sim.x[a * 3] - sim.x[b * 3], sim.x[a * 3 + 1] - sim.x[b * 3 + 1], sim.x[a * 3 + 2] - sim.x[b * 3 + 2]);
+      len += d; rest += sim.dims.dr; worst = Math.max(worst, d / sim.dims.dr - 1);
+    }
+    return { ratio: len / rest, worst };
+  };
+  const folded0 = spread();
+  const top = [p[0] + 0.05, FLOOR + 0.27, 0.03];
+  let worstRatio = 0, worstEdge = 0;
+  for (let i = 0; i < 90; i++) {
+    const f = (i + 1) / 90;
+    sim.drag([p[0] + 0.05 * f, FLOOR + 0.01 + 0.26 * f, 0.03]);
+    sim.step(1 / 60);
+    const c = chain(); worstRatio = Math.max(worstRatio, c.ratio); worstEdge = Math.max(worstEdge, c.worst);
+  }
+  for (let i = 0; i < 60; i++) { sim.drag(top); sim.step(1 / 60); }
+  const hp = sim.holdPoint;
+  const off = Math.hypot(hp[0] - top[0], hp[1] - top[1], hp[2] - top[2]);
+  check(off < 0.001, 'hold: the held end is under the finger (' + (off * 1000).toFixed(2) + ' mm off)');
+  check(folded0 < 0.6 && spread() > 0.8, 'hold: the pleats lying on the floor open as they are lifted (3 tickets end to end: ' + (folded0 * 100).toFixed(0) + '% -> ' + (spread() * 100).toFixed(0) + '% of their length)');
+  const held1 = chain();
+  check(worstRatio < 1.03 && worstEdge < 0.25, 'hold: the strip keeps its length while lifted (' + ((worstRatio - 1) * 100).toFixed(1) + '% longer at most; worst single edge for a moment ' + (worstEdge * 100).toFixed(0) + '%, a crease pulled open)');
+  check(held1.ratio < 1.02 && held1.worst < 0.1, 'hold: hanging from the hand it is not stretched (' + ((held1.ratio - 1) * 100).toFixed(1) + '% overall, worst edge ' + (held1.worst * 100).toFixed(1) + '%)');
+  // wave it
+  let maxV = 0;
+  for (let i = 0; i < 120; i++) { sim.drag([top[0] + 0.05 * Math.sin(i / 60 * 9), top[1], top[2]]); sim.step(1 / 60); maxV = Math.max(maxV, sim.stats.maxSpeed); }
+  check(finite(sim) && bounds(sim).minY >= FLOOR - 0.0001, 'hold: waving stays finite and above the floor (lowest ' + ((bounds(sim).minY - FLOOR) * 1000).toFixed(2) + ' mm)');
+  check(maxV > 0.2 && maxV < 8, 'hold: waving moves the paper and nothing flies off (top speed ' + maxV.toFixed(2) + ' m/s)');
+  // hold still: it settles and sleeps, and then costs nothing
+  let sleptAt = -1;
+  for (let i = 0; i < 60 * 6 && sleptAt < 0; i++) { sim.drag(top); sim.step(1 / 60); if (sim.dormant) sleptAt = i / 60; }
+  check(sleptAt >= 0 && sleptAt < 5, 'hold: held still, it settles and sleeps (after ' + sleptAt.toFixed(2) + ' s)');
+  const t0 = performance.now();
+  for (let i = 0; i < 600; i++) { sim.drag(top); sim.step(1 / 60); }
+  const ms = (performance.now() - t0) / 600;
+  check(sim.dormant && sim.holding && ms < 0.05, 'hold: asleep in the hand it costs nothing (' + ms.toFixed(4) + ' ms a frame)');
+  // the finger moves again: it wakes
+  sim.drag([top[0] + 0.02, top[1], top[2]]);
+  sim.step(1 / 60);
+  check(!sim.dormant, 'hold: a moving finger wakes it');
+  // lower it and let go: it drops, lands and folds up again
+  for (let i = 0; i < 60; i++) { sim.drag([top[0], top[1] - 0.2 * (i + 1) / 60, top[2]]); sim.step(1 / 60); }
+  sim.release();
+  check(!sim.holding && !sim.grabbing, 'hold: release lets go');
+  run(sim, 8);
+  check(finite(sim) && bounds(sim).minY >= FLOOR - 0.0001, 'hold: let go, it lands above the floor');
+  check(sim.awakeCount() === 0, 'hold: let go, it settles and sleeps');
+  check(spread() < 0.75, 'hold: back on the floor the pleats fold up again (3 tickets end to end: ' + (spread() * 100).toFixed(0) + '%)');
+  // deterministic for a seed and the same input
+  const again = (seed) => { const h = mkHeld(seed); for (let i = 0; i < 60; i++) { h.sim.drag([h.p[0], FLOOR + 0.2 * (i + 1) / 60, 0.03]); h.sim.step(1 / 60); } h.sim.release(); run(h.sim, 2); return hash(h.sim); };
+  check(again(4) === again(4), 'hold: the same seed and the same hand give the same paper, bit for bit');
+  // a hold needs paper off the machine: the stub in the slot cannot be held
+  const s2 = createPaperSim({ seed: 2, floorY: FLOOR });
+  s2.feed(6);
+  run(s2, 3);
+  check(s2.hold() === -1, 'hold: with nothing grabbed there is nothing to hold');
+}
+
 console.log(failures ? '\n' + failures + ' FAILED' : '\nall paper sim checks passed');
 process.exit(failures ? 1 : 0);

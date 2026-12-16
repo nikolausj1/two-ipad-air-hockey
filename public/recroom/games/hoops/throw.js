@@ -175,8 +175,10 @@ export function createThrow({ cam, geo, tuning, onHold, onShot, onLift, onCancel
     const x = hx;
     const y = hy;
     drop();
-    // Speed in screen heights per second (the picture is the screen).
-    const sp = (Math.sqrt(vx * vx + vy * vy) / c.L) * gain;
+    // Speed in screen heights per second (the picture is the screen). On a tall screen the camera's
+    // flickScale (camera.js, 38.2) asks for a faster flick: a thumb crosses a phone's short height fast.
+    const fs = Number.isFinite(c.flickScale) && c.flickScale > 0 ? c.flickScale : 1;
+    const sp = (Math.sqrt(vx * vx + vy * vy) / c.L) * (gain / fs);
     if (-vy <= 0 || sp < num(tu.minShotSpeed, 0.5)) {
       if (onLift) onLift(x, y);
       return false;

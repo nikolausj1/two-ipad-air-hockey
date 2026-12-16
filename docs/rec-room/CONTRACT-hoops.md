@@ -402,3 +402,47 @@ or more and 6 for 10 or more ("3 for a hot streak"), 3 for the win. Rates in
 `RATES.hoops`. The paper: a new `PAPERS.yellow` (a pale yellow ticket) and
 `PAPER_OF.hoops = 'yellow'`. The rates are the builder's proposal; the owner
 has not judged them.
+
+## 11. As built: tall screens and the machine's front (worker H, 2026-12-16; CONTRACT.md 38.2, 38.3)
+
+**Tall screens (38.2).** `soloWorld(h, w)` takes the screen's width: on a screen taller than
+820 : 1180 the picture *is* the screen (W = w, L = h); otherwise, or without `w`, it is the old
+820 : 1180 picture. `tallness(cfg)` is 0 at 820 : 1180 and wider and rises to 1 at a 9 : 19.5 phone
+(`TALL_ASPECT` 2.16). `makeCamera` blends pitch, distance, rail and board-top fractions from the
+`solo*` tuning to new `soloTall*` keys by tallness (pitch 25°, distance 1.0 m, rail 0.95, board top
+0.28: the cabinet fills the width, the balls sit at the bottom edge, the hoop is just above the
+middle, the LED panel and the marquee read at the top). At tallness 0 the numbers are bit for bit
+the old camera (tested). The camera also carries `flickScale` (1 → `soloTallFlick` 1.4), and
+`throw.js` divides the finger's speed in screen heights per second by it, so the perfect flick
+on a phone is ≈ 2,620 to 2,720 px/s, the same as the iPad's 2,714. The phone and iPad sliders are
+separate in the Tuning panel. The sim, the input log and the make window are untouched (the window
+in launch power is the same; in finger speed it is the same share on both).
+
+**The result is the machine's front (38.3).** New files: `front.js` (the front's layout in machine
+metres, `FRONT`; the seeded wear masks, brushed steel, button labels and the 5 × 7 dot font;
+`displayText` / `displayBits` / `paintDisplay`; `frontPose`, the camera on the front for any
+screen, and `glideCamera`) and `result.js` (the DOM: two transparent `<button>`s, "Play again" and
+"Change game", laid exactly over the 3D caps; the paper's layer; a visually hidden summary and the
+booth's label and receipt for VoiceOver). `machine.js` builds the front (replacing the plain box and
+coin door): a weathered face and a proud control panel (material FRONT: enamel thinned where hands
+go, chipped to primer and metal at the edges, the panel's lip and shoe height, grime in corners
+and under every ledge, scratches, shoe scuffs, the ghost of a scraped-off sticker on a screwed
+service plate), the dot display in a screwed black bezel (DISPLAY, a texture the runner paints),
+PLAY AGAIN (lit amber) and CHANGE GAME caps in chrome bezels (BUTTON), the ticket dispenser with a
+printed TICKETS face, a lamp and a slot (`slotPoint()`), a black coin door worn to steel with two
+lit coin mechs, reject buttons and a lock (WORN 2), a scuffed steel kick plate (WORN 1), zinc
+screws. `view.js` gains `setDisplay(displayText(...) | null)` and reads `model.front01`,
+`dispK`, `btnGlow` and `btnPress` (a warm room spot on the front and the display's spill come in
+with `front01`); the neighbour machines show the same front with a dark display.
+
+`play.js`: at the result the camera glides (1.4 s, smoothstep; a cut with reduced motion) from the
+shooter's pose to `frontPose` with the same focal length, so it is a move of the eye down past
+the hoop and the tray to the front. The display reads the score, NEW BEST or BEST, shots made of
+taken, best streak, swishes and banks, the payout lines, and the ticket count as it prints ("- TORN"
+once torn). On arrival the buttons arm and the booth's paper strip prints from the slot
+(`strip.layout` with the slot, `floorPx` at the face's foot, `floor: 'carpet'`, a `box` round the
+paper) and hangs to the carpet; it tears by pulling as everywhere. Play again clears the strip,
+resets the machine and glides back up; the coin shows once the camera is home. `hud.js` no longer
+has the result card. Resize re-poses everything. Nothing draws once the front has settled.
+Checks: `tools/recroom-hoops-rules-test.mjs` (tall camera, the phone's flick, the front's framing,
+the glide, the display text).

@@ -51,6 +51,10 @@ export const LIGHT = {
   bulbCol: [2.6, 1.7, 0.75],
   hotWash: [1.5, 0.1, 0.04],
   exposure: 1.0,
+  // The result at the machine's front (CONTRACT.md 38.3): a warm room spot on the front, and the
+  // amber spill of the dot display onto the panel round it.
+  frontSpot: 0.8,
+  dispSpill: 0.02,
 };
 
 /** The playfield's materials. */

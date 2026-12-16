@@ -18,7 +18,9 @@ import { BAG_STYLES, LOOKS } from './tuning.js';
 import { createBagMesher, poseBag, paintCloth } from './bagmesh.js';
 import { boardGeometry, paintDeck, frameFinish, deckFrame, BOARD_GLSL, ROUND_OVER } from './board.js';
 import { createProps } from './props.js';
-import { LIGHT, GRASS, SCHEMES, lin } from './theme.js';
+import { GRASS, SCHEMES, lin, PLACE_LIGHT, placeId } from './theme.js';
+import { createArcade } from './arcade.js';
+import { createBeach } from './beach.js';
 
 const MAX_BAGS = 24; // sim bags (8) + rack (4) + the other pile (4) + held + dropped, with room
 const MAX_LIGHTS = 8;
@@ -64,6 +66,12 @@ uniform vec3 uLCol[${MAX_LIGHTS}];
 uniform int uLNum;
 uniform vec4 uBlob[${MAX_BAGS}]; // bags: centre xyz, radius
 uniform int uBlNum;
+uniform vec4 uKPool;      // the key as a pool of light: centre x, y, radius (0: everywhere), level outside
+
+float keyPool(vec3 P) {
+  if (uKPool.z <= 0.0) return 1.0;
+  return mix(uKPool.w, 1.0, 1.0 - smoothstep(uKPool.z * 0.45, uKPool.z, length(P.xy - uKPool.xy)));
+}
 
 const vec2 VOGEL[12] = vec2[12](
   vec2(0.204, 0.0), vec2(-0.262, 0.239), vec2(0.04, -0.454), vec2(0.306, 0.406),
@@ -76,13 +84,13 @@ float keyShadow(vec3 P, vec3 N) {
   vec3 q = P + N * (0.0015 + 0.004 * (1.0 - clamp(ndl, 0.0, 1.0)));
   vec4 lc = uShVP * vec4(q, 1.0);
   vec3 sc = lc.xyz * 0.5 + 0.5;
-  if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0) return 1.0;
+  if (sc.x < 0.0 || sc.x > 1.0 || sc.y < 0.0 || sc.y > 1.0 || sc.z > 1.0) return keyPool(P);
   float a = ign(gl_FragCoord.xy) * 6.2831853;
   mat2 rot = mat2(cos(a), sin(a), -sin(a), cos(a));
   float r = uShSoft * uShTexel;
   float s = 0.0;
   for (int i = 0; i < 12; i++) s += texture(uShMap, vec3(sc.xy + rot * VOGEL[i] * r, sc.z - 0.0004));
-  return s / 12.0;
+  return s / 12.0 * keyPool(P);
 }
 
 // The bags' own darkness on what they lie on and fly over: a tight contact shadow, and a soft
@@ -316,6 +324,35 @@ void main() {
   float hd = length(p - uHoleG.xy);
   col += vec3(1.0, 0.55, 0.2) * uHoleGlow * (1.0 - smoothstep(0.0, uHoleG.z * 2.2, hd)) * 0.5;
   fragColor = finish(col);
+}
+`;
+
+// The other places' floors (arcade.js, beach.js) share the board's part of the lawn: its footprint,
+// the dark under it, the ground seen down through the hole and the hole's glow. Put after the
+// lighting GLSL (u.glsl); u.bindGround(program, model) sets the uniforms.
+export const GROUND_KIT = `
+uniform vec4 uBoard;   // x0 y0 x1 y1, the board's footprint
+uniform vec3 uHoleG;   // the hole's centre on the ground (x, y) and its radius
+uniform vec4 uDeckN;   // the deck's normal (0, ny, nz) as (ny, nz), the hole centre's height
+uniform float uFoul;   // the foul line lit, 0..1
+uniform float uHoleGlow;
+// 1 under the board (hardly any light gets in) and where the eye sees the ground through the hole
+float underBoard(vec3 P) {
+  vec2 p = P.xy;
+  float inX = smoothstep(-0.03, 0.04, min(p.x - uBoard.x, uBoard.z - p.x));
+  float inY = smoothstep(-0.02, 0.04, min(p.y - uBoard.y, uBoard.w - p.y));
+  float under = inX * inY;
+  vec3 C = vec3(uHoleG.xy, uDeckN.z);
+  vec3 n = vec3(0.0, uDeckN.xy);
+  vec3 d = P - uKEye;
+  float t = dot(C - uKEye, n) / dot(d, n);
+  vec3 Q = uKEye + d * t;
+  float seen = (t > 0.0 && t < 1.0) ? 1.0 - smoothstep(uHoleG.z - 0.004, uHoleG.z + 0.002, length(Q - C)) : 0.0;
+  return max(under, seen);
+}
+vec3 holeGlowAt(vec2 p) {
+  float hd = length(p - uHoleG.xy);
+  return vec3(1.0, 0.55, 0.2) * uHoleGlow * (1.0 - smoothstep(0.0, uHoleG.z * 2.2, hd)) * 0.5;
 }
 `;
 
@@ -568,10 +605,16 @@ function paintGrass(size = 1024, seed = 7) {
 
 // ---------------------------------------------------------------------------------------------
 
+// The key light's box for the yard's shadow map: from behind the thrower to past the board, up to
+// the lights (x0, x1, y0, y1, z1). The other places bring their own.
+const YARD_BOX = [-1.5, 1.5, -1.2, 3.4, 2.4];
+const YARD_CLEAR = [0.05, 0.06, 0.04];
+
 /**
- * @param {{ canvas: HTMLCanvasElement, tuning?: object, look?: number, shadowSize?: number }} o
+ * @param {{ canvas: HTMLCanvasElement, tuning?: object, look?: number, shadowSize?: number, place?: string }} o
+ *   place: 'yard' (the default) | 'arcade' | 'beach' (theme.js PLACES); unknown names are the yard
  */
-export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
+export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place = 'yard' }) {
   let kit = null;
   let gl = null;
   let res = null; // GL resources (made again after a lost context)
@@ -601,14 +644,20 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
   const eye = [0, 0, 0];
   const tmpP = { u: 0, v: 0, d: 0 };
   const tmpL = { x: 0, y: 0 };
-  const keyDir = (() => {
-    const d = LIGHT.keyDir, l = Math.hypot(d[0], d[1], d[2]);
-    return [d[0] / l, d[1] / l, d[2] / l];
-  })();
-  const fillDir = (() => {
-    const d = LIGHT.fillDir, l = Math.hypot(d[0], d[1], d[2]);
-    return [d[0] / l, d[1] / l, d[2] / l];
-  })();
+  let placeI = placeId(place);
+  let LIGHT = PLACE_LIGHT[placeI]; // the light of the place being drawn
+  const keyDir = [0, 0, 1];
+  const fillDir = [0, 0, 1];
+  const pool = [0, 0, 0, 1];
+  function lightDirs() {
+    let d = LIGHT.keyDir, l = Math.hypot(d[0], d[1], d[2]);
+    keyDir[0] = d[0] / l; keyDir[1] = d[1] / l; keyDir[2] = d[2] / l;
+    d = LIGHT.fillDir; l = Math.hypot(d[0], d[1], d[2]);
+    fillDir[0] = d[0] / l; fillDir[1] = d[1] / l; fillDir[2] = d[2] / l;
+    const p = LIGHT.pool || [0, 0, 0, 1];
+    pool[0] = p[0]; pool[1] = p[1]; pool[2] = p[2]; pool[3] = p[3];
+  }
+  lightDirs();
   let shadowTexel = 1 / shadowSize;
   // where the other seat's bags wait: beside the thrower's rack, near the picture's right edge
   const pileAt = { x: 0.31, y: -0.16 };
@@ -630,17 +679,10 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     const k = kit;
     const r = {};
     r.pDepth = k.program(VS_DEPTH, FS_DEPTH);
-    r.pGround = k.program(VS_GROUND, FS_GROUND);
     r.pBoard = k.program(VS_BOARD, FS_BOARD);
     r.pBag = k.program(VS_BAG, FS_BAG);
     r.shadow = k.shadowTarget(shadowSize);
-    // a great square of lawn, far past the picture so a turning table never shows its edge
-    r.ground = k.mesh({ position: new Float32Array([-16, -14, 0, 16, -14, 0, -16, 18, 0, 16, 18, 0]), index: new Uint16Array([0, 1, 2, 2, 1, 3]) });
-    r.grassTex = k.texture(paintGrass(1024, 7), { mipmap: true, repeat: true, srgb: true, aniso: 16 });
-    r.grassLin = grassLin();
-    r.field = k.bake(FS_FIELD, 512, 832, { mipmap: true, repeat: false }, (p) => {
-      gl.uniform4f(p.u.uRect, FIELD_RECT[0], FIELD_RECT[1], FIELD_RECT[2], FIELD_RECT[3]);
-    });
+    r.stage = null; // the place's own ground and props: made on first use (makeStage)
     r.cloth = k.textureArray(BAG_STYLES.map((s, i) => paintCloth(s, i + 1, 512)), { mipmap: true, repeat: false, srgb: true });
     res = r;
     if (geo) buildScene();
@@ -653,26 +695,67 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     if (r.board) r.board.dispose();
     if (r.deckTex) r.deckTex.dispose();
     if (r.bags) r.bags.dispose();
-    if (r.props) r.props.dispose();
+    dropStage();
     const bg = boardGeometry(geo);
     r.board = kit.mesh(bg);
     r.deckTex = kit.texture(paintDeck(geo, lookI), { mipmap: true, repeat: false, srgb: true, aniso: 16 });
     mesher = createBagMesher(geo, { maxBags: MAX_BAGS, seg: 14 });
     r.bags = kit.mesh({ position: mesher.positions, normal: mesher.normals, uv: mesher.uvs, extra: mesher.extras, extraSize: 2, index: mesher.indices, dynamic: ['position', 'normal'] });
     slotKey.fill(NaN);
-    r.props = createProps(kit, geo);
-    fitShadow();
     dirty = true;
   }
 
-  // The key light's box: the yard from behind the thrower to past the board, up to the lights.
-  function fitShadow() {
+  // ---- the place: its ground, props, light and ambient colour, made when first drawn ----
+
+  function dropStage() {
+    const st = res && res.stage;
+    if (!st) return;
+    st.props.dispose();
+    if (st.pGround) st.pGround.dispose();
+    if (st.ground) st.ground.dispose();
+    if (st.grassTex) st.grassTex.dispose();
+    if (st.field) st.field.dispose();
+    res.stage = null;
+  }
+
+  function makeStage() {
+    dropStage();
+    const id = placeI;
+    LIGHT = PLACE_LIGHT[id];
+    lightDirs();
+    const st = { id, props: null, clear: YARD_CLEAR, box: YARD_BOX };
+    if (id === 'yard') {
+      const k = kit;
+      st.pGround = k.program(VS_GROUND, FS_GROUND);
+      // a great square of lawn, far past the picture so a turning table never shows its edge
+      st.ground = k.mesh({ position: new Float32Array([-16, -14, 0, 16, -14, 0, -16, 18, 0, 16, 18, 0]), index: new Uint16Array([0, 1, 2, 2, 1, 3]) });
+      st.grassTex = k.texture(paintGrass(1024, 7), { mipmap: true, repeat: true, srgb: true, aniso: 16 });
+      st.grassLin = grassLin();
+      st.field = k.bake(FS_FIELD, 512, 832, { mipmap: true, repeat: false }, (p) => {
+        gl.uniform4f(p.u.uRect, FIELD_RECT[0], FIELD_RECT[1], FIELD_RECT[2], FIELD_RECT[3]);
+      });
+      st.props = createProps(kit, geo);
+    } else {
+      const make = id === 'arcade' ? createArcade : createBeach;
+      st.props = make(kit, geo, { glsl: GLSL + GROUND_KIT, light: LIGHT });
+      st.clear = st.props.clear || YARD_CLEAR;
+      st.box = st.props.shadowBox || YARD_BOX;
+    }
+    res.stage = st;
+    fitShadow(st.box);
+    lastSig = NaN;
+    dirty = true;
+  }
+
+  // The key light's box (x0, x1, y0, y1, z1): for the yard, from behind the thrower to past the
+  // board, up to the lights.
+  function fitShadow(box) {
     const c = [0, 1.0, 0.4];
     const e = [c[0] + keyDir[0] * 10, c[1] + keyDir[1] * 10, c[2] + keyDir[2] * 10];
     mat4.lookAt(e, c, [0, 0, 1], lightView);
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
     const p = [0, 0, 0];
-    for (const X of [-1.5, 1.5]) for (const Y of [-1.2, 3.4]) for (const Z of [0, 2.4]) {
+    for (const X of [box[0], box[1]]) for (const Y of [box[2], box[3]]) for (const Z of [0, box[4]]) {
       mat4.transformPoint(lightView, X, Y, Z, p);
       x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]);
       y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
@@ -796,6 +879,17 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     gl.uniform1i(u.uLNum, res.nLights);
     gl.uniform4fv(u.uBlob, blobs);
     gl.uniform1i(u.uBlNum, used);
+    gl.uniform4f(u.uKPool, pool[0], pool[1], pool[2], pool[3]);
+  }
+
+  // The board's part of another place's floor (GROUND_KIT).
+  function bindGround(p, model) {
+    const u = p.u;
+    gl.uniform4f(u.uBoard, geo.boardX0, geo.boardY0, geo.boardX1, geo.boardY1);
+    gl.uniform3f(u.uHoleG, geo.holeX, geo.holeY, geo.holeR);
+    gl.uniform4f(u.uDeckN, geo.ny, geo.nz, geo.holeZ, 0);
+    gl.uniform1f(u.uFoul, model.foulFlash || 0);
+    gl.uniform1f(u.uHoleGlow, model.holeGlow || 0);
   }
 
   const propsU = {
@@ -806,6 +900,8 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     timeS: 0,
     wind: 0,
     bindLighting: (p) => setLighting(p),
+    bindGround: (p, model) => bindGround(p, model),
+    geo: null,
   };
 
   /**
@@ -817,7 +913,10 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     if (!res || !geo || !cam || !model || !model.lane || kit.lost) return;
     fillBags(model);
     const r = res;
-    const moving = r.props.update ? r.props.update(model, model.timeS || 0) : false;
+    if (!r.stage || r.stage.id !== placeI) makeStage();
+    const st = r.stage;
+    const props = st.props;
+    const moving = props.update ? props.update(model, model.timeS || 0) : false;
     const sig = signature(model) + cw * 0.001 + ch * 0.0007 + canvas.width * 1e-6;
     if (!dirty && !moving && sig === lastSig) return;
     lastSig = sig;
@@ -827,7 +926,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
       r.bags.update('normal', mesher.normals, used * mesher.V);
     }
     // the bulbs
-    const L = r.props.lights || [];
+    const L = props.lights || [];
     r.nLights = Math.min(MAX_LIGHTS, L.length);
     for (let i = 0; i < r.nLights; i++) {
       lightPos[i * 4] = L[i].x; lightPos[i * 4 + 1] = L[i].y; lightPos[i * 4 + 2] = L[i].z; lightPos[i * 4 + 3] = 1;
@@ -853,41 +952,48 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     if (used) r.bags.draw(gl.TRIANGLES, used * mesher.I, 0);
     propsU.viewProj = lightVP;
     propsU.depth = r.pDepth;
-    r.props.draw('shadow', propsU, model);
+    props.draw('shadow', propsU, model);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.colorMask(true, true, true, true);
 
     // ---- the picture ----
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clearColor(0.05, 0.06, 0.04, 1);
+    gl.clearColor(st.clear[0], st.clear[1], st.clear[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     pictureMatrix(cam, 0.05, 40, picM);
     screenMatrix(model.lane, cw, ch, scrM);
     mul4(scrM, picM, vpM);
     eye[0] = cam.ex; eye[1] = cam.ey; eye[2] = cam.ez;
 
+    propsU.geo = geo;
+    if (st.id !== 'yard') {
+      // the place's own floor
+      propsU.viewProj = vpM;
+      props.drawGround(propsU, model);
+    } else {
     // the lawn
-    const g = r.pGround;
+    const g = st.pGround;
     g.use();
     setLighting(g);
     gl.uniformMatrix4fv(g.u.uVP, false, vpM);
-    kit.bindTexture(g.u.uGrass, 0, r.grassTex);
-    kit.bindTexture(g.u.uField, 1, r.field);
+    kit.bindTexture(g.u.uGrass, 0, st.grassTex);
+    kit.bindTexture(g.u.uField, 1, st.field);
     gl.uniform4f(g.u.uFieldRect, FIELD_RECT[0], FIELD_RECT[1], FIELD_RECT[2], FIELD_RECT[3]);
     gl.uniform4f(g.u.uBoard, geo.boardX0, geo.boardY0, geo.boardX1, geo.boardY1);
     gl.uniform3f(g.u.uHoleG, geo.holeX, geo.holeY, geo.holeR);
     gl.uniform4f(g.u.uDeckN, geo.ny, geo.nz, geo.holeZ, 0);
     gl.uniform1f(g.u.uFoul, model.foulFlash || 0);
     gl.uniform1f(g.u.uHoleGlow, model.holeGlow || 0);
-    gl.uniform3fv(g.u.uGrassBase, r.grassLin.base);
-    gl.uniform3fv(g.u.uDry, r.grassLin.dry);
-    gl.uniform3fv(g.u.uLush, r.grassLin.lush);
-    gl.uniform3fv(g.u.uSoil, r.grassLin.soil);
-    gl.uniform3fv(g.u.uChalk, r.grassLin.chalk);
+    gl.uniform3fv(g.u.uGrassBase, st.grassLin.base);
+    gl.uniform3fv(g.u.uDry, st.grassLin.dry);
+    gl.uniform3fv(g.u.uLush, st.grassLin.lush);
+    gl.uniform3fv(g.u.uSoil, st.grassLin.soil);
+    gl.uniform3fv(g.u.uChalk, st.grassLin.chalk);
     gl.uniform3fv(g.u.uFoulGlow, GRASS.foulGlow);
-    gl.uniform3fv(g.u.uLeaf, r.grassLin.leaves);
-    r.ground.draw();
+    gl.uniform3fv(g.u.uLeaf, st.grassLin.leaves);
+    st.ground.draw();
+    }
 
     // the board
     const b = r.pBoard;
@@ -920,7 +1026,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     }
 
     propsU.viewProj = vpM;
-    r.props.draw('colour', propsU, model);
+    props.draw('colour', propsU, model);
     gl.bindVertexArray(null);
   }
 
@@ -972,6 +1078,18 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     get look() { return lookI; },
     /** Where the other seat's waiting bags are piled (model.pileAt overrides it). */
     get pileAt() { return pileAt; },
+    /**
+     * Where the game is played: 'yard' | 'arcade' | 'beach' (unknown names are the yard). Cheap to
+     * call at any time: the place's meshes and textures are made on the next draw, and the last
+     * place's are freed.
+     */
+    setPlace(name) {
+      const id = placeId(name);
+      if (id === placeI) return;
+      placeI = id;
+      dirty = true;
+    },
+    get place() { return placeI; },
     draw,
     /**
      * Which waiting bag is under screen px (sx, sy) (CSS px on this canvas)?
@@ -994,7 +1112,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048 }) {
     invalidate() { dirty = true; },
     get kit() { return kit; },
     dispose() {
-      if (res && res.props) res.props.dispose();
+      if (res) dropStage();
       if (kit) kit.dispose();
       res = null;
       kit = null;

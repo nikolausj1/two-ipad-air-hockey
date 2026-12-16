@@ -70,6 +70,19 @@ export const TUNING = {
   soloDist: 1.7,
   soloFoulFrac: 0.8, // the foul line is this far down the picture
   soloFrontFrac: 0.5, // the board's front edge is this far down the picture
+  // One iPad or phone, a screen taller than REF_W : REF_H (CONTRACT 38.2): the picture takes the
+  // screen's own shape and these four replace the four above, fully at `soloTallAspect` (width
+  // over height) and narrower, blended in by aspect between that and the reference shape. A phone
+  // is 0.46. Below, a taller screen sees ground to about 5 m and the board is about 70% of the width.
+  soloTallPitchDeg: 36,
+  soloTallDist: 1.7,
+  soloTallFoulFrac: 0.8, // more room under the line for the hand: a flick needs a run before it
+  soloTallFrontFrac: 0.54,
+  soloTallAspect: 0.46,
+  // The flick on a tall screen (throw.js). Finger speed is in screen heights per second, and a
+  // phone is twice as tall as it is wide, so a thumb's 260 px in 110 ms is 2.9 of them.
+  soloTallSpeed: 1.5, // the same finger speed asks for this much more on a tall screen (1: as the reference)
+  soloTallCurve: 0.65, // powerCurve on a tall screen (a flatter curve spreads the board over the thumb's span)
 
   // Turn flow (table.js)
   spinMs: 1000, // the table turn

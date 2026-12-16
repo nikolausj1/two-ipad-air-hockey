@@ -4,6 +4,7 @@
 //
 //   const booth = createBooth({ audio });
 //   booth.setPlayers('pass');                   // which stacks exist: off | one | duo | bot | pass
+//   booth.setPlaying(true);                     // in a game: a stack shows only while one of its strips is out
 //   const strip = booth.strip(booth.whoOf(seat, me));
 //   strip.print(total, { lines });              // credits the wallet now; the stack counts it when the bundle lands
 //   strip.clear();                              // card hides: anything not torn off is settled
@@ -111,6 +112,8 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
   const mineListeners = new Set();
   let kind = 'off';
   let visible = true;
+  let playing = false; // in a game: a stack shows only while one of its strips is out (CONTRACT 38.1)
+  const out = { me: 0, p2: 0, bot: 0 }; // strips with tickets printed and not yet cleared
   let them = null;
   let gone = false;
 
@@ -177,16 +180,29 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
       const w = want[who];
       const s = createStack({ who, name: w.name || '', corner: w.corner, flipped: !!w.flipped });
       s.config = { corner: w.corner, flipped: !!w.flipped, name: w.name || '' };
-      s.show(visible);
+      s.show(shownNow(who));
       document.body.append(s.el);
       stacks[who] = s;
     }
     refreshAll();
   }
 
+  // During play nobody looks at the pile, and it sits on the game: it shows when tickets are being
+  // given (a strip is out) and in the lobby's lists.
+  const shownNow = (who) => visible && (!playing || out[who] > 0);
+  function applyShown() {
+    for (const who of Object.keys(stacks)) stacks[who].show(shownNow(who));
+  }
+
   function show(on) {
     visible = !!on;
-    for (const who of Object.keys(stacks)) stacks[who].show(visible);
+    applyShown();
+  }
+
+  /** A game is on (true) or the lobby is up (false). */
+  function setPlaying(on) {
+    playing = !!on;
+    applyShown();
   }
 
   function whoOf(seat, me) {
@@ -231,6 +247,14 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
     let botTimer = 0;
     let dead = false;
     let gen = 0; // one per print: a bundle still in the air from an earlier print must not unpend this one
+    let isOut = false; // this strip has tickets out: its stack shows during play
+
+    function setOut(on) {
+      if (isOut === !!on || out[who] === undefined) return;
+      isOut = !!on;
+      out[who] = Math.max(0, out[who] + (isOut ? 1 : -1));
+      applyShown();
+    }
 
     function unpend() {
       if (!mine) return 0;
@@ -253,6 +277,7 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
       const o = opts || {};
       settle();
       const n = whole(count);
+      setOut(n > 0);
       if (n > 0 && (who === 'me' || who === 'p2' || who === 'bot')) {
         mine = n;
         pending[who] = (pending[who] || 0) + n;
@@ -355,11 +380,13 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
       inner, // the strip underneath (the paper strip's `sim` and `_tick` are for the dev page and tests)
       clear() {
         settle();
+        setOut(false);
         inner.clear();
       },
       dispose() {
         dead = true;
         settle();
+        setOut(false);
         strips.delete(wrapped);
         inner.dispose();
       },
@@ -395,5 +422,5 @@ export function createBooth({ audio, wallet = createWallet() } = {}) {
 
   setPlayers('off');
 
-  return { wallet, setPlayers, show, whoOf, setThem, resetSession, strip, onMine, dispose };
+  return { wallet, setPlayers, show, setPlaying, whoOf, setThem, resetSession, strip, onMine, dispose };
 }

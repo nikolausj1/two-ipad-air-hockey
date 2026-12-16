@@ -74,6 +74,15 @@ export const TUNING = {
   soloDist: 1.6, // metres from the camera to the front rail along its view
   soloRailFrac: 0.95, // the front rail is this far down the picture
   soloTopFrac: 0.08, // the backboard's top edge is this far down the picture
+
+  // One device on a screen taller than 820 : 1180 (a phone): the picture takes the screen's own
+  // shape and these take over, blended in by how tall the screen is (camera.js `tallness`): 0 at
+  // 820 : 1180 and wider (the values above, unchanged), 1 at a phone's 9 : 19.5. CONTRACT.md 38.2.
+  soloTallPitchDeg: 25, // a lower, closer camera: the machine fills the width, the marquee shows at the top
+  soloTallDist: 1.0,
+  soloTallRailFrac: 0.95,
+  soloTallTopFrac: 0.28, // the backboard's top edge lower down, so the score panel and the marquee fit above it
+  soloTallFlick: 1.4, // the perfect flick is this many times faster (in screen heights per second) on a phone: a thumb flicks a short screen fast
 };
 
 const LABELS = {
@@ -92,6 +101,9 @@ const LABELS = {
   roundS: ['Round (seconds)', 10, 90, 5],
   soloPitchDeg: ['One iPad: camera pitch', 20, 65, 1],
   soloDist: ['One iPad: camera distance', 0.7, 4, 0.05],
+  soloTallPitchDeg: ['Phone: camera pitch', 12, 55, 1],
+  soloTallDist: ['Phone: camera distance', 0.6, 3, 0.05],
+  soloTallFlick: ['Phone: perfect flick speed ×', 0.6, 2.5, 0.05],
 };
 
 /** One slider per key worth one: `{ key, label, min, max, step }`. */

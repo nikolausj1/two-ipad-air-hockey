@@ -16,6 +16,19 @@ const CSS = `
 .chh-board { left: 50%; top: calc(env(safe-area-inset-top, 0px) + 8px); display: flex; align-items: stretch; gap: 4px; padding: 5px 8px 6px; border-radius: 10px;
   background: linear-gradient(180deg, #27332f, ${HUD.slate}); border: 3px solid ${HUD.slateEdge}; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.5), 0 4px 12px ${HUD.shadow}; }
 .chh-board.turned { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+.chh-board.side { left: calc(env(safe-area-inset-left, 0px) + 6px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto; right: auto; width: 66px; flex-direction: column; align-items: stretch; gap: 0; padding: 5px 3px 6px; border-width: 2px; border-radius: 9px; }
+.chh-board.side.turned { left: auto; top: auto; right: calc(env(safe-area-inset-right, 0px) + 6px); bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+.chh-board.side .chh-cell { flex: none; }
+.chh-board.side .chh-mid { border-left: 0; border-right: 0; border-top: 1px dashed rgba(241,237,224,0.25); border-bottom: 1px dashed rgba(241,237,224,0.25); padding: 4px 0 5px; margin: 4px 0; flex: none; }
+.chh-board.side .chh-name { font-size: 10px; letter-spacing: 0.04em; justify-content: center; gap: 3px; }
+.chh-board.side .chh-cell.on .chh-name::before { content: none; }
+.chh-board.side .chh-cell.on { background: rgba(243,215,122,0.1); border-radius: 6px; }
+.chh-board.side .chh-score { font-size: 26px; }
+.chh-board.side .chh-pips { gap: 2px; margin-top: 2px; }
+.chh-board.side .chh-pip { width: 8px; height: 8px; }
+.chh-board.side .chh-small { font-size: 9px; letter-spacing: 0.03em; }
+.chh-board.side .chh-val { font-size: 17px; }
+.chh-board.side .chh-wind { font-size: 10px; line-height: 1.1; white-space: normal; }
 .chh-cell { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; line-height: 1.05; white-space: nowrap; }
 .chh-mid { flex: 1.15 1 0; border-left: 1px dashed rgba(241,237,224,0.25); border-right: 1px dashed rgba(241,237,224,0.25); padding: 0 4px; justify-content: center; gap: 2px; }
 .chh-name { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: ${HUD.chalkDim}; display: flex; align-items: center; gap: 5px; max-width: 100%; overflow: hidden; }
@@ -36,7 +49,7 @@ const CSS = `
 .chh-banner { padding: 8px 18px 9px; border-radius: 999px; background: rgba(42, 36, 64, 0.82); border: 1px solid rgba(255,191,107,0.55);
   color: ${HUD.duskText}; font-size: 24px; white-space: nowrap; box-shadow: 0 6px 16px ${HUD.shadow}; opacity: 0; transition: opacity 180ms ease-out; }
 .chh-banner.show { opacity: 1; }
-.chh-call { font-size: 64px; line-height: 1; white-space: nowrap; color: #fff2d6; letter-spacing: 0.01em;
+.chh-call { font-size: min(64px, 15vw); line-height: 1; white-space: nowrap; color: #fff2d6; letter-spacing: 0.01em;
   text-shadow: 0 0 18px rgba(255,170,70,0.85), 0 0 4px rgba(255,190,110,0.9), 0 3px 0 #6b3a12, 0 6px 14px rgba(0,0,0,0.6); opacity: 0; }
 .chh-call.foul { color: #ffd9cf; text-shadow: 0 0 16px rgba(240,80,50,0.85), 0 3px 0 #5a160c, 0 6px 14px rgba(0,0,0,0.6); }
 .chh-call.wash { color: ${HUD.chalkBlue}; text-shadow: 0 0 14px rgba(120,170,230,0.7), 0 3px 0 #1d2d48, 0 6px 14px rgba(0,0,0,0.6); }
@@ -172,7 +185,7 @@ export function createCornholeHud() {
   }
 
   /**
-   * @param {{ a, b, midTop, midVal, midSub, wind, width, turned }} d a and b: { name, score, on, style, pips }
+   * @param {{ a, b, midTop, midTopSide, midVal, midSub, wind, width, turned, side }} d a and b: { name, score, on, style, pips }
    */
   function setBoard(d) {
     if (!d) {
@@ -180,15 +193,25 @@ export function createCornholeHud() {
       return;
     }
     board.style.display = 'flex';
-    board.style.width = `${d.width}px`;
+    board.classList.toggle('side', !!d.side);
     board.classList.toggle('turned', !!d.turned);
-    board.style.transform = `translateX(-50%)${d.turned ? ' rotate(180deg)' : ''}`;
-    // pushed in from its edge (clear of a ticket stack's name in that corner)
-    board.style.marginTop = !d.turned && d.inset ? `${d.inset}px` : '';
-    board.style.marginBottom = d.turned && d.inset ? `${d.inset}px` : '';
+    if (d.side) {
+      // a tall screen (a phone): a slim column at the left edge (at the right and upside down
+      // at the bottom for the far reader), out of the board's and the bags' way
+      board.style.width = '';
+      board.style.transform = d.turned ? 'rotate(180deg)' : '';
+      board.style.marginTop = !d.turned && d.inset ? `${d.inset}px` : '';
+      board.style.marginBottom = d.turned && d.inset ? `${d.inset}px` : '';
+    } else {
+      board.style.width = `${d.width}px`;
+      board.style.transform = `translateX(-50%)${d.turned ? ' rotate(180deg)' : ''}`;
+      // pushed in from its edge (clear of a ticket stack's name in that corner)
+      board.style.marginTop = !d.turned && d.inset ? `${d.inset}px` : '';
+      board.style.marginBottom = d.turned && d.inset ? `${d.inset}px` : '';
+    }
+    midTop.textContent = d.side && d.midTopSide ? d.midTopSide : d.midTop || '';
     fillSeat(cellA, d.a);
     fillSeat(cellB, d.b);
-    midTop.textContent = d.midTop || '';
     midVal.textContent = d.midVal || '';
     midSub.textContent = d.midSub || '';
     midSub.style.display = d.midSub ? '' : 'none';
@@ -197,7 +220,8 @@ export function createCornholeHud() {
       midWind.textContent = '';
       const arrow = el('b', '', null);
       arrow.textContent = d.wind.dir < 0 ? '←' : '→';
-      midWind.append(`Breeze `, arrow, ` ${d.wind.word}`);
+      if (d.side) midWind.append(arrow, ` ${d.wind.word}`);
+      else midWind.append(`Breeze `, arrow, ` ${d.wind.word}`);
     } else {
       midWind.style.display = 'none';
     }

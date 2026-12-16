@@ -168,6 +168,8 @@ const mySeat = () => (session && session.mode === 'guest' ? 1 : 0);
 const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay, darts: createDartsPlay, cornhole: createCornholePlay, hoops: createHoopsPlay };
 // Games that are one iPad only for now: a room of two iPads never starts them.
 const ONE_IPAD_ONLY = { hoops: true };
+const CORN_PLACES = ['yard', 'arcade', 'beach']; // cornhole's places (CONTRACT 38.4)
+const CORN_WHERE = { arcade: ' in the arcade', beach: ' on the beach' }; // for the other iPad's notice
 
 const audio = createAudio();
 const hud = createHud();
@@ -320,7 +322,7 @@ function cleanChoice(c) {
     const kind = ['x01', 'cricket', 'clock', 'countup'].includes(d.game) ? d.game : 'x01';
     darts = { game: kind, opts: d.opts && typeof d.opts === 'object' ? { ...d.opts } : {} };
   }
-  return { game, target, frames, darts, wind: c.wind === true };
+  return { game, target, frames, darts, wind: c.wind === true, place: CORN_PLACES.includes(c.place) ? c.place : 'yard' };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
@@ -328,7 +330,7 @@ function describeChoice(c) {
   if (c.game === 'shuffleboard') return `Shuffleboard, first to ${c.target}`;
   if (c.game === 'bowling') return `Bowling, ${c.frames} frames`;
   if (c.game === 'alley') return ALLEY_NAME;
-  if (c.game === 'cornhole') return c.wind ? 'Cornhole, with a breeze' : 'Cornhole';
+  if (c.game === 'cornhole') return `Cornhole${CORN_WHERE[c.place] || ''}${c.wind ? ', with a breeze' : ''}`;
   if (c.game === 'hoops') return HOOPS_NAME;
   const d = c.darts || {};
   const o = d.opts || {};
@@ -376,7 +378,7 @@ function hostStartGame(choice, by) {
   endGame();
   inRoom = false;
   lobby.hide();
-  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, wind: c.wind, bot: null, pass: false });
+  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, wind: c.wind, place: c.place, bot: null, pass: false });
   session.what = describeChoice(c);
   gameSeq += 1;
   // Ahead of the game's own `cfg` and `state`, which carry its number.
@@ -457,6 +459,7 @@ function startRunner(s, cfgMsg) {
   const guest = s.mode === 'guest';
   try {
     booth.setPlayers(playersKind());
+    booth.setPlaying(true);
     booth.show(true);
     play = RUNNERS[s.game]({
       tickets: booth,
@@ -482,6 +485,8 @@ function startRunner(s, cfgMsg) {
       darts: s.darts,
       // Cornhole: the breeze (the host's or the only iPad's; a guest takes the host's from its `cfg`).
       wind: guest ? !!cfgMsg.wind : !!s.wind,
+      // Cornhole: where it is played (CONTRACT 38.4), the same way.
+      place: CORN_PLACES.includes(guest ? cfgMsg.place : s.place) ? (guest ? cfgMsg.place : s.place) : 'yard',
     });
   } catch (err) {
     console.error(err);
@@ -557,6 +562,7 @@ function build(newCfg, newTuning) {
   dropShuffleTickets();
   shuffleFacts.hangers = [0, 0];
   booth.setPlayers(playersKind());
+  booth.setPlaying(true);
   booth.show(true);
 
   running = true;
@@ -1100,6 +1106,7 @@ function sendTix() {
 
 /** The lobby changed screens: the stacks show in the games lists, and Home starts tonight afresh. */
 function lobbyScreen(name) {
+  booth.setPlaying(false);
   if (name === 'home') {
     // The first Home of a page load is not a going-home (a reload keeps tonight's tally).
     if (seenOtherScreen) booth.resetSession();

@@ -168,7 +168,9 @@ canvas.addEventListener('pointermove', (e) => {
   drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY));
   if (drag.mode === 'grab') {
     const ray = rend.pickRay(e.clientX, e.clientY);
-    sim.drag([ray.o[0] + ray.d[0] * drag.t, ray.o[1] + ray.d[1] * drag.t, ray.o[2] + ray.d[2] * drag.t]);
+    sim.drag([ray.o[0] + ray.d[0] * drag.t, ray.o[1] + ray.d[1] * drag.t, Math.max(0.004, ray.o[2] + ray.d[2] * drag.t)]);
+    // torn off by the tug: the hand keeps the torn run (CONTRACT 38.5) and carries it until the finger lifts
+    if (sim.tears > 0 && !sim.holding) sim.hold();
   } else {
     cam.az -= (e.clientX - drag.lastX) * 0.4;
     cam.el = Math.max(-5, Math.min(85, cam.el + (e.clientY - drag.lastY) * 0.4));

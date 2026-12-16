@@ -179,7 +179,8 @@ function robotTick(now) {
   const p = play.toScreen(b.x, b.y, b.z);
   const t = play.tuning;
   const L = play.lane.L * play.lane.scale; // the picture's height on screen
-  const speed = ((t.powerSpeed * L) / t.flickGain) * (1 + gauss() * robotErr);
+  const fs = (play.cam && play.cam.flickScale) || 1; // a tall screen wants a faster flick (38.2)
+  const speed = ((t.powerSpeed * L * fs) / t.flickGain) * (1 + gauss() * robotErr);
   const ang = gauss() * robotErr * 0.5; // radians off straight up
   robot = { pid: 40 + ((rnd() * 1000) | 0), t0: now, x: p.x, y: p.y, vx: Math.sin(ang) * speed, vy: -Math.cos(ang) * speed };
   send('pointerdown', p.x, p.y, robot.pid);
