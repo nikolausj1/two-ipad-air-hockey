@@ -32,6 +32,7 @@ const RIP_PX = 40;
 const EXTRA_GAP_MS = 45;
 const DEG = Math.PI / 180;
 const EDGE_LIFT = 0.1;
+const EDGE_DEPTH = 0.066; // m from the face to the glass on an 'edge' floor: a little more than a ticket's length, so the folds can lie down
 
 // ---- the camera ---------------------------------------------------------------------------
 // W5's fitCamera when render.js has it; otherwise this one, which does the same (35.2): the slot
@@ -230,8 +231,8 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     if (rend || rendTried) return rend;
     rendTried = true;
     try {
-      if (renderer) rend = renderer(canvas, sim, { paper, seed, title, transparent: true });
-      else if (typeof document !== 'undefined' && canvas.getContext) rend = renderModule.createPaperRenderer(canvas, sim, { paper, seed, title, transparent: true });
+      if (renderer) rend = renderer(canvas, sim, { paper, seed, title, transparent: true, faceShadow: place ? place.faceShadow : 1 });
+      else if (typeof document !== 'undefined' && canvas.getContext) rend = renderModule.createPaperRenderer(canvas, sim, { paper, seed, title, transparent: true, faceShadow: place ? place.faceShadow : 1 });
     } catch {
       rend = null; // no WebGL2: the sim still runs and the callbacks still come
     }
@@ -542,22 +543,69 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     const dpr = Math.max(1, Math.min(3, Number(o.dpr) || 1));
     const slot = { x: Number(o.slot && o.slot.x) || vw / 2, y: Number(o.slot && o.slot.y) || vh * 0.2, w: Number(o.slot && o.slot.w) || vw * 0.2 };
     const floor = o.floor === 'edge' ? 'edge' : 'carpet';
-    let floorPx = Number.isFinite(Number(o.floorPx)) ? Number(o.floorPx) : floor === 'edge' ? vh : vh * 0.7;
+    const flipped = !!o.flipped;
+    const floorIn = Number.isFinite(Number(o.floorPx)) ? Number(o.floorPx) : floor === 'edge' ? (flipped ? 0 : vh) : vh * 0.7;
+    // the canvas covers `box` only (screen CSS px); everything below is worked out relative to it
+    let box = { x: 0, y: 0, w: vw, h: vh };
+    if (o.box && Number(o.box.w) > 1 && Number(o.box.h) > 1) {
+      const bx = Math.max(0, Math.min(vw - 2, Number(o.box.x) || 0));
+      const by = Math.max(0, Math.min(vh - 2, Number(o.box.y) || 0));
+      box = { x: bx, y: by, w: Math.min(vw - bx, Number(o.box.w)), h: Math.min(vh - by, Number(o.box.h)) };
+    }
+    let sx = slot.x - box.x;
+    let sy = slot.y - box.y;
+    let fp = floorIn - box.y;
+    // a card turned 180: fit the mirrored scene, then roll the camera half way round (up = -y, lens shift negated)
+    if (flipped) {
+      sx = box.w - sx;
+      sy = box.h - sy;
+      fp = box.h - fp;
+    }
     // 'edge': the heap lies toward the viewer and would fall off the bottom of the screen with the face/floor line
-    // exactly there; the line sits EDGE_LIFT of the height above it, so the paper's back half stays in view
-    if (floor === 'edge') floorPx = Math.min(floorPx, vh) - vh * EDGE_LIFT;
-    const fit = fitPlacement({ vw, vh, slot, floorPx, elevationDeg: floor === 'edge' ? 4 : 20 });
-    place = { vw, vh, dpr, slot, floorPx, floor, cam: fit.cam, floorY: fit.floorY };
+    // exactly there; the line sits EDGE_LIFT of the screen height above it, so the paper's back half stays in view
+    if (floor === 'edge') fp -= vh * EDGE_LIFT;
+    const fitAt = (f) => fitPlacement({ vw: box.w, vh: box.h, slot: { x: sx, y: sy, w: slot.w }, floorPx: f, elevationDeg: floor === 'edge' ? 4 : 20 });
+    let fit = fitAt(fp);
+    if (floor === 'edge') {
+      // The heap reaches out to the glass (EDGE_DEPTH), and the nearer it is the lower it shows: lift the
+      // face/floor line until the foot of the glass is on screen, a little above the edge.
+      const want = fp + vh * EDGE_LIFT - vh * 0.025;
+      const front = (fx) => projector(fx.cam, box.w, box.h)([0, fx.floorY, EDGE_DEPTH])[1];
+      if (front(fit) > want) {
+        let lo = sy + 0.02 * vh;
+        let hi = fp;
+        for (let k = 0; k < 14; k++) {
+          const mid = (lo + hi) / 2;
+          if (front(fitAt(mid)) > want) hi = mid;
+          else lo = mid;
+        }
+        fp = lo;
+        fit = fitAt(fp);
+      }
+    }
+    const cam = fit.cam;
+    if (flipped) {
+      cam.up = [0, -1, 0];
+      if (cam.shift) cam.shift = [-cam.shift[0], -cam.shift[1]];
+    }
+    cam.faceShadow = o.faceShadow === undefined ? 1 : Math.max(0, Math.min(1, Number(o.faceShadow) || 0));
+    place = { vw: box.w, vh: box.h, screenW: vw, screenH: vh, box, dpr, slot, floorPx: floorIn, floor, flipped, cam, floorY: fit.floorY, faceShadow: cam.faceShadow };
+    // 'edge': the screen's glass is a wall in front of the face, so the heap bunches up behind it instead of
+    // spilling toward the viewer and off the bottom of the screen (CONTRACT 36.4)
+    sim.params.frontZ = floor === 'edge' ? sim.params.faceZ + EDGE_DEPTH : Infinity;
     if (Math.abs(sim.params.floorY - fit.floorY) > 1e-6) sim.setFloor(fit.floorY);
     ensureRenderer();
-    if (rend) rend.resize(vw, vh, dpr);
+    canvas.style.left = box.x + 'px';
+    canvas.style.top = box.y + 'px';
+    if (rend) rend.resize(box.w, box.h, dpr);
     else {
-      canvas.style.width = vw + 'px';
-      canvas.style.height = vh + 'px';
+      canvas.style.width = box.w + 'px';
+      canvas.style.height = box.h + 'px';
     }
+    if (rend && typeof rend.setFaceShadow === 'function') rend.setFaceShadow(cam.faceShadow);
     // the proxy button sits where the strip leaves the slot
     proxy.style.left = slot.x - 22 + 'px';
-    proxy.style.top = slot.y + 6 + 'px';
+    proxy.style.top = (flipped ? slot.y - 50 : slot.y + 6) + 'px';
     draw();
     if (active()) start();
   }
@@ -587,14 +635,14 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     const hit = sim.grab([ray.o[0], ray.o[1], ray.o[2]], ray.d);
     if (!hit) return;
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation(); // one strip takes the touch: another strip's listener on `document` must not also get it
     drag = { id: e.pointerId, t: hit.t, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0 };
     start();
   }
   function onMove(e) {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation(); // one strip takes the touch: another strip's listener on `document` must not also get it
     drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
     const ray = rayAt(e);
     if (ray) sim.drag([ray.o[0] + ray.d[0] * drag.t, ray.o[1] + ray.d[1] * drag.t, ray.o[2] + ray.d[2] * drag.t]);
@@ -612,7 +660,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
   function onUp(e) {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation(); // one strip takes the touch: another strip's listener on `document` must not also get it
     const d = drag;
     drag = null;
     const cancelled = e.type === 'pointercancel';

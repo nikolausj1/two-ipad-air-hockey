@@ -528,7 +528,13 @@ export function createPlay(o) {
   // of the screen so a few tickets show below it.
   const overTickets = document.createElement('div');
   overTickets.style.cssText = 'display:flex;gap:12px;width:100%;';
-  const printing = []; // { seat, strip }
+  const printing = []; // { seat, strip, hole, paper }
+  const HOLE_W = 68; // the dispenser bezel's width; the opening is 6 px less (CONTRACT 36.3)
+  // The paper strips' layer: above the dim and the card (.overlay is z-index 20), under the corner stacks (30).
+  const tixLayer = document.createElement('div');
+  tixLayer.style.cssText = 'position:fixed;inset:0;z-index:22;pointer-events:none;';
+  let cardTurned = false;
+  let overWatch = null;
   if (o.tickets) {
     const seats = [];
     for (let seat = 0; seat < players; seat++) {
@@ -536,8 +542,9 @@ export function createPlay(o) {
       if (who) seats.push({ seat, who });
     }
     seats.forEach(({ seat, who }, i) => {
-      const strip = o.tickets.strip(who, { paper: 'orange' }); // darts' ticket stock (CONTRACT 33.5a)
-      printing.push({ seat, strip });
+      const strip = o.tickets.strip(who, { paper: 'orange', kind: 'paper' }); // darts' ticket stock (CONTRACT 33.5a)
+      const entry = { seat, strip, hole: null, paper: typeof strip.layout === 'function' };
+      printing.push(entry);
       const col = document.createElement('div');
       col.style.cssText = 'flex:1 1 0;min-width:0;text-align:center;';
       if (seats.length > 1) {
@@ -550,10 +557,27 @@ export function createPlay(o) {
       strip.receipt.style.cssText += ';margin:2px 0 0;font-size:12px;color:#cfc3a6;';
       col.append(strip.label, strip.receipt);
       overTickets.append(col);
-      const slot = document.createElement('div');
-      slot.style.cssText = `position:absolute;left:${seats.length === 1 ? 50 : i === 0 ? 30 : 70}%;bottom:0;width:0;height:0;`;
-      slot.append(strip.el);
-      card.append(slot);
+      // The dispenser slot: a dark opening in a metal bezel on the card's bottom edge (its top edge as
+      // seen when the card is turned). The paper strip comes out of it; the DOM strip hangs from a
+      // 0x0 mount in its middle.
+      const hole = document.createElement('div');
+      hole.style.cssText =
+        `position:absolute;left:${seats.length === 1 ? 50 : i === 0 ? 30 : 70}%;bottom:-8px;width:${HOLE_W}px;height:14px;margin-left:${-HOLE_W / 2}px;` +
+        'box-sizing:border-box;padding:3px;border-radius:5px;pointer-events:none;' +
+        'background:linear-gradient(180deg,#e2dccb,#8f8873 48%,#4b4639);' +
+        'box-shadow:0 2px 4px rgba(0,0,0,0.6),inset 0 1px 0 rgba(255,255,255,0.55),inset 0 -1px 0 rgba(0,0,0,0.5);';
+      const dark = document.createElement('div');
+      dark.style.cssText = 'width:100%;height:100%;border-radius:2px;background:#050403;box-shadow:inset 0 2px 3px #000;';
+      hole.append(dark);
+      entry.hole = hole;
+      if (entry.paper) tixLayer.append(strip.el);
+      else {
+        const mount = document.createElement('div');
+        mount.style.cssText = 'position:absolute;left:50%;top:50%;width:0;height:0;';
+        mount.append(strip.el);
+        hole.append(mount);
+      }
+      card.append(hole);
     });
   }
   card.append(overTitle, overScore, overNote, overTickets, btnAgain, btnLeave);
@@ -565,7 +589,34 @@ export function createPlay(o) {
     over.style.paddingTop = '8vh';
   }
   over.append(card);
-  document.body.append(over);
+  document.body.append(over, tixLayer);
+
+  /** Place each paper strip at its slot, from the slot's real position on screen (CONTRACT 36.3). */
+  function layoutTickets() {
+    if (!overShown) return;
+    const vw = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+    const vh = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+    const dpr = window.devicePixelRatio || 1;
+    for (const p of printing) {
+      if (!p.paper || !p.hole) continue;
+      const r = p.hole.getBoundingClientRect();
+      if (!r.width) continue;
+      const sx = r.left + r.width / 2;
+      const sy = r.top + r.height / 2;
+      const x0 = Math.max(0, sx - 190);
+      const x1 = Math.min(vw, sx + 190);
+      // The region the paper can reach: from the slot to the floor, a pile's width either side.
+      const box = cardTurned
+        ? { x: x0, y: 0, w: x1 - x0, h: Math.min(vh, sy + 8) }
+        : { x: x0, y: Math.max(0, sy - 8), w: x1 - x0, h: vh - Math.max(0, sy - 8) };
+      p.strip.layout({ vw, vh, dpr, slot: { x: sx, y: sy, w: r.width - 6 }, floorPx: cardTurned ? 0 : vh, floor: 'edge', box, flipped: cardTurned, faceShadow: 0.5 });
+    }
+  }
+  if (printing.some((p) => p.paper) && typeof ResizeObserver === 'function') {
+    overWatch = new ResizeObserver(() => layoutTickets());
+    overWatch.observe(over);
+    overWatch.observe(card);
+  }
 
   /** The two-player score line of the card, for the game played. */
   function scoreLine(mine) {
@@ -582,6 +633,7 @@ export function createPlay(o) {
     // Pass and play: the card faces the player who finished.
     const turnedCard = throwerTurned();
     card.style.transform = turnedCard ? 'rotate(180deg)' : '';
+    cardTurned = turnedCard;
     // The strips hang from the card's own bottom edge: turned, that edge faces the top of the
     // screen, so the card moves down the screen and its tickets hang toward the player who finished.
     if (printing.length) {
@@ -622,6 +674,7 @@ export function createPlay(o) {
       else sfx.lose(look());
     }
     over.classList.remove('hidden');
+    layoutTickets();
     for (const { seat, strip } of printing) {
       const f = facts[seat];
       const w = match.winner;
@@ -1187,6 +1240,7 @@ export function createPlay(o) {
       else if (authority && cfg) table.requestCfg(cfg, saved);
       placeHint();
       stripKey = '';
+      layoutTickets();
       warmDue = true; // the pixel scale may have changed even if the world did not
       if (call) call.spots = null; // the panels are placed again for the new screen
     },
@@ -1319,7 +1373,9 @@ export function createPlay(o) {
       unbind();
       if (!solo && aimSent) table.aim(null, null);
       sfx.quiet();
+      if (overWatch) overWatch.disconnect();
       for (const { strip } of printing) strip.dispose();
+      tixLayer.remove();
       view.dispose();
       hint.remove();
       stripNear.el.remove();

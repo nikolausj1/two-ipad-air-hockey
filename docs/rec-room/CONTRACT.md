@@ -1556,3 +1556,68 @@ now prints real 3D paper instead of the DOM strip. The other three games keep th
 - The cabinet must look right with the paper's shadows falling on it: the shadow catchers in 35.2.
 - Remove the DOM-strip-specific code paths (the 0×0 slot mount and the setFloor styles) once the paper works.
 - Keep `createFront` working with the DOM strip for `dev/alley-front.html`, or move that page to the paper strip.
+
+## 36. Real 3D paper in Bowling, Darts and Shuffleboard (2026-12-15)
+
+The user asked for the other three games to get the 3D paper too ("Yes, bring it over").
+
+These games have no machine. Their tickets come out of the game-over card that floats over the dimmed
+game. The paper now feeds from a **dispenser slot built into the card's lower edge**. It falls to the
+**screen's bottom edge, which is the floor** (`floor: 'edge'`), and bunches up there. Rip by pulling,
+tap to tear, and the hand-off to the corner stack all work as in Skee Ball (35.3; `RIP_PX` 40). Paper
+colours: bowling `pink`, darts `orange`, shuffleboard `green`.
+
+### 36.1 Owners (four workers in parallel)
+
+| Files | Owner | What |
+|---|---|---|
+| `tickets/paper/render.js` | W5 | `fitCamera` gains `roll` (0 or 180°) for a turned card |
+| `tickets/paper/strip3d.js`, `sim.js`, `booth.js`, `stack.js`, `dev/paper-strip.html`, `tools/recroom-paper-*.mjs` | W4 | `layout` gains `box` and `flipped`; two strips on one screen; the hand-off from a turned strip |
+| `games/bowling/play.js`, `games/darts/play.js` | W6 | the card's slot(s) and the paper strips |
+| `main.js` (shuffleboard part only), `hud.js`, `hud.css` | W7 | the same for Shuffleboard's card |
+
+### 36.2 The strip API additions (W4, with W5's `roll`)
+
+```js
+strip.layout({ vw, vh, dpr, slot: { x, y, w }, floorPx, floor: 'edge',
+               box: { x, y, w, h } /* optional */, flipped: false /* optional */ })
+```
+
+- **Coordinates.** All of them are screen CSS px, as before.
+- **`box`.** The canvas covers only `box`: the region the paper can reach, from the slot down to the floor and a ticket-pile's width either side. It does not cover the whole screen, so two strips don't each draw a full-screen canvas at DPR 2. If `box` is omitted, the canvas is full screen, as today.
+  - The camera still projects the slot and floor to the given screen px.
+  - `pickRay` still works in client px.
+  - The hand-off `rect` is in client px.
+- **`flipped`.** Set it for a card turned 180° for the player across the table (pass and play).
+  - The paper hangs **up** the screen from a slot on the card's top edge, as seen by us. To the player across the table that is down.
+  - `floorPx` is then the screen's top edge (0, or a few px in).
+  - It works by a camera rolled 180° (W5's `fitCamera({ ..., roll: 180 })`), so the sim is unchanged.
+  - Dragging and ripping follow the turned view.
+  - The hand-off clone is drawn as seen, and the stack's flight handles it as today's `flipped` stack does.
+- **Two strips at once.** Two strips on one screen (two players printing on one iPad) must both work:
+  - two WebGL contexts, each with its own `box`;
+  - pointer capture takes only rays that hit that strip's paper;
+  - no shared state.
+
+  Keep the GPU cost sane on an iPad: render only while awake, sleep when settled.
+- **The face plane** (the shadow catcher behind the paper) catches only a faint shadow here, since the paper hangs in front of a card or the dimmed game. Add `faceShadow` (0..1) to `layout`, defaulting to the 35.2 strength. The games pass about 0.5.
+
+### 36.3 The games (W6 for bowling and darts, W7 for shuffleboard)
+
+- Ask the booth for `kind: 'paper'` with the game's paper.
+- **The slot.** Give the card a slot: a small dark dispenser opening with a metal bezel, about 96 px wide, at the card's bottom edge, one per printing seat. With two strips, the slots sit at about 30% and 70% of the card's width, as today's columns do. The paper's `slot.w` is the opening's width.
+- **Layout.**
+  - Append each strip's `el` to a layer above the overlay's dim and the card, and under the corner stacks.
+  - Call `layout` with `slot` (the opening's centre and width in screen px), `floorPx: vh`, `floor: 'edge'` and `box`.
+  - With a card turned 180° (pass and play, the second seat's card), use `flipped: true`, put the slot on the card's top edge as seen, and set `floorPx` to 0.
+  - Re-layout on resize, rotation, and the card changing size.
+- **Placing the card.** The card sits high enough that the paper has room to fall. Move it up if needed: the card's top at about 8% of the screen, or 8% from the bottom when turned.
+- **Labels.** The receipt line and the ticket count labels stay in their columns on the card as now.
+- **Clearing.** `clear()` the strips on Play again, new match, leaving, and `dispose`.
+- **The computer's strip.** The bot's strip (darts and bowling against the computer) prints and tears itself through the booth as now (`collect`).
+
+### 36.4 The glass, and the slot's size (lead, after the first look)
+
+- **The glass.** On an `'edge'` floor the screen's glass is a wall. It stands `EDGE_DEPTH` (0.066 m, a little more than a ticket) in front of the face, as `sim.params.frontZ`. The heap bunches up behind it into a standing fanfold. Without it, the paper slid toward the viewer and off the bottom of the screen.
+- **The floor line.** `layout` lifts the face/floor line until the foot of the glass shows 2.5% of the screen height above the edge. It does this by a short search over `fitPlacement`.
+- **The slots.** These games' dispenser slots are 68 px wide (the opening is 62). The tickets are about 55 px wide, so a 14–40 ticket heap fits under the card in landscape as well as in portrait.

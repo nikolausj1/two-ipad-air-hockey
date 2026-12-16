@@ -330,6 +330,7 @@ uniform float uSlotW;
 uniform float uFloorY;
 uniform int uCarpet; // 1: carpet floor; 0: bottom edge (a dark metal shelf)
 uniform int uCatcher; // 1: no colour of its own, only the paper's shadow as black with alpha
+uniform float uFaceShadow; // 0..1: how much shadow the face catcher takes (CONTRACT 36.2: about 0.5 over a game's card)
 in vec3 vPos;
 out vec4 fragColor;
 
@@ -342,7 +343,7 @@ void main() {
     float shc = shadowAt(uShadowKey, uLightKey, vPos, N, Lc, uShadowRange.x, uShadowTexel.x, uShadowSize.x, uSoft, 0.0006, 12);
     float aoc = shadowAt(uShadowSky, uLightSky, vPos, N, vec3(0.0, 1.0, 0.0), uShadowRange.y, uShadowTexel.y, uShadowSize.y, uAoRadius, 0.0014, 8);
     float a = (1.0 - shc) * 0.5 + (1.0 - aoc) * 0.42;
-    a *= uMode == 1 ? 1.0 : 0.85;
+    a *= uMode == 1 ? 1.0 : 0.85 * uFaceShadow;
     fragColor = vec4(0.0, 0.0, 0.0, clamp(a, 0.0, 0.8));
     return;
   }
@@ -471,15 +472,21 @@ function program(gl, vs, fs) {
 //   ticket.w) at the slot projects to 0.9 * slot.w px, the slot centre to (slot.x, slot.y), and the point
 //   (0, floorY, 0) to y = floorPx. The camera looks along the elevation with a lens shift (cam.shift, NDC)
 //   so the slot sits off-centre without tilting. pxPerM is the screen scale at the slot.
-export function fitCamera({ vw, vh, slot, floorPx, elevationDeg = 20, ticketW = 0.025, fov = 30 }) {
+//   roll: 0 | 180 (default 0). 180 rolls the camera half a turn about its view axis (returned as cam.up = [0,-1,0]),
+//   so paper that hangs down in the sim hangs UP the screen, for a card turned toward a player across the table.
+//   Everything above still holds in screen px: the slot at (slot.x, slot.y), the ticket 0.9 * slot.w wide, the
+//   face/floor line at floorPx (near 0 for a rolled camera at the top); the floor then lies on the slot's far side
+//   (floorPx < slot.y). The sim is unchanged: same floorY, faceZ and slot. render() and pickRay() honour it.
+export function fitCamera({ vw, vh, slot, floorPx, elevationDeg = 20, ticketW = 0.025, fov = 30, roll = 0 }) {
   const e = elevationDeg * Math.PI / 180;
   const f = (vh / 2) / Math.tan((fov * Math.PI / 180) / 2); // focal length in px
   const d0 = (f * ticketW) / (0.9 * slot.w); // distance from the eye to the slot along the view axis
   const eye = [0, Math.sin(e) * d0, Math.cos(e) * d0];
-  const a = (slot.y - floorPx) / f;
+  const flip = roll === 180 ? -1 : 1;
+  const a = flip * (slot.y - floorPx) / f;
   const floorY = (a * d0) / (Math.cos(e) + a * Math.sin(e));
   const shift = [(slot.x - vw / 2) / (vw / 2), -(slot.y - vh / 2) / (vh / 2)];
-  return { eye, target: [0, 0, 0], fov, shift, near: d0 * 0.05, far: d0 * 6 + 2, floorY, faceZ: 0, slot: { x: 0, y: 0, z: 0 }, floor: 'carpet', pxPerM: f / d0 };
+  return { eye, target: [0, 0, 0], up: flip < 0 ? [0, -1, 0] : [0, 1, 0], roll: flip < 0 ? 180 : 0, fov, shift, near: d0 * 0.05, far: d0 * 6 + 2, floorY, faceZ: 0, slot: { x: 0, y: 0, z: 0 }, floor: 'carpet', pxPerM: f / d0 };
 }
 
 export function createPaperRenderer(canvas, sim, opts = {}) {
@@ -808,6 +815,10 @@ export function createPaperRenderer(canvas, sim, opts = {}) {
     gl.uniform1f(P.env.u.uFloorY, floorY);
     gl.uniform1i(P.env.u.uCarpet, cam.floor === 'edge' ? 0 : 1);
     gl.uniform1i(P.env.u.uCatcher, transparent ? 1 : 0);
+    {
+      const fs = cam.faceShadow != null ? +cam.faceShadow : opts.faceShadow != null ? +opts.faceShadow : 1;
+      gl.uniform1f(P.env.u.uFaceShadow, Math.max(0, Math.min(1, Number.isFinite(fs) ? fs : 1)));
+    }
     gl.bindVertexArray(vaoQuad);
     gl.uniform1i(P.env.u.uMode, 0);
     gl.uniform4f(P.env.u.uExtent, transparent ? -1.5 : -0.7, transparent ? 1.5 : 0.7, floorY, transparent ? 1.5 : 0.45);

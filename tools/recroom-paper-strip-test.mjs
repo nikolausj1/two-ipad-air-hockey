@@ -210,6 +210,51 @@ for (const n of [1, 9, 29]) {
   st.dispose();
 }
 
+// ---- box, flipped, faceShadow (CONTRACT 36.2) ------------------------------------------------------------------
+{
+  const screen = { vw: 768, vh: 1024, dpr: 1 };
+  const box = { x: 100, y: 300, w: 300, h: 724 };
+  const st = createPaperStrip({ seed: 3 });
+  st.layout({ ...screen, slot: { x: 250, y: 560, w: 96 }, floorPx: 1024, floor: 'edge', box, faceShadow: 0.5 });
+  let p = st._placement;
+  check(p.box.x === 100 && p.box.y === 300 && p.vw === 300 && p.vh === 724, 'box: the camera is fitted to the box (' + p.vw + 'x' + p.vh + ')');
+  let q = projector(p.cam, p.vw, p.vh)([0, 0, 0]);
+  check(Math.abs(q[0] + 100 - 250) < 0.6 && Math.abs(q[1] + 300 - 560) < 0.6, 'box: the slot lands on its screen px (' + (q[0] + 100).toFixed(1) + ', ' + (q[1] + 300).toFixed(1) + ')');
+  check(p.faceShadow === 0.5 && p.cam.faceShadow === 0.5, 'faceShadow 0.5 is carried to the camera');
+  st.dispose();
+
+  const fl = createPaperStrip({ seed: 3 });
+  fl.layout({ ...screen, slot: { x: 540, y: 400, w: 96 }, floorPx: 0, floor: 'edge', flipped: true, box: { x: 384, y: 0, w: 384, h: 800 } });
+  p = fl._placement;
+  q = projector(p.cam, p.vw, p.vh)([0, 0, 0]);
+  check(Math.abs(q[0] + 384 - 540) < 0.6 && Math.abs(q[1] - 400) < 0.6, 'flipped: the slot lands on its screen px (' + (q[0] + 384).toFixed(1) + ', ' + q[1].toFixed(1) + ')');
+  const w = Math.abs(projector(p.cam, p.vw, p.vh)([0.0125, 0, 0])[0] - projector(p.cam, p.vw, p.vh)([-0.0125, 0, 0])[0]);
+  check(Math.abs(w - 0.9 * 96) < 1, 'flipped: a ticket at the slot is 0.9 of the slot wide (' + w.toFixed(1) + ' px)');
+  const below = projector(p.cam, p.vw, p.vh)([0, -0.08, 0.02])[1];
+  check(below < 400, 'flipped: paper hangs UP the screen (8 cm below the slot is at y ' + below.toFixed(0) + ' < 400)');
+  fl.dispose();
+
+  // two strips at once, one turned: no shared state
+  const a = createPaperStrip({ seed: 1 });
+  const b = createPaperStrip({ seed: 2 });
+  a.layout({ ...screen, slot: { x: 230, y: 560, w: 96 }, floorPx: 1024, floor: 'edge', box: { x: 0, y: 300, w: 384, h: 724 } });
+  b.layout({ ...screen, slot: { x: 540, y: 460, w: 96 }, floorPx: 0, floor: 'edge', flipped: true, box: { x: 384, y: 0, w: 384, h: 800 } });
+  const ca = mkCalls();
+  const cb = mkCalls();
+  a.print(9, ca.o);
+  b.print(5, cb.o);
+  for (let i = 0; i < 60 * 5; i++) { a._tick(1 / 60); b._tick(1 / 60); }
+  check(ca.c.tickets === 9 && cb.c.tickets === 5 && a.printed && b.printed, 'two strips: each prints its own count (9 and 5)');
+  check(a.sim !== b.sim && a.sim.params.floorY !== b.sim.params.floorY, 'two strips: separate sims with their own floor');
+  a.collect();
+  for (let i = 0; i < 60 * 8; i++) { a._tick(1 / 60); b._tick(1 / 60); }
+  check(ca.c.folded.length === 1 && cb.c.folded.length === 0 && !b.torn && b.sim.particles > 0, 'two strips: A handed off, B untouched');
+  b.clear();
+  check(b.sim.particles === 0 && ca.c.folded.length === 1, 'two strips: clearing B does not disturb A');
+  a.dispose();
+  b.dispose();
+}
+
 // ---- the booth: kind 'paper', pending, stack count ------------------------------------------------------------------------
 {
   const wallet = createWallet({ local: memory(), session: memory() });

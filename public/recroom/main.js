@@ -166,6 +166,7 @@ const hud = createHud();
 const booth = createBooth({ audio });
 // This iPad's tally goes to the other one whenever it changes (shown there as "Them").
 booth.onMine(() => sendTix());
+let shuffleTixRO = null; // watches the card's size for the paper strips
 let shuffleTix = null; // shuffleboard's match-over strips: [{ seat, strip }], or null
 const shuffleFacts = { hangers: [0, 0] }; // what a shuffleboard match paid for, counted as it is played
 let seenOtherScreen = false; // the lobby has shown something other than Home in this page load
@@ -1117,12 +1118,19 @@ function printShuffleTickets() {
   const names = seatLabels();
   shuffleTix = [];
   hud.overTix.textContent = '';
+  // The card is not turned for the far player today (one card, two columns), so the strips are never `flipped`.
   seats.forEach((seat, i) => {
     const who = booth.whoOf(seat, mySeat());
     if (!who) return;
-    const strip = booth.strip(who, { paper: 'green' }); // shuffleboard's ticket stock (CONTRACT 33.5a)
-    if (two) strip.el.style.left = i === 0 ? '30%' : '70%';
-    hud.overCard.append(strip.el);
+    // shuffleboard's ticket stock (CONTRACT 33.5a), real 3D paper (36.3)
+    const strip = booth.strip(who, { paper: 'green', kind: 'paper' });
+    const paper = typeof strip.layout === 'function';
+    const slot = document.createElement('div');
+    slot.className = 'hud-tix-slot';
+    slot.style.left = two ? (i === 0 ? '30%' : '70%') : '50%';
+    hud.overCard.append(slot);
+    (paper && hud.overFront ? hud.overFront : hud.overCard).append(strip.el);
+    if (!paper && two) strip.el.style.left = i === 0 ? '30%' : '70%';
     const col = document.createElement('div');
     col.className = 'hud-tix-col';
     if (two) {
@@ -1141,20 +1149,64 @@ function printShuffleTickets() {
       won,
       shutout: won === true && other === 0,
     });
+    shuffleTix.push({ seat, strip, slot, paper });
+    layoutShuffleTickets();
     strip.print(result.total, { lines: result.lines });
-    shuffleTix.push({ seat, strip });
   });
+  if (typeof ResizeObserver === 'function' && hud.overCard) {
+    shuffleTixRO = new ResizeObserver(layoutShuffleTickets);
+    shuffleTixRO.observe(hud.overCard);
+  }
+  window.addEventListener('resize', layoutShuffleTickets);
+  window.addEventListener('orientationchange', layoutShuffleTickets);
+}
+
+/** Put each paper strip at its slot: the paper falls from the card's lower edge to the screen's bottom edge. */
+function layoutShuffleTickets() {
+  if (!shuffleTix) return;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const dpr = window.devicePixelRatio || 1;
+  for (const t of shuffleTix) {
+    if (!t.paper) continue;
+    const r = t.slot.getBoundingClientRect();
+    if (!r.width) continue;
+    const sx = r.left + r.width / 2;
+    const sy = r.top + r.height / 2;
+    const half = Math.min(220, Math.max(sx, vw - sx));
+    const x = Math.max(0, sx - half);
+    const w = Math.min(vw, sx + half) - x;
+    try {
+      t.strip.layout({
+        vw,
+        vh,
+        dpr,
+        slot: { x: sx, y: sy, w: r.width - 10 },
+        floorPx: vh,
+        floor: 'edge',
+        box: { x, y: Math.max(0, sy - 6), w, h: vh - Math.max(0, sy - 6) },
+        faceShadow: 0.5,
+      });
+    } catch {
+      /* the strip is gone */
+    }
+  }
 }
 
 /** The match-over card went away: settle what was not torn off and take the strips down. */
 function dropShuffleTickets() {
   if (!shuffleTix) return;
+  window.removeEventListener('resize', layoutShuffleTickets);
+  window.removeEventListener('orientationchange', layoutShuffleTickets);
+  if (shuffleTixRO) shuffleTixRO.disconnect();
+  shuffleTixRO = null;
   for (const t of shuffleTix) {
     try {
       t.strip.dispose();
     } catch {
       /* already gone */
     }
+    if (t.slot) t.slot.remove();
   }
   shuffleTix = null;
   if (hud.overTix) hud.overTix.textContent = '';

@@ -54,10 +54,13 @@ const $ = (id) => document.getElementById(id);
 const memory = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: (k) => { delete m[k]; } }; };
 const wallet = createWallet({ local: memory(), session: memory() });
 const booth = createBooth({ wallet });
-booth.setPlayers('one');
+const mode = qs.get('mode') || ''; // '' one strip | 'duo' two strips, the second turned 180 (pass and play) | 'box' one strip in a box
+booth.setPlayers(mode === 'duo' ? 'pass' : 'one');
 const wrapped = booth.strip('me', { paper: qs.get('paper') || 'buff', kind: 'paper', seed: +(qs.get('seed') || 1) });
 const strip = Object.create(wrapped, { sim: { value: wrapped.inner.sim }, _tick: { value: (dt) => wrapped.inner._tick(dt) }, _placement: { get: () => wrapped.inner._placement } });
 $('layer').append(strip.el);
+const wrapped2 = mode === 'duo' ? booth.strip('p2', { paper: 'green', kind: 'paper', seed: 7 }) : null;
+if (wrapped2) $('layer').append(wrapped2.el);
 $('labels').append(strip.label, strip.receipt);
 
 let size = qs.get('size') || 'window';
@@ -102,7 +105,15 @@ function layout() {
   sp.style.top = slot.y - 14 + 'px';
   sp.style.height = '28px';
   $('labels').style.top = Math.round(vh * 0.04) + 'px';
-  strip.layout({ vw, vh, dpr: Math.min(2, devicePixelRatio || 1), slot, floorPx, floor });
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  if (mode === 'duo') {
+    // pass and play: two cards' slots at 30% and 70%; the second strip hangs up the screen (turned 180)
+    const half = Math.round(vw / 2);
+    strip.layout({ vw, vh, dpr, slot: { x: Math.round(vw * 0.3), y: Math.round(vh * 0.55), w: slotW }, floorPx: vh, floor: 'edge', box: { x: 0, y: Math.round(vh * 0.2), w: half, h: vh - Math.round(vh * 0.2) }, faceShadow: 0.5 });
+    wrapped2.layout({ vw, vh, dpr, slot: { x: Math.round(vw * 0.7), y: Math.round(vh * 0.45), w: slotW }, floorPx: 0, floor: 'edge', flipped: true, box: { x: half, y: 0, w: vw - half, h: Math.round(vh * 0.8) }, faceShadow: 0.5 });
+  } else if (mode === 'box') {
+    strip.layout({ vw, vh, dpr, slot, floorPx, floor, box: { x: Math.round(vw * 0.2), y: Math.round(vh * 0.1), w: Math.round(vw * 0.6), h: Math.round(vh * 0.85) } });
+  } else strip.layout({ vw, vh, dpr, slot, floorPx, floor });
   refreshInfo();
 }
 
@@ -113,6 +124,7 @@ function refreshInfo() {
 }
 
 function print(n) {
+  if (wrapped2) wrapped2.print(n, { lines: [n + ' for player 2'], onFolded: ({ rect, count }) => say('P2 folded ' + count + (rect ? ' rect ' + Math.round(rect.width) + 'x' + Math.round(rect.height) : ' none')) });
   strip.print(n, {
     lines: [n + ' for a test'],
     onTicket: () => {},
@@ -123,8 +135,8 @@ function print(n) {
   });
 }
 for (const b of document.querySelectorAll('[data-print]')) b.addEventListener('click', () => print(+b.dataset.print));
-$('collect').addEventListener('click', () => say(strip.collect() ? 'collect' : 'collect: nothing'));
-$('clear').addEventListener('click', () => strip.clear());
+$('collect').addEventListener('click', () => { say(strip.collect() ? 'collect' : 'collect: nothing'); if (wrapped2) wrapped2.collect(); });
+$('clear').addEventListener('click', () => { strip.clear(); if (wrapped2) wrapped2.clear(); });
 $('floorBtn').addEventListener('click', () => {
   floor = floor === 'carpet' ? 'edge' : 'carpet';
   $('floorBtn').textContent = 'Floor: ' + (floor === 'edge' ? 'screen edge' : 'carpet');
@@ -136,7 +148,7 @@ addEventListener('resize', layout);
 if (qs.has('clean')) document.body.classList.add('clean');
 setInterval(refreshInfo, 400);
 layout();
-window.paperStrip = { strip, booth, wallet, print, layout };
+window.paperStrip = { strip, strip2: wrapped2, booth, wallet, print, layout };
 if (qs.has('n')) {
   print(+qs.get('n'));
   const T = +(qs.get('t') || 0);

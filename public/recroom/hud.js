@@ -5,6 +5,7 @@
 //   hud.update(model)   // every frame; the DOM is built once and only changed fields are written
 //   hud.hide()          // back in the lobby
 //   hud.onAgain / hud.onOptions / hud.onLeave = fn   // the buttons of the match-over card
+//   hud.overFront   // a full-screen layer over the card for the 3D paper strips (CONTRACT 36.3)
 //   hud.overCard, hud.overTix   // the match-over card and its tickets row: main.js hangs the
 //                               // ticket strips from the card (CONTRACT.md section 32)
 //
@@ -170,10 +171,13 @@ export function createHud() {
   const options = button('btn hud-options hidden', 'Change options', 'hud-options', 'onOptions');
   const leave = button('btn quiet hud-leave', 'Change game', 'hud-leave', 'onLeave');
   overCard.append(overTitle, overScore, overTix, again, options, leave, overNote);
-  over.append(overCard);
+  // the strips' layer: above the dim and the card, under the corner stacks (CONTRACT 36.3). It takes no touches.
+  const overFront = el('div', 'hud-over-front');
+  over.append(overCard, overFront);
 
   hud.overCard = overCard;
   hud.overTix = overTix;
+  hud.overFront = overFront;
   root.append(bar, cards[0].card, cards[1].card, banner, sumA, sumB, over);
   document.body.append(root);
 

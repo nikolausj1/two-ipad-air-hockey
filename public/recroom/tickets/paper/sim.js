@@ -47,6 +47,7 @@ export const DEFAULTS = {
   thickness: 0.0013, // collision thickness (real paper is ~0.2 mm; exaggerated for stability)
   floorY: -0.16,
   faceZ: 0,
+  frontZ: Infinity, // a wall facing the face at this z (the screen's glass for an 'edge' floor, CONTRACT 36.4): Infinity, none
   slot: { x: 0, y: 0, z: 0, w: 0.034 },
   feedAngle: 0.4, // rad below horizontal
   lip: 0.014, // m of paper the rollers carry outside the face before letting go
@@ -901,9 +902,22 @@ export function createPaperSim(options = {}) {
   function collideWorld() {
     const fy = P.floorY + P.thickness * 0.5;
     const fz = P.faceZ + P.thickness * 0.5;
+    const gz = P.frontZ - P.thickness * 0.5;
     for (let i = 0; i < nPart; i++) {
       if (kin[i] || asleep[i]) continue;
       const i3 = i * 3;
+      if (x[i3 + 2] > gz) {
+        // the glass: the paper bunches up against it instead of coming out at the viewer
+        const pen = x[i3 + 2] - gz;
+        x[i3 + 2] = gz;
+        cn[i3 + 2] -= 1;
+        const tx = x[i3] - xo[i3], ty = x[i3 + 1] - xo[i3 + 1];
+        const tl = hyp(tx, ty);
+        if (tl > 1e-12) {
+          const f = Math.min(1, (P.frictionWall * pen) / tl);
+          x[i3] -= tx * f; x[i3 + 1] -= ty * f;
+        }
+      }
       if (x[i3 + 1] < fy) {
         const pen = fy - x[i3 + 1];
         x[i3 + 1] = fy;
