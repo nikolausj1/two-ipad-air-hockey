@@ -41,14 +41,15 @@ export const VIEW3D = {
 export function worldSizes(geo) {
   const W = geo.W;
   const r = geo.r;
+  const puckH = r * 0.64; // a table shuffleboard weight is about a third as tall as it is wide
   return {
     railW: W * 0.045, // the rail's width: the same as the 2D table's painted rail (view.js RAIL_FRAC)
     railH: W * 0.05, // how far the rail stands above the board
-    gutterD: r * 0.34, // how far the felt lies below the board
-    puckH: r * 0.5, // the puck's height
-    domeH: r * 0.1, // how far the resin cap bulges above the brass
-    liftZ: r * 0.75, // a held puck is lifted this much
-    touchZ: r * 0.5, // the finger's plane: the top of a puck lying on the board
+    gutterD: r * 1.05, // how far the felt lies below the board (the board is a thick slab in a deep cradle)
+    puckH, // the puck's height
+    domeH: r * 0.09, // how far the resin cap bulges above its rim
+    liftZ: 0, // nobody lifts a shuffleboard puck: a held one stays on the board
+    touchZ: puckH, // the finger's plane: the top of a puck lying on the board (the same number as puckH)
     floorZ: -W * 1.5, // the floor of the room
     lampH: W * 0.85, // the pendant lamps hang this high
   };

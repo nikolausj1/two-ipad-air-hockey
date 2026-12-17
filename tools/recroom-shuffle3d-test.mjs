@@ -3,7 +3,7 @@
 
 import { laneGeometry, TUNING } from '../public/recroom/tuning.js';
 import { createLane } from '../public/recroom/lane.js';
-import { VIEW3D, makeCamera3d, project, pictureToLane, liftOf, alongRay } from '../public/recroom/games/shuffleboard/camera3d.js';
+import { VIEW3D, makeCamera3d, project, pictureToLane, liftOf, alongRay, worldSizes } from '../public/recroom/games/shuffleboard/camera3d.js';
 
 let fails = 0;
 function check(name, ok, detail = '') {
@@ -48,7 +48,7 @@ for (const cfg of sizes) {
       for (let j = 0; j <= 8; j++) {
         const x = g.x0 + ((g.x1 - g.x0) * i) / 8;
         const y = g.y0 + ((g.y1 - g.y0) * j) / 8;
-        for (const z of [0, g.r * 0.5]) {
+        for (const z of [0, worldSizes(g).touchZ]) {
           const q = project(c, x, y, z, P);
           const b = pictureToLane(c, q.u, q.v, { x: 0, y: 0, ok: false }, z);
           worst = Math.max(worst, Math.hypot(b.x - x, b.y - y));
@@ -67,11 +67,19 @@ for (const cfg of sizes) {
     w1 = Math.max(w1, Math.hypot(q.u - x, q.v - y));
   }
   check(`${tag}: lift 1 matches the 2D lane mapping (worst ${w1.toExponential(1)} px)`, w1 < 0.5);
-  // a lifted thing stays under the finger
-  const ray = alongRay(cam, 300, g.nearFoulY + 20, g.r * 0.5, g.r * 1.25, { x: 0, y: 0 });
-  const a = project(cam, 300, g.nearFoulY + 20, g.r * 0.5, { u: 0, v: 0, d: 0 });
+  // a thing moved along the eye ray stays under the finger
+  const zt = worldSizes(g).touchZ;
+  const ray = alongRay(cam, 300, g.nearFoulY + 20, zt, g.r * 1.25, { x: 0, y: 0 });
+  const a = project(cam, 300, g.nearFoulY + 20, zt, { u: 0, v: 0, d: 0 });
   const b = project(cam, ray.x, ray.y, g.r * 1.25, { u: 0, v: 0, d: 0 });
   check(`${tag}: alongRay keeps the same picture point`, near(a.u, b.u, 1e-6) && near(a.v, b.v, 1e-6));
+}
+
+// the sizes: a held puck stays on the board, the finger's plane is the top of a puck
+for (const cfg of sizes) {
+  const g = laneGeometry(cfg, TUNING);
+  const z = worldSizes(g);
+  check(`${cfg.W}x${cfg.H}: touchZ is puckH, liftZ is 0, the gutter is deeper than a puck is tall`, z.touchZ === z.puckH && z.liftZ === 0 && z.gutterD > z.puckH);
 }
 
 // lift of the turn
@@ -118,7 +126,7 @@ for (const role of ['host', 'guest', 'solo']) {
     const ch = role === 'solo' ? 844 : 1180;
     lane.setView(role, cw, ch);
     const cam = makeCamera3d(g, 0);
-    const touchZ = g.r * 0.5;
+    const touchZ = worldSizes(g).touchZ;
     let worst = 0;
     for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
       const x = g.x0 + ((g.x1 - g.x0) * i) / 6;
@@ -139,7 +147,7 @@ for (const role of ['host', 'guest', 'solo']) {
   const g = laneGeometry(cfg, TUNING);
   for (const lift of [0, 1]) {
     const c = makeCamera3d(g, lift);
-    const z = g.r * 0.5;
+    const z = worldSizes(g).touchZ;
     const at = (y) => project(c, cfg.W / 2, y, z, { u: 0, v: 0, d: 0 }).v;
     const k = (at(g.nearFoulY + 1) - at(g.nearFoulY - 1)) / 2;
     const kFar = (at(g.farFoulY + 1) - at(g.farFoulY - 1)) / 2;

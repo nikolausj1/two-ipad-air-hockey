@@ -1,5 +1,10 @@
 // Shuffleboard sim: pure, deterministic, lane frame. Knows nothing about the seam.
 // Only + - * / and Math.sqrt/ceil, in a fixed order, so two iPads stay identical.
+//
+// Each puck also turns: `a` is its angle (radians, positive turns +x toward +y) and `w` its spin
+// (rad/s). A flick with a sideways share sets it turning, and two pucks that meet off centre rub
+// spin into each other. The spin is a passenger: it never changes where a puck goes, so the game,
+// the computer player and every old test play exactly as before. It is there to be looked at.
 import { laneGeometry, sanitizeTuning } from '../../tuning.js';
 
 export const DT = 1 / 120; // fixed step, seconds
@@ -7,6 +12,18 @@ export const FALL_S = 1.2; // how long a fallen puck stays in the gutter before 
 export const ST = { REST: 0, MOVING: 1, FALLING: 2 };
 
 const FALL_DECEL = 7; // 1/s, extra linear drag while falling
+const SPIN_FLICK = 0.5; // share of a flick's sideways speed (as rim speed) that becomes spin
+const SPIN_GRIP = 0.12; // puck to puck friction: the share of a hit's impulse that can turn into spin
+const SPIN_MAX = 16; // rad/s, cap
+
+/** The angle a puck starts at, by id, so no two lie alike. The shooter's waiting puck is drawn at it too. */
+export function spawnAngle(id) {
+  return id * 2.399963;
+}
+
+function capSpin(w) {
+  return w > SPIN_MAX ? SPIN_MAX : w < -SPIN_MAX ? -SPIN_MAX : w;
+}
 
 /**
  * @param {{W:number,H:number,G:number}} cfg
@@ -38,7 +55,10 @@ export function createSim(cfg, tuning) {
         vx *= k;
         vy *= k;
       }
-      const p = { id: sim.nextId++, owner, x, y, vx, vy, st: ST.MOVING, fallS: 0 };
+      const id = sim.nextId++;
+      // A push that drifts right turns the puck clockwise as the players see it (+x toward +y).
+      const w = capSpin((SPIN_FLICK * vx) / sim.geo.r);
+      const p = { id, owner, x, y, vx, vy, st: ST.MOVING, fallS: 0, a: spawnAngle(id), w };
       sim.pucks.push(p);
       return p;
     },
@@ -99,7 +119,7 @@ export function createSim(cfg, tuning) {
       return {
         tick: sim.tick,
         nextId: sim.nextId,
-        pucks: sim.pucks.map((p) => [p.id, p.owner, p.x, p.y, p.vx, p.vy, p.st, p.fallS]),
+        pucks: sim.pucks.map((p) => [p.id, p.owner, p.x, p.y, p.vx, p.vy, p.st, p.fallS, p.a, p.w]),
       };
     },
 
@@ -108,7 +128,9 @@ export function createSim(cfg, tuning) {
       sim.nextId = s.nextId;
       sim.pucks.length = 0;
       for (const a of s.pucks) {
-        sim.pucks.push({ id: a[0], owner: a[1], x: a[2], y: a[3], vx: a[4], vy: a[5], st: a[6], fallS: a[7] });
+        // Rows without an angle (eight long) lie at their spawn angle and do not turn.
+        const ang = typeof a[8] === 'number' ? a[8] : spawnAngle(a[0]);
+        sim.pucks.push({ id: a[0], owner: a[1], x: a[2], y: a[3], vx: a[4], vy: a[5], st: a[6], fallS: a[7], a: ang, w: a[9] || 0 });
       }
     },
 
@@ -133,6 +155,8 @@ export function createSim(cfg, tuning) {
         p.vy *= q;
         p.x += p.vx * h;
         p.y += p.vy * h;
+        p.w *= q;
+        p.a += p.w * h;
         p.fallS += h;
         continue;
       }
@@ -141,6 +165,7 @@ export function createSim(cfg, tuning) {
       if (s2 <= tune.stopSpeed) {
         p.vx = 0;
         p.vy = 0;
+        p.w = 0;
         p.st = ST.REST;
         events.push({ type: 'stop', id: p.id });
         continue;
@@ -150,6 +175,10 @@ export function createSim(cfg, tuning) {
       p.vy *= k;
       p.x += p.vx * h;
       p.y += p.vy * h;
+      // A disc that slides and spins loses both together and stops both at once, so the spin
+      // fades in step with the speed.
+      p.w *= k;
+      p.a += p.w * h;
     }
     // Collisions between non-falling pucks.
     const d2min = 4 * r * r;
@@ -182,6 +211,17 @@ export function createSim(cfg, tuning) {
         const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
         if (vn >= 0) continue;
         const imp = (-(1 + tune.restitution) * vn) / 2;
+        // The rims rub where they meet. u is how fast b's rim slides past a's along the tangent
+        // (-ny, nx); friction, at most SPIN_GRIP of the hit, turns both pucks the same way until
+        // the rims stop sliding (u / 4: each of the two rims gives way twice over, as spin only).
+        const u = (b.vy - a.vy) * nx - (b.vx - a.vx) * ny - (a.w + b.w) * r;
+        const grip = SPIN_GRIP * imp;
+        let f = u / 4;
+        if (f > grip) f = grip;
+        else if (f < -grip) f = -grip;
+        const dw = (2 * f) / r;
+        a.w = capSpin(a.w + dw);
+        b.w = capSpin(b.w + dw);
         a.vx -= imp * nx;
         a.vy -= imp * ny;
         b.vx += imp * nx;
@@ -215,6 +255,7 @@ export function createSim(cfg, tuning) {
       // Too gentle a touch to move it: do not leave a stale velocity on a resting puck.
       p.vx = 0;
       p.vy = 0;
+      p.w = 0;
     }
   }
 

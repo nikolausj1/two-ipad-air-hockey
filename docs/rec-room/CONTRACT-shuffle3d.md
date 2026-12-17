@@ -1,7 +1,7 @@
 # Shuffleboard, first-person 3D view (worker package)
 
 Files: `games/shuffleboard/camera3d.js` (pure maths), `games/shuffleboard/view3d.js` (WebGL2), `dev/shuffle3d.html` + `.js`,
-`tools/recroom-shuffle3d-test.mjs`. `view.js` only gained `export` on `bakeTable`, `pkCap`, `pkVeins`, `pkInlay`, `RAIL_FRAC`.
+`tools/recroom-shuffle3d-test.mjs`. `view.js` only gained `export` on `bakeTable`, `pkCap`, `pkVeins`, `pkInlay`, `RAIL_FRAC`, and an optional third argument `opts` to `bakeTable`.
 
 ## 1. The camera
 
@@ -32,7 +32,7 @@ API: `project(cam, x, y, z, out)` -> `{u, v, d}`; `pictureToLane(cam, u, v, out,
 boolean (true when it drew), `screenToLane(sx, sy, out)`, `laneToScreen(x, y, out, z = 0)`, `setPose(angle, mode, w, h)`,
 `setLift(l|null)` (dev), `invalidate()`, `info()`, `camera`, `dispose()`.
 
-`frame` = what main.js gives the 2D `view.draw` (`pucks, hand, turn, phase, nowMs, upright, upright2, summary, ghosts`) plus
+`frame` = what main.js gives the 2D `view.draw` (`pucks, hand, turn, phase, nowMs, upright, upright2, summary, ghosts`; pucks carry `a`) plus
 `angle` (lane.angle), `mode` ('host'|'guest'|'solo'), `cfg` ({W,H,G}), `view` ({w,h}, this screen in CSS px), `calibOn`.
 Dev only: `liftOverride`.
 
@@ -41,8 +41,8 @@ table; the finished picture is turned by `lane.angle` in picture px about the ro
 `screenMatrix(lane) * pictureMatrix(cam)`), so a non-square screen is never squashed and host and guest join across the seam
 and the gap exactly as in 2D. Letterboxed solo screens show the room continuing beyond the picture.
 
-`screenToLane` unprojects to the plane of a resting puck's top (z = `touchZ`), so the held puck stays under the finger: the
-lifted puck is drawn on the same eye ray at the raised height (bigger, nearer, same picture point).
+`screenToLane` unprojects to the plane of a resting puck's top (z = `touchZ`), so the held puck, drawn on the board at that point,
+has its top exactly under the finger.
 
 ## 3. What the lead does in main.js
 
@@ -59,15 +59,58 @@ lifted puck is drawn on the same eye ray at the raised height (bigger, nearer, s
 
 ## 4. Look
 
-Floor, rails with real height, felt sunk below the board with walls, the 2D bake as the colour of board, felt and rails
-(`bakeTable`, so both views are one table), a bar lamp pair for diffuse, lacquer gloss and a faint sheen, mirrored pucks
-faded by height and masked to the board in the lacquer (no stencil, no depth write for the board top), two soft blob shadows
-and a contact shadow per puck, brass body and domed resin cap (veins and brass inlay baked from the 2D painter, lamp is real
-light), tipping into the gutter with a real tilt, flat slate value tags per reader, brass rings round counted pucks, seam
-target as a 2D overlay texture. ACES tone map. No shadow map. Redraw only on a changed signature (animates while a hand puck
-pulses or a summary shows).
+Sizes (`worldSizes`): the puck is `0.64 r` tall (`puckH`), the felt lies `1.05 r` below the board (`gutterD`: the board is a thick slab in
+a deep cradle), the resin dome rises `0.09 r`. `touchZ` is `puckH` (the finger's plane is the top of a puck lying on the board) and
+`liftZ` is 0: nobody lifts a shuffleboard puck, so a held puck is drawn on the board at (hand.x, hand.y) and its top is exactly under
+the finger. `alongRay` stays in `camera3d.js` but the view no longer uses it.
 
-## 5. Known limits
+Table: floor, rails with real height and a 45 degree chamfer on the inner and outer top edges, felt sunk below the board with walls, the
+2D bake as the colour of board, felt and rails (`bakeTable(g, want, { flat: true })`: the same table without its painted lamp glows; the
+2D view calls it without the option and is unchanged). The board's side wall carries the strips down, darker toward the foot, with a bright
+finish line at the top edge; the rail's inner wall takes the rail's painted wood and darkens toward the felt. The board gets a faint
+value-noise grain along y and a matching wobble in the gloss.
 
-The 2D bake has soft lamp "pools" painted in; in perspective they read as pale smudges on the board. A bake option without
-them (in `view.js`) would clean it up.
+Light: two lamp bars hang at `lampH` over y = -0.04 L and 0.62 L (`LAMP_Y`), from x = 0.2 W to 0.8 W (never in frame). Both are farther
+down the table than most resting pucks, so a puck's shadow falls toward the shooter, where it is seen, and the bars' images in the
+lacquer (near y = 0.26 L and 0.68 L) lie clear of the numerals and the foul lines. Every lit surface gets its
+direct light from six points (three per bar) with analytic soft shadows of the pucks: each puck is an upright cylinder tested against
+the ray to the lamp point (distance from its axis to the ray's passage through its height band; the penumbra grows with the height of
+the passage, `uSoft`), plus ambient occlusion from the pucks. The room's dim fill (`AMB`) is small beside the lamps (`DW`) and half of
+it dims with the lamps' own shadow, so shadows read on the board. Up to 12 pucks cast (gutter pucks are dropped first); the shaders get them
+as uniforms (`uPk`, `uPkH`, `uSelf`). No shadow map, no extra target. Reflections: the lacquer, the brass and the resin reflect the two
+bars (`room()`), the brass wall also reflects the wood and felt round it (`below()`), a puck standing in a lamp's reflection blocks it.
+On the board a bar's image is a thin bright line (`uBarT` = 0.012 W, a tight blur, wavering a little with the grain) inside a broad
+faint halo. Mirrored pucks in the lacquer are the real point shaded from the mirrored eye, weighted by the board's Fresnel and masked to
+the board; only the foot shows, gone within 0.6 of the puck's height (a sharp image of the whole puck read as a ghost). ACES tone map.
+
+Puck: a lathe of a machined brass weight (bottom chamfer, one groove, rounded top shoulder, flat lip, recess) and a resin cap in the
+recess, domed, mapped in the puck's own frame so its texture turns with the puck. The puck turns by `p.a` (the sim's angle; if a puck has
+none, a per-id angle), the waiting or held one by `frame.handSpin` (default 0.6).
+
+States: the waiting puck is solid and still with a warm halo on the board that breathes (about 30 redraws a second); ghosts lift straight
+up by 1.5 r and fade; a falling puck is a closed form of the sim's shared state (`x`, `y`, `fallS`): it pivots on the board's corner as its
+centre crosses the edge (tilt up to 0.55 rad), drops once it is clear of the wall, lands, rocks twice and lies flat, at 1.02 r from the
+edge, never past the rail. Flat tags and rings on counted pucks, the seam target as a 2D overlay texture.
+
+Fallen pucks stay: while a puck is falling its latest rest pose is remembered by id; when the sim deletes it the view goes on drawing it
+lying on the felt, and it still shades its neighbours. A puck that would overlap an earlier one in the same gutter stops short of it along
+the gutter. "Earlier" is by the sim tick the fall began at (`frame.tick` less the ticks it has been falling, then by id), so both
+iPads agree even when they first see two falls on different frames; without `frame.tick` it is the order the view first saw them. The memory is cleared when `frame.round` changes, when `frame.shots` goes down, on `setGeo`, and when a remembered id shows up
+again in `frame.pucks` in a state other than falling. Where the gutter is narrower than a puck (the near end) there is no memory and the
+puck fades out after `FALL_S` as before.
+
+Optional `frame` fields: `handSpin` (angle of the waiting or held puck), `round`, `shots` and `tick` (the sim's tick; for the memory
+above), and `ghosts[].a`.
+Redraws only on a changed signature (the summary rings animate at 60 a second, the waiting puck's halo at about 30).
+
+## 5. Dev page
+
+`dev/shuffle3d.html`, URL parameters as listed at the top of `shuffle3d.js`. For a close-up of real pixels:
+`?demo=zones&dpr=2&ui=0&mag=3&at=410,300` scales the canvas by `mag` about the lane point `at` and puts that point mid window. The
+solo frame is `H / 2` tall by default; use `&h=2360` for the full 820 px wide, 1180 px per iPad table (puck radius 45). Demos: `zones`,
+`fall`, `gutter` (pucks lying in the gutters and one held mid fall, `&fix=<s>` pins the fall time), `pack` (five close together), `sum`.
+
+## 6. Known limits
+
+The dim fill is a flat constant (no real interreflection). Tilted pucks cast and receive shadows as upright cylinders. Pucks drawn in the
+gutter are not mirrored in the lacquer.

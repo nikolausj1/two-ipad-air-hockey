@@ -63,3 +63,18 @@ tuning, `view3d: 0 | 1`). The first-person view is `games/shuffleboard/view3d.js
 - Checked with two browser tabs paired as a real table: the scene chosen on the set-up screen reaches
   the guest, a guest's change of scene or view reaches both, and a flick in the first-person view
   crosses the seam.
+
+## 6. Shuffleboard's view on the set-up screen (2026-12-16)
+
+- Shuffleboard's set-up screen has the same row as the scene games, `#setup-look-row`, labelled `View`
+  with two buttons, `Overhead` and `First person` (the third button hides itself). `SCENES.shuffleboard`
+  in `lobby.js` has `saved: TUNING_KEY, field: 'view3d'`, so before this iPad has chosen, `lookOf` shows
+  the view the game last used. `TUNING_KEY` is exported by `lobby.js` and used by `main.js`.
+- The choice is kept like the others, in `settings.looks.shuffleboard` (0 Overhead, 1 First person), and
+  it travels as `session.look` / `choice.look`.
+- When a shuffleboard game starts on the iPad that owns the tuning (one iPad, or the host of two),
+  `launchGame()` in `main.js` sets `tuning.view3d` from `session.look` and saves it before the table is
+  built, so the first `cfg` already carries it. A guest never applies it: it takes the view from the
+  host's `cfg`, as before.
+- A view changed in the in-game menu (or by the host's `cfg` on a guest) is written back to
+  `settings.looks.shuffleboard` by `rememberLook()`, so the set-up row shows it next time.

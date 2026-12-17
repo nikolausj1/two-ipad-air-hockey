@@ -1858,3 +1858,28 @@ hang their paper to the screen's edge, at least 4.
 Bowling's two-player card on a phone (2.4) is held down by its tall scoresheet. Not measured on
 screen: cornhole pass and play (the same card code as darts and bowling), two-iPad shuffleboard
 (computed), the hoops machine's phone payout (numbers from the logged layout calls).
+
+## 41. Pucks turn (the owner, 2026-12-16; changes section 3)
+
+The owner: the first-person table's pucks and physics looked fake. A real weight turns as it
+slides, so the sim now carries a spin. It is a passenger: nothing that decides where a puck goes
+reads it, so the game, the computer player and every earlier test play to the last bit as before
+(`tools/recroom-spin-test.mjs` runs the same shots with the spin wiped every step and compares).
+
+- **A puck** is `{ id, owner, x, y, vx, vy, st, fallS, a, w }`: `a` its angle in radians (positive
+  turns +x toward +y, clockwise as the players see the table), `w` its spin in rad/s.
+- **`spawnAngle(id)`** (exported) is the angle a puck starts at. `main.js` hands it to the
+  first-person view for the waiting puck (`frame.handSpin`), so the puck does not jump on release.
+- **A flick** with a sideways share starts the spin: `w = SPIN_FLICK * vx / r` (0.5), capped at
+  `SPIN_MAX` (16 rad/s). A straight shot does not turn.
+- **Sliding:** the spin fades by the same factor as the speed each step (a disc that slides and
+  spins stops both at once). At rest `w` is 0. A falling puck's spin fades with its speed.
+- **A hit:** the rims rub. With `u` the speed b's rim slides past a's along the tangent, both pucks
+  gain `2 f / r` of spin, `f = u / 4` held within `SPIN_GRIP` (0.12) of the hit's impulse. A dead
+  centre hit gives none. The linear part of the hit is untouched.
+- **State:** `getState()` rows are ten long, `[..., fallS, a, w]`. `setState` still takes rows
+  eight long (the computer player's scratch tables): such a puck lies at `spawnAngle(id)`, at rest.
+- **What draws it:** only the first-person view (`games/shuffleboard/view3d.js`). The overhead
+  view's pucks are lit sprites and stay as they are.
+- `main.js` also hands the first-person view `frame.round` and `frame.shots`, so it can keep fallen
+  pucks lying in the gutter until the round starts over (CONTRACT-shuffle3d.md).

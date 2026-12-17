@@ -493,7 +493,7 @@ function paintRail(c, rng, g, rw, px) {
  * @param {object} g geometry
  * @param {number} want pixels per lane unit asked for
  */
-export function bakeTable(g, want) {
+export function bakeTable(g, want, opts) {
   const rw = g.W * RAIL_FRAC;
   const margin = rw * 1.6;
   const wl = g.W + margin * 2;
@@ -634,16 +634,19 @@ export function bakeTable(g, want) {
   sides.addColorStop(1, 'rgba(10,3,0,0.26)');
   c.fillStyle = sides;
   c.fillRect(bx, by, bw, bh);
-  // Warm lamp pools, one over each half.
-  const warm = [255, 205, 140];
-  glow(c, g.W / 2, g.L * 0.24, bw * 0.62, g.L * 0.2, warm, 0.2);
-  glow(c, g.W / 2, g.L * 0.76, bw * 0.62, g.L * 0.2, warm, 0.2);
-  // Broad sheen and the faint reflection of the lamp: mirrored through the centre.
-  const pale = [255, 236, 205];
-  glow(c, bx + bw * 0.3, g.L * 0.3, bw * 0.16, g.L * 0.2, pale, 0.12);
-  glow(c, bx + bw * 0.7, g.L * 0.7, bw * 0.16, g.L * 0.2, pale, 0.12);
-  glow(c, bx + bw * 0.3, g.L * 0.3, bw * 0.045, g.L * 0.13, pale, 0.14);
-  glow(c, bx + bw * 0.7, g.L * 0.7, bw * 0.045, g.L * 0.13, pale, 0.14);
+  // The 3D view asks for a flat bake (opts.flat): its lamps are real light, so the painted ones stay out.
+  if (!(opts && opts.flat)) {
+    // Warm lamp pools, one over each half.
+    const warm = [255, 205, 140];
+    glow(c, g.W / 2, g.L * 0.24, bw * 0.62, g.L * 0.2, warm, 0.2);
+    glow(c, g.W / 2, g.L * 0.76, bw * 0.62, g.L * 0.2, warm, 0.2);
+    // Broad sheen and the faint reflection of the lamp: mirrored through the centre.
+    const pale = [255, 236, 205];
+    glow(c, bx + bw * 0.3, g.L * 0.3, bw * 0.16, g.L * 0.2, pale, 0.12);
+    glow(c, bx + bw * 0.7, g.L * 0.7, bw * 0.16, g.L * 0.2, pale, 0.12);
+    glow(c, bx + bw * 0.3, g.L * 0.3, bw * 0.045, g.L * 0.13, pale, 0.14);
+    glow(c, bx + bw * 0.7, g.L * 0.7, bw * 0.045, g.L * 0.13, pale, 0.14);
+  }
   c.restore();
 
   // Bevel and edge line.

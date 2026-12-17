@@ -31,9 +31,13 @@ const DEFAULT_GAME = 'shuffleboard';
 const DART_GAMES = ['301', '501', '701', 'cricket', 'clock', 'countup'];
 const DEFAULT_DART_GAME = '501';
 const LEVELS = ['easy', 'medium', 'hard'];
-// The games with scenes (CONTRACT-scenes): the row's label, the three names, and for the two games
-// that keep their scene in their own saved tuning, where to read it before this iPad has chosen here.
+// Shuffleboard's saved tuning (main.js reads and writes it); its `view3d` is the view the game last used.
+export const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller pucks
+// The games with scenes (CONTRACT-scenes): the row's label, the names, and for the games that keep
+// their scene in their own saved tuning, where to read it (`saved`, and `field` when it is not `look`)
+// before this iPad has chosen here. Shuffleboard's "scene" is its view (two names, so one button hides).
 const SCENES = {
+  shuffleboard: { label: 'View', names: ['Overhead', 'First person'], saved: TUNING_KEY, field: 'view3d' },
   bowling: { label: 'Lane theme', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1' },
   darts: { label: 'Room', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1' },
   cornhole: { label: 'Scene', names: CORN_LOOKS },
@@ -499,7 +503,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (Number.isInteger(own) && own >= 0 && own < sc.names.length) return own;
     if (sc.saved) {
       try {
-        const n = Number((JSON.parse(localStorage.getItem(sc.saved)) || {}).look);
+        const n = Number((JSON.parse(localStorage.getItem(sc.saved)) || {})[sc.field || 'look']);
         if (Number.isInteger(n) && n >= 0 && n < sc.names.length) return n;
       } catch {
         /* nothing saved, or storage is off */
@@ -526,7 +530,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       pass: (bowling || darts || corn) && mode === 'solo' && way === 'pass', // bowling, darts or cornhole, one iPad, two players
       frames: settings.frames, // a guest's is ignored: the host's cfg decides
       wind: corn && settings.wind, // cornhole's breeze
-      look: lookOf(game), // the scene, for a game that has scenes
+      look: lookOf(game || (mode === 'solo' ? 'shuffleboard' : null)), // the scene (shuffleboard: its view), for a game that has scenes
     };
     if (darts) session.darts = dartsConfig();
     return session;

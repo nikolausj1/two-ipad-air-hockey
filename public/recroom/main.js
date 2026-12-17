@@ -40,14 +40,14 @@
 // prints from it; shuffleboard's card is the HUD's, so its strips are hung here.
 // Two iPads tell each other their own tally with the link message `tix`.
 
-import { createLobby } from './lobby.js';
+import { createLobby, TUNING_KEY } from './lobby.js';
 import { createTable } from './table.js';
 import { PHASE } from './turns.js';
 import { createFlick, bindFlickPointer } from './flick.js';
 import { createWake } from './wake.js';
 import { TUNING, TUNING_META, sanitizeTuning } from './tuning.js';
 import { createView, GHOST_MS } from './games/shuffleboard/view.js';
-import { ST } from './games/shuffleboard/sim.js';
+import { ST, spawnAngle } from './games/shuffleboard/sim.js';
 import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
@@ -66,7 +66,6 @@ import { waitForTickets } from './ticketlock.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
-const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller pucks
 const PX_PER_MM = 132 / 25.4; // iPad CSS pixels per millimetre
 const GAP_MIN = 0;
 const GAP_MAX = 60;
@@ -345,6 +344,12 @@ function start(s) {
 function launchGame() {
   if (RUNNERS[session.game]) return startRunner(session);
   measure();
+  // The view chosen on the set-up screen (CONTRACT-scenes section 6): in the tuning before the table and the first `cfg`.
+  const pick = cleanLook(session.look);
+  if (pick !== undefined && pick <= 1 && pick !== (tuning.view3d ? 1 : 0)) {
+    tuning = sanitizeTuning({ ...tuning, view3d: pick });
+    saveTuning();
+  }
   build(ownCfg(), tuning);
   if (session.mode === 'host') {
     table.sync();
@@ -743,6 +748,7 @@ function onTableEvent(type, data) {
       if (view) view.setGeo(table.sim.geo, table.tuning);
       if (view3d) view3d.setGeo(table.sim.geo, table.tuning);
       syncView3d(); // the view is part of the tuning (`view3d`): a guest gets it from the host here
+      rememberLook();
       measureLane();
       break;
     case 'viewAsk':
@@ -1081,6 +1087,13 @@ function draw(now) {
     model.cfg = table.cfg;
     model.view = { w: cw, h: ch };
     model.calibOn = table.calibOn;
+    // The waiting puck lies at the angle it will have once it is shot, so it does not jump on release.
+    model.handSpin = spawnAngle(sim.nextId);
+    // The round and the shots taken in it: the view keeps fallen pucks in the gutter until these start over.
+    const m = table.match;
+    model.round = m.round;
+    model.shots = 2 * PUCKS_EACH - m.left[0] - m.left[1];
+    model.tick = sim.tick; // which of two falling pucks fell first, the same on both iPads
     view3d.draw(model);
     return;
   }
@@ -1569,6 +1582,7 @@ function setShuffleView(v) {
   tuning = sanitizeTuning({ ...tuning, view3d: to });
   saveTuning();
   table.requestCfg(ownCfg(), tuning);
+  rememberLook();
 }
 
 // Pop-A-Shot on two iPads: three ways of looking down the machine, to try on real iPads. They are
@@ -1649,9 +1663,10 @@ if (el.mView) {
 
 /** The scene in use goes back to the lobby's settings, so the next game of this kind starts in it. */
 function rememberLook() {
-  if (!play || !play.setLook || !session || !lobby.settings.looks) return;
-  const g = session.game;
-  const i = cleanLook(play.look);
+  if (!session || !lobby.settings.looks) return;
+  // Shuffleboard (no `play`, and no game name in its session) keeps its view in the table's tuning.
+  const g = play ? session.game : 'shuffleboard';
+  const i = play ? (play.setLook ? cleanLook(play.look) : undefined) : table ? (table.tuning.view3d ? 1 : 0) : undefined;
   if (!(g in lobby.settings.looks) || i === undefined || lobby.settings.looks[g] === i) return;
   lobby.settings.looks = { ...lobby.settings.looks, [g]: i };
   lobby.saveSettings();

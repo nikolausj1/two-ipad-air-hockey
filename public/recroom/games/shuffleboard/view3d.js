@@ -4,25 +4,37 @@
 //   const v = createView3d({ canvas, geo, tuning });
 //   v.resize(cssW, cssH, dpr);  v.draw(frame);  v.screenToLane(sx, sy, out);  v.dispose();
 //
-// The table top is the 2D view's own baked painting (butcher-block walnut, lines, numerals, lacquer),
-// so both views are the same table. 3D adds what only 3D can: raised rails, felt sunk below the board,
-// a lacquer that reflects the lamps and the pucks, pucks with height (brass body, resin cap), blob
-// shadows. No shadow map. It redraws only when something it shows has changed.
+// The table top is the 2D view's own baked painting (butcher-block walnut, lines, numerals), without
+// its painted lamp glows: here the two lamp bars are real light. Every surface is lit by six points
+// (three along each bar) with analytic soft shadows of the pucks (an upright cylinder against each
+// ray, no shadow map) and ambient occlusion from them. The lacquer, the brass and the resin reflect
+// the two bars (room) and the brass wall reflects the wood round it (below). It redraws only when
+// something it shows has changed.
 
 import { createKit, latheGeometry, mat4 } from '../../gl/kit.js';
 import { createLane } from '../../lane.js';
-import { ST, FALL_S } from './sim.js';
-import { PALETTE, PUCK, FONT, INK } from './theme.js';
+import { ST, FALL_S, DT } from './sim.js';
+import { PALETTE, PUCK, FONT } from './theme.js';
 import { bakeTable, pkVeins, pkInlay, createView } from './view.js';
 import {
-  VIEW3D, worldSizes, liftOf, makeCamera3d, project, pictureToLane, alongRay, pictureMatrix3d, screenMatrix, mul4,
+  VIEW3D, worldSizes, liftOf, makeCamera3d, project, pictureToLane, pictureMatrix3d, screenMatrix, mul4,
 } from './camera3d.js';
 
 const TAU = Math.PI * 2;
-const TIP_S = 0.26;
-const ROCK_S = 0.2;
-const FADE_S = 0.22;
 const GHOST_MS = 500;
+const MAX_PK = 12; // pucks that cast shadows (the shaders' array size)
+const HALO_MS = 33; // the waiting puck's halo breathes at about 30 redraws a second
+// the fall into the gutter (seconds): tip over the edge, drop, rock
+const OUT_S = 0.12; // the eased outward travel
+const DROP_S = 0.13;
+const ROCK_S = 0.28;
+const TIP_MAX = 0.55; // rad
+const SOFT = 0.15; // penumbra slope of the shadows
+// Where the two lamp bars hang along the table, as fractions of its length. One is just past the far
+// end and one past the middle, both beyond the pucks as the shooter sees them: every puck's shadow
+// then falls toward the shooter, in front of the puck, where it can be seen. (A lamp straight over
+// the scoring zone hides each shadow under its own puck.) Their reflections land clear of the numerals.
+const LAMP_Y = [-0.04, 0.62];
 
 // ------------------------------------------------------------------ shaders
 
@@ -45,7 +57,8 @@ void main() {
   gl_Position = uVP * w;
 }`;
 
-// Lamps (two pendant bars), the falloff and the tone map, shared by the shaders.
+// Lamps (two pendant bars), the falloff, the shadows, the room in a reflection and the tone map,
+// shared by the world and puck shaders.
 const COMMON = `#version 300 es
 precision highp float;
 in vec3 vW;
@@ -58,8 +71,22 @@ uniform vec3 uL1;
 uniform vec2 uBarX;
 uniform float uLampR;
 uniform float uExp;
+uniform int uNPk;
+uniform vec4 uPk[12];   // x, y, base z, radius
+uniform vec2 uPkH[12];  // height, opacity
+uniform int uSelf;      // index of the puck being drawn, -1 for the table
+uniform float uSoft;    // penumbra slope
+uniform float uBarT;    // half the width of a lamp bar's lit face
+uniform float uLampI;   // how bright the lamp's face is
+uniform sampler2D uTab;
+uniform vec4 uMap;      // uv = xy * uMap.zw + uMap.xy
+uniform vec4 uBoard;    // x0 y0 x1 y1
+uniform float uGd;      // gutter depth
 out vec4 o;
 const vec3 LAMP = vec3(1.0, 0.80, 0.58);
+const vec3 FACE = vec3(1.0, 0.84, 0.60); // a lamp bar's lit face, seen in a reflection
+const float AMB = 0.17;
+const float DW = 1.15;  // weight of the direct light
 vec3 lampPt(vec3 lp, vec3 P) { return vec3(clamp(P.x, uBarX.x, uBarX.y), lp.y, lp.z); }
 float att(vec3 d) { return 1.0 / (1.0 + dot(d, d) / (uLampR * uLampR)); }
 vec3 tone(vec3 x) {
@@ -68,34 +95,118 @@ vec3 tone(vec3 x) {
   return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
-// diffuse and specular from both lamps: x = diffuse, y = tight gloss, z = broad sheen
-vec3 lamps(vec3 P, vec3 N, vec3 V, float gloss) {
-  vec3 r = vec3(0.0);
-  for (int i = 0; i < 2; i++) {
-    vec3 lp = lampPt(i == 0 ? uL0 : uL1, P);
-    vec3 d = lp - P;
-    float a = att(d);
-    vec3 L = normalize(d);
-    vec3 H = normalize(L + V);
-    float nh = max(dot(N, H), 0.0);
-    r.x += max(dot(N, L), 0.0) * a;
-    r.y += pow(nh, gloss) * a;
-    r.z += pow(nh, gloss * 0.12) * a;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// six lamp points, three along each bar
+vec3 lampPt6(int j) {
+  vec3 c = j < 3 ? uL0 : uL1;
+  float k = float(j < 3 ? j : j - 3);
+  return vec3(mix(uBarX.x, uBarX.y, (k + 0.5) / 3.0), c.y, c.z);
+}
+
+// vis[0..5]: how much of each lamp point reaches P. vis[6]: how much of the reflected ray R gets past
+// the pucks. ao: how much of the room's dim light reaches P. A puck is an upright cylinder; its shadow
+// is the distance from its axis to the ray's passage through its height band, against its radius, and
+// the penumbra widens with how high the ray passes: tight at the foot, soft at the tip.
+void occl(vec3 P, vec3 R, out float vis[7], out float ao) {
+  for (int j = 0; j < 7; j++) vis[j] = 1.0;
+  ao = 1.0;
+  for (int i = 0; i < 12; i++) {
+    if (i >= uNPk) break;
+    if (i == uSelf) continue;
+    vec4 pk = uPk[i];
+    vec2 q = pk.xy - P.xy;
+    float dd = dot(q, q);
+    if (dd > 20.0 * pk.w * pk.w) continue;
+    float top = pk.z + uPkH[i].x;
+    float z0 = max(pk.z, P.z);
+    if (top <= z0 + 0.01) continue;
+    float op = uPkH[i].y;
+    float gap = max(sqrt(dd) - pk.w, 0.0);
+    float hh = top - P.z;
+    ao *= 1.0 - op * 0.9 * (1.0 - gap / sqrt(gap * gap + hh * hh)) * (pk.w / (pk.w + gap)) * exp(-(z0 - P.z) / hh);
+    for (int j = 0; j < 7; j++) {
+      vec3 d = j < 6 ? lampPt6(j) - P : R;
+      if (d.z <= 1e-4) continue;
+      vec2 s = d.xy / d.z;
+      vec2 ac = q - s * (z0 - P.z);
+      vec2 ab = s * (top - z0);
+      float h = clamp(dot(ac, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+      float dist = length(ac - ab * h);
+      float rise = (z0 - P.z) + (top - z0) * h;
+      float pen = max(0.8, (j < 6 ? uSoft : 0.05) * rise * sqrt(1.0 + dot(s, s)));
+      vis[j] *= 1.0 - op * (1.0 - smoothstep(pk.w - pen, pk.w + pen, dist));
+    }
   }
-  return r;
+}
+
+// the room seen in a reflection (R.z > 0): two lamp bars on a dark ceiling
+vec3 room(vec3 P, vec3 R, float blur) {
+  float t = (uL0.z - P.z) / max(R.z, 0.02);
+  vec2 h = P.xy + R.xy * t;
+  float e = blur * t + 5.0;
+  vec3 c = vec3(0.030, 0.022, 0.016) + vec3(0.05, 0.034, 0.022) * pow(1.0 - R.z, 3.0);
+  for (int i = 0; i < 2; i++) {
+    float ly = i == 0 ? uL0.y : uL1.y;
+    float ex = e * 2.2; // a lamp's ends fade softer than its sides
+    float bx = smoothstep(uBarX.x - ex, uBarX.x + ex, h.x) * (1.0 - smoothstep(uBarX.y - ex, uBarX.y + ex, h.x));
+    float dy = (h.y - ly) / (uBarT + e);
+    c += FACE * uLampI * bx * exp(-dy * dy) * (uBarT / (uBarT + e));
+  }
+  return c;
+}
+
+// the table seen in a downward reflection (R.z <= 0): the wood (a little blurred), or dark felt
+vec3 below(vec3 P, vec3 R) {
+  float t = max(P.z, 0.0) / max(-R.z, 0.08);
+  vec2 q = P.xy + R.xy * t;
+  vec3 Pq = vec3(q, 0.0);
+  float lit = 0.0;
+  for (int i = 0; i < 2; i++) {
+    vec3 d = lampPt(i == 0 ? uL0 : uL1, Pq) - Pq;
+    lit += max(d.z / length(d), 0.0) * att(d);
+  }
+  bool inb = q.x > uBoard.x && q.x < uBoard.z && q.y > uBoard.y && q.y < uBoard.w;
+  vec3 alb = textureLod(uTab, q * uMap.zw + uMap.xy, 2.0).rgb * (inb ? 1.0 : 0.55);
+  return alb * (AMB + DW * 0.5 * lit * LAMP);
+}
+
+// diffuse light from the six lamp points
+vec3 direct(vec3 P, vec3 N, float vis[7]) {
+  vec3 c = vec3(0.0);
+  for (int j = 0; j < 6; j++) {
+    vec3 d = lampPt6(j) - P;
+    c += max(dot(N, normalize(d)), 0.0) * att(d) * vis[j];
+  }
+  return LAMP * c / 3.0;
+}
+
+// the lamp points' gloss: x = a tight lobe, y = a broad faint one
+vec2 gloss6(vec3 P, vec3 N, vec3 V, float vis[7], float pw) {
+  vec2 r = vec2(0.0);
+  for (int j = 0; j < 6; j++) {
+    vec3 d = lampPt6(j) - P;
+    vec3 H = normalize(normalize(d) + V);
+    float nh = max(dot(N, H), 0.0);
+    float a = att(d) * vis[j];
+    r.x += pow(nh, pw) * a;
+    r.y += pow(nh, pw * 0.09) * a;
+  }
+  return r / 3.0;
 }`;
 
 const FS_WORLD = `${COMMON}
-uniform sampler2D uTab;
-uniform vec4 uMap; // uv = xy * uMap.zw + uMap.xy
 uniform int uMode; // 0 board, 1 felt, 2 rail top, 3 board wall, 4 rail wall, 5 floor
 uniform vec4 uBox; // table outline incl. rail, for the floor's shade
+uniform vec4 uLane; // the lane: 0 0 W L
 uniform float uSize;
 void main() {
-  vec3 N = normalize(vN);
-  vec3 V = normalize(uEye - vW);
-  vec2 uv = vW.xy * uMap.zw + uMap.xy;
-  vec3 col;
   if (uMode == 5) {
     vec2 p = vW.xy;
     float pw = uSize * 0.22;
@@ -111,22 +222,63 @@ void main() {
     float shade = 1.0 - 0.9 * exp(-dist / (0.07 * uSize));
     vec3 c = vec3(0.5, 0.3, 0.16);
     float pool = att(vec3(p - vec2(uSize * 0.5, uBox.w * 0.5), 1500.0)) * 1.6;
-    col = base * shade * (0.35 + 3.0 * pool) * (c * 2.0);
-    o = vec4(tone(col), 1.0);
+    o = vec4(tone(base * shade * (0.35 + 3.0 * pool) * (c * 2.0)), 1.0);
     return;
   }
-  vec3 alb;
-  float gloss = 150.0;
-  float ks = 0.0;
-  float amb = 0.5;
-  if (uMode == 0) { alb = texture(uTab, uv).rgb; ks = 1.2; gloss = 200.0; }
-  else if (uMode == 1) { alb = texture(uTab, uv).rgb; ks = 0.03; gloss = 20.0; amb = 0.55; }
-  else if (uMode == 2) { alb = texture(uTab, uv).rgb; ks = 0.55; gloss = 90.0; }
-  else if (uMode == 3) { alb = vec3(0.05, 0.022, 0.010) * (1.0 + 2.2 * smoothstep(-6.0, 0.0, vW.z)); ks = 0.4; gloss = 60.0; }
-  else { alb = vec3(0.07, 0.032, 0.014) * (1.0 + 0.8 * smoothstep(0.0, uSize * 0.05, vW.z)); ks = 0.4; gloss = 60.0; }
-  vec3 l = lamps(vW, N, V, gloss);
-  float fr = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-  col = alb * (amb * 0.8 + l.x * 0.55) + LAMP * (l.y * ks + l.z * ks * 0.03) * (0.35 + fr) + vec3(0.03, 0.02, 0.014) * fr;
+  vec3 P = vW;
+  vec3 N = normalize(vN);
+  vec3 V = normalize(uEye - P);
+  float NV = max(dot(N, V), 0.0);
+  vec3 R = reflect(-V, N);
+  vec2 uv = P.xy * uMap.zw + uMap.xy;
+  float vis[7];
+  float ao;
+  occl(P, R, vis, ao);
+  vec3 dir = direct(P, N, vis) * DW * mix(1.0, ao, 0.5);
+  // part of the room's dim light is the lamps' own bounce, so it dims in their shadow too
+  float amb = AMB * ao * (0.5 + 0.5 * (vis[0] + vis[1] + vis[2] + vis[3] + vis[4] + vis[5]) / 6.0);
+  vec3 col;
+  if (uMode == 0) {
+    // the lacquered board: wood with a fine grain, a mirror for the two bars
+    vec3 alb = texture(uTab, uv).rgb;
+    float fade = 1.0 - smoothstep(0.35, 1.2, fwidth(P.x));
+    float gn = vnoise(vec2(P.x * 0.9, P.y * 0.045)) * 0.6 + vnoise(vec2(P.x * 3.1, P.y * 0.14)) * 0.4;
+    alb *= 1.0 + (gn - 0.5) * 0.12 * fade;
+    // The finish is poured over the grain and is not dead flat: the bars' images waver a little with it.
+    float wob = vnoise(vec2(P.x * 0.4, P.y * 0.03));
+    vec3 Rw = normalize(R + vec3(wob - 0.5, vnoise(vec2(P.x * 0.23 + 7.0, P.y * 0.021)) - 0.5, 0.0) * 0.005);
+    float F = 0.06 + 0.94 * pow(1.0 - NV, 5.0);
+    vec3 refl = room(P, Rw, 0.004) + room(P, R, 0.12) * 0.45;
+    col = alb * (amb + dir) * (1.0 - F) + refl * vis[6] * F;
+  } else if (uMode == 1) {
+    // the felt: matte, a soft sheen at grazing angles, darker toward both walls of the gutter
+    vec3 alb = texture(uTab, uv).rgb;
+    vec2 dd = max(max(uBoard.xy - P.xy, P.xy - uBoard.zw), 0.0);
+    float db = length(dd);
+    float dr = min(min(P.x - uLane.x, uLane.z - P.x), min(P.y - uLane.y, uLane.w - P.y));
+    float k = 0.6 * uGd;
+    float edge = (1.0 - 0.6 * exp(-db / k)) * (1.0 - 0.45 * exp(-max(dr, 0.0) / k));
+    col = alb * (amb * edge + dir * (1.0 + 1.2 * pow(1.0 - NV, 3.0)) * edge);
+  } else if (uMode == 2) {
+    // the lacquered rail top and its chamfers
+    vec3 alb = texture(uTab, uv).rgb;
+    float F = 0.05 + 0.95 * pow(1.0 - NV, 5.0);
+    col = alb * (amb + dir) * (1.0 - F) + room(P, R, 0.05) * vis[6] * F;
+  } else if (uMode == 3) {
+    // the board's side: the strips carry down, darker toward the foot, a bright finish line at the top
+    vec2 sp = clamp(P.xy, uBoard.xy + 4.0, uBoard.zw - 4.0);
+    vec3 alb = texture(uTab, sp * uMap.zw + uMap.xy).rgb;
+    float dep = smoothstep(-uGd, 0.0, P.z);
+    alb *= mix(0.3, 1.0, dep);
+    col = alb * (amb * 0.8 + dir) + vec3(0.008, 0.026, 0.013) * (1.0 - dep);
+    col += alb * 0.9 * smoothstep(-3.2, -0.5, P.z);
+  } else {
+    // the rail's walls (inside, facing the felt, and outside): the painted wood, darker toward the foot
+    vec2 sp = P.xy - N.xy * 4.0;
+    vec3 alb = texture(uTab, sp * uMap.zw + uMap.xy).rgb;
+    alb *= mix(0.3, 1.0, smoothstep(-uGd, uSize * 0.04, P.z));
+    col = alb * (amb * 0.8 + dir) + vec3(0.006, 0.02, 0.01) * smoothstep(0.0, -uGd, P.z);
+  }
   o = vec4(tone(col), 1.0);
 }`;
 
@@ -138,43 +290,59 @@ uniform float uAlpha;
 uniform float uMirror;
 uniform float uCapR;
 uniform float uPh;
-uniform vec4 uBoard; // x0 y0 x1 y1
 void main() {
   vec3 N = normalize(vN);
-  vec3 V = normalize(uEye - vW);
-  vec3 R = reflect(-V, N);
+  vec3 P = vW;
+  vec3 E = uEye;
   float alpha = uAlpha;
   if (uMirror > 0.5) {
+    // the image of a puck in the lacquer: seen through the board at q, weighted by the board's own Fresnel
     float k = uEye.z / (uEye.z - vW.z);
     vec2 q = uEye.xy + (vW.xy - uEye.xy) * k;
     float m = smoothstep(uBoard.x, uBoard.x + 8.0, q.x) * smoothstep(uBoard.z, uBoard.z - 8.0, q.x)
             * smoothstep(uBoard.y, uBoard.y + 8.0, q.y) * smoothstep(uBoard.w, uBoard.w - 8.0, q.y);
-    float fade = 1.0 - smoothstep(0.0, uPh * 2.4, -vW.z);
-    float fr = 0.07 + 0.3 * pow(1.0 - max(V.z, 0.0), 3.0);
-    alpha *= m * fade * fr * 1.6;
+    // Lacquer over wood blurs what it mirrors: only the puck's foot shows, strongest where it stands
+    // and gone within half its height (the sharp image of the whole puck read as a ghost).
+    float fade = 1.0 - smoothstep(0.0, uPh * 0.6, -vW.z);
+    vec3 Vb = normalize(uEye - vec3(q, 0.0));
+    float Fb = 0.06 + 0.94 * pow(1.0 - max(Vb.z, 0.0), 5.0);
+    alpha *= m * fade * fade * min(1.0, Fb * 3.5);
     if (alpha < 0.002) discard;
+    // shade the real point, as seen from the mirrored eye
+    P = vec3(vW.xy, -vW.z);
+    N = vec3(N.xy, -N.z);
+    E = vec3(uEye.xy, -uEye.z);
   }
+  vec3 V = normalize(E - P);
+  float NV = max(dot(N, V), 0.0);
+  vec3 R = reflect(-V, N);
+  float vis[7];
+  float ao;
+  occl(P, R, vis, ao);
   vec3 col;
   if (uMat == 0) {
-    vec3 base = vec3(0.58, 0.36, 0.07);
-    float up = smoothstep(-0.3, 0.9, R.z);
-    vec3 env = mix(vec3(0.18, 0.10, 0.05), vec3(0.55, 0.40, 0.25), up);
-    vec3 hot = vec3(0.0);
-    for (int i = 0; i < 2; i++) {
-      vec3 lp = lampPt(i == 0 ? uL0 : uL1, vW);
-      vec3 L = normalize(lp - vW);
-      hot += LAMP * pow(max(dot(R, L), 0.0), 26.0) * att(lp - vW) * 4.0;
-    }
-    float ring = 0.85 + 0.15 * sin(length(vL.xy) * 1.1);
-    col = base * (env * ring + 0.35 * lamps(vW, N, V, 30.0).x) + base * hot;
+    // polished brass: no diffuse colour, it shows its surroundings, tinted
+    vec3 F0 = vec3(0.95, 0.74, 0.36);
+    vec3 spec = F0 + (1.0 - F0) * pow(1.0 - NV, 5.0);
+    vec3 env = R.z > 0.0 ? room(P, R, 0.06) * vis[6] : below(P, R) + vec3(0.05, 0.036, 0.014);
+    float tt = mix(vL.z * 2.2, length(vL.xy) * 1.1, smoothstep(0.5, 0.9, abs(N.z)));
+    env *= 0.955 + 0.045 * sin(tt * 3.0 + 2.0 * sin(tt * 0.9));
+    float foot = mix(1.0, mix(0.42, 1.0, smoothstep(0.0, 0.42 * uPh, vL.z)), 1.0 - abs(N.z));
+    vec2 gl = gloss6(P, N, V, vis, 240.0);
+    col = spec * (env * foot * mix(1.0, ao, 0.6) + LAMP * (gl.x * 4.0 + gl.y * 0.5));
   } else {
+    // resin under a clear coat: the cap texture, lit by the six points, a lamp bar streaking the dome
     vec2 uv = vL.xy / (2.0 * uCapR) + 0.5;
     vec3 alb = texture(uCap, uv).rgb;
-    vec3 l = lamps(vW, N, V, 260.0);
-    float fr = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-    col = alb * (0.45 + 0.7 * l.x) + LAMP * (l.y * 1.6 + l.z * 0.22) + vec3(0.12, 0.08, 0.05) * fr;
+    vec3 dir = direct(P, N, vis) * DW * mix(1.0, ao, 0.4);
+    float rr = length(vL.xy) / uCapR;
+    float capAo = 1.0 - 0.45 * smoothstep(0.78, 1.0, rr);
+    float F = 0.05 + 0.95 * pow(1.0 - NV, 5.0);
+    vec3 env = R.z > 0.0 ? room(P, R, 0.03) * vis[6] : below(P, R);
+    vec2 gl = gloss6(P, N, V, vis, 300.0);
+    col = alb * (AMB * ao * capAo + dir * capAo) + LAMP * (gl.x * 2.0 + gl.y * 0.25) + env * F;
   }
-  col *= uDim;
+  col *= uDim * mix(0.55, 1.0, smoothstep(-uGd, 0.0, P.z));
   o = vec4(tone(col) * alpha, alpha);
 }`;
 
@@ -356,9 +524,9 @@ export function createView3d({ canvas, geo, tuning }) {
     res.decal = kit.program(VS, FS_DECAL);
     res.full = kit.program(VS_FULL, FS_DECAL);
 
-    // the table, baked by the 2D view and used as the colour of every surface
+    // the table, baked by the 2D view (without its painted lamps) and used as the colour of every surface
     const want = Math.min(1.5, 4000 / (L + rw * 3.2));
-    const tb = bakeTable(g, want);
+    const tb = bakeTable(g, want, { flat: true });
     res.tab = kit.texture(tb.canvas, { mipmap: true, srgb: true, aniso: 8 });
     const wl = W + tb.margin * 2;
     const hl = L + tb.margin * 2;
@@ -376,11 +544,28 @@ export function createView3d({ canvas, geo, tuning }) {
       Q([x0, 0, fz], [x1, 0, fz], [x1, y0, fz], [x0, y0, fz], [0, 0, 1]),
       Q([x0, y1, fz], [x1, y1, fz], [x1, L, fz], [x0, L, fz], [0, 0, 1]),
     ]);
+    // The rail's top: a ring of three strips, offset o from the lane's edge (0 inside, rw outside) at
+    // height z: an inner chamfer, the flat top, an outer chamfer. Each side is a trapezoid, mitred at the corners.
+    const cw = rw * 0.12;
+    const ringQuads = (o0, z0, o1, z1) => {
+      const len = Math.hypot(o1 - o0, z1 - z0);
+      const n = -(z1 - z0) / len; // the normal's part along the outward direction
+      const nz = (o1 - o0) / len;
+      const A = (o, z) => [-o, -o, z];
+      const B = (o, z) => [W + o, -o, z];
+      const C = (o, z) => [W + o, L + o, z];
+      const D = (o, z) => [-o, L + o, z];
+      return [
+        Q(A(o0, z0), B(o0, z0), B(o1, z1), A(o1, z1), [0, -n, nz]),
+        Q(B(o0, z0), C(o0, z0), C(o1, z1), B(o1, z1), [n, 0, nz]),
+        Q(C(o0, z0), D(o0, z0), D(o1, z1), C(o1, z1), [0, n, nz]),
+        Q(D(o0, z0), A(o0, z0), A(o1, z1), D(o1, z1), [-n, 0, nz]),
+      ];
+    };
     res.railTop = quadMesh(kit, [
-      Q([-rw, -rw, rh], [W + rw, -rw, rh], [W + rw, 0, rh], [-rw, 0, rh], [0, 0, 1]),
-      Q([-rw, L, rh], [W + rw, L, rh], [W + rw, L + rw, rh], [-rw, L + rw, rh], [0, 0, 1]),
-      Q([-rw, 0, rh], [0, 0, rh], [0, L, rh], [-rw, L, rh], [0, 0, 1]),
-      Q([W, 0, rh], [W + rw, 0, rh], [W + rw, L, rh], [W, L, rh], [0, 0, 1]),
+      ...ringQuads(0, rh - cw, cw, rh),
+      ...ringQuads(cw, rh, rw - cw, rh),
+      ...ringQuads(rw - cw, rh, rw, rh - cw),
     ]);
     res.boardWall = quadMesh(kit, [
       Q([x0, y0, fz], [x0, y1, fz], [x0, y1, 0], [x0, y0, 0], [-1, 0, 0]),
@@ -388,16 +573,17 @@ export function createView3d({ canvas, geo, tuning }) {
       Q([x0, y0, fz], [x1, y0, fz], [x1, y0, 0], [x0, y0, 0], [0, -1, 0]),
       Q([x0, y1, fz], [x1, y1, fz], [x1, y1, 0], [x0, y1, 0], [0, 1, 0]),
     ]);
+    const rt = rh - cw; // where the walls meet the chamfers
     res.railWall = quadMesh(kit, [
-      Q([0, 0, fz], [0, L, fz], [0, L, rh], [0, 0, rh], [1, 0, 0]),
-      Q([W, 0, fz], [W, L, fz], [W, L, rh], [W, 0, rh], [-1, 0, 0]),
-      Q([0, 0, fz], [W, 0, fz], [W, 0, rh], [0, 0, rh], [0, 1, 0]),
-      Q([0, L, fz], [W, L, fz], [W, L, rh], [0, L, rh], [0, -1, 0]),
+      Q([0, 0, fz], [0, L, fz], [0, L, rt], [0, 0, rt], [1, 0, 0]),
+      Q([W, 0, fz], [W, L, fz], [W, L, rt], [W, 0, rt], [-1, 0, 0]),
+      Q([0, 0, fz], [W, 0, fz], [W, 0, rt], [0, 0, rt], [0, 1, 0]),
+      Q([0, L, fz], [W, L, fz], [W, L, rt], [0, L, rt], [0, -1, 0]),
       // the rail's outer face, down to the floor
-      Q([-rw, -rw, sz.floorZ], [-rw, L + rw, sz.floorZ], [-rw, L + rw, rh], [-rw, -rw, rh], [-1, 0, 0]),
-      Q([W + rw, -rw, sz.floorZ], [W + rw, L + rw, sz.floorZ], [W + rw, L + rw, rh], [W + rw, -rw, rh], [1, 0, 0]),
-      Q([-rw, -rw, sz.floorZ], [W + rw, -rw, sz.floorZ], [W + rw, -rw, rh], [-rw, -rw, rh], [0, -1, 0]),
-      Q([-rw, L + rw, sz.floorZ], [W + rw, L + rw, sz.floorZ], [W + rw, L + rw, rh], [-rw, L + rw, rh], [0, 1, 0]),
+      Q([-rw, -rw, sz.floorZ], [-rw, L + rw, sz.floorZ], [-rw, L + rw, rt], [-rw, -rw, rt], [-1, 0, 0]),
+      Q([W + rw, -rw, sz.floorZ], [W + rw, L + rw, sz.floorZ], [W + rw, L + rw, rt], [W + rw, -rw, rt], [1, 0, 0]),
+      Q([-rw, -rw, sz.floorZ], [W + rw, -rw, sz.floorZ], [W + rw, -rw, rt], [-rw, -rw, rt], [0, -1, 0]),
+      Q([-rw, L + rw, sz.floorZ], [W + rw, L + rw, sz.floorZ], [W + rw, L + rw, rt], [-rw, L + rw, rt], [0, 1, 0]),
     ]);
     const fe = W * 40;
     res.floor = quadMesh(kit, [Q([-fe, -fe, sz.floorZ], [fe, -fe, sz.floorZ], [fe, fe, sz.floorZ], [-fe, fe, sz.floorZ], [0, 0, 1])]);
@@ -410,20 +596,29 @@ export function createView3d({ canvas, geo, tuning }) {
       index: new Uint16Array([0, 1, 2, 0, 2, 3]),
     });
 
-    // the puck: a brass body and a domed resin cap, one mesh each, in lane px
+    // The puck: a machined brass weight and a domed resin cap, one mesh each, in lane px. latheGeometry
+    // smooths between neighbouring points, so a point written twice is a crisp edge.
     const ph = sz.puckH;
-    const capR = r * 0.8;
+    const capR = r * 0.815;
+    const shoulder = [];
+    for (let k = 0; k <= 4; k++) {
+      const a = (k / 4) * (Math.PI / 2);
+      shoulder.push([r * 0.88 + r * 0.12 * Math.cos(a), ph * 0.8 + ph * 0.2 * Math.sin(a)]);
+    }
     const body = latheGeometry([
-      [r * 0.93, 0], [r * 0.99, ph * 0.08], [r, ph * 0.2], [r, ph * 0.74], [r * 0.975, ph * 0.9],
-      [r * 0.93, ph * 0.98], [capR * 1.04, ph], [capR, ph * 0.97],
-    ], 44);
+      [0, 0], [r * 0.915, 0], [r * 0.915, 0], [r * 0.985, ph * 0.07], [r * 0.985, ph * 0.07], [r, ph * 0.09],
+      [r, ph * 0.44], [r, ph * 0.44], // the machined groove
+      [r * 0.965, ph * 0.44], [r * 0.965, ph * 0.44], [r * 0.965, ph * 0.5], [r * 0.965, ph * 0.5], [r, ph * 0.54],
+      ...shoulder, // rounded, so the lamp's highlight glides round it
+      [r * 0.835, ph], [r * 0.835, ph], [r * 0.815, ph * 0.94], [r * 0.815, ph * 0.94], // the lip, then the recess
+    ], 64);
     res.brass = kit.mesh(body);
     const prof = [];
-    for (let k = 0; k <= 9; k++) {
-      const q = 1 - k / 9;
-      prof.push([capR * q, ph * 0.97 + sz.domeH * (1 - q * q) * 1.0 + (k === 0 ? 0 : 0.0)]);
+    for (let k = 0; k <= 12; k++) {
+      const q = 1 - k / 12;
+      prof.push([capR * q, ph * 0.94 + sz.domeH * (1 - q * q)]);
     }
-    res.cap = kit.mesh(latheGeometry(prof, 44));
+    res.cap = kit.mesh(latheGeometry(prof, 64));
     res.capR = capR;
 
     // resin cap textures: flat colour, veins and the brass inlay (the lamp is real light here)
@@ -441,17 +636,19 @@ export function createView3d({ canvas, geo, tuning }) {
       return kit.texture(c, { mipmap: true, srgb: true, aniso: 4 });
     });
 
-    // decals: blob shadow, highlight ring
+    // decals: the waiting puck's warm halo, the highlight ring
     {
       const c = canvasOf(128, 128);
       const x = c.getContext('2d');
-      const gr = x.createRadialGradient(64, 64, 4, 64, 64, 62);
-      gr.addColorStop(0, 'rgba(0,0,0,1)');
-      gr.addColorStop(0.55, 'rgba(0,0,0,0.55)');
-      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,196,120,0)');
+      gr.addColorStop(0.3, 'rgba(255,196,120,0)');
+      gr.addColorStop(0.42, 'rgba(255,196,120,1)');
+      gr.addColorStop(0.7, 'rgba(255,170,90,0.35)');
+      gr.addColorStop(1, 'rgba(255,150,70,0)');
       x.fillStyle = gr;
       x.fillRect(0, 0, 128, 128);
-      res.blob = kit.texture(c, { mipmap: true });
+      res.halo = kit.texture(c, { mipmap: true });
     }
     {
       const c = canvasOf(256, 256);
@@ -556,16 +753,31 @@ export function createView3d({ canvas, geo, tuning }) {
 
   // ---- drawing
 
-  function setCommon(p) {
+  const pkA = new Float32Array(MAX_PK * 4);
+  const pkH = new Float32Array(MAX_PK * 2);
+
+  /** Uniforms both lit programs share (the program must be in use). `n` pucks are in pkA and pkH. */
+  function setCommon(p, n) {
     const gl = kit.gl;
     const u = p.u;
     gl.uniformMatrix4fv(u.uVP, false, VP);
     gl.uniform3f(u.uEye, cam.ex, cam.ey, cam.ez);
-    gl.uniform3f(u.uL0, g.W / 2, g.L * 0.26, sz.lampH);
-    gl.uniform3f(u.uL1, g.W / 2, g.L * 0.74, sz.lampH);
+    gl.uniform3f(u.uL0, g.W / 2, g.L * LAMP_Y[0], sz.lampH);
+    gl.uniform3f(u.uL1, g.W / 2, g.L * LAMP_Y[1], sz.lampH);
     gl.uniform2f(u.uBarX, g.W * 0.2, g.W * 0.8);
-    gl.uniform1f(u.uLampR, g.W * 1.0);
+    gl.uniform1f(u.uLampR, g.W * 1.3);
     gl.uniform1f(u.uExp, 1.25);
+    gl.uniform1f(u.uSoft, SOFT);
+    gl.uniform1f(u.uBarT, g.W * 0.012);
+    gl.uniform1f(u.uLampI, 15.0);
+    gl.uniform4f(u.uMap, res.map[0], res.map[1], res.map[2], res.map[3]);
+    gl.uniform4f(u.uBoard, g.x0, g.y0, g.x1, g.y1);
+    gl.uniform1f(u.uGd, sz.gutterD);
+    gl.uniform1i(u.uNPk, n);
+    gl.uniform4fv(u.uPk, pkA);
+    gl.uniform2fv(u.uPkH, pkH);
+    gl.uniform1i(u.uSelf, -1);
+    kit.bindTexture(u.uTab, 0, res.tab);
   }
 
   function drawPuckAt(model, seat, opt) {
@@ -576,10 +788,11 @@ export function createView3d({ canvas, geo, tuning }) {
     gl.uniform1f(u.uDim, opt.dim);
     gl.uniform1f(u.uAlpha, opt.alpha);
     gl.uniform1f(u.uMirror, opt.mirror ? 1 : 0);
+    gl.uniform1i(u.uSelf, opt.self);
     gl.uniform1i(u.uMat, 0);
     res.brass.draw();
     gl.uniform1i(u.uMat, 1);
-    kit.bindTexture(u.uCap, 0, res.capTex[seat]);
+    kit.bindTexture(u.uCap, 1, res.capTex[seat]);
     res.cap.draw();
   }
 
@@ -593,30 +806,133 @@ export function createView3d({ canvas, geo, tuning }) {
     res.unit.draw();
   }
 
-  /** Where a fallen puck is, as the 2D view works it out: x, y, drop 0..1, tilt, alpha. */
-  function fallPose(p) {
-    const t = Math.max(0, p.fallS);
-    let ax = 0;
-    let ay = 0;
-    let edge;
-    let rest;
-    if (p.x < g.x0) { ax = -1; edge = g.x0; rest = g.x0 / 2; }
-    else if (p.x > g.x1) { ax = 1; edge = g.x1; rest = (g.x1 + g.W) / 2; }
-    else if (p.y < g.y0) { ay = -1; edge = g.y0; rest = g.y0 / 2; }
-    else { ay = 1; edge = g.y1; rest = (g.y1 + g.L) / 2; }
-    const u = Math.min(1, t / TIP_S);
-    const drop = 1 - (1 - u) * (1 - u);
-    const across = edge + (rest - edge) * drop;
-    const x = ax ? across : Math.min(g.W - g.r, Math.max(g.r, p.x));
-    const y = ay ? across : Math.min(g.L - g.r, Math.max(g.r, p.y));
-    let tilt = 0.8 * Math.sin(Math.PI * u);
-    if (u >= 1 && t < TIP_S + ROCK_S) {
-      const v = (t - TIP_S) / ROCK_S;
-      tilt = 0.12 * Math.sin(Math.PI * v) * (1 - v);
+  // ---- the fall into the gutter
+
+  /** Which gutter a point past the board's edge is in, its edge and its width. */
+  function gutterOf(x, y) {
+    if (x < g.x0) return { ax: -1, ay: 0, edge: g.x0, gw: g.x0 };
+    if (x > g.x1) return { ax: 1, ay: 0, edge: g.x1, gw: g.W - g.x1 };
+    if (y < g.y0) return { ax: 0, ay: -1, edge: g.y0, gw: g.y0 };
+    return { ax: 0, ay: 1, edge: g.y1, gw: g.L - g.y1 };
+  }
+
+  const ease = (u) => 1 - (1 - u) * (1 - u);
+  const smooth01 = (u) => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
+
+  /**
+   * Where a fallen puck is, in closed form from the sim's shared state (x, y, fallS), so both iPads draw
+   * the same. The centre crosses the edge, the puck pivots on the board's corner as it moves out (the
+   * tilt grows with the distance), clears the wall and only then drops, lands, rocks twice and lies flat.
+   * `t` is the seconds since it began falling (99: where it will lie).
+   */
+  function fallPose(p, t) {
+    const r = g.r;
+    const ph = sz.puckH;
+    const s = gutterOf(p.x, p.y);
+    const narrow = s.gw < r * 2.04; // the near end: narrower than a puck, it fades out as it always did
+    const outSim = Math.max(0, s.ax ? (p.x - s.edge) * s.ax : (p.y - s.edge) * s.ay);
+    const base = narrow ? s.gw * 0.5 : r * 1.02;
+    const outMax = narrow ? s.gw * 0.5 : s.gw - r;
+    const out = Math.min(outMax, Math.max(base * ease(Math.min(1, t / OUT_S)), outSim));
+    const rc = Math.min(r, base); // clear of the wall once the centre is this far out
+    const tc = OUT_S * (1 - Math.sqrt(1 - Math.min(rc / base, 0.9999)));
+    const gd = sz.gutterD;
+    const half = ph / 2;
+    const tipZ = (th, oc) => -oc * Math.tan(th) + half * (1 / Math.cos(th) - 1); // underside through the corner
+    const flatZ = (th) => -gd + r * Math.sin(Math.abs(th)) - half * (1 - Math.cos(th)); // lowest rim on the felt
+    let th;
+    let z;
+    if (t < tc) {
+      th = TIP_MAX * smooth01(out / rc);
+      z = tipZ(th, Math.min(out, rc));
+    } else {
+      const th1 = TIP_MAX;
+      const z1 = tipZ(th1, rc);
+      const u2 = (t - tc) / DROP_S;
+      if (u2 < 1) {
+        th = th1 * (1 - u2) * (1 - u2);
+        z = Math.max(z1 + (-gd - z1) * u2 * u2, flatZ(th));
+      } else {
+        const v = Math.min(1, (t - tc - DROP_S) / ROCK_S);
+        th = 0.1 * (1 - v) * (1 - v) * Math.sin(3 * Math.PI * v);
+        z = flatZ(th);
+      }
+    }
+    let x;
+    let y;
+    if (s.ax) {
+      x = s.edge + s.ax * out;
+      y = Math.min(g.L - r, Math.max(r, p.y));
+    } else {
+      x = Math.min(g.W - r, Math.max(r, p.x));
+      y = s.edge + s.ay * out;
     }
     const left = FALL_S - t;
-    const alpha = left >= FADE_S ? 1 : Math.max(0, left / FADE_S);
-    return { x, y, drop, tilt, ax, ay, alpha };
+    const alpha = !narrow || left >= 0.22 ? 1 : Math.max(0, left / 0.22);
+    return {
+      x, y, z, narrow, ax: s.ax, ay: s.ay, alpha,
+      // the axis along the edge; the sign tips the puck outward
+      aax: s.ax ? 0 : 1, aay: s.ax ? 1 : 0, tilt: s.ax ? s.ax * th : -s.ay * th,
+    };
+  }
+
+  // Fallen pucks stay in the gutter. While one is falling its latest rest pose is remembered by id; when
+  // the sim deletes it we go on drawing it from here, lying on the felt (and shading its neighbours).
+  const mem = new Map();
+  let memSeq = 0;
+  let lastRound;
+  let lastShots;
+
+  /**
+   * The coordinate along a gutter, stopped short of the pucks that fell before it in the same gutter (it
+   * hits one and stops). "Before" is by `key`, the sim tick the fall began at (the frame's `tick` less
+   * the ticks it has been falling), so two iPads that first see a pair of falls on different frames
+   * still agree which gives way; pucks that began in the same tick go by id.
+   */
+  function stopShort(m, along, vsign) {
+    const r2 = g.r * 2;
+    let a = along;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const e of mem.values()) {
+        if (e === m || e.gax !== m.gax || e.gay !== m.gay) continue;
+        if (e.key > m.key || (e.key === m.key && e.id > m.id)) continue;
+        const ea = m.gax ? e.y : e.x;
+        if (Math.abs(a - ea) < r2) a = a > ea || (a === ea && vsign < 0) ? ea + r2 : ea - r2;
+      }
+    }
+    const hi = (m.gax ? g.L : g.W) - g.r;
+    return Math.min(hi, Math.max(g.r, a));
+  }
+
+  function remember(frame) {
+    if (typeof frame.round === 'number' && lastRound !== undefined && frame.round !== lastRound) mem.clear();
+    if (typeof frame.round === 'number') lastRound = frame.round;
+    if (typeof frame.shots === 'number' && lastShots !== undefined && frame.shots < lastShots) mem.clear();
+    if (typeof frame.shots === 'number') lastShots = frame.shots;
+    const pucks = frame.pucks || [];
+    for (const p of pucks) {
+      if (p.st !== ST.FALLING) {
+        mem.delete(p.id);
+        continue;
+      }
+      const rest = fallPose(p, 99);
+      if (rest.narrow) { mem.delete(p.id); continue; }
+      let m = mem.get(p.id);
+      if (!m) {
+        // The 0.1 keeps the count off a rounding edge: a fall begins part way through a tick.
+        const key = typeof frame.tick === 'number' ? frame.tick - Math.floor(Math.max(0, p.fallS) / DT + 0.1) : memSeq++;
+        m = { id: p.id, key, gax: rest.ax, gay: rest.ay, x: 0, y: 0, owner: p.owner, a: 0, vs: 0 };
+        mem.set(p.id, m);
+      }
+      m.owner = p.owner;
+      m.a = typeof p.a === 'number' ? p.a : spinOf(p.id);
+      const v = m.gax ? p.vy : p.vx;
+      if (v > 1e-6 || v < -1e-6) m.vs = v > 0 ? 1 : -1;
+      m.x = rest.x;
+      m.y = rest.y;
+      if (m.gax) m.y = stopShort(m, rest.y, m.vs);
+      else m.x = stopShort(m, rest.x, m.vs);
+    }
   }
 
   function spinOf(id) {
@@ -633,10 +949,77 @@ export function createView3d({ canvas, geo, tuning }) {
     const upright = frame.upright || 0;
     const both = typeof frame.upright2 === 'number';
     const ph = sz.puckH;
+    const r = g.r;
     const isCounted = (id) => {
       for (let i = 0; i < counted.length; i++) if (counted[i].id === id) return counted[i];
       return null;
     };
+
+    // ---- what to draw: poses
+    const list = []; // { x, y, z, spin, ax, ay, tilt, k, alpha, dim, seat, oi }
+    const ghosts = frame.ghosts;
+    if (ghosts) {
+      for (const gh of ghosts) {
+        const f = Math.min(1, Math.max(0, gh.ageMs / GHOST_MS));
+        if (f >= 1) continue;
+        // picked straight up off the table, fading
+        list.push({ x: gh.x, y: gh.y, z: r * 1.5 * ease(f), spin: typeof gh.a === 'number' ? gh.a : 0, ax: 0, ay: 1, tilt: 0, k: 1, alpha: 1 - f, dim: 1, seat: gh.owner === 0 ? 0 : 1 });
+      }
+    }
+    const summaryOn = counted.length > 0;
+    const live = new Set();
+    for (const p of pucks) {
+      live.add(p.id);
+      const spin = typeof p.a === 'number' ? p.a : spinOf(p.id);
+      if (p.st === ST.FALLING) {
+        const f = fallPose(p, Math.max(0, p.fallS));
+        if (f.alpha <= 0) continue;
+        let x = f.x;
+        let y = f.y;
+        const m = mem.get(p.id);
+        if (m && !f.narrow) {
+          // stop short of pucks that fell earlier, the same way the remembered pose does
+          if (f.ax) y = stopShort(m, f.y, m.vs);
+          else x = stopShort(m, f.x, m.vs);
+        }
+        list.push({ x, y, z: f.z, spin, ax: f.aax, ay: f.aay, tilt: f.tilt, k: 1, alpha: f.alpha, dim: 1, seat: p.owner === 0 ? 0 : 1 });
+      } else {
+        list.push({
+          x: p.x, y: p.y, z: 0, spin, ax: 0, ay: 1, tilt: 0, k: 1, alpha: 1,
+          dim: summaryOn && !isCounted(p.id) ? 0.45 : 1, seat: p.owner === 0 ? 0 : 1,
+        });
+      }
+    }
+    for (const m of mem.values()) {
+      if (live.has(m.id)) continue;
+      list.push({ x: m.x, y: m.y, z: flatGutterZ(), spin: m.a, ax: 0, ay: 1, tilt: 0, k: 1, alpha: 1, dim: 1, seat: m.owner === 0 ? 0 : 1 });
+    }
+    const h = frame.hand;
+    let waiting = null;
+    if (h) {
+      const seat = h.owner === 0 ? 0 : 1;
+      const spin = typeof frame.handSpin === 'number' ? frame.handSpin : 0.6;
+      // A held puck stays on the board: its top is exactly under the finger (screenToLane unprojects at
+      // the plane of a resting puck's top). A waiting one is solid and still, with a halo round it.
+      list.push({ x: h.x, y: h.y, z: 0, spin, ax: 0, ay: 1, tilt: 0, k: 1, alpha: 1, dim: 1, seat });
+      if (!h.held) waiting = h;
+    }
+
+    // the occluders: pucks on the board first, so gutter pucks are what is dropped past MAX_PK
+    let n = 0;
+    for (const pass of [0, 1]) {
+      for (const it of list) {
+        if ((it.z < -1 ? 1 : 0) !== pass) continue;
+        if (n >= MAX_PK) { it.oi = -1; continue; }
+        pkA[n * 4] = it.x;
+        pkA[n * 4 + 1] = it.y;
+        pkA[n * 4 + 2] = it.z;
+        pkA[n * 4 + 3] = r * it.k;
+        pkH[n * 2] = ph;
+        pkH[n * 2 + 1] = it.alpha;
+        it.oi = n++;
+      }
+    }
 
     // camera -> clip
     pictureMatrix3d(cam, PM);
@@ -655,12 +1038,11 @@ export function createView3d({ canvas, geo, tuning }) {
     // ---- the room and the table
     const w = res.world;
     w.use();
-    setCommon(w);
+    setCommon(w, n);
     gl.uniformMatrix4fv(w.u.uModel, false, IDENT);
-    gl.uniform4f(w.u.uMap, res.map[0], res.map[1], res.map[2], res.map[3]);
     gl.uniform4f(w.u.uBox, -sz.railW, -sz.railW, W + sz.railW, g.L + sz.railW);
+    gl.uniform4f(w.u.uLane, 0, 0, W, g.L);
     gl.uniform1f(w.u.uSize, W);
-    kit.bindTexture(w.u.uTab, 0, res.tab);
     const mode = (m, mesh) => { gl.uniform1i(w.u.uMode, m); mesh.draw(); };
     mode(5, res.floor);
     mode(1, res.felt);
@@ -673,102 +1055,57 @@ export function createView3d({ canvas, geo, tuning }) {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-    // ---- what to draw: poses
-    const list = []; // { p, x, y, z, spin, ax, ay, tilt, k, alpha, dim, seat, lifted }
-    const ghosts = frame.ghosts;
-    if (ghosts) {
-      for (const gh of ghosts) {
-        const f = Math.min(1, Math.max(0, gh.ageMs / GHOST_MS));
-        if (f >= 1) continue;
-        list.push({ x: gh.x, y: gh.y, z: 0, spin: 0, ax: 0, ay: 1, tilt: 0, k: 1 - f, alpha: 1 - f, dim: 1, seat: gh.owner === 0 ? 0 : 1 });
-      }
-    }
-    const summaryOn = counted.length > 0;
-    for (const p of pucks) {
-      if (p.st === ST.FALLING) {
-        const f = fallPose(p);
-        if (f.alpha <= 0) continue;
-        list.push({
-          x: f.x, y: f.y, z: -sz.gutterD * f.drop, spin: spinOf(p.id), ax: f.ay ? 1 : 0, ay: f.ax ? 1 : 0,
-          tilt: f.ax ? f.ax * f.tilt : -f.ay * f.tilt, k: 1, alpha: f.alpha, dim: 1 - 0.3 * f.drop, seat: p.owner === 0 ? 0 : 1,
-        });
-      } else {
-        list.push({
-          x: p.x, y: p.y, z: 0, spin: spinOf(p.id), ax: 0, ay: 1, tilt: 0, k: 1, alpha: 1,
-          dim: summaryOn && !isCounted(p.id) ? 0.45 : 1, seat: p.owner === 0 ? 0 : 1,
-        });
-      }
-    }
-    const h = frame.hand;
-    if (h) {
-      const seat = h.owner === 0 ? 0 : 1;
-      if (h.held) {
-        // The finger touches the plane of a resting puck's top. The lifted puck sits on that ray, so
-        // its top stays exactly under the finger, and it looks bigger because it is nearer.
-        const zTop = sz.liftZ + ph;
-        alongRay(cam, h.x, h.y, sz.touchZ, zTop, tmpR);
-        list.push({ x: tmpR.x, y: tmpR.y, z: sz.liftZ, spin: 0.6, ax: 0, ay: 1, tilt: 0, k: 1, alpha: 1, dim: 1, seat, lifted: true });
-      } else {
-        const pulse = Math.sin(nowMs / 260);
-        list.push({ x: h.x, y: h.y, z: 0, spin: 0.6, ax: 0, ay: 1, tilt: 0, k: 1 + 0.045 * pulse, alpha: 0.88 + 0.12 * pulse, dim: 1, seat });
-      }
+    // ---- the waiting puck's halo, a warm breathing light on the board (added to it)
+    const dc = res.decal;
+    dc.use();
+    gl.uniformMatrix4fv(dc.u.uVP, false, VP);
+    if (waiting) {
+      const br = 0.5 + 0.5 * Math.sin(nowMs / 520);
+      const hs = r * (4.6 + 0.35 * br);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      decal(res.halo, waiting.x, waiting.y, 0.3, 1, 0, 0, 1, hs, hs, 0.22 + 0.2 * br);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
 
-    // ---- reflections of the pucks in the lacquer
+    // ---- reflections of the pucks in the lacquer (the pucks write depth from here on, so a puck's far
+    // wall never paints over its near one; the decals above and below do not)
+    gl.depthMask(true);
     const pk = res.puck;
     pk.use();
-    setCommon(pk);
+    setCommon(pk, n);
     gl.uniform1f(pk.u.uCapR, res.capR);
     gl.uniform1f(pk.u.uPh, ph);
-    gl.uniform4f(pk.u.uBoard, g.x0, g.y0, g.x1, g.y1);
     for (const it of list) {
       if (it.z < -1) continue;
       puckModel(MD2, it.x, it.y, it.z, it.spin, it.ax, it.ay, it.tilt, it.k, ph / 2);
       mul4(MIRROR, MD2, MD);
-      drawPuckAt(MD, it.seat, { dim: it.dim, alpha: it.alpha, mirror: true });
-    }
-
-    // ---- shadows: two soft lamps, so two soft shadows leaning away from each, and a tight one at the foot
-    const dc = res.decal;
-    dc.use();
-    gl.uniformMatrix4fv(dc.u.uVP, false, VP);
-    const lamps = [g.L * 0.26, g.L * 0.74];
-    for (const it of list) {
-      const hgt = Math.max(0, it.z) + 0.0;
-      const zz = it.z < 0 ? it.z + 0.2 : 0.2;
-      const rr = g.r * it.k;
-      for (const ly of lamps) {
-        let dx = it.x - g.W / 2;
-        let dy = it.y - ly;
-        const dl = Math.hypot(dx, dy) || 1;
-        const off = ((ph + hgt) * 0.55 * Math.min(1, dl / (g.W * 0.8)));
-        dx = (dx / dl) * off;
-        dy = (dy / dl) * off;
-        const sxs = rr * 2.5;
-        decal(res.blob, it.x + dx, it.y + dy, zz, 1, 0, 0, 1, sxs, sxs, 0.3 * it.alpha);
-      }
-      decal(res.blob, it.x + 1.5, it.y + 2.5, zz + 0.05, 1, 0, 0, 1, rr * 2.15, rr * 2.15, 0.55 * it.alpha);
+      drawPuckAt(MD, it.seat, { dim: it.dim, alpha: it.alpha, mirror: true, self: it.oi });
     }
 
     // ---- highlight rings round the counted pucks
     if (summaryOn) {
+      gl.depthMask(false);
+      dc.use();
       const pulse = 0.5 + 0.5 * Math.sin(nowMs / 320);
       for (const p of pucks) {
         if (p.st === ST.FALLING || !isCounted(p.id)) continue;
-        const s2 = g.r * (3.07 + 0.08 * pulse);
+        const s2 = r * (3.07 + 0.08 * pulse);
         decal(res.ring, p.x, p.y, 0.4, 1, 0, 0, 1, s2, s2, 0.8 + 0.2 * pulse);
       }
     }
 
     // ---- the pucks
+    gl.depthMask(true);
     pk.use();
+    kit.bindTexture(pk.u.uTab, 0, res.tab);
     for (const it of list) {
       puckModel(MD, it.x, it.y, it.z, it.spin, it.ax, it.ay, it.tilt, it.k, ph / 2);
-      drawPuckAt(MD, it.seat, { dim: it.dim, alpha: it.alpha, mirror: false });
+      drawPuckAt(MD, it.seat, { dim: it.dim, alpha: it.alpha, mirror: false, self: it.oi });
     }
 
     // ---- value tags on the counted pucks, flat on the board, turned to read upright
     if (summaryOn) {
+      gl.depthMask(false);
       dc.use();
       placed.length = 0;
       const tag = (p, value, up, side) => {
@@ -777,7 +1114,7 @@ export function createView3d({ canvas, geo, tuning }) {
         const uy = -Math.cos(up);
         const vx = Math.cos(up);
         const vy = Math.sin(up);
-        decal(tagTexture(value), at.x, at.y, ph + 0.6, vx, vy, ux, uy, g.r * 1.8, g.r * 1.6, 1);
+        decal(tagTexture(value), at.x, at.y, ph + 0.6, vx, vy, ux, uy, r * 1.8, r * 1.6, 1);
       };
       for (const p of pucks) {
         if (p.st === ST.FALLING) continue;
@@ -790,6 +1127,11 @@ export function createView3d({ canvas, geo, tuning }) {
 
     gl.disable(gl.BLEND);
     gl.depthMask(true);
+  }
+
+  /** Base height of a puck lying flat on the felt. */
+  function flatGutterZ() {
+    return -sz.gutterD;
   }
 
   function drawOverlay() {
@@ -832,14 +1174,19 @@ export function createView3d({ canvas, geo, tuning }) {
     mix(mode === 'host' ? 1 : mode === 'guest' ? 2 : 3);
     mix(frame.calibOn ? 1 : 0); mix(frame.upright || 0); mix(frame.upright2 === undefined ? 9 : frame.upright2);
     const pucks = frame.pucks || [];
-    for (const p of pucks) { mix(p.id); mix(p.x); mix(p.y); mix(p.st); mix(p.fallS || 0); mix(p.owner); }
+    for (const p of pucks) {
+      mix(p.id); mix(p.x); mix(p.y); mix(p.st); mix(p.fallS || 0); mix(p.owner);
+      if (typeof p.a === 'number') mix(p.a);
+    }
+    for (const m of mem.values()) { mix(m.id); mix(m.x); mix(m.y); }
     const h = frame.hand;
-    if (h) { mix(h.x); mix(h.y); mix(h.held ? 1 : 0); mix(h.owner); } else mix(-1);
+    if (h) { mix(h.x); mix(h.y); mix(h.held ? 1 : 0); mix(h.owner); mix(typeof frame.handSpin === 'number' ? frame.handSpin : 0.6); } else mix(-1);
     const counted = frame.summary && frame.summary.counted ? frame.summary.counted : [];
     for (const c of counted) { mix(c.id); mix(c.value); }
     if (frame.ghosts) for (const gh of frame.ghosts) { mix(gh.x); mix(gh.y); mix(gh.ageMs); }
-    const anim = counted.length > 0 || (h && !h.held);
-    if (anim) mix(Math.floor((frame.nowMs || 0) / 16));
+    // idle animation: the summary's rings at 60 a second, the waiting puck's halo at about 30
+    if (counted.length > 0) mix(Math.floor((frame.nowMs || 0) / 16));
+    else if (h && !h.held) mix(Math.floor((frame.nowMs || 0) / HALO_MS));
     return s;
   }
 
@@ -851,6 +1198,7 @@ export function createView3d({ canvas, geo, tuning }) {
       g = geo2;
       tu = tuning2;
       sz = worldSizes(g);
+      mem.clear();
       lane.setConfig({ W: g.W, H: g.H, G: g.G });
       if (!lost) build();
       dirty = true;
@@ -885,6 +1233,7 @@ export function createView3d({ canvas, geo, tuning }) {
       if (frame.liftOverride !== undefined) liftOverride = frame.liftOverride;
       const v = frame.view || { w: cssW, h: cssH };
       setPose(frame.angle || 0, frame.mode || 'host', v.w, v.h);
+      remember(frame);
       const sig = signature(frame);
       if (!dirty && sig === lastSig) return false;
       lastSig = sig;
