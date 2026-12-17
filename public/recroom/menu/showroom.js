@@ -59,28 +59,26 @@ const CSS = `
 @@ .sr-model canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; -webkit-box-reflect: below -14% linear-gradient(transparent 52%, rgba(0,0,0,.2)); }
 
 @@ .sr-caption { flex: none; padding: 6px var(--pad) 0; position: relative; z-index: 4; }
-@@ .sr-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-@@ .sr-label { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft); margin: 0; }
+@@ .sr-row { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
 @@ .sr-index { white-space: pre; font: 600 13px/1 var(--sans); font-variant-numeric: tabular-nums; letter-spacing: .06em; margin: 0; overflow: hidden; display: inline-flex; }
 @@ .sr-index .n { display: inline-block; }
 @@ .sr-index .n.tick { animation: ml-showroom-tick .45s cubic-bezier(.2, .9, .3, 1) both; }
 @keyframes ml-showroom-tick { from { transform: translateY(70%); opacity: 0; } to { transform: none; opacity: 1; } }
-@@ .sr-rule { position: relative; height: 2px; background: rgba(20,20,20,.14); margin: 8px 0 10px; overflow: hidden; }
+@@ .sr-rule { position: relative; flex: 1 1 auto; height: 2px; background: rgba(20,20,20,.14); overflow: hidden; }
 @@ .sr-rule i { position: absolute; top: 0; bottom: 0; left: 0; width: calc(100% / 6); background: var(--accent); transition: background-color .4s, transform .5s cubic-bezier(.2, .9, .3, 1); will-change: transform; }
-@@ .sr-body { display: flex; flex-direction: column; gap: 10px; }
-@@ .sr-name { font-family: var(--cond); font-weight: 800; font-size: 34px; line-height: 1; letter-spacing: .005em; margin: 0; }
-@@ .sr-line { margin: 4px 0 0; font-size: 15px; line-height: 1.3; color: var(--ink-soft); min-height: 20px; }
-@@ .sr-name, @@ .sr-line { transition: opacity .25s; }
-@@ .sr-swap .sr-name, @@ .sr-swap .sr-line { opacity: 0; }
+@@ .sr-play-w { transition: opacity .25s; }
+@@ .sr-swap .sr-play-w { opacity: 0; }
 
-/* the Play button: black on paper, the game's colour in a small tab at the right */
-@@ .sr-play { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 56px; padding: 0 8px 0 20px;
+/* the Play button: black on paper, the game's one line under its name, the game's colour in a small tab at the right */
+@@ .sr-play { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 72px; padding: 11px 10px 12px 20px; text-align: left;
   background: var(--ink); color: var(--paper); font-family: var(--cond); font-weight: 800; font-size: 24px; letter-spacing: .05em; text-transform: uppercase; line-height: 1;
   border-radius: 3px; box-shadow: 0 10px 22px -12px rgba(20,20,20,.55); transition: transform .15s cubic-bezier(.2, .9, .3, 1), box-shadow .15s; touch-action: manipulation; }
 @@ .sr-play:active { transform: scale(.985); box-shadow: 0 4px 10px -8px rgba(20,20,20,.55); }
 @@ .sr-play:focus-visible { outline-color: var(--ink); outline-offset: 4px; }
+@@ .sr-play-w { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 @@ .sr-play-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@@ .sr-play-a { flex: none; width: 44px; height: 40px; display: grid; place-items: center; background: var(--accent); color: #fff; border-radius: 2px; transition: background-color .4s; }
+@@ .sr-play-l { font: 500 14.5px/1.25 var(--sans); letter-spacing: 0; text-transform: none; color: rgba(255,255,255,.78); min-height: 18px; }
+@@ .sr-play-a { flex: none; width: 44px; height: 48px; display: grid; place-items: center; background: var(--accent); color: #fff; border-radius: 2px; transition: background-color .4s; }
 @@ .sr-play-a svg { width: 22px; height: 16px; }
 
 @@ .sr-thumbs { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); padding: 8px 10px 0; }
@@ -120,12 +118,11 @@ const CSS = `
   @@ .sr-back { font-size: 18px; } @@ .sr-back svg { width: 11px; height: 18px; }
   @@ .sr-status { font-size: 15px; }
   @@ .sr-caption { padding-top: 12px; }
-  @@ .sr-label { font-size: 13px; } @@ .sr-index { font-size: 17px; }
-  @@ .sr-rule { margin: 12px 0 16px; }
-  @@ .sr-body { gap: 16px; }
-  @@ .sr-name { font-size: 62px; } @@ .sr-line { font-size: 20px; margin-top: 8px; }
-  @@ .sr-play { min-height: 72px; padding: 0 10px 0 28px; font-size: 30px; }
-  @@ .sr-play-a { width: 56px; height: 52px; } @@ .sr-play-a svg { width: 26px; height: 19px; }
+  @@ .sr-index { font-size: 17px; }
+  @@ .sr-row { margin-top: 16px; gap: 18px; }
+  @@ .sr-play { min-height: 96px; padding: 16px 14px 17px 28px; font-size: 34px; }
+  @@ .sr-play-w { gap: 8px; } @@ .sr-play-l { font-size: 19px; min-height: 24px; }
+  @@ .sr-play-a { width: 60px; height: 62px; } @@ .sr-play-a svg { width: 26px; height: 19px; }
   @@ .sr-thumbs { padding: 14px 34px 0; gap: 10px; }
   @@ .sr-thumb { min-height: 118px; padding-bottom: 12px; }
   @@ .sr-thumb canvas { height: 84px; max-width: 128px; }
@@ -134,18 +131,12 @@ const CSS = `
   @@ .sr-foot { padding-bottom: 12px; }
   @@ .sr-hint { font-size: 13px; } @@ .sr-tickets { font-size: 13px; } @@ .sr-tickets b { font-size: 26px; }
 }
-/* wide enough for the name and the button side by side (an iPad on its side) */
-@media (min-width: 1000px) {
-  @@ .sr-body { flex-direction: row; align-items: flex-end; justify-content: space-between; gap: 28px; }
-  @@ .sr-text { min-width: 0; }
-  @@ .sr-play { width: auto; flex: none; min-width: 320px; }
-}
 /* a short, wide root (an iPad on its side): tighten the foot so the model keeps room */
 @media (min-width: 600px) and (max-height: 820px) {
   @@ .sr-head { padding-top: 8px; }
-  @@ .sr-rule { margin: 8px 0 10px; }
-  @@ .sr-name { font-size: 48px; } @@ .sr-line { font-size: 18px; margin-top: 4px; }
-  @@ .sr-play { min-height: 64px; }
+  @@ .sr-row { margin-top: 10px; }
+  @@ .sr-play { min-height: 78px; padding-top: 10px; padding-bottom: 11px; font-size: 30px; }
+  @@ .sr-play-l { font-size: 17px; }
   @@ .sr-thumbs { padding-top: 8px; }
   @@ .sr-thumb { min-height: 92px; padding-bottom: 8px; }
   @@ .sr-thumb canvas { height: 58px; max-width: 100px; }
@@ -153,7 +144,7 @@ const CSS = `
 }
 @media (prefers-reduced-motion: reduce) {
   @@ .sr-index .n.tick { animation: none; }
-  @@ .sr-type, @@ .sr-model, @@ .sr-thumb::after, @@ .sr-rule i, @@ .sr-name, @@ .sr-line, @@ .sr-thumb canvas, @@ .sr-play, @@ .sr-hint { transition: none; }
+  @@ .sr-type, @@ .sr-model, @@ .sr-thumb::after, @@ .sr-rule i, @@ .sr-play-w, @@ .sr-thumb canvas, @@ .sr-play, @@ .sr-hint { transition: none; }
 }
 `.replaceAll('@@', '.ml-showroom');
 
@@ -198,27 +189,24 @@ export function mount(root, ctx) {
   stage.setAttribute('role', 'group');
   stage.setAttribute('aria-label', 'Games');
   const caption = el('section', 'sr-caption');
-  const row = el('div', 'sr-row');
-  const label = el('p', 'sr-label', "Tonight's game");
-  const index = el('p', 'sr-index');
-  row.append(label, index);
-  const rule = el('div', 'sr-rule');
-  const ruleFill = el('i');
-  rule.appendChild(ruleFill);
-  const body = el('div', 'sr-body');
-  const text = el('div', 'sr-text');
-  const nameEl = el('p', 'sr-name');
-  const lineEl = el('p', 'sr-line');
-  text.append(nameEl, lineEl);
+  // the Play button says it all: the game's name and its one line; the rule and the count sit under it
   const play = el('button', 'sr-play');
   play.type = 'button';
+  const playW = el('span', 'sr-play-w');
   const playT = el('span', 'sr-play-t');
+  const lineEl = el('span', 'sr-play-l');
+  playW.append(playT, lineEl);
   const playA = el('span', 'sr-play-a');
   playA.setAttribute('aria-hidden', 'true');
   playA.innerHTML = ARROW;
-  play.append(playT, playA);
-  body.append(text, play);
-  caption.append(row, rule, body);
+  play.append(playW, playA);
+  const row = el('div', 'sr-row');
+  const rule = el('div', 'sr-rule');
+  const ruleFill = el('i');
+  rule.appendChild(ruleFill);
+  const index = el('p', 'sr-index');
+  row.append(rule, index);
+  caption.append(play, row);
   const thumbsEl = el('nav', 'sr-thumbs');
   thumbsEl.setAttribute('aria-label', 'Choose a game');
   const foot = el('div', 'sr-foot');
@@ -356,10 +344,9 @@ export function mount(root, ctx) {
     const g = games[i];
     clearTimeout(captionTimer);
     const apply = () => {
-      nameEl.textContent = g.name;
       lineEl.textContent = g.line;
       playT.textContent = 'Play ' + g.name;
-      play.setAttribute('aria-label', 'Play ' + g.name);
+      play.setAttribute('aria-label', 'Play ' + g.name + '. ' + g.line);
       ruleFill.style.backgroundColor = g.accent;
       root.style.setProperty('--accent', g.accent);
       caption.classList.remove('sr-swap');

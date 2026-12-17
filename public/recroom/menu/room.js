@@ -1,6 +1,8 @@
 // Rec Room menu look `room`: The Room, improved (dev/concepts-3/room.html turned into a module).
-// A lamplit hexagonal room, the six games on plinths. Drag to look around; a tap on a game (or its
-// label) glides the camera in and its loop of play runs; a second tap, or Play, picks it.
+// A lamplit hexagonal room, the six games around a rug. Drag to look around; a tap on a game (or its
+// label) glides the camera in and its loop of play runs; a second tap, or Play, picks it. With a game
+// in focus, Back (it reads "Whole room") steps out again, and two faint labels at the sides name the
+// games next door. A wall the camera has gone behind drops to a kerb so it never hides the games.
 // Contract: docs/rec-room/CONTRACT-menu.md. DOM only inside root, CSS prefixed `.ml-room`.
 
 import { GAMES } from '../dev/concepts-2/minis/core.js';
@@ -53,7 +55,6 @@ const CSS = `
 .ml-room .tag:active .face { transform: scale(.94); }
 .ml-room .tag[aria-pressed="true"] .face { min-height: 36px; padding: 2px 14px; font-size: 15.5px; background: var(--fill, var(--pop)); color: var(--on, var(--ink)); box-shadow: 0 0 0 2px #fff6dc, 0 0 0 4px rgba(34,18,4,.6), 0 8px 18px rgba(0,0,0,.55); }
 .ml-room .tag.gone { visibility: hidden; pointer-events: none; }
-.ml-room .tag.dim .face { opacity: .78; }
 .ml-room .tag .rm-stamp { display: none; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .ml-room .tag.off { cursor: default; pointer-events: none; }
 .ml-room .tag.off .face { background: linear-gradient(180deg, #a19d86 0%, #8c8870 100%); color: #26241c; box-shadow: 0 0 0 2px #4a4638, 0 0 0 3.5px rgba(10,8,4,.6), 0 6px 12px rgba(0,0,0,.5); padding: 3px 10px; }
@@ -65,11 +66,17 @@ const CSS = `
 .ml-room .hint.show { opacity: 1; }
 .ml-room .hint svg { width: 22px; height: 22px; }
 
-.ml-room .whole { position: absolute; z-index: 4; left: calc(var(--safe-l) + 12px); top: calc(var(--safe-t) + 62px); height: 44px; padding: 0 16px 0 12px; border-radius: 22px; border: 2px solid rgba(246,235,208,.7);
-  background: rgba(8,28,21,.78); display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; letter-spacing: .03em; cursor: pointer;
-  opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .35s ease, transform .35s ease, visibility 0s linear .35s; }
-.ml-room .whole.show { opacity: 1; visibility: visible; transform: none; transition-delay: .2s, .2s, 0s; }
-.ml-room .whole svg { width: 20px; height: 20px; }
+.ml-room .near { position: absolute; z-index: 4; top: 0; max-width: 38%; min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; touch-action: manipulation;
+  opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s linear .35s; will-change: transform; }
+.ml-room .near.prev { left: calc(var(--safe-l) + 7px); justify-content: flex-start; }
+.ml-room .near.next { right: calc(var(--safe-r) + 7px); justify-content: flex-end; }
+.ml-room .near.show { opacity: .6; visibility: visible; transition-delay: .3s, 0s; }
+.ml-room .near.show:active, .ml-room .near.show:focus-visible { opacity: 1; }
+.ml-room .near .face { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 9px; border-radius: 12px; white-space: nowrap;
+  background: linear-gradient(180deg, #fdf5df 0%, #eedfb8 100%); color: var(--ink); font-weight: 800; font-size: 13px; line-height: 1.1; letter-spacing: .01em;
+  box-shadow: 0 0 0 2px var(--brass), 0 0 0 3.5px rgba(34,18,4,.6), 0 6px 12px rgba(0,0,0,.5); }
+.ml-room .near .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ml-room .near svg { width: 8px; height: 13px; flex: none; }
 
 .ml-room .rm-panel { position: relative; z-index: 8; flex: 0 0 auto; padding: 16px calc(var(--safe-r) + 16px) 10px calc(var(--safe-l) + 16px);
   background: linear-gradient(180deg, var(--bottle-2), var(--bottle) 60%, #082018); display: flex; flex-direction: column; gap: 6px; }
@@ -109,7 +116,8 @@ const CSS = `
   .ml-room .name { font-size: clamp(52px, 8vw, 84px); } .ml-room .desc { font-size: 26px; }
   .ml-room .play { height: 64px; font-size: 24px; border-radius: 32px; align-self: flex-start; min-width: 340px; }
   .ml-room .tickets { font-size: 24px; } .ml-room .tickets small { font-size: 12px; }
-  .ml-room .whole { height: 50px; font-size: 16px; left: 22px; top: calc(var(--safe-t) + 78px); }
+  .ml-room .near { min-height: 48px; } .ml-room .near.prev { left: 16px; } .ml-room .near.next { right: 16px; }
+  .ml-room .near .face { min-height: 40px; font-size: 17px; padding: 4px 15px; border-radius: 17px; gap: 7px; } .ml-room .near svg { width: 10px; height: 16px; }
   .ml-room .hint { font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -118,7 +126,7 @@ const CSS = `
 `;
 
 const HTML = `
-<section class="view" tabindex="0" aria-label="The games room. Drag to look around, arrow keys turn it, plus and minus move in and out, Escape goes back to the whole room.">
+<section class="view" tabindex="0" aria-label="The games room. Drag to look around, arrow keys turn it, plus and minus move in and out. With a game in focus, Escape or Back returns to the whole room.">
   <canvas aria-hidden="true"></canvas>
   <div class="labels" role="group" aria-label="Choose a game"></div>
   <header class="top">
@@ -130,7 +138,8 @@ const HTML = `
     </div>
   </header>
   <div class="hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8l-4 4 4 4M17 8l4 4-4 4M3 12h18"/></svg><span>Drag to look around</span></div>
-  <button class="whole" type="button" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Whole room</span></button>
+  <button class="near prev" type="button" tabindex="-1"><span class="face"><svg viewBox="0 0 9 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 1.5 1.5 7.5l6 6"/></svg><span class="nm"></span></span></button>
+  <button class="near next" type="button" tabindex="-1"><span class="face"><span class="nm"></span><svg viewBox="0 0 9 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l6 6-6 6"/></svg></span></button>
 </section>
 <section class="rm-panel">
   <div class="more">
@@ -155,8 +164,6 @@ function painted() {
 }
 
 function luma(hex) { const n = parseInt(hex.slice(1), 16); const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); }
-function hexRGB(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
-const lin = (c) => c.map((v) => Math.pow(v, 2.2));
 
 function hexFloor(A, rep, down) {
   const C = A * 2 / Math.sqrt(3), position = [0, 0, 0], uv = [0.5, 0.5], index = [];
@@ -204,60 +211,30 @@ function paintFloor() {
   return c;
 }
 
+// A quiet round wool rug: an oatmeal field, a moss border, two pinstripes. Nothing loud.
 function paintRug() {
-  const W = 1024, H = 860, c = canvas2d(W, H), x = c.getContext('2d');
-  const R = rng(5);
-  const CREAM = '#eadcb6', NAVY = '#15274a', RED = '#7e1a23', ORANGE = '#e0862b', GOLD = '#d9b04a', DARK = '#4a0f16';
-  x.fillStyle = CREAM; x.fillRect(0, 0, W, H);
-  x.strokeStyle = RED; x.lineWidth = 6; x.strokeRect(16, 16, W - 32, H - 32);
-  const bi = 38, bw = 92;
-  x.fillStyle = NAVY; x.fillRect(bi, bi, W - 2 * bi, H - 2 * bi);
-  const zig = (x0, y0, len, horiz) => {
-    const step = 46;
-    for (let p = 0; p < len; p += step) {
-      for (const [col, off] of [[CREAM, 0], [ORANGE, step / 2]]) {
-        x.fillStyle = col; x.beginPath();
-        const q = p + off;
-        if (horiz) { x.moveTo(x0 + q, y0 + 22); x.lineTo(x0 + q + step / 2, y0 + bw - 22); x.lineTo(x0 + q + step, y0 + 22); }
-        else { x.moveTo(x0 + 22, y0 + q); x.lineTo(x0 + bw - 22, y0 + q + step / 2); x.lineTo(x0 + 22, y0 + q + step); }
-        x.closePath(); x.fill();
-      }
-    }
-  };
-  x.save(); x.beginPath(); x.rect(bi, bi, W - 2 * bi, bw); x.clip(); zig(bi, bi, W - 2 * bi, true); x.restore();
-  x.save(); x.beginPath(); x.rect(bi, H - bi - bw, W - 2 * bi, bw); x.clip(); zig(bi, H - bi - bw, W - 2 * bi, true); x.restore();
-  x.save(); x.beginPath(); x.rect(bi, bi, bw, H - 2 * bi); x.clip(); zig(bi, bi, H - 2 * bi, false); x.restore();
-  x.save(); x.beginPath(); x.rect(W - bi - bw, bi, bw, H - 2 * bi); x.clip(); zig(W - bi - bw, bi, H - 2 * bi, false); x.restore();
-  const fi = bi + bw + 10;
-  x.fillStyle = CREAM; x.fillRect(fi - 6, fi - 6, W - 2 * fi + 12, H - 2 * fi + 12);
-  x.fillStyle = RED; x.fillRect(fi, fi, W - 2 * fi, H - 2 * fi);
-  const rr = (i, col, lw) => { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); x.roundRect(fi + i, fi + i, W - 2 * (fi + i), H - 2 * (fi + i), 60); x.stroke(); };
-  rr(26, ORANGE, 16); rr(52, CREAM, 6); rr(76, NAVY, 20); rr(104, GOLD, 8);
-  const cx = W / 2, cy = H / 2;
-  const dia = (r, col) => { x.fillStyle = col; x.beginPath(); x.moveTo(cx, cy - r); x.lineTo(cx + r * 1.32, cy); x.lineTo(cx, cy + r); x.lineTo(cx - r * 1.32, cy); x.closePath(); x.fill(); };
-  dia(230, NAVY); dia(205, CREAM); dia(180, DARK); dia(150, ORANGE); dia(122, NAVY); dia(90, CREAM);
-  x.fillStyle = RED; x.beginPath(); x.arc(cx, cy, 56, 0, 7); x.fill();
-  x.fillStyle = GOLD; x.beginPath(); x.arc(cx, cy, 30, 0, 7); x.fill();
-  x.fillStyle = NAVY; x.beginPath(); x.arc(cx, cy, 12, 0, 7); x.fill();
-  for (const sx of [-1, 1]) for (let i = 1; i <= 2; i++) {
-    const px = cx + sx * (330 + i * 70), r = 24;
-    x.fillStyle = i === 1 ? CREAM : ORANGE; x.beginPath(); x.moveTo(px, cy - r * 1.3); x.lineTo(px + r, cy); x.lineTo(px, cy + r * 1.3); x.lineTo(px - r, cy); x.closePath(); x.fill();
+  const N = 1024, c = canvas2d(N, N), x = c.getContext('2d');
+  const R = rng(5), h = N / 2;
+  const FIELD = '#d3c6a5', FIELD_2 = '#c8ba97', MOSS = '#3f5a4c', LINE = '#ece2c8';
+  const disc = (rad, col) => { x.fillStyle = col; x.beginPath(); x.arc(h, h, h * rad, 0, 7); x.fill(); };
+  x.fillStyle = MOSS; x.fillRect(0, 0, N, N);                 // the border runs out to the edge
+  disc(0.885, LINE); disc(0.868, FIELD);
+  disc(0.775, MOSS); disc(0.763, FIELD);                      // a pinstripe inside the border
+  disc(0.36, MOSS); disc(0.35, FIELD_2);                      // and a plain medallion, one tone down
+  for (let i = 0; i < 16000; i++) {                           // the weave
+    x.fillStyle = R() < .5 ? 'rgba(60,40,10,.07)' : 'rgba(255,248,225,.08)';
+    if (R() < .5) x.fillRect(R() * N, R() * N, 3 + R() * 5, 1); else x.fillRect(R() * N, R() * N, 1, 3 + R() * 5);
   }
-  for (const [ax, ay] of [[fi, fi], [W - fi, fi], [fi, H - fi], [W - fi, H - fi]]) {
-    for (const [r, col] of [[150, NAVY], [122, ORANGE], [98, CREAM], [74, NAVY]]) {
-      x.fillStyle = col;
-      x.save(); x.beginPath(); x.rect(fi, fi, W - 2 * fi, H - 2 * fi); x.clip();
-      x.beginPath(); x.arc(ax, ay, r, 0, 7); x.fill(); x.restore();
-    }
-  }
-  for (let i = 0; i < 9000; i++) {
-    x.fillStyle = R() < .5 ? 'rgba(0,0,0,.08)' : 'rgba(255,240,200,.07)';
-    x.fillRect(R() * W, R() * H, 2 + R() * 3, 1);
-  }
-  x.globalAlpha = .05; x.fillStyle = '#000';
-  for (let y = 0; y < H; y += 4) x.fillRect(0, y, W, 1);
+  x.globalAlpha = .045; x.fillStyle = '#000';
+  for (let y = 0; y < N; y += 4) x.fillRect(0, y, N, 1);
   x.globalAlpha = 1;
   return c;
+}
+function discGeometry(r, seg = 72) {
+  const position = [0, 0, 0], uv = [0.5, 0.5], index = [];
+  for (let k = 0; k <= seg; k++) { const a = k / seg * Math.PI * 2, sx = Math.sin(a), sz = Math.cos(a); position.push(r * sx, 0, r * sz); uv.push(0.5 + sx / 2, 0.5 + sz / 2); }
+  for (let k = 0; k < seg; k++) index.push(0, k + 1, k + 2);
+  return { position: new Float32Array(position), normal: new Float32Array(position.map((_, i) => (i % 3 === 1 ? 1 : 0))), uv: new Float32Array(uv), index: new Uint32Array(index) };
 }
 
 function paintWall() {
@@ -291,10 +268,11 @@ const UP = mat4.rotateX(-Math.PI / 2);
 function builder() {
   const G = {};
   const b = {
-    put: (m, g) => { (G[m] || (G[m] = [])).push(g); },
+    node: null,                       // parts put while this is set hang on that node
+    put: (m, g) => { const key = m + '|' + (b.node || ''); (G[key] || (G[key] = [])).push(g); },
     xf: (g, ...ms) => transformGeometry(g, ms.reduce((a, c) => mat4.mul(a, c))),
     tp: (w, h, uRep, vRep) => { const g = planeGeometry(w, h); for (let i = 0; i < g.uv.length; i += 2) { g.uv[i] *= uRep; g.uv[i + 1] = (1 - g.uv[i + 1]) * vRep; } return g; },
-    parts: () => Object.keys(G).map((m) => ({ geometry: mergeGeometry(G[m]), material: m })),
+    parts: () => Object.keys(G).map((key) => { const [m, node] = key.split('|'); const part = { geometry: mergeGeometry(G[key]), material: m }; if (node) part.node = node; return part; }),
   };
   b.box = (m, sx, sy, sz, x, y, z, ry = 0) => b.put(m, b.xf(boxGeometry(sx, sy, sz), T(x, y, z), mat4.rotateY(ry)));
   b.lathe = (m, prof, seg, x, y, z) => b.put(m, b.xf(latheGeometry(prof, seg), T(x, y, z), UP));
@@ -312,12 +290,11 @@ function baseMaterials() {
   return {
     slab: { color: [0.2, 0.11, 0.06], rough: 0.6, coat: 0.2, shadow: false },
     floor: { color: [1, 1, 1], map: p.floor, repeat: true, rough: 0.5, coat: 0.45, shadow: false },
-    rugedge: { color: [0.3, 0.07, 0.09], rough: 1, shadow: false },
-    rug: { color: [1, 1, 1], map: p.rug, rough: 0.98, shadow: false },
+    rugedge: { color: [0.2, 0.29, 0.24], rough: 1, shadow: false },
+    rug: { color: [0.8, 0.79, 0.76], map: p.rug, rough: 0.98, shadow: false },      // held back a little: the lamps are warm and bright
     plaster: { color: [0.9, 0.84, 0.68], rough: 0.95, shadow: false },
     wall: { color: [1, 1, 1], map: p.wall, repeat: true, rough: 0.9, shadow: false },
     wood: { color: [0.26, 0.14, 0.07], rough: 0.5, coat: 0.25, shadow: false },
-    plinth: { color: [0.42, 0.27, 0.15], rough: 0.45, coat: 0.5 },
     brass: { color: [0.86, 0.66, 0.3], metal: 1, rough: 0.32 },
     shade: { color: [0.95, 0.82, 0.55], rough: 0.5, coat: 0.4, emissive: [1.9, 1.0, 0.34], twoSided: true, shadow: false },
     bulb: { color: [1, 0.9, 0.7], emissive: [9, 6, 2.6], shadow: false },
@@ -332,7 +309,6 @@ const DEFAULT_BOUNDS = {
   alley: { min: [-0.64, 0, -1.98], max: [0.64, 2.03, 2.03] },
   hoops: { min: [-0.37, 0, -0.5], max: [0.37, 2.44, 0.54] },
 };
-const FALLBACK_ACCENT = { shuffleboard: '#c9a24a', darts: '#16723f', bowling: '#2fb5b0', cornhole: '#2f62d6', alley: '#b78916', hoops: '#d8261c' };
 const LIGHT = {
   key: { dir: [-0.28, 0.92, 0.28], color: [2.3, 1.55, 0.82] },
   rim: { dir: [0.5, 0.35, -0.7], color: [1.3, 0.78, 0.38] },
@@ -342,6 +318,9 @@ const LIGHT = {
 const FOV = 38;
 const A = 2.85;
 const RING = 1.72;
+const WH = 1.1;                       // the walls' height
+const KERB = 0.12;                    // what is left of a wall that has dropped, as a share of its height
+const RUG = 1.3;                      // the rug's radius
 const SC = { shuffleboard: 0.7, darts: 1.15, bowling: 0.6, cornhole: 0.95, alley: 0.44, hoops: 0.85 };
 const ANG = { shuffleboard: 0, cornhole: 60, bowling: 120, darts: 180, hoops: 240, alley: 300 };
 const angOf = (id) => ANG[id] * DEG;
@@ -397,8 +376,10 @@ export function mount(root, ctx) {
   root.tabIndex = -1;
 
   const $ = (sel) => root.querySelector(sel);
-  const view = $('.view'), canvas = $('canvas'), labelsEl = $('.labels'), hint = $('.hint'), wholeBtn = $('.whole'), panel = $('.rm-panel'), playBtn = $('.play'), live = $('.sr');
+  const view = $('.view'), canvas = $('canvas'), labelsEl = $('.labels'), hint = $('.hint'), panel = $('.rm-panel'), playBtn = $('.play'), live = $('.sr');
   const backBtn = $('.back');
+  const nearBtn = { prev: $('.near.prev'), next: $('.near.next') };
+  const nearId = { prev: null, next: null };
   const timers = new Set();
   const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
 
@@ -410,7 +391,9 @@ export function mount(root, ctx) {
   const tags = {};
   const items = {};
   const roomSize = { w: 390, h: 560 };
-  let stage = null, stageSig = '', booted = false, rafId = 0, ro = null;
+  let stage = null, booted = false, rafId = 0, ro = null;
+  const wallAmt = [0, 0, 0, 0, 0, 0, 0], wallGoal = [0, 0, 0, 0, 0, 0, 0];      // 0 a wall stands, 1 it has dropped to a kerb; the seventh is the board behind the darts
+  let inTick = false;
   let hintGone = false;
 
   const say = (t) => { live.textContent = ''; later(() => { live.textContent = t; }, 30); };
@@ -443,8 +426,32 @@ export function mount(root, ctx) {
       b.setAttribute('aria-label', g.ok ? g.name : g.name + ', ' + (g.stamp || 'not available'));
       b.classList.toggle('off', !g.ok);
       b.setAttribute('aria-pressed', String(g.ok && g.id === chosen));
-      b.classList.toggle('dim', !!chosen && g.id !== chosen);
     }
+  }
+
+  // ---- the games next door: with a game in focus, a faint label at each side steps to its neighbour
+  const RING_ORDER = IDS.slice().sort((a, b) => ANG[a] - ANG[b]);
+  function nextDoor(id, dir) {
+    const n = RING_ORDER.length, i = RING_ORDER.indexOf(id);
+    for (let k = 1; k < n; k++) { const o = RING_ORDER[((i + dir * k) % n + n) % n]; if (byId[o] && byId[o].ok) return o; }
+    return null;
+  }
+  function paintNear() {
+    // seen from the middle of the room, the game at the next angle up the ring stands to the left
+    nearId.prev = chosen ? nextDoor(chosen, 1) : null;
+    nearId.next = chosen ? nextDoor(chosen, -1) : null;
+    if (nearId.next === nearId.prev) nearId.prev = null;          // only one other game open: one label
+    for (const side of ['prev', 'next']) {
+      const b = nearBtn[side], g = nearId[side] && byId[nearId[side]];
+      b.classList.toggle('show', !!g);
+      b.tabIndex = g ? 0 : -1;
+      if (g) { b.querySelector('.nm').textContent = g.name; b.setAttribute('aria-label', (side === 'prev' ? 'Game to the left: ' : 'Game to the right: ') + g.name); }
+    }
+  }
+  function paintBack() {
+    const t = chosen ? 'Whole room' : (state && state.backLabel) || 'Back';
+    backBtn.querySelector('.backText').textContent = t;
+    backBtn.setAttribute('aria-label', chosen ? 'Back to the whole room' : t);
   }
 
   function paintPanel() {
@@ -459,11 +466,14 @@ export function mount(root, ctx) {
     panel.classList.toggle('open', open);
     playBtn.tabIndex = open ? 0 : -1;
     paintTags();
+    paintNear();
+    paintBack();
+    if (stage) stage.redraw();          // the labels are placed on a draw
   }
 
   function paintState() {
     $('.how').textContent = state.title || '';
-    backBtn.querySelector('.backText').textContent = state.backLabel || 'Back';
+    paintBack();
     const tix = $('.tickets');
     tix.hidden = state.tickets == null;
     if (state.tickets != null) $('.tix').textContent = state.tickets;
@@ -499,51 +509,79 @@ export function mount(root, ctx) {
     if (chosen === id) go(id); else select(id);
   }
   playBtn.addEventListener('click', () => { if (chosen) go(chosen); });
-  backBtn.addEventListener('click', () => ctx.back());
-  wholeBtn.addEventListener('click', () => drop());
+  backBtn.addEventListener('click', () => { if (chosen) drop(); else ctx.back(); });      // out of a game first, out of the menu second
+  for (const side of ['prev', 'next']) nearBtn[side].addEventListener('click', () => { if (nearId[side]) select(nearId[side]); });
 
   // ---- the room's world
-  function buildShell(sig) {
+  function buildShell() {
     const b = builder();
     const C = A * 2 / Math.sqrt(3), L = C;
     b.put('floor', b.xf(hexFloor(A, 2.4), T(0, 0.001, 0)));
-    b.put('rug', b.xf(b.tp(3.4, 2.8, 1, 1), T(0, 0.0125, 0), mat4.rotateY(0.52), UP));
-    b.box('rugedge', 3.42, 0.012, 2.82, 0, 0.006, 0, 0.52);
+    b.put('rug', b.xf(discGeometry(RUG), T(0, 0.0125, 0)));
+    b.put('rugedge', b.xf(cylinderGeometry(RUG + 0.012, 0.012, 72), UP));
     for (let k = 0; k < 6; k++) {
-      const phi = k * 60 * DEG, dx = Math.sin(phi), dz = Math.cos(phi), WH = 1.1;
+      const phi = k * 60 * DEG, dx = Math.sin(phi), dz = Math.cos(phi);
+      b.node = 'wall' + k;                         // the wall itself: the pose squashes it to a kerb
       b.box('slab', L + 0.18, WH, 0.14, dx * (A + 0.07), WH / 2, dz * (A + 0.07), phi);
       const g = b.tp(L, WH, L / 2.0, 1);
       for (let i = 1; i < g.uv.length; i += 2) g.uv[i] = 0.59 + g.uv[i] * 0.41;
       b.put('wall', b.xf(g, T(dx * (A - 0.003), WH / 2, dz * (A - 0.003)), mat4.rotateY(phi + Math.PI)));
+      b.node = 'cap' + k;                          // its rail rides down with it
       b.box('wood', L + 0.26, 0.05, 0.24, dx * (A + 0.06), WH + 0.025, dz * (A + 0.06), phi);
+      b.node = null;
       b.box('wood', L, 0.12, 0.03, dx * (A - 0.015), 0.06, dz * (A - 0.015), phi);
       const pc = (k * 60 + 30) * DEG;
+      b.node = 'lamp' + k;                         // the lamp in the corner between wall k and wall k + 1
       b.lamp(Math.sin(pc) * (C - 0.28), Math.cos(pc) * (C - 0.28), 1.75);
+      b.node = null;
     }
     const mats = baseMaterials();
-    for (const id of IDS) {
-      const th = angOf(id), px = Math.sin(th) * RING, pz = Math.cos(th) * RING;
-      const gm = sig[id];
-      b.cyl('plinth', 0.86, 0.05, px, 0, pz);
-      b.lathe('acc_' + id, [[0.82, 0.052], [0.9, 0.052], [0.9, 0.0]], 40, px, 0, pz);
-      if (gm.ok) {
-        const c = lin(hexRGB(gm.accent));
-        mats['acc_' + id] = { color: c, emissive: c.map((v) => v * 0.9), rough: 0.5, shadow: false };
-      } else {
-        mats['acc_' + id] = { color: [0.05, 0.05, 0.045], rough: 0.8, shadow: false };      // a closed game's rim goes dark
-      }
-    }
     {
       const th = angOf('darts');
       const out = [Math.sin(th), Math.cos(th)];
       const px = out[0] * (RING + 0.6), pz = out[1] * (RING + 0.6);
+      b.node = 'dpanel';                           // the board behind the darts drops when the camera is behind it; its frame stays
       b.box('dpanel', 1.5, 2.0, 0.07, px, 1.0, pz, th);
-      b.box('wood', 1.6, 0.05, 0.16, px, 2.025, pz, th);
+      b.node = null;
+      for (const sd of [-1, 1]) b.box('wood', 0.07, 2.0, 0.1, px + Math.cos(th) * 0.785 * sd, 1.0, pz - Math.sin(th) * 0.785 * sd, th);
+      b.box('wood', 1.64, 0.05, 0.16, px, 2.025, pz, th);
       b.box('wood', 1.15, 0.04, 0.46, px, 0.02, pz, th);
     }
     mats.dpanel = { color: [0.05, 0.22, 0.16], rough: 0.65, coat: 0.2, shadow: false };
-    return { id: 'room', materials: mats, parts: b.parts(), loop: 1, rest: 0, pose() {}, frames: { whole: { target: [0, 1, 0], radius: 6, yaw: 0, pitch: 0.7 }, play: { target: [0, 1, 0], radius: 6, yaw: 0, pitch: 0.7 } } };
+    return {
+      id: 'room', materials: mats, parts: b.parts(), loop: 1, rest: 0, live: true,
+      pose(t, out) {
+        for (let k = 0; k < 6; k++) {
+          const sy = 1 - wallAmt[k] * (1 - KERB);
+          out.node('wall' + k)[5] = sy;
+          out.node('cap' + k)[13] = -(1 - sy) * WH;
+          out.node('lamp' + k)[5] = 1 - Math.min(wallAmt[k], wallAmt[(k + 1) % 6]);      // at nothing the kit leaves it out
+        }
+        out.node('dpanel')[5] = 1 - wallAmt[6] * 0.95;
+      },
+      frames: { whole: { target: [0, 1, 0], radius: 6, yaw: 0, pitch: 0.7 }, play: { target: [0, 1, 0], radius: 6, yaw: 0, pitch: 0.7 } },
+    };
   }
+
+  // A wall the camera is outside of hides a strip of floor behind it; once that strip is wide enough to
+  // reach the games (or a game is in focus) the wall drops.
+  function aimWalls(eye) {
+    let moving = false;
+    for (let k = 0; k < 6; k++) {
+      const phi = k * 60 * DEG, out = eye[0] * Math.sin(phi) + eye[2] * Math.cos(phi) - A;
+      let a = 0;
+      if (out > 0) {
+        if (focusedId || eye[1] <= WH + 0.05) a = 1;
+        else a = clamp((WH * out / (eye[1] - WH) - 0.72) / 0.26, 0, 1);
+      }
+      wallGoal[k] = a;
+    }
+    const th = angOf('darts');
+    wallGoal[6] = eye[0] * Math.sin(th) + eye[2] * Math.cos(th) > RING + 0.6 ? 1 : 0;
+    for (let k = 0; k < 7; k++) if (Math.abs(wallGoal[k] - wallAmt[k]) > 0.001) moving = true;
+    return moving;
+  }
+  function settleWalls() { for (let k = 0; k < 7; k++) wallAmt[k] = wallGoal[k]; }
 
   function place() {
     for (const id of IDS) {
@@ -584,6 +622,7 @@ export function mount(root, ctx) {
     const target = [cam.tx, cam.ty, cam.tz];
     stage.camera({ eye, target, fov: FOV });
     camNow.eye = eye; camNow.target = target;
+    if (aimWalls(eye)) { if (reduced()) settleWalls(); else if (!inTick) startTick(); }
   }
   function focusShot(id) {
     const it = items[id], c = worldOf(id, [(it.bounds.min[0] + it.bounds.max[0]) / 2, (it.bounds.min[1] + it.bounds.max[1]) / 2, (it.bounds.min[2] + it.bounds.max[2]) / 2]);
@@ -607,6 +646,7 @@ export function mount(root, ctx) {
     if (disposed || paused) return;
     const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
     let again = false;
+    inTick = true;
     if (stage && !document.hidden) {
       if (anim) {
         if (now < anim.t0) { again = true; }
@@ -621,7 +661,17 @@ export function mount(root, ctx) {
         const f = Math.exp(-dt * 3.2); yawV *= f; pitchV *= f;
         applyCamera(); again = true;
       }
-    } else if (anim || Math.abs(yawV) > 0.3 || Math.abs(pitchV) > 0.3) again = true;
+      let walls = false;
+      const f = 1 - Math.exp(-dt * 11);
+      for (let k = 0; k < 7; k++) {
+        const d = wallGoal[k] - wallAmt[k];
+        if (d === 0) continue;
+        wallAmt[k] = Math.abs(d) < 0.004 ? wallGoal[k] : wallAmt[k] + d * f;
+        walls = true;
+      }
+      if (walls) { stage.redraw(); again = true; }
+    } else if (anim || Math.abs(yawV) > 0.3 || Math.abs(pitchV) > 0.3 || wallGoal.some((g, k) => g !== wallAmt[k])) again = true;
+    inTick = false;
     if (again) rafId = requestAnimationFrame(tick);
   }
   function startTick() { if (!rafId && !disposed && !paused) { lastT = performance.now(); rafId = requestAnimationFrame(tick); } }
@@ -631,12 +681,10 @@ export function mount(root, ctx) {
   function hideHint() { if (hintGone) return; hintGone = true; hint.classList.remove('show'); }
   function focusOn(id) {
     hideHint();
-    wholeBtn.classList.add('show'); wholeBtn.tabIndex = 0;
     if (!stage) return;
     focusedId = id; setLim(true); setLoops(id); tween(focusShot(id), 1000);
   }
   function focusOff(snap) {
-    wholeBtn.classList.remove('show'); wholeBtn.tabIndex = -1;
     if (!stage) return;
     focusedId = null; setLim(false); setLoops(null); tween(Object.assign(ROOM_SHOT(), { yaw: cam.yaw }), snap ? 0 : 1000);
   }
@@ -653,7 +701,7 @@ export function mount(root, ctx) {
       const p = stage.project(wp);
       const behind = (wp[0] - camNow.eye[0]) * f[0] + (wp[1] - camNow.eye[1]) * f[1] + (wp[2] - camNow.eye[2]) * f[2] <= 0.1;
       const w = t.offsetWidth || 90, h = t.offsetHeight || 44;
-      const on = !behind && p.x > -w / 2 && p.x < W + w / 2 && p.y > top - 60 && p.y < Hh + 60;
+      const on = !behind && p.x > -w / 2 && p.x < W + w / 2 && p.y > top - 60 && p.y < Hh + 60 && (!chosen || id === chosen);
       list.push({ id, t, w, h, x: clamp(p.x, w / 2 + 4, W - w / 2 - 4), y: p.y - h / 2 - 14, on });
     }
     const vis = list.filter((r) => r.on).sort((a, b) => a.x - b.x);
@@ -674,27 +722,31 @@ export function mount(root, ctx) {
       r.t.tabIndex = r.on && !off ? 0 : -1;
       r.t.style.transform = `translate3d(${(r.x - r.w / 2).toFixed(1)}px,${(r.y - r.h / 2).toFixed(1)}px,0)`;
     }
+    if (chosen) {
+      const fr = list.find((r) => r.id === chosen && r.on);
+      const h = nearBtn.next.offsetHeight || 44;
+      let y = fr ? fr.y : top + h / 2 + 8;
+      if (fr) {                                    // a long name on a narrow screen: the side labels step down a row
+        const reach = Math.max(nearId.prev ? nearBtn.prev.offsetWidth : 0, nearId.next ? nearBtn.next.offsetWidth : 0) + 12;
+        if (fr.x - fr.w / 2 < reach || fr.x + fr.w / 2 > W - reach) y = fr.y + (fr.h + h) / 2 + 2;
+      }
+      y = clamp(y, top + h / 2, bottom - h / 2);
+      for (const side of ['prev', 'next']) nearBtn[side].style.transform = `translate3d(0,${(y - h / 2).toFixed(1)}px,0)`;
+    }
   }
 
-  // ---- the stage (rebuilt only when which games are open changes)
-  function sigOf() {
-    const o = {};
-    for (const id of IDS) { const g = byId[id]; o[id] = { ok: g ? g.ok : true, accent: (g && g.accent) || FALLBACK_ACCENT[id] }; }
-    return o;
-  }
-  const sigKey = (o) => IDS.map((id) => (o[id].ok ? '1' : '0') + o[id].accent).join('|');
+  // ---- the stage
   function makeStage() {
-    const sig = sigOf();
-    stageSig = sigKey(sig);
     stage = minis.stage(canvas, {
       items: IDS.map((id) => ({ id, game: id, pos: items[id].pos, yaw: items[id].yaw, scale: items[id].scale, playing: id === focusedId, at: undefined, phase: 0.4 })),
-      extras: [buildShell(sig)],
+      extras: [buildShell()],
       camera: { eye: camNow.eye, target: camNow.target, fov: FOV },
       light: LIGHT, exposure: 1.0,
     });
     stage.onFrame(placeTags);
     if (paused) stage.pause();
     applyCamera();
+    settleWalls();
     stage.redraw();
   }
 
@@ -764,13 +816,7 @@ export function mount(root, ctx) {
     paintState();
     if (chosen && !(byId[chosen] && byId[chosen].ok)) { chosen = null; focusOff(); say('Back to the whole room'); }
     paintPanel();
-    if (booted) {
-      const key = sigKey(sigOf());
-      if (key !== stageSig) {                      // a game opened or closed, or an accent changed: new rims
-        try { stage.dispose(); } catch { /* gone */ }
-        makeStage();
-      } else stage.redraw();
-    }
+    if (booted) stage.redraw();
   }
 
   boot();
@@ -792,13 +838,13 @@ export function mount(root, ctx) {
       const was = paused;
       paused = false;
       chosen = null; focusedId = null; setLim(false); anim = null; yawV = pitchV = 0;
-      wholeBtn.classList.remove('show'); wholeBtn.tabIndex = -1;
       view.classList.remove('dragging');
       if (stage) {
         setLoops(null);
         Object.assign(cam, ROOM_SHOT(), { yaw: cam.yaw, k: 1 });
         stage.resume();
         applyCamera();
+        settleWalls();
         stage.redraw();
       }
       if (state) paintPanel();
@@ -818,5 +864,7 @@ export function mount(root, ctx) {
     get focused() { return chosen; },
     get stage() { return stage; },
     get cam() { return cam; },
+    get walls() { return wallAmt.slice(); },
+    get near() { return { prev: nearId.prev, next: nearId.next }; },
   };
 }

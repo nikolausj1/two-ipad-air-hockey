@@ -11,10 +11,21 @@ between them." The four they picked, from the concept rounds (`public/recroom/de
 | `room` | The Room | `concepts-3/room.html` | Two taps: a tap walks the camera up to the game ("it zooms in on the game, very cool"), a Play button confirms |
 | `showroom6` | Showroom, all six | `concepts-3/showroom-all.html` | One tap |
 | `showroom` | Showroom | `concepts-2/claude-2.html` | One game in focus with a Play button. Focus changes by the list at the foot or by a swipe left or right on the empty space beside the model; a swipe on the model spins the model |
-| `attract` | Attract Mode | `concepts-3/attract.html` (the dark wall) | One tap |
 
-Today's cards stay as the fifth look, `cards`, and are the default. The switch sits at the foot of
-the games screen (the owner's choices, asked 2026-12-16).
+The switch sits at the foot of the games screen (the owner's choice, asked 2026-12-16).
+
+**Round two, 2026-12-16, after the owner tried them on a device.** Two looks left the trial:
+the cards ("it's safe to say we won't be doing that one") and Attract Mode. Three remain, and
+The Room is what a new visitor gets. The lobby's cards are still in `index.html`: they are what a
+device that cannot draw the 3D looks shows, with no switch. Changes the owner asked for:
+
+- The Room: no discs under the games; a quiet round rug in place of the loud one; a wall the
+  camera has gone behind drops to a kerb so it never hides the games (so does the board behind
+  the darts); with a game in focus the Back button reads "Whole room" and steps out of the game,
+  and only from the whole room does it leave the menu; two faint labels at the sides name the
+  games next door and step to them.
+- Showroom: the "Tonight's game" line and the name under it are gone; the Play button carries
+  the game's name and its one line; the rule and the count sit under the button.
 
 This is a trial: when the owner picks one, the others go and the kit moves (section 6).
 
@@ -28,11 +39,12 @@ Everything is in `public/recroom/menu/`.
 | `room.js` | worker ROOM | look `room` |
 | `showroom6.js` | worker SIX | look `showroom6` |
 | `showroom.js` | worker SHOW | look `showroom` |
-| `attract.js` | worker ATTRACT | look `attract` |
 | `../dev/menu-looks.html`, `../dev/menu-looks.js` | lead | a test page: any look with made-up state |
 
 `lobby.js`, `main.js`, `index.html`, `style.css` are the lead's. A look edits only its own file.
-The miniatures kit (`dev/concepts-2/minis/**`, `docs/rec-room/CONTRACT-minis.md`) is read-only.
+The miniatures kit (`dev/concepts-2/minis/**`, `docs/rec-room/CONTRACT-minis.md`) is read-only
+for a look. (The lead added one thing to it for The Room's walls: a stage extra that says
+`live: true` has its `pose` run on every draw.)
 No libraries, no build step, no network requests, no image files.
 
 ## 2. A look
@@ -116,11 +128,12 @@ focused, selected or picked, and its button is `disabled` with `aria-disabled="t
 
 ## 4. The lead's side
 
-- `looks.js` adds the switch (`#look-switch`, five segments: Cards, Room, All six, Showroom,
-  Attract) and the layer (`#menu-look`) to `document.body`, remembers the look in
-  `localStorage` (`recRoom.menuLook.v1`), loads the kit and the look's module on first need,
-  and falls back to the cards (the other segments disabled) when WebGL2 is missing or a module
-  fails to load.
+- `looks.js` adds the switch (`#look-switch`, three segments: Room, All six, Showroom) and the
+  layer (`#menu-look`) to `document.body`, remembers the look in `localStorage`
+  (`recRoom.menuLook.v1`; a saved look that has left the trial counts as the first one), loads
+  the kit and the look's module on first need, and when WebGL2 is missing or a module fails to
+  load leaves the screen to the lobby's cards and hides the switch (`looks.look` then reads
+  `'cards'`).
 - `lobby.js` builds `state` in `refresh()`, shows the looks with the games screen, calls
   `release()` when a game starts (the kit's WebGL context is freed for the game), and routes
   `ctx.pick` through the same function as a card's tap.
@@ -137,6 +150,9 @@ focused, selected or picked, and its button is `disabled` with `aria-disabled="t
   never shares the GPU with the menu. Coming back to the games screen loads the kit again
   (about a second, behind "Setting up ...").
 - Showroom keeps its game in focus across `pause()` / `resume()`; the others drop theirs.
+- The Room's returned object also carries `focused`, `near` (`{ prev, next }`, the games its side
+  labels name), `walls` (seven numbers, 0 standing to 1 dropped; the seventh is the board behind
+  the darts) and `cam`.
 - On the live page `window.__menu` is the object `createMenuLooks` returned (`look`, `mounted`,
   `active`, `failed`, `minis`, `api`, `setLook(id)`).
 
@@ -151,4 +167,7 @@ backs on the page and exposes `window.__ml = { looks, picked, backs, state, set(
 - The kit is imported from `dev/concepts-2/minis/`. The service worker does not store pages under
   `dev/`, so the 3D looks need the network; offline the menu falls back to the cards. Move the kit
   to `public/recroom/minis/` then.
-- Five looks is a trial. Remove the switch and the losing modules then.
+- Three looks is a trial. Remove the switch and the losing modules then, and decide whether the
+  lobby's cards stay as the no-3D fallback.
+- In The Room a game that cannot be played this way is marked only by its grey label; the model
+  itself is not dimmed (the kit has no tint).

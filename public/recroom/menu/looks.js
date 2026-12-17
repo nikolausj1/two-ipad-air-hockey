@@ -1,10 +1,11 @@
 // Rec Room: the games menu's looks (docs/rec-room/CONTRACT-menu.md).
 //
-// The "choose a game" screen can be drawn several ways. Today's cards (index.html, lobby.js) are
-// one look; the others are modules in this folder that take over the whole screen while the games
-// screen is up. A segmented control at the foot of the screen switches between them and the
-// choice is remembered on this device. This file owns the control, the full-screen layer, the
-// shared miniatures kit and the loading of a look; the lobby tells it what to show.
+// The "choose a game" screen is drawn by a look: a module in this folder that takes over the whole
+// screen while the games screen is up. A segmented control at the foot of the screen switches
+// between the looks on trial and the choice is remembered on this device. The lobby's own cards
+// (index.html, lobby.js) are no longer one of the choices; they stay underneath as what a device
+// that cannot draw the 3D looks gets. This file owns the control, the full-screen layer, the shared
+// miniatures kit and the loading of a look; the lobby tells it what to show.
 //
 //   const looks = createMenuLooks({ onPick, onBack, onLook });
 //   looks.update(state);        // every time anything on the games screen changes
@@ -16,13 +17,11 @@
 const KEY = 'recRoom.menuLook.v1';
 const KIT = '../dev/concepts-2/minis/core.js'; // the miniatures kit still lives with the concept pages (CONTRACT-menu 6)
 
-/** The looks, in the order of the switch. `file` is the module; cards have none (they are the lobby's own markup). */
+/** The looks, in the order of the switch; the first is what a new visitor gets. `file` is the module. */
 export const LOOKS = [
-  { id: 'cards', label: 'Cards', name: 'Cards' },
   { id: 'room', label: 'Room', name: 'The Room', file: './room.js' },
   { id: 'showroom6', label: 'All six', name: 'Showroom, all six', file: './showroom6.js' },
   { id: 'showroom', label: 'Showroom', name: 'Showroom', file: './showroom.js' },
-  { id: 'attract', label: 'Attract', name: 'Attract Mode', file: './attract.js' },
 ];
 
 /** An accent colour per game, taken from each game's own art (the concept pages' values). */
@@ -114,12 +113,12 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
   }
   doc.body.append(layer, bar);
 
-  let look = 'cards';
+  let look = LOOKS[0].id;
   try {
     const saved = store && store.getItem(KEY);
-    if (saved && LOOKS.some((l) => l.id === saved)) look = saved;
+    if (saved && LOOKS.some((l) => l.id === saved)) look = saved; // a look that has left the trial: the first one
   } catch {
-    /* no storage: cards */
+    /* no storage: the first look */
   }
   let visible = false;
   let state = null;
@@ -146,11 +145,10 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
     for (const l of LOOKS) {
       const b = buttons[l.id];
       b.setAttribute('aria-pressed', l.id === look ? 'true' : 'false');
-      b.disabled = !!kitFailed && l.id !== 'cards';
-      b.title = b.disabled ? kitFailed : '';
     }
-    bar.classList.toggle('hidden', !visible);
-    doc.body.classList.toggle('look-switch-on', visible);
+    const on = visible && !kitFailed; // nothing to switch between when the looks cannot run: the cards have the screen
+    bar.classList.toggle('hidden', !on);
+    doc.body.classList.toggle('look-switch-on', on);
   }
 
   function setShown(on) {
@@ -182,7 +180,6 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
     kitFailed = why;
     token++;
     unmount();
-    look = 'cards';
     wait.classList.add('hidden');
     setShown(false);
     paintBar();
@@ -224,12 +221,11 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
   /** Bring what is on screen in line with `look`, `visible` and `state`. */
   function apply() {
     paintBar();
-    const full = visible && look !== 'cards' && !kitFailed;
+    const full = visible && !kitFailed;
     if (!full) {
       token++; // a mount still loading is dropped
       wait.classList.add('hidden');
-      if (cur && look === 'cards') unmount(); // back to the cards: the look's views go, the kit stays for a quick return
-      else if (cur) cur.api.pause();
+      if (cur) cur.api.pause();
       setShown(false);
       return;
     }
@@ -243,8 +239,7 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
   }
 
   function setLook(id) {
-    if (!LOOKS.some((l) => l.id === id) || id === look) return;
-    if (kitFailed && id !== 'cards') return;
+    if (!LOOKS.some((l) => l.id === id) || id === look || kitFailed) return;
     look = id;
     try {
       if (store) store.setItem(KEY, id);
@@ -291,8 +286,9 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
       paintBar();
     },
     setLook,
+    /** The look in use; 'cards' when the 3D looks cannot run here and the lobby's own cards have the screen. */
     get look() {
-      return look;
+      return kitFailed ? 'cards' : look;
     },
     /** A full-screen look is up right now. */
     get active() {

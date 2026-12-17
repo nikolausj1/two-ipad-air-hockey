@@ -180,7 +180,7 @@ Changing `mode`, `frame`, `yaw`, `pitch` or `zoom` with `v.set` eases over about
 ```js
 const s = minis.stage(canvas, {
   items: [{ id: 'a', game: 'alley', pos: [x, 0, z], yaw: 0, scale: 1, playing: false, at: undefined }],
-  extras: [model],                 // the page's own model descriptions (a floor, walls, a rug): same format as section 2, no pose needed
+  extras: [model],                 // the page's own model descriptions (a floor, walls, a rug): same format as section 2, no pose needed; `live: true` on one runs its pose on every draw
   camera: { eye: [x, y, z], target: [x, y, z], fov: 35 },
   light: 'warm', exposure: 1, background: null,   // null = transparent, or [r, g, b] sRGB
 });

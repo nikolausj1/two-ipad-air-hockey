@@ -1179,7 +1179,10 @@ export function createMinis(opts = {}) {
       poseItem(it, live && d.playing ? ((d.loopClock % loop) + loop) % loop : d.at == null ? model.rest || 0 : d.at);
       S.items.push(it);
     }
-    for (const it of g.extras) S.items.push(it);
+    for (const it of g.extras) {
+      if (it.rec.model.live) poseItem(it, now);      // an extra that says `live: true` is posed again on every draw
+      S.items.push(it);
+    }
     setLightWorld(resolveLight(g.light), null);
     S.exposure = g.exposure;
     if (g.background) { S.clear[0] = lin(g.background[0]); S.clear[1] = lin(g.background[1]); S.clear[2] = lin(g.background[2]); S.clear[3] = 1; }
