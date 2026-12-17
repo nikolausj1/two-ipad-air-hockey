@@ -1,7 +1,7 @@
 // Rec Room menu look `room`: The Room, improved (dev/concepts-3/room.html turned into a module).
 // A lamplit hexagonal room, the six games around a rug. Drag to look around; a tap on a game (or its
 // label) glides the camera in and its loop of play runs; a second tap, or Play, picks it. With a game
-// in focus, Back (it reads "Whole room") steps out again, and two faint labels at the sides name the
+// in focus, Back (it reads "Back") steps out again, and two faint labels at the sides name the
 // games next door. A wall the camera has gone behind drops to a kerb so it never hides the games.
 // Contract: docs/rec-room/CONTRACT-menu.md. DOM only inside root, CSS prefixed `.ml-room`.
 
@@ -92,7 +92,10 @@ const CSS = `
 .ml-room .more::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px;
   background: linear-gradient(180deg, var(--red) 0 3px, #0000 3px 4px, #f58a2a 4px 6px, #0000 6px 7px, var(--pop) 7px 9px); }
 .ml-room .rm-panel.open .more { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
-.ml-room .name { margin: 0; font-weight: 900; font-size: clamp(34px, 10vw, 60px); line-height: 1.05; letter-spacing: -.012em; color: var(--cream); text-shadow: 0 3px 0 rgba(0,0,0,.28); }
+.ml-room .rm-close { position: absolute; z-index: 2; top: 14px; right: calc(var(--safe-r) + 8px); width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--cream-dim); opacity: .8; cursor: pointer; display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
+.ml-room .rm-close svg { width: 19px; height: 19px; }
+.ml-room .rm-close:active { transform: scale(.92); opacity: 1; }
+.ml-room .name { padding-right: 46px; margin: 0; font-weight: 900; font-size: clamp(34px, 10vw, 60px); line-height: 1.05; letter-spacing: -.012em; color: var(--cream); text-shadow: 0 3px 0 rgba(0,0,0,.28); }
 .ml-room .desc { margin: 6px 0 0; font-size: clamp(16px, 4.4vw, 24px); line-height: 1.3; font-weight: 600; color: #e9dcbb; }
 .ml-room .play { margin-top: 12px; height: 54px; border: 0; border-radius: 27px; background: var(--acc, var(--pop)); color: var(--on, #10281f); font-weight: 900; font-size: 20px; letter-spacing: .03em; cursor: pointer;
   box-shadow: 0 0 0 3px rgba(255,246,220,.85), 0 8px 18px rgba(0,0,0,.4); display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 24px; }
@@ -105,6 +108,7 @@ const CSS = `
 
 @media (min-width: 640px) {
   .ml-room .rm-panel { padding: 20px 40px 14px; gap: 8px; } .ml-room .more { padding: 26px 40px 16px; }
+  .ml-room .rm-close { top: 20px; right: 26px; }
   .ml-room .top { padding: calc(var(--safe-t) + 16px) 28px 0 22px; }
   .ml-room .wordmark { font-size: 44px; } .ml-room .rm-tagline { font-size: 13px; }
   .ml-room .stripes i { height: 4px; } .ml-room .stripes { gap: 3px; margin: 7px 0 9px auto; }
@@ -146,6 +150,7 @@ const HTML = `
     <p class="name"></p>
     <p class="desc"></p>
     <button class="play" type="button" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4l13 8-13 8z"/></svg><span>Play <span class="playName"></span></span></button>
+    <button class="rm-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
   </div>
   <div class="row">
     <h1 class="how"></h1>
@@ -377,7 +382,7 @@ export function mount(root, ctx) {
 
   const $ = (sel) => root.querySelector(sel);
   const view = $('.view'), canvas = $('canvas'), labelsEl = $('.labels'), hint = $('.hint'), panel = $('.rm-panel'), playBtn = $('.play'), live = $('.sr');
-  const backBtn = $('.back');
+  const backBtn = $('.back'), closeBtn = $('.rm-close');
   const nearBtn = { prev: $('.near.prev'), next: $('.near.next') };
   const nearId = { prev: null, next: null };
   const timers = new Set();
@@ -449,7 +454,7 @@ export function mount(root, ctx) {
     }
   }
   function paintBack() {
-    const t = chosen ? 'Whole room' : (state && state.backLabel) || 'Back';
+    const t = chosen ? 'Back' : (state && state.backLabel) || 'Back';
     backBtn.querySelector('.backText').textContent = t;
     backBtn.setAttribute('aria-label', chosen ? 'Back to the whole room' : t);
   }
@@ -509,6 +514,7 @@ export function mount(root, ctx) {
     if (chosen === id) go(id); else select(id);
   }
   playBtn.addEventListener('click', () => { if (chosen) go(chosen); });
+  closeBtn.addEventListener('click', () => drop());                                        // the X in the panel does what Back does with a game in focus
   backBtn.addEventListener('click', () => { if (chosen) drop(); else ctx.back(); });      // out of a game first, out of the menu second
   for (const side of ['prev', 'next']) nearBtn[side].addEventListener('click', () => { if (nearId[side]) select(nearId[side]); });
 
@@ -725,12 +731,14 @@ export function mount(root, ctx) {
     if (chosen) {
       const fr = list.find((r) => r.id === chosen && r.on);
       const h = nearBtn.next.offsetHeight || 44;
-      let y = fr ? fr.y : top + h / 2 + 8;
-      if (fr) {                                    // a long name on a narrow screen: the side labels step down a row
+      const floor = Hh - ($('.more').offsetHeight || 0);     // the open panel's upper half covers the foot of the view: centre in what is left
+      const lo = top + h / 2, hi = Math.max(lo, Math.min(bottom, floor) - h / 2);
+      let y = clamp((top + floor) / 2, lo, hi);
+      if (fr) {                                    // the focused game's own tag sits in the way (a long name on a narrow screen): step below it
         const reach = Math.max(nearId.prev ? nearBtn.prev.offsetWidth : 0, nearId.next ? nearBtn.next.offsetWidth : 0) + 12;
-        if (fr.x - fr.w / 2 < reach || fr.x + fr.w / 2 > W - reach) y = fr.y + (fr.h + h) / 2 + 2;
+        if ((fr.x - fr.w / 2 < reach || fr.x + fr.w / 2 > W - reach) && Math.abs(fr.y - y) < (fr.h + h) / 2 + 2) y = fr.y + (fr.h + h) / 2 + 2;
       }
-      y = clamp(y, top + h / 2, bottom - h / 2);
+      y = clamp(y, lo, hi);
       for (const side of ['prev', 'next']) nearBtn[side].style.transform = `translate3d(0,${(y - h / 2).toFixed(1)}px,0)`;
     }
   }

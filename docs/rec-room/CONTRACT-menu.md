@@ -171,3 +171,13 @@ backs on the page and exposes `window.__ml = { looks, picked, backs, state, set(
   lobby's cards stay as the no-3D fallback.
 - In The Room a game that cannot be played this way is marked only by its grey label; the model
   itself is not dimmed (the kit has no tint).
+
+## 7. The Room, round of 2026-12-16 (the owner's three asks)
+
+- With a game in focus the Back button reads "Back" (it read "Whole room"); it still steps out to
+  the whole room first and leaves the menu second. Its aria-label then stays "Back to the whole room".
+- The two neighbour labels sit at the left and right edges, centred between the header line and the
+  top of the open panel (`placeTags()`); they step below the focused game's own tag only when that
+  tag reaches them at that height.
+- A close button (`.rm-close`, an X, 44 px hit area) sits in the upper right of the open panel
+  (`.more`) and calls the same `drop()` as Back. It is hidden with the panel.
