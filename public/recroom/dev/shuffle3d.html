@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>Shuffleboard 3D (dev)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0c0a08; color: #d8cfc0; font: 13px/1.35 ui-monospace, Menlo, monospace; overflow: hidden; }
+  #bar { position: fixed; left: 0; top: 0; bottom: 0; width: 270px; box-sizing: border-box; padding: 10px; overflow: auto; background: #17120d; border-right: 1px solid #3a2e22; z-index: 2; }
+  #bar h1 { font-size: 14px; margin: 0 0 8px; }
+  #bar button { display: block; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: 8px; min-height: 40px; border-radius: 8px; border: 1px solid #5a4630; background: #2a2016; color: #f3e6c8; font: inherit; cursor: pointer; }
+  #bar label { display: block; margin: 6px 0 1px; color: #a8967a; }
+  #bar input[type=range] { width: 100%; }
+  #stat { white-space: pre-wrap; margin-top: 8px; font-size: 12px; }
+  #wrap { position: absolute; left: 270px; right: 0; top: 0; bottom: 0; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  canvas, iframe { position: absolute; left: 0; top: 0; border: 0; background: #000; touch-action: none; }
+  iframe.top { transform: rotate(180deg); }
+  body.ui0 #bar { display: none; } body.ui0 #wrap { left: 0; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <h1>Shuffleboard 3D</h1>
+  <button id="spin">Turn the table</button>
+  <button id="demoZones">Pucks in every zone</button>
+  <button id="demoFall">A puck tipping into the gutter</button>
+  <button id="demoSum">Summary labels</button>
+  <button id="clear">Clear the table</button>
+  <button id="calib">Seam target</button>
+  <button id="duo">Two iPads / one iPad</button>
+  <label>lift (override): <span id="liftv">auto</span></label>
+  <input id="lift" type="range" min="-0.01" max="1" step="0.01" value="-0.01">
+  <div id="sl"></div>
+  <div id="stat"></div>
+</div>
+<div id="wrap"><div id="stage"></div></div>
+<script type="module" src="shuffle3d.js"></script>
+</body>
+</html>

@@ -13,7 +13,7 @@ export const GHOST_MS = 500;
 
 const TAU = Math.PI * 2;
 const MAX_PIXELS = 6e6; // cap for the offscreen table
-const RAIL_FRAC = 0.045; // rail width / W
+export const RAIL_FRAC = 0.045; // rail width / W
 
 // ---------------------------------------------------------------- helpers
 
@@ -493,7 +493,7 @@ function paintRail(c, rng, g, rw, px) {
  * @param {object} g geometry
  * @param {number} want pixels per lane unit asked for
  */
-function bakeTable(g, want) {
+export function bakeTable(g, want) {
   const rw = g.W * RAIL_FRAC;
   const margin = rw * 1.6;
   const wl = g.W + margin * 2;
@@ -776,7 +776,7 @@ function pkSeat(c, r, R) {
 }
 
 /** A domed, polished resin cap. */
-function pkCap(c, r, base) {
+export function pkCap(c, r, base) {
   const g = c.createRadialGradient(-r * 0.34, -r * 0.4, r * 0.04, 0, 0, r * 1.03);
   g.addColorStop(0, rgba(mixRgb(base, PK_WHITE, 0.36), 1));
   g.addColorStop(0.45, rgba(base, 1));
@@ -793,7 +793,7 @@ function pkCap(c, r, base) {
 }
 
 /** Veins in the resin: each drawn several times, wide and faint to narrow. */
-function pkVeins(c, r, look) {
+export function pkVeins(c, r, look) {
   c.save();
   pkDisc(c, r * 0.97);
   c.clip();
@@ -824,7 +824,7 @@ function pkVeins(c, r, look) {
 }
 
 /** The thin brass ring let into the top. */
-function pkInlay(c, ro, ri) {
+export function pkInlay(c, ro, ri) {
   c.fillStyle = pkBrass(c, ro);
   c.beginPath();
   c.arc(0, 0, ro, 0, TAU);
