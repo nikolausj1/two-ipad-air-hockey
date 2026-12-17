@@ -54,7 +54,7 @@ export const MAT_INFO = [
 /** The machine's sizes that do not come from the lane: all follow the machine's width. */
 export function machineDims(g) {
   const W = g.W;
-  const hc = 1.2 * W; // cabinet height: floor to the lane
+  const hc = 1.5 * W; // cabinet height: floor to the lane (was 1.2; taller so the paper has room to hang, CONTRACT.md section 40; = FACE.hc in frontart.js)
   const hr = 0.055 * W; // side rails above the lane (world units)
   const lipD = 0.03 * W; // the lip's depth in front of the near end
   return { W, L: g.L, hc, hr, lipD, hrL: hr * CA, yFront: g.L * K + lipD };
@@ -336,8 +336,8 @@ export function frontState(g, vw, vh, o = {}) {
   const pitchDeg = o.pitchDeg === undefined ? Math.max(20, Math.min(38, 28 + (aspect - 1.44) * 11)) : o.pitchDeg;
   const dist = o.dist === undefined ? Math.max(1.3, Math.min(1.9, 1.5 + (aspect - 1.44) * 0.4)) : o.dist;
   const fill = o.fill === undefined ? 0.9 : o.fill;
-  const lipAt = o.lipAt === undefined ? 0.2 : o.lipAt;
-  const floorAt = o.floorAt === undefined ? 0.82 : o.floorAt;
+  const lipAt = o.lipAt === undefined ? 0.15 : o.lipAt; // was 0.2: the lip higher, so the dispenser is too (CONTRACT.md section 40)
+  const floorAt = o.floorAt === undefined ? 0.84 : o.floorAt; // was 0.82: the foot of the face a little lower, so the paper's floor (0.12 of the width in front of it) lands near 0.87 (CONTRACT.md section 40)
   const st = { beta: (pitchDeg * Math.PI) / 180, roll: 0, s: (fill * vw) / dims.W, T: [dims.W / 2, g.L * K, -0.2 * dims.W], D: dist * dims.W, b: 1 };
   const P = [dims.W / 2, g.L * K, 0];
   const foot = [dims.W / 2, g.L * K + dims.lipD, -dims.hc];

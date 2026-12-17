@@ -51,7 +51,7 @@ for (const [name, m] of Object.entries(maps)) {
 
   const st1 = frontState(g, m.vw, m.vh);
   const lip = project(st1, m.vw, m.vh, [g.W / 2, g.L * K, 0]);
-  check(`${name}: the lip's middle is at 20% and the centre`, near(lip[0], m.vw / 2, 0.05) && near(lip[1], 0.2 * m.vh, 0.05), JSON.stringify(lip));
+  check(`${name}: the lip's middle is at 15% (CONTRACT.md section 40; was 20%) and the centre`, near(lip[0], m.vw / 2, 0.05) && near(lip[1], 0.15 * m.vh, 0.05), JSON.stringify(lip));
   const l = project(st1, m.vw, m.vh, [0, g.L * K, 0]);
   const r = project(st1, m.vw, m.vh, [g.W, g.L * K, 0]);
   check(`${name}: the face is about 0.9 of the width at the lip (${((r[0] - l[0]) / m.vw).toFixed(2)})`, near((r[0] - l[0]) / m.vw, 0.93, 0.08));
@@ -90,7 +90,7 @@ check('relief: inside the machine\'s box', out === 0, String(out));
 let badN = 0;
 for (let i = 0; i < nv; i++) if (!near(Math.hypot(rel.normal[i * 3], rel.normal[i * 3 + 1], rel.normal[i * 3 + 2]), 1, 1e-3)) badN++;
 check('relief: unit normals', badN === 0);
-check('dims: the cabinet is as tall as 1.2 widths', near(D.hc / g.W, 1.2));
+check('dims: the cabinet is as tall as 1.5 widths, as the face says', near(D.hc / g.W, 1.5) && near(D.hc / g.W, FACE.hc));
 // the lock's lines (CONTRACT 39.3) and the front's layout
 check('lock: them', lockText('them') === 'Waiting for the other player to take their tickets');
 check('lock: strips', lockText('strips') === 'The computer is taking its tickets');

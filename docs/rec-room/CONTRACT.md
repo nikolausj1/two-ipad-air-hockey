@@ -1853,7 +1853,7 @@ hang their paper to the screen's edge, at least 4.
 | Shuffleboard's card (`hud.css`) | 4.7 to 4.9 | 3.5 | the same |
 | Skee Ball in 3D (`games/skee3d/front.js`) | 3.0 (was 0.8) | 3.0 | a taller cabinet (`FRONT.z0` -1.35), the lip higher on the screen, the floor's cap 88%, `PAPER_SCALE` 0.75 |
 | The hoops machine (`games/hoops/front.js`) | 3.0 (was 2.0) | 2.6 | the dispenser 0.055 m higher on the face, `FLOOR_AT` 0.87, `TOP_AT` 0.03, `PAPER_SCALE` 0.75 |
-| Classic Skee Ball (`games/alley/`) | see 40.1 | | |
+| Classic Skee Ball (`games/alley/`) | 3.1 (was 1.7): slot 48.8%, floor 87.3% | 3.1 (was 1.7): slot 38.8%, floor 65.1% | a taller cabinet (`FACE.hc` and `machineDims` 1.5 widths, was 1.2; the kick plate moved to the foot), `frontState` `lipAt` 0.15 and `floorAt` 0.84, `PAPER_SCALE` 0.75 in `glide.js`. Two iPads: computed, not measured |
 
 Bowling's two-player card on a phone (2.4) is held down by its tall scoresheet. Not measured on
 screen: cornhole pass and play (the same card code as darts and bowling), two-iPad shuffleboard

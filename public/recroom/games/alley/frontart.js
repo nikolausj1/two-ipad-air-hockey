@@ -16,7 +16,7 @@ const COND = "'Avenir Next Condensed', 'Futura-CondensedExtraBold', 'Helvetica N
 /** Where everything stands on the front, in W (x from the left, y down from the lane's level). */
 export const FACE = {
   hr: 0.055, // the rails' ends stand this far above the lane
-  hc: 1.2, // the face runs down to the floor
+  hc: 1.5, // the face runs down to the floor (was 1.2: a taller cabinet gives the paper room to hang, CONTRACT.md section 40; keep in step with machineDims in relief.js)
   lip: { y0: 0, y1: 0.07, d: 0.03 }, // the yellow lip across the top, standing out by d
   post: 0.03, // the yellow posts at the corners
   panel: { x0: 0.05, x1: 0.95, y0: 0.1, y1: 0.585, d: 0.012 },
@@ -31,7 +31,7 @@ export const FACE = {
   bezel: { x0: 0.352, x1: 0.648, y0: 0.562, y1: 0.585, d: 0.03 }, // the dispenser's mouth
   slot: { x: 0.5, y: 0.575, w: 0.14 }, // the paper leaves here
   seam: 0.64,
-  kick: { y0: 1.075, y1: 1.2, d: 0.012 },
+  kick: { y0: 1.375, y1: 1.5, d: 0.012 }, // the kick plate stays 0.125 high, at the foot (CONTRACT.md section 40)
 };
 
 export const ATLAS_W = 1536;

@@ -170,6 +170,9 @@ void main() {
   o = vec4(col, t.a * uAlpha);
 }`;
 
+/** The paper's width as a share of the slot opening's drawn width: a smaller strip means shorter tickets, so more of them hang before the floor (CONTRACT.md section 40). */
+export const PAPER_SCALE = 0.75;
+
 const FS_FLOOR = `#version 300 es
 precision highp float;
 in vec3 vPos;
@@ -592,7 +595,7 @@ export function createGlideScene(o) {
       const y0 = Math.max(0, mid[1] - 12);
       strip.layout({
         vw, vh, dpr: cam.dpr,
-        slot: { x: mid[0], y: mid[1], w: r[0] - l[0] },
+        slot: { x: mid[0], y: mid[1], w: (r[0] - l[0]) * PAPER_SCALE },
         floorPx: floor[1], floor: 'carpet',
         box: { x: x0, y: y0, w: Math.min(vw - x0, 2 * half), h: vh - y0 },
       });
