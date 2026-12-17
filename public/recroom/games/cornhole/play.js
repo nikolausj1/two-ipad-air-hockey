@@ -8,7 +8,7 @@
 
 import { waitForTickets } from '../../ticketlock.js';
 import { bindFlickPointer } from '../../flick.js';
-import { TUNING, TUNING_META, LOOKS, BAG_STYLES, sanitizeTuning } from './tuning.js';
+import { TUNING, TUNING_META, LOOKS, BAG_STYLES, sanitizeTuning, startLook } from './tuning.js';
 import { soloWorld, project, unproject } from './camera.js';
 import { createCornholeTable } from './table.js';
 import { createThrow, launch } from './throw.js';
@@ -22,7 +22,7 @@ import { payout } from '../../tickets/payout.js';
 
 const TUNING_KEY = 'recRoom.cornhole.tuning.v1';
 const BEST_KEY = 'recRoom.cornhole.best.v1'; // one iPad, one player: the best eight-round total on this device
-const LOOK_KEY = 'recRoom.cornhole.look.v1'; // the board's paint, this device's own choice
+const LOOK_KEY = 'recRoom.cornhole.look.v1'; // the scene last used on this device (the shell's choice wins; see startLook)
 // The picture's backing store: the device pixel ratio, capped, times this. Lower it (0.75, 0.6) if an
 // iPad cannot hold 60 fps; the view itself never goes past 2.
 const MAX_DPR = 2;
@@ -88,7 +88,10 @@ const ease = (t) => t * t * (3 - 2 * t);
 /**
  * @param {object} o the options main.js's startRunner builds (see games/bowling/play.js), plus
  * @param {boolean} [o.wind] the breeze option (the authority's choice; a guest takes the host's)
- * @param {string} [o.place] 'yard' | 'arcade' | 'beach' (the same way; default the yard)
+ * @param {number} [o.look] the scene (tuning.js LOOKS: Backyard, Beach, Blacklight), 0..2: the place, the board's
+ *   paint, the light and the ambience together. When it is in range it wins over the one saved on this
+ *   device; a guest takes the host's. One for both iPads: the host decides.
+ * @param {string} [o.place] the old way to say it, used only when `look` is missing: 'yard' 0, 'beach' 1, 'arcade' 2
  */
 export function createPlay(o) {
   const { canvas, ctx, onLeave } = o;
@@ -104,7 +107,7 @@ export function createPlay(o) {
   let viewH = o.ch;
   let pixelRatio = o.dpr || 1;
   let saved = authority ? loadCornholeTuning() : null; // what the sliders show and store
-  let lookI = clamp(Number(loadJson(LOOK_KEY)) | 0, 0, LOOKS.length - 1);
+  let lookI = startLook(o, authority ? loadJson(LOOK_KEY) : null); // the scene; a guest's is the host's
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let disposed = false;
@@ -162,7 +165,7 @@ export function createPlay(o) {
     botSeat: bot ? BOT_SEAT : null,
     turns: !solo || pass,
     wind: !!o.wind,
-    place: o.place,
+    look: lookI,
     send: o.send,
     rtt: o.rtt,
     peerPresent: o.peerPresent,
@@ -171,8 +174,8 @@ export function createPlay(o) {
   const { sim, match, lane } = table;
   const me = table.localSeat();
 
-  // Where it is played (CONTRACT 38.4): the same on both iPads (a guest's comes from the host's cfg).
-  const view = createView({ canvas: glCanvas, tuning: table.tuning, look: lookI, place: o.place });
+  // The scene (CONTRACT-scenes.md): the place, the paint, the light and the ambience, the same on both iPads.
+  const view = createView({ canvas: glCanvas, tuning: table.tuning, look: lookI });
   sfx.setPlace(view.place);
   view.resize(viewW, viewH, Math.min(MAX_DPR, pixelRatio) * RENDER_SCALE);
   view.setScene(sim.geo, table.cam, table.zone);
@@ -562,17 +565,23 @@ export function createPlay(o) {
     return Math.min(140, Math.round(inset));
   }
 
-  /** The scoreboard column at a side edge, pushed in from its end to clear a ticket tag in that corner (as `boardInset`). */
-  function sideInset(turned) {
+  /**
+   * The scoreboard column at a side edge, pushed in from its end to clear a ticket tag in that corner
+   * (as `boardInset`). `corner`: 'top' (the column hangs from the top), 'turned' (the far reader's: at
+   * the right, at the bottom) or 'bottom' (two iPads: the bottom left, where this player sits).
+   */
+  function sideInset(corner) {
     if (typeof document === 'undefined') return 0;
-    const lo = turned ? viewW - 76 : 0;
-    const hi = turned ? viewW : 76;
+    const right = corner === 'turned';
+    const low = corner !== 'top';
+    const lo = right ? viewW - 76 : 0;
+    const hi = right ? viewW : 76;
     let inset = 0;
     for (const hit of document.querySelectorAll('.rr-stack .rr-stack-tag')) {
       const r = hit.getBoundingClientRect();
       if (!r.width || r.right < lo || r.left > hi) continue;
-      if (!turned && r.top < viewH / 2) inset = Math.max(inset, r.bottom - 4);
-      if (turned && r.bottom > viewH / 2) inset = Math.max(inset, viewH - r.top - 4);
+      if (!low && r.top < viewH / 2) inset = Math.max(inset, r.bottom - 4);
+      if (low && r.bottom > viewH / 2) inset = Math.max(inset, viewH - r.top - 4);
     }
     return Math.min(260, Math.round(inset));
   }
@@ -618,8 +627,13 @@ export function createPlay(o) {
       }
       boardData.width = clamp(viewW - 2 * 214, 260, 400);
       boardData.turned = throwerTurned();
-      boardData.side = tallScreen();
-      boardData.inset = boardData.side ? sideInset(boardData.turned) : boardInset(boardData.width, boardData.turned);
+      // Two iPads: the seam is at the top of both screens, so the scoreboard goes to the bottom
+      // left, the player's own edge, as the slim column (it keeps the playing area clearest: the
+      // rack and the carried bag are in the middle of the near iPad, the ticket count is at the
+      // bottom right). One device: as it was.
+      boardData.bottom = !solo;
+      boardData.side = tallScreen() || !solo;
+      boardData.inset = boardData.side ? sideInset(boardData.bottom ? 'bottom' : boardData.turned ? 'turned' : 'top') : boardInset(boardData.width, boardData.turned);
       hud.setBoard(boardData);
     }
     updateChooser();
@@ -1001,6 +1015,17 @@ export function createPlay(o) {
 
   // --- what the table reports (CONTRACT-cornhole section 8) ---------------------------------------
   function onEvent(type, data) {
+    if (type === 'look') {
+      // The table took a scene (the host's choice, or the host's word to a guest): show it. Nothing
+      // restarts or moves; the view swaps the place's scenery, light and paint.
+      if (disposed || data.look === lookI) return;
+      lookI = data.look;
+      view.setLook(lookI);
+      sfx.setPlace(view.place);
+      if (authority) saveJson(LOOK_KEY, lookI);
+      hudDirty = true;
+      return;
+    }
     if (!started) return; // the table's own start-up, before the rest exists
     switch (type) {
       case 'cfg':
@@ -1304,7 +1329,7 @@ export function createPlay(o) {
     get lastTick() {
       return table.lastTick;
     },
-    /** The board's paint in use, 0..2, its name, and the names of the three (the menu's row). */
+    /** The scene in use, 0..2, its name, and the names of the three (the menu's row). */
     get look() {
       return lookI;
     },
@@ -1312,7 +1337,7 @@ export function createPlay(o) {
       return LOOKS[lookI] || LOOKS[0];
     },
     looks: LOOKS,
-    lookLabel: 'Board paint',
+    lookLabel: 'Scene',
 
     /** One animation frame. `blocked`: a menu or sheet is open, so the finger does nothing. */
     frame(now, blocked) {
@@ -1383,13 +1408,16 @@ export function createPlay(o) {
       this.setTuning({ ...TUNING });
     },
 
-    /** The board's paint (0..2): this iPad's own choice, kept on this iPad. Returns the name. */
+    /**
+     * Choose the scene (0..2). One iPad or the host: applied at once, at any time, and kept on this
+     * device. A guest asks the host, which tells both tables, so the scene changes on the guest when
+     * the host's word comes back. Returns the name, or '' when `i` is no scene.
+     */
     setLook(i) {
       const v = Number(i);
       if (!Number.isInteger(v) || v < 0 || v >= LOOKS.length) return '';
-      lookI = v;
-      saveJson(LOOK_KEY, v);
-      view.setLook(v);
+      if (authority) table.setLook(v);
+      else if (!table.askLook(v)) return '';
       return LOOKS[v];
     },
 

@@ -63,8 +63,8 @@ export const TUNING = {
   // The picture (camera.js). Two iPads: fractions of one screen's height.
   duoPitchDeg: 55, // how far the camera looks down from level
   duoDist: 2.5, // metres from the camera to the foul line along its view: smaller is a wider, deeper picture
-  duoFoulFrac: 0.3, // the foul line is this far down the thrower's iPad from the seam
-  duoFrontFrac: 0.07, // the board's front edge is this far up the far iPad from the seam
+  duoFoulFrac: 0.22, // the foul line is this far down the thrower's iPad from the seam (was 0.3: with the board pushed out, a nearer line keeps the board's back edge and some ground behind it on the far iPad)
+  duoFrontFrac: 0.16, // the board's front edge is this far up the far iPad from the seam (was 0.07: a little more room round the seam)
   // One iPad: fractions of the whole picture.
   soloPitchDeg: 40,
   soloDist: 1.7,
@@ -194,5 +194,27 @@ export const BAG_STYLES = [
 ];
 export const DEFAULT_STYLES = [0, 1]; // seat 0, seat 1 (indexes into BAG_STYLES)
 
-/** The board's paint schemes (Menu > Look). */
-export const LOOKS = ['Sunset stripe', 'Lake house', 'Bare maple'];
+/**
+ * The scenes (CONTRACT-scenes.md): each is a place, the board's paint, the light and the ambience
+ * together. The index is the scene; theme.js SCHEMES[i] is its paint and LOOK_PLACE[i] its place.
+ */
+export const LOOKS = ['Backyard', 'Beach', 'Blacklight'];
+/** The place (theme.js PLACES id) each scene is played in. 'arcade' is the arcade room, now lit by blacklight. */
+export const LOOK_PLACE = ['yard', 'beach', 'arcade'];
+
+/** The scene a place used to mean (the shell passes `place` until it passes `look`): yard 0, beach 1, arcade 2. */
+export function lookOfPlace(place) {
+  const i = LOOK_PLACE.indexOf(place);
+  return i < 0 ? 0 : i;
+}
+
+/**
+ * The scene a game starts in. `o.look` (an integer in range) wins over everything; else `o.place`
+ * (the old way) maps over; else the one saved on this device (`saved`, may be junk); else 0.
+ */
+export function startLook(o, saved) {
+  if (o && Number.isInteger(o.look) && o.look >= 0 && o.look < LOOKS.length) return o.look;
+  if (o && typeof o.place === 'string' && LOOK_PLACE.includes(o.place)) return lookOfPlace(o.place);
+  const v = Number(saved);
+  return Number.isInteger(v) && v >= 0 && v < LOOKS.length ? v : 0;
+}

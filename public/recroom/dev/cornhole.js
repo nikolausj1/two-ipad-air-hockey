@@ -8,6 +8,9 @@
 //   cornhole.html?mode=duo&delay=60         two "iPads" in one page, joined by a fake link
 //        &layout=side|stack &turn=0|1 &w=820&h=1180&gap=100&scale=0.5
 //   &wind=1      the breeze on          &bare=1     no harness buttons (screenshots)
+//   &go=1       skip the bag chooser (both seats ready), for screenshots
+//   &switch=N&at=ms[&who=guest]  choose scene N after `at` ms (a guest asks the host), to see a live change
+//   &look=0|1|2 the scene: Backyard, Beach, Blacklight (the host's in a duo page; the guest takes it)
 //
 // In duo the page holds two iframes, each a whole "iPad" (cornhole.html?role=host|guest&...), and
 // passes their messages through after `delay` ms (as JSON, like the real link). `layout=stack`
@@ -23,7 +26,8 @@ const role = qs.get('role'); // 'host' | 'guest' inside a duo page
 const modeQ = qs.get('mode') || 'solo';
 const levelQ = ['easy', 'medium', 'hard'].includes(qs.get('level')) ? qs.get('level') : 'medium';
 const windQ = qs.get('wind') === '1';
-const placeQ = qs.get('place') || 'yard'; // &place=arcade | beach
+// the scene (CONTRACT-scenes.md): &look=0|1|2, or the old &place=yard|beach|arcade
+const lookQ = qs.has('look') ? Number(qs.get('look')) : qs.has('place') ? { yard: 0, beach: 1, arcade: 2 }[qs.get('place')] : undefined;
 if (qs.get('bare') === '1') document.body.classList.add('bare');
 
 if (modeQ === 'duo' && !role) duoPage();
@@ -103,9 +107,16 @@ function devicePage() {
       bot,
       pass,
       wind: mode === 'guest' ? !!cfgFromHost.wind : windQ,
-      place: mode === 'guest' ? cfgFromHost.place : placeQ,
+      look: mode === 'guest' ? cfgFromHost.look : lookQ,
     });
     window.__h.play = play;
+    if (qs.get('go') === '1' && mode !== 'guest') {
+      // skip the bag chooser: every seat that has not said ready does (on two iPads the guest says its own)
+      for (const seat of mode === 'host' ? [0] : [0, 1]) play.table.setReady(seat);
+    }
+    if (qs.has('switch') && (!qs.get('who') || qs.get('who') === role)) {
+      setTimeout(() => play && play.setLook(Number(qs.get('switch'))), Number(qs.get('at')) || 2000);
+    }
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(frame);
     clearInterval(timer);
@@ -113,6 +124,7 @@ function devicePage() {
       const now = performance.now();
       if (play && now - play.lastTick > 200) play.backgroundTick(now);
     }, 250);
+    if (mode === 'guest' && qs.get('go') === '1') play.table.setReady(1);
     if (mode === 'host') play.sync();
     if (mode === 'guest' && lastState) play.applyState(lastState);
     lastState = null;
@@ -176,7 +188,7 @@ function devicePage() {
       send({ t: 'sync' });
     } else start();
   });
-  $('h-look').addEventListener('change', () => play && toast(`Board paint: ${play.setLook(Number($('h-look').value))}`));
+  $('h-look').addEventListener('change', () => play && toast(`Scene: ${play.setLook(Number($('h-look').value))}`));
   let calib = false;
   $('h-calib').addEventListener('click', () => {
     calib = !calib;

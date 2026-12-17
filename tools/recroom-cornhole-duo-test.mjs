@@ -3,7 +3,7 @@
 // (one player, pass and play, against the computer) on their own.
 // Run: node tools/recroom-cornhole-duo-test.mjs   (exit 1 on a failure)
 import { createCornholeTable } from '../public/recroom/games/cornhole/table.js';
-import { TUNING, sanitizeTuning, BAG_STYLES } from '../public/recroom/games/cornhole/tuning.js';
+import { TUNING, sanitizeTuning, BAG_STYLES, LOOKS, LOOK_PLACE, startLook, lookOfPlace } from '../public/recroom/games/cornhole/tuning.js';
 import { launch } from '../public/recroom/games/cornhole/throw.js';
 import { soloWorld, makeCamera } from '../public/recroom/games/cornhole/camera.js';
 import { TARGET, SOLO_ROUNDS } from '../public/recroom/games/cornhole/rules.js';
@@ -74,6 +74,8 @@ function makeWorld(opt = {}) {
       botSeat: opt.botSeat ?? null,
       turns: opt.turns ?? !solo,
       wind: !!opt.wind,
+      look: role === 'host' || solo ? opt.look : opt.guestLook,
+      place: opt.place,
       random: mulberry32(seed + (role === 'host' ? 0 : 99)),
       now: () => w.t,
       on: (type, data) => {
@@ -1088,6 +1090,57 @@ function finishMatch(w) {
   check('T12 an iPad table: the reference camera, exactly as before', ip.cam.tall === 0 && ip.cam.F === ip0.cam.F && ip.cam.ez === ip0.cam.ez && ip.zone.rackY === ip0.zone.rackY);
   const duo = createCornholeTable({ mode: 'host', cfg: { ...CFG }, tuning: TUNE, view: { w: CFG.W, h: CFG.H }, players: 2, turns: true, random: mulberry32(8), now: () => 0, on: () => {}, send: () => false });
   check('T12 two iPads: the duo camera, never tall', duo.cam.kind === 'duo' && duo.cam.tall === 0);
+}
+
+
+// ---------------------------------------------------------------------------
+{
+  // The scene (CONTRACT-scenes.md): three, one for both iPads, the host decides.
+  check('S1 the scenes are Backyard, Beach, Blacklight, with the places they play in', J(LOOKS) === J(['Backyard', 'Beach', 'Blacklight']) && J(LOOK_PLACE) === J(['yard', 'beach', 'arcade']));
+  check('S2 o.look in range wins over the saved one', startLook({ look: 2 }, 1) === 2 && startLook({ look: 0 }, 2) === 0 && startLook({ look: 1, place: 'arcade' }, 0) === 1);
+  check('S3 no look: the old place maps over (yard 0, beach 1, arcade 2), then the saved one', startLook({ place: 'beach' }, 2) === 1 && startLook({ place: 'arcade' }, 0) === 2 && startLook({ place: 'yard' }, 2) === 0 && startLook({}, 1) === 1 && lookOfPlace('x') === 0);
+  check('S4 a look out of range or junk is not taken (the saved one, or 0)', startLook({ look: 3 }, 1) === 1 && startLook({ look: -1 }, undefined) === 0 && startLook({ look: 1.5 }, 'x') === 0 && startLook(undefined, null) === 0);
+
+  // the scene travels in cfg: the guest that joins takes the host's
+  const w = makeWorld({ look: 2, guestLook: 0 });
+  check('S5 the host starts in the scene it was given, the guest in its own until told', w.host.look === 2 && w.guest.look === 0);
+  w.host.sync();
+  w.advance(200);
+  const cfgSent = w.sent.filter((e) => e.from === 'host' && e.msg.t === 'cfg').pop();
+  check('S6 the host\'s cfg carries look (and place, for an older peer)', cfgSent && cfgSent.msg.look === 2 && cfgSent.msg.place === 'arcade', J(cfgSent && cfgSent.msg.look));
+  check('S7 the guest takes the host\'s scene from cfg and says so', w.guest.look === 2 && evs(w, 'guest', 'look').length === 1 && evs(w, 'guest', 'look')[0][1].look === 2, `guest ${w.guest.look}`);
+  check('S8 a table made with only the old place starts in that scene', createCornholeTable({ mode: 'solo', cfg: SOLO_CFG, tuning: TUNE, players: 1, place: 'beach', now: () => 0, on: () => {}, send: () => false }).look === 1);
+
+  // a guest's choice reaches the host, which applies it and tells both
+  begin(w);
+  const before = J({ sim: w.host.sim.getState(), match: w.host.match.getState(), phase: w.host.phase, facing: w.host.facing });
+  const asked = w.guest.askLook(1);
+  check('S9 a guest asks; nothing changes on the guest until the host says so', asked === true && w.guest.look === 2);
+  w.advance(300);
+  check('S10 the host applied it and both ended on the same scene', w.host.look === 1 && w.guest.look === 1, `host ${w.host.look} guest ${w.guest.look}`);
+  check('S11 each table said so once', evs(w, 'host', 'look').length === 1 && evs(w, 'guest', 'look').length === 2);
+  check('S12 a scene change moves nothing: the same sim, match, phase and facing', J({ sim: w.host.sim.getState(), match: w.host.match.getState(), phase: w.host.phase, facing: w.host.facing }) === before);
+  check('S13 the guest\'s own table is unchanged too', J(w.guest.sim.getState()) === J(w.host.sim.getState()) && w.guest.phase === w.host.phase);
+  check('S14 an out-of-range ask is not sent, and a host\'s askLook is refused', w.guest.askLook(3) === false && w.guest.askLook(-1) === false && w.host.askLook(0) === false);
+  // the host's own choice goes to the guest at once, also mid-flight
+  w.host.throwBag(shotOf(w.host, 'board'));
+  w.advance(120);
+  const flying = w.host.phase === 'fly';
+  check('S15 the host chooses a scene in mid-flight: it applies at once and the guest follows', w.host.setLook(0) === true && (w.advance(200), w.host.look === 0 && w.guest.look === 0) && flying);
+  until(w, () => converged(w), 20000);
+  check('S16 the throw is not disturbed: the two tables still agree after it', converged(w));
+  check('S17 a guest cannot set it itself, and a scene that is none is refused', w.guest.setLook(1) === false && w.host.setLook(7) === false && w.host.look === 0);
+  // a late guest (a reconnect) gets it from the host's cfg
+  w.host.setLook(2);
+  w.advance(200);
+  const late = w.newGuest();
+  w.host.onPeer('joined');
+  w.advance(300);
+  check('S18 a guest that joins late takes the scene from the host', late.look === 2 && w.host.look === 2, `late ${late.look}`);
+  // the one-device table applies at once
+  const one = makeWorld({ mode: 'solo', look: 1 });
+  check('S19 one device: setLook applies at once and says so', one.host.look === 1 && one.host.setLook(2) === true && one.host.look === 2 && evs(one, 'host', 'look').length === 1);
+  check('S20 the same scene again says nothing', (one.host.setLook(2), evs(one, 'host', 'look').length === 1));
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

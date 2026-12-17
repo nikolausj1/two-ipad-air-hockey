@@ -27,7 +27,7 @@
 import { createLane } from '../../lane.js';
 import { createSim, DT } from './sim.js';
 import { createMatch } from './rules.js';
-import { sanitizeTuning, BAG_STYLES } from './tuning.js';
+import { sanitizeTuning, BAG_STYLES, LOOKS, LOOK_PLACE, startLook } from './tuning.js';
 import { makeCamera, handZone } from './camera.js';
 
 const MAX_CATCHUP_S = 3; // longest stretch of sim time made up in one tick (the tab was hidden)
@@ -70,7 +70,8 @@ function cleanShot(s) {
  * @param {number|null} [o.botSeat] the computer's seat (the runner plays it; the table picks its bags)
  * @param {boolean} [o.turns] the table turns to face each thrower (two iPads, pass and play)
  * @param {boolean} [o.wind] the breeze option
- * @param {string} [o.place] where it is played: carried in the cfg message for the other iPad, nothing more
+ * @param {number} [o.look] the scene (tuning.js LOOKS): one for both iPads, the host's choice; carried in `cfg` and in a `look` message
+ * @param {string} [o.place] the old way to say it (yard 0, beach 1, arcade 2), used when `look` is missing
  * @param {(msg: object) => boolean} [o.send] to the other device
  * @param {() => number|null} [o.rtt] round trip to the other device, ms
  * @param {() => boolean} [o.peerPresent]
@@ -186,7 +187,19 @@ export function createCornholeTable(o) {
     emit('cfg');
   }
 
-  const cfgMsg = () => ({ t: 'cfg', game: 'cornhole', W: cfg.W, H: cfg.H, G: cfg.G, tuning, wind: !!match.windOn, place: typeof o.place === 'string' ? o.place : 'yard' });
+  // The scene (LOOKS): one for both iPads. The host decides; a guest asks with a `look` message, the
+  // host applies it and sends `look` back (and every `cfg` carries it, for a guest that joins late).
+  // It is not part of the game's state: nothing restarts or moves when it changes.
+  let look = startLook(o, null);
+  const validLook = (v) => Number.isInteger(v) && v >= 0 && v < LOOKS.length;
+  function adoptLook(v) {
+    if (!validLook(v) || v === look) return false;
+    look = v;
+    emit('look', { look });
+    return true;
+  }
+  // `place` stays in the message for an older peer that reads it
+  const cfgMsg = () => ({ t: 'cfg', game: 'cornhole', W: cfg.W, H: cfg.H, G: cfg.G, tuning, wind: !!match.windOn, look, place: LOOK_PLACE[look] });
 
   /**
    * The table as the host sees it now. `full` carries the sim; otherwise it does only when the sim
@@ -595,6 +608,13 @@ export function createCornholeTable(o) {
         // A second press, or one that crossed the host's own restart, is stale.
         if (msg.e === epoch) again();
         break;
+      case 'look':
+        // A guest's choice of scene: taken (if it is one) as the host's own, and told to both tables.
+        if (validLook(msg.look)) {
+          adoptLook(msg.look);
+          send({ t: 'look', look }); // also when it was so already: it puts the asking guest right
+        }
+        break;
       default:
     }
   }
@@ -606,6 +626,10 @@ export function createCornholeTable(o) {
           cfgHeld.push(msg);
           applyHeldCfg(false);
         }
+        adoptLook(msg.look); // not held with the picture: a scene change moves nothing
+        break;
+      case 'look':
+        adoptLook(msg.look);
         break;
       case 'state':
         receiveState(msg);
@@ -940,6 +964,29 @@ export function createCornholeTable(o) {
     /** Guest: take a `state` message kept from before the table existed. */
     applyState(msg) {
       if (msg && msg.match) adopt(msg, clock());
+    },
+
+    /** The scene in use (an index of LOOKS). */
+    get look() {
+      return look;
+    },
+    /**
+     * The host (or the only iPad) chooses the scene: applied at once, at any time, and sent to the
+     * guest. Returns false when `v` is no scene or this is a guest.
+     */
+    setLook(v) {
+      if (!authority || !validLook(v)) return false;
+      if (v !== look) {
+        look = v;
+        emit('look', { look });
+        send({ t: 'look', look });
+      }
+      return true;
+    },
+    /** Guest: ask the host for a scene. True when the asking was sent. The scene changes here when the host answers. */
+    askLook(v) {
+      if (mode !== 'guest' || !validLook(v)) return false;
+      return send({ t: 'look', look: v });
     },
 
     /** Guest: ask the host for everything (after a reconnect or coming back to the tab). */

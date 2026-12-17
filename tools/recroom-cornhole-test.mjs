@@ -543,5 +543,14 @@ let forced = 0;
   check(best < 2, `a step with eight awake bags takes ${best.toFixed(3)} ms (< 2; best of 3 runs of ${steps} steps)`);
 }
 
+// ---- 10. the board and the picture on two iPads (the HUD is DOM, so these read the source) ----------
+{
+  const hud = readFileSync(new URL('../public/recroom/games/cornhole/hud.js', import.meta.url), 'utf8');
+  const play = readFileSync(new URL('../public/recroom/games/cornhole/play.js', import.meta.url), 'utf8');
+  check(/\.chh-board\.side\.bottom \{[^}]*bottom: calc\(env\(safe-area-inset-bottom/.test(hud) && /\.chh-board\.side\.bottom \{[^}]*top: auto/.test(hud), 'hud: the scoreboard has a form that sits at the bottom edge');
+  check(/boardData\.bottom = !solo;\s*\n\s*boardData\.side = tallScreen\(\) \|\| !solo;/.test(play), 'play: two iPads put the scoreboard at the bottom left, one device leaves it');
+  check(/duoFrontFrac: 0\.16/.test(readFileSync(new URL('../public/recroom/games/cornhole/tuning.js', import.meta.url), 'utf8')), 'tuning: the board is pushed out to duoFrontFrac 0.16');
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);

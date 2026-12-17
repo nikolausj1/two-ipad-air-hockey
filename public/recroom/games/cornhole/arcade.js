@@ -1,6 +1,7 @@
-// Cornhole in the Rec Room's own arcade (view.setPlace('arcade')). Indoors at night: a loud 90s
-// confetti carpet that glows a little under the blacklights, one warm spot over the board, and a
-// row of game cabinets beyond it whose screens and neon kick strips spill coloured light on the
+// Cornhole in the Rec Room's own arcade, now the Blacklight scene (view.setPlace('arcade')): the
+// house lights are off and the room is lit by UV, as the cosmic bowling alley is. A loud 90s
+// confetti carpet that fluoresces, the laminate and the plush prizes glowing a little on their
+// own, the foul line a glowing tape, and a row of game cabinets beyond it whose screens and neon kick strips spill coloured light on the
 // floor. A prize counter on the left, a token machine and stools on the right, tokens and a strip of
 // tickets dropped on the carpet. The breeze is a floor fan with streamers: it turns to blow the
 // way the breeze goes, harder for a stronger one, and is off with no breeze.
@@ -27,6 +28,8 @@ const COUNTER = { x: -1.62, y0: -1.6, y1: 1.85, d: 0.52, h: 0.96 }; // x: its fr
 const CHANGE = { x: 1.55, y: 2.0 };
 const CUP = { x: -0.7, y: 2.06 };
 const TILE = 1.2; // metres per repeat of the carpet
+const UV_FLOOR = 0.42; // how brightly the carpet's confetti glows (the colour added, times its own)
+const UV_ROOM = 0.35; // how brightly the cabinets' laminate, the plush and the rest glow by themselves
 
 const NAMES = ['STAR HOPPER', 'TURBO SNAIL', 'MOON MUNCH', 'ROBO RODEO', 'COMET CATCH', 'PIXEL PANIC', 'DINO DASH', 'SPACE BOWL', 'GALAXY GOLF', 'ZAP ZONE', 'BLOCK BOP'];
 const NAME_ROWS = NAMES.length + 1; // + the token machine's lit panel
@@ -525,6 +528,7 @@ precision highp sampler2DArray;
 ${glsl}
 uniform sampler2D uNames;
 uniform float uTime;
+uniform float uUV;     // how much the laminate, plush and the rest fluoresce under the blacklights
 uniform vec4 uFlick;   // the flicker groups' brightness: kick strips (0, 1), the counter's rail, T-mouldings
 ${glslPal('CAB', CAB)}
 ${glslPal('GLOW', GLOW)}
@@ -683,6 +687,9 @@ void main() {
     gloss = 0.7; spec = 0.5;
   }
   alb *= 1.0 - 0.25 * low * float(m != ${M.NEON} && m != ${M.TOKEN} && m != ${M.TICKET});
+  // the blacklight: pale and bright colours glow by themselves
+  float uvk = (m == ${M.BODY} || m == ${M.PANEL} || m == ${M.PLUSH} || m == ${M.STREAM} || m == ${M.TICKET} || m == ${M.TOKEN} || m == ${M.FAN} || m == ${M.CUP} || m == ${M.VINYL} || m == ${M.WALL}) ? 1.0 : 0.0;
+  emis += alb * uvk * uUV;
   float sh = keyShadow(vPos, N);
   float ao = contact(vPos, N) * (0.7 + 0.3 * smoothstep(0.0, 0.2, vPos.z));
   vec3 col = shade(vPos, N, alb, gloss, spec, ao, sh) + emis;
@@ -736,8 +743,9 @@ void main() {
   float sh = keyShadow(vPos, N);
   float ao = contact(vPos, N) * mix(1.0, 0.08, under);
   vec3 col = shade(vPos, N, alb, 0.04 + 0.45 * tape, 0.05 + 0.4 * tape, ao, sh * mix(1.0, 0.1, under));
-  // the blacklight: the confetti fluoresces a little on its own
+  // the blacklight: the confetti fluoresces, and the white tape on the floor glows (the line a thrower must see)
   col += c * conf * uUV * (1.0 - under);
+  col += vec3(0.05, 0.62, 1.0) * tape * 0.75 * (0.75 + 0.5 * vnoise(p * vec2(50.0, 380.0))) * (1.0 - under);
   col += vec3(1.6, 0.12, 0.06) * uFoul * tape * 0.9;
   col += holeGlowAt(p);
   o = finish(col);
@@ -971,7 +979,7 @@ export function createArcade(kit, geo, o) {
       u.bindGround(p, model);
       gl.uniformMatrix4fv(p.u.uVP, false, u.viewProj);
       kit.bindTexture(p.u.uCarpet, 0, carpet);
-      gl.uniform1f(p.u.uUV, 0.22);
+      gl.uniform1f(p.u.uUV, UV_FLOOR);
       floor.draw();
     },
     draw(pass, u, model) {
@@ -996,6 +1004,7 @@ export function createArcade(kit, geo, o) {
       gl.uniformMatrix4fv(p.u.uVP, false, u.viewProj);
       setFan(p);
       gl.uniform4fv(p.u.uFlick, flick);
+      gl.uniform1f(p.u.uUV, UV_ROOM);
       kit.bindTexture(p.u.uNames, 0, names);
       mesh.draw();
 

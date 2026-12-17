@@ -615,3 +615,57 @@ Cornhole can be played in the backyard (the default, unchanged to the pixel), an
 * Sound (`sounds.js`, all synthesised and baked here, nothing sampled): arcade = a low room tone, the mains hum, four machines' invented square-wave jingles far off on loops of different lengths, and now and then tokens dropping and a far bell; beach = surf on the same 7.4 s rhythm as the picture (two voices for width), a gusting breeze and far gulls. A bag off the board (`grass()`) is carpet in the arcade (a duller pat) and sand on the beach (softer, with a hiss of grains). The audition page has a place switch.
 * Cost. Idle draws nothing; `update()` asks for a redraw at 20 fps for the surf, the fan and the flag, 30 fps during a neon flicker, 60 fps only while sand is in the air. Measured on the art page (headless Chrome on a Mac, Metal, solo 1640 x 2360, 200 forced draws): yard 5.9 ms, arcade 5.7 ms, beach 7.3 ms. Not measured on an iPad.
 * Checks. The yard drawn by the new code over the old tree is pixel-identical to the old (solo and two-iPad, max difference 0). Switching place 45 times then 20 more round trips leaves the GL object counts where they started; dispose frees all. `tools/recroom-cornhole-sound-check.mjs` covers `setPlace`, the crossfade, every new baked sound (bands, seams, the surf's rise and fall, sand softer than grass, carpet duller). The art page (`dev/cornhole-art.html`) has Place, Table turn and Breeze controls and `&place= &angle= &wind= &range= &aim=` (a short `range` puts the replayed bag on the sand to see the puff).
+
+## As built: scenes, the scoreboard at the player's edge, the board further out (CONTRACT-scenes.md, 2026-12-16)
+
+**Scenes.** `tuning.js` exports `LOOKS = ['Backyard', 'Beach', 'Blacklight']` (these replace the paint names),
+`LOOK_PLACE = ['yard', 'beach', 'arcade']`, `lookOfPlace(place)` and `startLook(o, saved)` (pure). A scene is the
+place, the board's paint, the light and the ambience together: Backyard is the yard with the Sunset stripe paint,
+Beach the beach with the Lake house paint, Blacklight the arcade room with the house lights off and a new fluorescent
+paint. "Bare maple" is gone from `theme.js` SCHEMES. The place id stays `'arcade'` (the room, its sounds and
+`sounds.setPlace` are as before); only its light, its glow and the carpet changed. Its name in `PLACES` is now Blacklight.
+
+- `createPlay(o)`: `o.look` (integer 0..2) wins over the saved one (`startLook`); with no `look`, `o.place` maps
+  (yard 0, beach 1, arcade 2); then the one saved under `recRoom.cornhole.look.v1` (authority only); then 0.
+  `play.looks`, `play.lookLabel` ('Scene'), `play.look`, `play.lookName`, `play.setLook(i)` (the name, or `''`).
+- One scene for both iPads, the host's. `table.js`: `table.look`, `table.setLook(v)` (authority; applies at once,
+  emits `look`, sends `{ t: 'look', look }`), `table.askLook(v)` (guest; sends `{ t: 'look', look }` to the host).
+  The host takes a guest's `look`, applies it and answers with `{ t: 'look', look }` to both ends (the answer also goes
+  when the scene was already so). The guest changes only on the host's word. `cfg` carries `look` and, for an older
+  peer, `place`; a guest takes `look` from a `cfg` too (a late joiner), apart from the picture's held-until-idle
+  handling: a scene change moves nothing. The runner shows a `look` event with `view.setLook` and `sfx.setPlace`, and
+  the authority saves it.
+- `view.js`: `createView({ look })` derives the place from the scene (`place` is still accepted, for the harness
+  pictures); `view.setLook(i)` swaps the deck's paint and glow map and the place (its scenery is made on the next
+  draw and the last place's freed, as `setPlace` always did). No new passes: the board shader reads a glow texture
+  (`uGlow`, a 1 x 1 black one when the scene does not glow) and a frame edge colour (`uEdgeGlow`); the bag shader a
+  `uUVBag` vec4 (all zero outside Blacklight).
+- Blacklight: `theme.js` PLACE_LIGHT.arcade is a dim violet key over a near-black room; `SCHEMES[2]` is a near-black
+  deck with magenta, cyan and lime bands, a lime pinstripe, a cyan ring round the hole with a magenta halo, and a
+  frame whose arrises glow violet (`board.js` `paintGlow`, `frameGlow`). `UV_BAG` maps each cloth colour in the shader
+  to a fluorescent one (hue pushed to full saturation, brightness lifted, a dark pattern colour staying darker than
+  a light one, so the stripe, check and star still read; the two players still differ by hue). `arcade.js`: the
+  carpet's confetti, the laminate, plush and the foul line (a glowing cyan tape) fluoresce (`UV_FLOOR`, `UV_ROOM`).
+  It is emissive terms in the existing shaders only: no new pass, one more texture fetch in the board shader.
+
+**The scoreboard on two iPads.** The strip used to sit at the top of both screens, which is the seam edge. Now, on
+two iPads, `play.js` sets `boardData.bottom = !solo` and `side = tallScreen() || !solo`: the slim `side` column of
+the phone, in the bottom left corner of each iPad (the edge nearest the person at it, upright for them, nothing near
+the seam; `hud.js` `.chh-board.side.bottom`). It was chosen over a bottom strip because the rack and the carried bag
+use the middle of the thrower's iPad, and the ticket count is at the bottom right; the column is 66 px wide and
+sits below where a held bag can be carried (the lowest carry point is about 290 px above the bottom edge). A ticket tag
+in that corner pushes it up (`sideInset('bottom')`). The turn banner, calls, count and hint are placed at fractions
+of the height (30% to 86%), not at the seam edge, so they stay. One device is unchanged.
+
+**The board further from the seam.** `duoFrontFrac` 0.07 to 0.16. With the foul line fixed at 0.3 the whole picture
+grew (the camera is fitted between the two pins) and the board's back edge left the far iPad, so `duoFoulFrac` went
+0.3 to 0.22 as well: the picture keeps its size and moves about 100 px toward the far player, the board, its hole and
+about 0.6 m of ground behind it fit on the far iPad, and the thrower has more room below the line. The picture at the
+foul line is about 1% narrower (the half width at hand height is 0.413 m, was 0.42: under `holdMaxX`), so a held bag
+is stopped by the screen's edge a hair before `holdMaxX`. The throw and the bot are unchanged. One device is unchanged.
+
+**Tests.** `recroom-cornhole-duo-test.mjs` S1 to S20 (scenes in `cfg`, a guest's ask, the same scene on both, nothing
+moves, a late guest, one device, `startLook`); `recroom-cornhole-test.mjs` section 10 (the scoreboard's place and the
+board's distance, read from the source); `recroom-cornhole-rules-test.mjs`: the carry-clamp check takes the picture's
+edge into account and the fast-flick stroke is longer (the foul line is nearer the seam).
+Harness: `cornhole.html?mode=duo&layout=stack&look=0|1|2&go=1&switch=N&at=ms&who=guest`.

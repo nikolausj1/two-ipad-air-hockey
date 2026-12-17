@@ -418,10 +418,15 @@ function shotFor(cam, zone, pxs, dirU, dirV, over) {
   const h0 = r.log.hold[0];
   check(near(h0.z, geo.handZ) && Math.abs(h0.x) < 0.05 && h0.y >= zoneDuo.holdMinY - 1e-9 && h0.y <= geo.holdMaxY + 1e-9, 'the hold is at hand height under the finger');
   const farV = project(camDuo, 0, -0.1, geo.handZ).v; // nearer the line the picture is wider than the zone
+  // The picture's own edge may come before holdMaxX (the board pushed out to duoFrontFrac 0.16 made
+  // the near iPad's picture a little narrower at the line: about 0.41 m a side), so the bag stops at
+  // whichever is nearer.
+  const edgeX = Math.abs(unproject(camDuo, 2, farV, geo.handZ).x);
+  const reach = Math.min(geo.holdMaxX, edgeX);
   r.th.move(camDuo.W - 2, farV, 1010);
-  check(near(r.log.hold[r.log.hold.length - 1].x, geo.holdMaxX), 'carried far right: clamped to holdMaxX');
+  check(near(r.log.hold[r.log.hold.length - 1].x, reach), 'carried far right: clamped to holdMaxX (or the picture\'s edge)');
   r.th.move(2, farV, 1020);
-  check(near(r.log.hold[r.log.hold.length - 1].x, -geo.holdMaxX), 'carried far left: clamped to -holdMaxX');
+  check(near(r.log.hold[r.log.hold.length - 1].x, -reach), 'carried far left: clamped to -holdMaxX (or the picture\'s edge)');
   r.th.move(startU, camDuo.L - 1, 1030);
   check(near(r.log.hold[r.log.hold.length - 1].y, zoneDuo.holdMinY, 1e-6) || r.log.hold[r.log.hold.length - 1].y >= zoneDuo.holdMinY, 'carried back: not behind holdMinY');
   const lowest = Math.min(...r.log.hold.map((h) => h.y));
@@ -452,7 +457,7 @@ function shotFor(cam, zone, pxs, dirU, dirV, over) {
     // a flick still on the glass as it crosses the line is a throw let go at the line, not a foul
     const q = rig(camDuo, zoneDuo);
     const pts = [];
-    for (let i = 0; i < 20; i++) pts.push([startU, startV - i * 40, 1000 + i * 8]); // 5000 px/s
+    for (let i = 0; i < 26; i++) pts.push([startU, startV - i * 40, 1000 + i * 8]); // 5000 px/s (long enough to cross the line, which is nearer the seam than it was)
     q.th.down(...pts[0]);
     for (let i = 1; i < pts.length && q.th.held; i++) q.th.move(...pts[i]);
     check(q.log.foul.length === 0 && q.log.shot.length === 1 && !q.th.held, 'a fast flick across the line is a throw, not a foul');

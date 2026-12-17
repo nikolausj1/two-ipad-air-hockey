@@ -215,12 +215,79 @@ export function boardGeometry(geo) {
   return mergeGeometry(parts);
 }
 
+/**
+ * The blacklight board's neon shapes: three diagonal bands, a pinstripe border and a ring round the
+ * hole. `k` dims the colours (the paint seen by violet light); `halo` adds the soft bloom a glow map has.
+ */
+function neonShapes(ctx, scheme, F, kx, ks, holeX, holeY, hr, k, halo) {
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  const col = (c, a = 1) => `rgba(${Math.round(c[0] * 255 * k)}, ${Math.round(c[1] * 255 * k)}, ${Math.round(c[2] * 255 * k)}, ${a})`;
+  const glow = (c, px) => {
+    if (!halo) return;
+    ctx.shadowColor = col(c, 0.9);
+    ctx.shadowBlur = px;
+  };
+  const bw = 0.05 * kx, gap = 0.016 * kx;
+  ctx.save();
+  ctx.translate(F.w * 0.5 * kx, 0.46 * ks);
+  ctx.rotate(0.46);
+  scheme.bands.forEach((c, i) => {
+    ctx.fillStyle = col(c);
+    glow(c, 0.012 * kx);
+    ctx.fillRect(-w, -1.5 * bw - gap + i * (bw + gap), 2 * w, bw);
+  });
+  ctx.restore();
+  // a pinstripe border in the last colour, a thinner one inside it in the first
+  const b2 = scheme.bands[2], b0 = scheme.bands[0];
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = col(b2);
+  ctx.lineWidth = 0.009 * kx;
+  glow(b2, 0.014 * kx);
+  const m = 0.024 * kx;
+  ctx.strokeRect(m, m, w - 2 * m, h - 2 * m);
+  ctx.strokeStyle = col(b0, 0.8);
+  ctx.lineWidth = 0.004 * kx;
+  glow(b0, 0.008 * kx);
+  const m2 = 0.044 * kx;
+  ctx.strokeRect(m2, m2, w - 2 * m2, h - 2 * m2);
+  // the ring round the hole
+  ctx.strokeStyle = col(scheme.ring);
+  ctx.lineWidth = 0.02 * kx;
+  glow(scheme.ring, 0.026 * kx);
+  ctx.beginPath();
+  ctx.arc(holeX, holeY, hr + 0.014 * kx, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = col(b0, 0.9);
+  ctx.lineWidth = 0.005 * kx;
+  glow(b0, 0.012 * kx);
+  ctx.beginPath();
+  ctx.arc(holeX, holeY, hr + 0.04 * kx, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+/**
+ * The deck's glow map for scheme `look`: RGBA, the colours that fluoresce under UV and their halo,
+ * transparent elsewhere; null for a scheme that does not glow. Same layout as paintDeck's canvas.
+ */
+export function paintGlow(geo, look, w = 768, h = 1536) {
+  const scheme = SCHEMES[look] || SCHEMES[0];
+  if (!scheme.glow) return null;
+  const F = deckFrame(geo);
+  const cv = canvas2d(w, h);
+  const ctx = cv.getContext('2d');
+  const kx = w / F.w, ks = h / F.len;
+  ctx.clearRect(0, 0, w, h);
+  neonShapes(ctx, scheme, F, kx, ks, (F.w / 2) * kx, F.sh * ks, geo.holeR * kx, 1, true);
+  return cv;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The deck's paint, on a canvas: RGB the paint (sRGB), A where there is paint (255) or bare wood
 // (0). Wear, chips and the grain showing through are the shader's (BOARD_GLSL), from the deck's
 // own coordinates, so the canvas only has to be as sharp as the paint's edges.
 
-/** Paint the deck for scheme `look` (0..2). Returns a canvas `w` by `h` (x across, row 0 = front edge). */
+/** Paint the deck for scheme `look` (0..2: Sunset stripe, Lake house, Blacklight). Returns a canvas `w` by `h` (x across, row 0 = front edge). */
 export function paintDeck(geo, look, w = 1024, h = 2048) {
   const scheme = SCHEMES[look] || SCHEMES[0];
   const F = deckFrame(geo);
@@ -284,12 +351,9 @@ export function paintDeck(geo, look, w = 1024, h = 2048) {
     ctx.arc(holeX, holeY, hr + 0.032 * kx, 0, Math.PI * 2);
     ctx.stroke();
   } else {
-    // Bare maple: wood under a clear coat, a thin dark line in from the edge, a red ring
-    ctx.strokeStyle = css(scheme.bands[0]);
-    ctx.lineWidth = 0.006 * kx;
-    const m = 0.03 * kx;
-    ctx.strokeRect(m, m, w - 2 * m, h - 2 * m);
-    band(() => { ctx.arc(holeX, holeY, hr + 0.02 * kx, 0, Math.PI * 2); ctx.arc(holeX, holeY, hr, 0, Math.PI * 2, true); }, scheme.ring);
+    // Blacklight: near-black violet, the neon shapes drawn in a paint colour here (what the
+    // violet light shows) and again, glowing, in paintGlow
+    neonShapes(ctx, scheme, F, kx, ks, holeX, holeY, hr, 0.62, false);
   }
   // Bag scuffs: faint grey-brown streaks up the board from where bags land, toward the hole.
   // Drawn only over paint (source-atop keeps the bare wood bare).
@@ -327,6 +391,12 @@ export function paintDeck(geo, look, w = 1024, h = 2048) {
 export function frameFinish(look) {
   const f = (SCHEMES[look] || SCHEMES[0]).frame;
   return f.paint ? [...f.paint, 1] : [...f.stain, 0];
+}
+
+/** The colour (linear) the frame's edges glow in under UV, or [0, 0, 0] for a scheme whose frame does not. */
+export function frameGlow(look) {
+  const e = (SCHEMES[look] || SCHEMES[0]).frame.edge;
+  return e ? e.map((v) => Math.pow(v, 2.2)) : [0, 0, 0];
 }
 
 // ---------------------------------------------------------------------------------------------

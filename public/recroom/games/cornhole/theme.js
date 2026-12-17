@@ -27,7 +27,7 @@ export const LIGHT = {
  */
 export const PLACES = [
   { id: 'yard', name: 'Backyard' },
-  { id: 'arcade', name: 'Arcade' },
+  { id: 'arcade', name: 'Blacklight' }, // the arcade room with the house lights off (was the warm arcade)
   { id: 'beach', name: 'Beach' },
 ];
 
@@ -43,20 +43,22 @@ export function placeId(name) {
  */
 export const PLACE_LIGHT = {
   yard: LIGHT,
-  // Indoors, the Rec Room's own arcade: one warm spot over the board, the room dim and purple, the
-  // machines' neon spilling coloured light on the carpet (arcade.js adds those as lights).
+  // Blacklight: the Rec Room's arcade with the house lights off, as the cosmic bowling alley is.
+  // The key is a deep violet UV tube straight over the board (dim: it shows the paint's body, the
+  // glow comes from the emissive terms), the room is near black, and the machines' neon spills
+  // coloured light on the carpet (arcade.js adds those as lights).
   arcade: {
     keyDir: [0.1, -0.3, 0.95],
-    keyCol: [1.55, 1.22, 0.86],
-    pool: [0.0, 0.6, 1.9, 0.1],
-    skyCol: [0.055, 0.04, 0.095],
-    groundCol: [0.03, 0.02, 0.045],
+    keyCol: [0.2, 0.07, 0.5],
+    pool: [0.0, 0.6, 2.1, 0.3],
+    skyCol: [0.03, 0.018, 0.07],
+    groundCol: [0.012, 0.008, 0.03],
     fillDir: [0.0, 0.85, 0.5],
-    fillCol: [0.09, 0.035, 0.14],
-    envZenith: [0.04, 0.03, 0.08],
-    envHorizon: [0.32, 0.1, 0.36],
-    envSun: [0.35, 0.3, 0.6],
-    exposure: 1.05,
+    fillCol: [0.05, 0.02, 0.13],
+    envZenith: [0.02, 0.012, 0.05],
+    envHorizon: [0.14, 0.05, 0.3],
+    envSun: [0.2, 0.12, 0.5],
+    exposure: 1.1,
   },
   // Late afternoon on the sand: a low golden sun over the sea (ahead and to the right), a bright
   // sky, warm light bounced off the sand.
@@ -110,14 +112,25 @@ export const SCHEMES = [
     clear: false,
   },
   {
-    name: 'Bare maple',
-    deck: [0.78, 0.6, 0.38], // the wood itself, under a clear coat (the shader draws the grain)
-    bands: [[0.17, 0.12, 0.08]], // a thin dark border line
-    ring: [0.55, 0.13, 0.1],
-    frame: { paint: null, stain: [0.4, 0.27, 0.17] },
-    clear: true,
+    // A UV room: a near-black violet deck, neon bands that fluoresce (the glow map is painted in
+    // board.js from `glow`), a glowing ring round the hole, glowing edges.
+    name: 'Blacklight',
+    deck: [0.035, 0.02, 0.08],
+    bands: [[1.0, 0.2, 0.78], [0.18, 0.92, 1.0], [0.7, 1.0, 0.16]], // magenta, cyan, lime
+    ring: [0.18, 0.92, 1.0],
+    frame: { paint: [0.04, 0.025, 0.09], edge: [0.55, 0.22, 1.0] }, // `edge`: the frame's arrises glow
+    clear: false,
+    glow: true,
   },
 ];
+
+/**
+ * The blacklight scene's bags: each cloth colour (CLOTH) is mapped in the bag shader to a
+ * fluorescent one: its hue pushed to full saturation (`sat` above 1 pulls the weaker channels
+ * down) and its brightness lifted to `base` + `gain` * brightness^0.7. `k` is how strongly the
+ * result glows by itself, over what the violet light shows.
+ */
+export const UV_BAG = { sat: 1.5, base: 0.2, gain: 1.0, k: 1.15 };
 
 /** Bag cloth by BAG_STYLES colour name: `base`, and `alt` for the pattern's second colour. */
 export const CLOTH = {

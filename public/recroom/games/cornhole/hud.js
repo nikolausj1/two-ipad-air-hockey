@@ -18,6 +18,7 @@ const CSS = `
 .chh-board.turned { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
 .chh-board.side { left: calc(env(safe-area-inset-left, 0px) + 6px); top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto; right: auto; width: 66px; flex-direction: column; align-items: stretch; gap: 0; padding: 5px 3px 6px; border-width: 2px; border-radius: 9px; }
 .chh-board.side.turned { left: auto; top: auto; right: calc(env(safe-area-inset-right, 0px) + 6px); bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+.chh-board.side.bottom { top: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
 .chh-board.side .chh-cell { flex: none; }
 .chh-board.side .chh-mid { border-left: 0; border-right: 0; border-top: 1px dashed rgba(241,237,224,0.25); border-bottom: 1px dashed rgba(241,237,224,0.25); padding: 4px 0 5px; margin: 4px 0; flex: none; }
 .chh-board.side .chh-name { font-size: 10px; letter-spacing: 0.04em; justify-content: center; gap: 3px; }
@@ -185,7 +186,7 @@ export function createCornholeHud() {
   }
 
   /**
-   * @param {{ a, b, midTop, midTopSide, midVal, midSub, wind, width, turned, side }} d a and b: { name, score, on, style, pips }
+   * @param {{ a, b, midTop, midTopSide, midVal, midSub, wind, width, turned, side, bottom }} d a and b: { name, score, on, style, pips }
    */
   function setBoard(d) {
     if (!d) {
@@ -195,13 +196,16 @@ export function createCornholeHud() {
     board.style.display = 'flex';
     board.classList.toggle('side', !!d.side);
     board.classList.toggle('turned', !!d.turned);
+    board.classList.toggle('bottom', !!d.side && !!d.bottom);
     if (d.side) {
       // a tall screen (a phone): a slim column at the left edge (at the right and upside down
-      // at the bottom for the far reader), out of the board's and the bags' way
+      // at the bottom for the far reader), out of the board's and the bags' way. Two iPads
+      // (`bottom`): the same column in the bottom left corner, the edge nearest the player and
+      // the far side of the screen from the seam, upright for them.
       board.style.width = '';
       board.style.transform = d.turned ? 'rotate(180deg)' : '';
-      board.style.marginTop = !d.turned && d.inset ? `${d.inset}px` : '';
-      board.style.marginBottom = d.turned && d.inset ? `${d.inset}px` : '';
+      board.style.marginTop = !d.turned && !d.bottom && d.inset ? `${d.inset}px` : '';
+      board.style.marginBottom = (d.turned || d.bottom) && d.inset ? `${d.inset}px` : '';
     } else {
       board.style.width = `${d.width}px`;
       board.style.transform = `translateX(-50%)${d.turned ? ' rotate(180deg)' : ''}`;

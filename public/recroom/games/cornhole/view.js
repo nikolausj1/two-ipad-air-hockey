@@ -14,11 +14,11 @@
 import { createKit, mat4 } from '../../gl/kit.js';
 import { rng, canvas2d } from '../../gl/kit.js';
 import { pictureMatrix, screenMatrix, mul4, project, unproject, scaleAt, handZone } from './camera.js';
-import { BAG_STYLES, LOOKS } from './tuning.js';
+import { BAG_STYLES, LOOKS, LOOK_PLACE } from './tuning.js';
 import { createBagMesher, poseBag, paintCloth } from './bagmesh.js';
-import { boardGeometry, paintDeck, frameFinish, deckFrame, BOARD_GLSL, ROUND_OVER } from './board.js';
+import { boardGeometry, paintDeck, paintGlow, frameFinish, frameGlow, deckFrame, BOARD_GLSL, ROUND_OVER } from './board.js';
 import { createProps } from './props.js';
-import { GRASS, SCHEMES, lin, PLACE_LIGHT, placeId } from './theme.js';
+import { GRASS, SCHEMES, UV_BAG, lin, PLACE_LIGHT, placeId } from './theme.js';
 import { createArcade } from './arcade.js';
 import { createBeach } from './beach.js';
 
@@ -370,6 +370,8 @@ const FS_BOARD = `${HEAD}
 ${GLSL}
 ${BOARD_GLSL}
 uniform sampler2D uDeck;
+uniform sampler2D uGlow;  // the deck's fluorescent paint (blacklight): rgb glow, a halo; black elsewhere
+uniform vec3 uEdgeGlow;   // the frame's arrises glow in this colour (linear; 0 outside the blacklight scene)
 uniform vec4 uDeckDim;   // width, length along the slope, hole centre along the slope, hole radius
 uniform vec4 uFrameFin;  // frame colour (linear) and 1 painted / 0 stained
 uniform float uClear;    // 1: the deck is bare wood under a clear coat
@@ -433,6 +435,9 @@ void main() {
     albedo *= 1.0 - 0.07 * smoothstep(0.15, 0.6, scuff) * fbm(xs * 25.0);
     h = mix(g, gp * 0.22, cover) + cover * 1.6;
     bk = 0.00055;
+    // under UV the neon paint glows on its own; where it has chipped or scuffed thin it glows less
+    vec4 gl = texture(uGlow, tuv);
+    emit = gl.rgb * gl.a * (0.9 * cover * (1.0 - 0.45 * smoothstep(0.2, 0.9, scuff)) + 0.12);
   } else if (mat == 1) {
     // raw ply: the cut edges and the underside
     albedo = plyEdge(vUV.x, vUV.y) * 0.85;
@@ -448,6 +453,7 @@ void main() {
       float worn = smoothstep(0.35, 0.75, arris + 0.4 * (vnoise(vec2(vUV.x * 80.0, vEx.w * 50.0)) - 0.5));
       vec3 pc = uFrameFin.rgb * (0.93 + 0.1 * (1.0 - g));
       albedo = mix(pc, wood * 0.8, worn * 0.8);
+      emit = uEdgeGlow * smoothstep(0.55, 0.93, arris) * (1.0 - worn * 0.5) * 1.3;
       gloss = mix(0.42, 0.1, worn); specK = mix(0.45, 0.08, worn);
       h = g * 0.3;
     } else {
@@ -499,6 +505,7 @@ uniform sampler2DArray uCloth;
 uniform float uLayer;
 uniform float uFade;
 uniform float uSeed;
+uniform vec4 uUVBag;   // blacklight: saturation, brightness base, gain, glow (all 0: off)
 in vec3 vPos; in vec3 vN; in vec2 vUV; in vec2 vEx;
 out vec4 fragColor;
 void main() {
@@ -507,6 +514,7 @@ void main() {
   vec3 albedo = texture(uCloth, vec3(vUV, uLayer)).rgb;
   vec3 N0 = normalize(vN);
   vec3 N = N0;
+  float relief = 0.5;
   float edge = min(min(vUV.x, 1.0 - vUV.x), min(vUV.y, 1.0 - vUV.y));
   if (side > 1.5) {
     // the welt: the cloth rolled over the seam, a little darker
@@ -520,6 +528,7 @@ void main() {
     float ca = (vnoise(vec2(vUV.y * 48.0 + uSeed, e4.x * 9.0)) - 0.5) * (1.0 - smoothstep(0.0, 0.16, e4.x));
     float cb = (vnoise(vec2(vUV.x * 48.0 - uSeed, e4.y * 9.0)) - 0.5) * (1.0 - smoothstep(0.0, 0.16, e4.y));
     float crease = ca + cb;
+    relief = lumps;
     N = bumpN(N0, vPos, lumps * 1.3 + crease * 1.4, 0.0024);
     albedo *= 1.0 - 0.18 * max(-crease, 0.0); // dirt sits in the folds
     albedo *= mix(0.84, 1.0, smoothstep(0.0, 0.06, edge));
@@ -537,6 +546,15 @@ void main() {
   float nv = max(dot(N, V), 0.0);
   // fibres catch a little light at grazing angles (velvety, not shiny)
   col += albedo * pow(1.0 - nv, 2.5) * (uKSky * 0.9 + uKCol * sh * 0.15);
+  if (uUVBag.w > 0.0) {
+    // blacklight: the cloth fluoresces. Its hue is pushed to full colour and lifted in
+    // brightness (a dark pattern colour stays darker than a light one, so the pattern reads),
+    // and it glows on its own, a little less in the folds
+    vec3 s = pow(max(albedo, vec3(0.0005)), vec3(1.0 / 2.2));
+    float m = max(max(s.r, s.g), s.b);
+    vec3 fl = pow(s / m, vec3(uUVBag.x)) * (uUVBag.y + uUVBag.z * pow(m, 0.7));
+    col = col * 0.75 + pow(fl, vec3(2.2)) * uUVBag.w * (0.45 + 0.55 * ao) * (0.65 + 0.7 * relief);
+  }
   fragColor = finish(col);
 }
 `;
@@ -612,9 +630,10 @@ const YARD_CLEAR = [0.05, 0.06, 0.04];
 
 /**
  * @param {{ canvas: HTMLCanvasElement, tuning?: object, look?: number, shadowSize?: number, place?: string }} o
- *   place: 'yard' (the default) | 'arcade' | 'beach' (theme.js PLACES); unknown names are the yard
+ *   look: the scene (LOOKS index): the board's paint and, unless `place` says otherwise (the
+ *   harness pictures do), the place it is played in (tuning.js LOOK_PLACE)
  */
-export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place = 'yard' }) {
+export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place }) {
   let kit = null;
   let gl = null;
   let res = null; // GL resources (made again after a lost context)
@@ -644,7 +663,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
   const eye = [0, 0, 0];
   const tmpP = { u: 0, v: 0, d: 0 };
   const tmpL = { x: 0, y: 0 };
-  let placeI = placeId(place);
+  let placeI = placeId(place == null ? LOOK_PLACE[lookI] : place);
   let LIGHT = PLACE_LIGHT[placeI]; // the light of the place being drawn
   const keyDir = [0, 0, 1];
   const fillDir = [0, 0, 1];
@@ -693,16 +712,31 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     const r = res;
     if (!r) return;
     if (r.board) r.board.dispose();
-    if (r.deckTex) r.deckTex.dispose();
     if (r.bags) r.bags.dispose();
     dropStage();
     const bg = boardGeometry(geo);
     r.board = kit.mesh(bg);
-    r.deckTex = kit.texture(paintDeck(geo, lookI), { mipmap: true, repeat: false, srgb: true, aniso: 16 });
+    makePaint();
     mesher = createBagMesher(geo, { maxBags: MAX_BAGS, seg: 14 });
     r.bags = kit.mesh({ position: mesher.positions, normal: mesher.normals, uv: mesher.uvs, extra: mesher.extras, extraSize: 2, index: mesher.indices, dynamic: ['position', 'normal'] });
     slotKey.fill(NaN);
     dirty = true;
+  }
+
+  // The deck's paint and its glow map for the scene in use. The glow map is a 1 x 1 black one when
+  // the scene's paint does not glow, so the board's shader always has something to read.
+  function makePaint() {
+    const r = res;
+    if (!r || !geo) return;
+    if (r.deckTex) r.deckTex.dispose();
+    if (r.glowTex) r.glowTex.dispose();
+    r.deckTex = kit.texture(paintDeck(geo, lookI), { mipmap: true, repeat: false, srgb: true, aniso: 16 });
+    let g = paintGlow(geo, lookI);
+    if (!g) {
+      g = canvas2d(1, 1);
+      g.getContext('2d').clearRect(0, 0, 1, 1);
+    }
+    r.glowTex = kit.texture(g, { mipmap: true, repeat: false, srgb: true, aniso: 8 });
   }
 
   // ---- the place: its ground, props, light and ambient colour, made when first drawn ----
@@ -1001,6 +1035,8 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     setLighting(b);
     gl.uniformMatrix4fv(b.u.uVP, false, vpM);
     kit.bindTexture(b.u.uDeck, 0, r.deckTex);
+    kit.bindTexture(b.u.uGlow, 1, r.glowTex);
+    gl.uniform3fv(b.u.uEdgeGlow, frameGlow(lookI));
     const F = deckFrame(geo);
     gl.uniform4f(b.u.uDeckDim, F.w, F.len, F.sh, geo.holeR);
     const ff = frameFinish(lookI);
@@ -1016,6 +1052,8 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
       setLighting(p);
       gl.uniformMatrix4fv(p.u.uVP, false, vpM);
       kit.bindTexture(p.u.uCloth, 0, r.cloth.tex, gl.TEXTURE_2D_ARRAY);
+      if (SCHEMES[lookI].glow) gl.uniform4f(p.u.uUVBag, UV_BAG.sat, UV_BAG.base, UV_BAG.gain, UV_BAG.k);
+      else gl.uniform4f(p.u.uUVBag, 0, 0, 0, 0);
       for (let k = 0; k < used; k++) {
         if (slotFade[k] <= 0) continue;
         gl.uniform1f(p.u.uLayer, slotStyle[k]);
@@ -1064,15 +1102,14 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
       if (res && (hole || !res.board)) buildScene();
       dirty = true;
     },
-    /** The board's paint scheme (LOOKS index). */
+    /** The scene (LOOKS index): the board's paint, and the place, light and ambience that go with it. */
     setLook(i) {
       const n = Math.max(0, Math.min(LOOKS.length - 1, i | 0));
       if (n === lookI) return;
       lookI = n;
-      if (res && geo) {
-        if (res.deckTex) res.deckTex.dispose();
-        res.deckTex = kit.texture(paintDeck(geo, lookI), { mipmap: true, repeat: false, srgb: true, aniso: 16 });
-      }
+      if (res && geo) makePaint();
+      // the scene is the place too: the old place's scenery is freed when the new one is first drawn
+      placeI = placeId(LOOK_PLACE[n]);
       dirty = true;
     },
     get look() { return lookI; },
