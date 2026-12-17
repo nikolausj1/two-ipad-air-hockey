@@ -22,7 +22,15 @@ export function ballGeometry(r, seg = 40, rings = 22) {
     const t = -Math.PI / 2 + (i / rings) * Math.PI;
     prof.push([Math.max(1e-6, r * Math.cos(t)), r * Math.sin(t)]);
   }
-  return latheGeometry(prof, seg);
+  const g = latheGeometry(prof, seg);
+  // A sphere's normal is its position. The lathe's own normals fan out at the two poles (forty of them
+  // at one point), which pinched the seams and the pebbles there: the pattern is drawn from the normal.
+  for (let i = 0; i < g.position.length; i += 3) {
+    const x = g.position[i], y = g.position[i + 1], z = g.position[i + 2];
+    const l = Math.hypot(x, y, z) || 1;
+    g.normal[i] = x / l; g.normal[i + 1] = y / l; g.normal[i + 2] = z / l;
+  }
+  return g;
 }
 
 const f3 = (c) => lin(c).map((v) => v.toFixed(4)).join(', ');
@@ -114,7 +122,8 @@ vec3 ballSurface(vec3 n0, float px, out float h, out float seam, out float gloss
   col = mix(col, vec3(${f3(CHANNEL)}), seam);
   // rubber is matte: a broad, low highlight, a little more where it is dusty
   gloss = mix(0.22 + 0.1 * pebH - 0.08 * dust, 0.12, seam);
-  bSpecK = mix(0.1 + 0.04 * pebH, 0.04, seam) * (1.0 - 0.4 * dust);
+  // no glint in the channel or on its walls: the bump's steep sides there would catch the lamp as a pale streak
+  bSpecK = (0.1 + 0.04 * pebH) * (1.0 - 0.4 * dust) * groove * groove * (1.0 - seam);
   return col;
 }
 `;
