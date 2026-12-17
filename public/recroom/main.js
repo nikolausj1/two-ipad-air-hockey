@@ -213,6 +213,8 @@ let shuffleTixRO = null; // watches the card's size for the paper strips
 let shuffleTix = null; // shuffleboard's match-over strips: [{ seat, strip }], or null
 const shuffleFacts = { hangers: [0, 0] }; // what a shuffleboard match paid for, counted as it is played
 let seenOtherScreen = false; // the lobby has shown something other than Home in this page load
+let lobbyAt = 'home'; // the lobby screen that is up
+let lookUp = false; // a full-screen design of the games screen is up
 hud.onAgain = () => again();
 hud.onOptions = () => openOptions();
 hud.onLeave = () => changeGame();
@@ -248,9 +250,13 @@ const lobby = createLobby({
   onPick: pickGame,
   onRoomLeave: () => leave(),
   onScreen: lobbyScreen,
+  // The games screen's other designs (CONTRACT-menu): they show tonight's count themselves, so the corner stacks go under them.
+  onLook: menuLook,
+  tickets: () => booth.wallet.session('me'),
   features: { bot: true },
 });
 applySettings();
+window.__menu = lobby.looks; // for checks, like __rr
 
 /** Sound on or off, from the lobby or the pause menu. */
 function applySettings() {
@@ -1171,7 +1177,14 @@ function sendTix() {
 }
 
 /** The lobby changed screens: the stacks show in the games lists, and Home starts tonight afresh. */
+/** A full-screen design of the games screen came up or went away. */
+function menuLook(on) {
+  lookUp = !!on;
+  if (lobbyAt === 'games') booth.show(!lookUp);
+}
+
 function lobbyScreen(name) {
+  lobbyAt = name;
   booth.setPlaying(false);
   if (name === 'home') {
     // The first Home of a page load is not a going-home (a reload keeps tonight's tally).

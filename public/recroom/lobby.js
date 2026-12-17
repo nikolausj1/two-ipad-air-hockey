@@ -15,6 +15,7 @@
 import { createTransport } from '../transport.js';
 import { NAME, TAGLINE } from './games/alley/name.js';
 import { NAME as HOOPS_NAME, TAGLINE as HOOPS_TAGLINE } from './games/hoops/name.js';
+import { createMenuLooks, ACCENTS } from './menu/looks.js';
 
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
@@ -88,7 +89,7 @@ function sanitize(s) {
  *          features?: {bot?: boolean}}} opts
  * @returns {{show: (message?: string) => void, settings: object, saveSettings: () => void, refresh: () => void}}
  */
-export function createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, onScreen, features }) {
+export function createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, onScreen, onLook, tickets, features }) {
   const $ = (id) => document.getElementById(id);
   const h = handlers || {};
   const hasBot = !!(features && features.bot);
@@ -130,6 +131,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   let waitTimer = 0;
   let waitFor = ''; // the code this iPad is waiting to be joined by
   const tried = new Set(); // codes an automatic connect failed on or was cancelled from: not tried again by itself
+  // The games screen's other designs and the switch between them (CONTRACT-menu). A pick in a look is a tap on that card.
+  const looks = createMenuLooks({ onPick: (g) => chooseGame(g), onBack: () => gamesBack(), onLook });
   let announceKey = '';
   let roomCode = ''; // the table's code, shown in the room
 
@@ -209,12 +212,14 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       /* a listener problem must not stop the lobby */
     }
     for (const s of ['home', 'pair', 'games', 'setup']) $('screen-' + s).classList.toggle('hidden', s !== name);
+    looks.setVisible(name === 'games' && !$('lobby').classList.contains('hidden'));
     syncNearby();
   }
   function setMessage(text) {
     const el = $('lobby-message');
     el.textContent = text || '';
     el.classList.toggle('hidden', !text);
+    pushLooks();
   }
   function clearJoinError() {
     const el = $('join-error');
@@ -439,6 +444,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   // --- pairing ------------------------------------------------------------------
   function hideLobby() {
     $('lobby').classList.add('hidden');
+    looks.release(); // a game is starting: the looks' 3D goes, its memory is the game's
   }
 
   function finish(session) {
@@ -706,6 +712,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     const el = $('room-status');
     el.textContent = text || '';
     el.classList.toggle('hidden', !text);
+    pushLooks();
   }
 
   // --- wiring -------------------------------------------------------------------
@@ -731,6 +738,35 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (g === 'cornhole') return 'Cornhole';
     if (g === 'hoops') return HOOPS_NAME;
     return g === 'alley' ? NAME : 'Shuffleboard';
+  }
+
+  /** What the games screen says, for its other designs (CONTRACT-menu 2.1): read from the cards so the words stay in one place. */
+  function pushLooks() {
+    const games = [];
+    for (const c of document.querySelectorAll('#game-picker .game-card')) {
+      const g = c.dataset.game;
+      if (!GAMES.includes(g)) continue;
+      const ok = offered(g);
+      const text = (sel) => ((c.querySelector(sel) || {}).textContent || '').trim();
+      games.push({ id: g, name: text('.game-name') || gameName(g), line: text('.game-sub'), accent: ACCENTS[g] || '#e6c877', ok, stamp: ok ? '' : g === 'alley' || g === 'hoops' ? 'Not pass and play' : 'Coming soon' });
+    }
+    let count = null;
+    try {
+      count = typeof tickets === 'function' ? tickets() : null;
+    } catch {
+      count = null;
+    }
+    looks.update({
+      title: room ? (roomCode ? `Table ${roomCode} · pick a game` : 'Pick a game') : PICKS[pick] || PICKS.duo,
+      way: room ? 'duo' : pick,
+      room,
+      status: room ? ($('room-status').textContent || '').trim() : '',
+      message: ($('lobby-message').textContent || '').trim(),
+      backLabel: room ? 'Leave table' : 'Back',
+      tickets: Number.isFinite(count) ? count : null,
+      selected: settings.game,
+      games,
+    });
   }
 
   /** Re-draw every control from `settings` (the lead changes it from the pause menu). */
@@ -773,6 +809,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
         stamp.classList.toggle('hidden', ok);
       }
     }
+    pushLooks();
     const bowl = settings.game === 'bowling';
     const dart = settings.game === 'darts';
     const corn = settings.game === 'cornhole';
@@ -883,18 +920,27 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   }
   for (const c of document.querySelectorAll('#game-picker .game-card')) {
     if (!GAMES.includes(c.dataset.game)) continue;
-    c.addEventListener('click', () => {
-      const g = c.dataset.game;
-      if (!offered(g)) return;
-      settings.game = g;
-      way = pick === 'one' ? 'bot' : pick; // 'one' at shuffleboard is the computer
-      changed();
-      // The alley has nothing to set: on its own it starts at once, and in the room it starts on both.
-      if (g === 'alley' && pick === 'one') startAlley();
-      else if (g === 'hoops' && pick === 'one') startHoops();
-      else if ((g === 'alley' || g === 'hoops') && room) callSafe(onPick, roomChoice());
-      else showScreen('setup');
-    });
+    c.addEventListener('click', () => chooseGame(c.dataset.game));
+  }
+
+  /** A game was picked on the games screen: by its card, or in one of the other designs. */
+  function chooseGame(g) {
+    if (screen !== 'games' || !GAMES.includes(g) || !offered(g)) return;
+    settings.game = g;
+    way = pick === 'one' ? 'bot' : pick; // 'one' at shuffleboard is the computer
+    changed();
+    // The alley has nothing to set: on its own it starts at once, and in the room it starts on both.
+    if (g === 'alley' && pick === 'one') startAlley();
+    else if (g === 'hoops' && pick === 'one') startHoops();
+    else if ((g === 'alley' || g === 'hoops') && room) callSafe(onPick, roomChoice());
+    else showScreen('setup');
+  }
+
+  /** The games screen's Back (or Leave table). */
+  function gamesBack() {
+    if (screen !== 'games') return;
+    if (room) callSafe(onRoomLeave);
+    else showScreen('home');
   }
 
   function choosePick(p) {
@@ -911,10 +957,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   });
   $('way-one').addEventListener('click', () => choosePick('one'));
   $('way-pass').addEventListener('click', () => choosePick('pass'));
-  $('btn-games-back').addEventListener('click', () => {
-    if (room) callSafe(onRoomLeave);
-    else showScreen('home');
-  });
+  $('btn-games-back').addEventListener('click', gamesBack);
   $('btn-pair-back').addEventListener('click', () => {
     cancelPairing();
     stopPairTimers();
@@ -993,5 +1036,5 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     else showScreen('home');
   }
 
-  return { show, showRoom, setRoomStatus, hide: hideLobby, settings, saveSettings, refresh };
+  return { show, showRoom, setRoomStatus, hide: hideLobby, settings, saveSettings, refresh, looks };
 }
