@@ -1,0 +1,60 @@
+<!-- Round three of design concepts for the "choose a game" page: new versions of the three round-two favourites (2026-12-16). A review page, not part of the game. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Games page: round three</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #17181c; color: #e9e6df; font: 16px/1.4 system-ui, -apple-system, "Helvetica Neue", sans-serif;
+    padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  p.lede { margin: 0 0 8px; color: #a9a59b; max-width: 62ch; }
+  p.lede a { color: #e9e6df; }
+  h2 { font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: #a9a59b; margin: 26px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (min-width: 760px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  a.card { display: block; color: inherit; text-decoration: none; background: #22242a; border: 1px solid #343741; border-radius: 12px; overflow: hidden; }
+  a.card:focus-visible { outline: 3px solid #f2c94c; outline-offset: 2px; }
+  a.card img { display: block; width: 100%; height: auto; aspect-ratio: 390 / 844; object-fit: cover; object-position: top; background: #000; }
+  .meta { padding: 10px 12px 12px; }
+  .meta b { display: block; font-size: 16px; }
+  .meta span { display: block; font-size: 13px; color: #a9a59b; margin-top: 2px; }
+  .meta span.tag { display: inline-block; font-size: 11px; margin-top: 0; }
+  .tag { display: inline-block; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; margin-bottom: 6px; }
+  .tag.c { background: #5a3a1d; color: #ffd9ad; }
+  .tag.g { background: #173f33; color: #b6f0d6; }
+  .tag.n { background: #4a1d3f; color: #ffc4ec; }
+  .meta em { display: block; font-style: normal; font-size: 12px; color: #d9c98a; margin-top: 6px; }
+  a.card.old img { opacity: .72; }
+</style>
+</head>
+<body>
+<h1>Games page: round three</h1>
+<p class="lede">New versions of the three favourites from round two. Tap a picture to open one full screen. Each is a working page, and they move, so the pictures here undersell them. Use the browser's back button to return.</p>
+<p class="lede">Every new page has a small "1 tap / 2 taps" switch, so you can try both ways of launching on each design: one tap and the game goes, or tap to select and tap Play to confirm. The set-up screen that follows for some games is unchanged and is not shown here. <a href="../concepts-2/">Round two is still here</a>, and so is <a href="../concepts/">round one</a>.</p>
+
+<h2>The Room</h2>
+<div class="grid">
+  <a class="card" href="room.html"><img src="thumbs/room.jpg" alt="The Room, improved, phone view"><div class="meta"><span class="tag c">New</span><b>The Room, improved</b><span>The same lamplit room, with the six games evenly spaced and about the same size. Drag to look around, pinch to move in and out.</span><em>Both: a 1 tap / 2 taps switch on the page. Opens on 2 taps (tap a game to walk up to it, then Play).</em></div></a>
+  <a class="card" href="room-walls.html"><img src="thumbs/room-walls.jpg" alt="The Room, in the round, phone view"><div class="meta"><span class="tag c">New</span><b>The Room, in the round</b><span>You stand in the middle with a game on every wall. Drag to spin, tap a game to pick it.</span><em>Both: a 1 tap / 2 taps switch on the page. Opens on 2 taps (tap a game to face it, then Play).</em></div></a>
+  <a class="card old" href="../concepts-2/claude-1.html"><img src="../concepts-2/thumbs/claude-1.jpg" alt="The Room, phone view"><div class="meta"><span class="tag c">Round two</span><b>The Room</b><span>The one you saw.</span><em>Tap chooses a game; no launch.</em></div></a>
+</div>
+
+<h2>Showroom</h2>
+<div class="grid">
+  <a class="card" href="showroom-all.html"><img src="thumbs/showroom-all.jpg" alt="Showroom, all six, phone view"><div class="meta"><span class="tag c">New</span><b>Showroom, all six</b><span>The same white studio treatment with every game on screen at once.</span><em>Both: a 1 tap / 2 taps switch on the page. Opens on 1 tap (tap a game and it goes).</em></div></a>
+  <a class="card old" href="../concepts-2/claude-2.html"><img src="../concepts-2/thumbs/claude-2.jpg" alt="Showroom, phone view"><div class="meta"><span class="tag c">Round two</span><b>Showroom</b><span>The one you saw: one game at a time, swipe for the next.</span><em>Swipe, then tap; no launch.</em></div></a>
+</div>
+
+<h2>Attract Mode</h2>
+<div class="grid">
+  <a class="card" href="attract.html"><img src="thumbs/attract.jpg" alt="Attract Mode, closer, phone view"><div class="meta"><span class="tag c">New</span><b>Attract Mode, closer</b><span>The same wall of live windows, framed closer on shuffleboard, cornhole and the basketball game.</span><em>Both: a 1 tap / 2 taps switch on the page. Opens on 2 taps (tap a window to light it, then Play).</em></div></a>
+  <a class="card" href="attract-alt.html"><img src="thumbs/attract-alt.jpg" alt="Attract Mode, in print, phone view"><div class="meta"><span class="tag c">New</span><b>Attract Mode, in print</b><span>The same six live windows as a cream-paper sports almanac: serif headings, each game a framed photograph with a caption.</span><em>Both: a 1 tap / 2 taps switch on the page. Opens on 2 taps.</em></div></a>
+  <a class="card old" href="../concepts-2/claude-3.html"><img src="../concepts-2/thumbs/claude-3.jpg" alt="Attract Mode, phone view"><div class="meta"><span class="tag c">Round two</span><b>Attract Mode</b><span>The one you saw.</span><em>Tap chooses a game; no launch.</em></div></a>
+</div>
+</body>
+</html>
