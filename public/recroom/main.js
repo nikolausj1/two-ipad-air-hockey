@@ -27,8 +27,8 @@
 // same way (docs/rec-room/CONTRACT-bowling.md section 14), and so has darts,
 // games/darts/play.js (docs/rec-room/CONTRACT-darts.md section 12). Cornhole
 // (games/cornhole/play.js, CONTRACT-cornhole.md section 13) and the basketball
-// machine (games/hoops/play.js, CONTRACT-hoops.md section 9; one iPad only so
-// far) are runners too, each drawing on its own WebGL canvas over this one.
+// machine (games/hoops/play.js, CONTRACT-hoops.md sections 9 and 20; on two
+// iPads both players shoot at once) are runners too, each drawing on its own WebGL canvas over this one.
 //
 // Two iPads link once and keep the link between games (CONTRACT.md section 30):
 // the lobby's room lets either iPad pick the next game, `game` starts it on both,
@@ -195,7 +195,7 @@ function loadSkee3d() {
   });
 }
 // Games that are one iPad only for now: a room of two iPads never starts them.
-const ONE_IPAD_ONLY = { hoops: true };
+const ONE_IPAD_ONLY = {}; // none now: the hoops machine plays on two iPads too (CONTRACT-hoops.md section 21)
 const CORN_PLACES = ['yard', 'arcade', 'beach']; // cornhole's places (CONTRACT 38.4)
 const CORN_WHERE = { arcade: ' in the arcade', beach: ' on the beach' }; // for the other iPad's notice
 

@@ -717,11 +717,11 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     }
   }
 
-  /** Which games each way offers: two iPads all four; one the alley, and shuffleboard only against a bot; pass all but the alley. */
+  /** Which games each way offers: two iPads all six; one the alley, the hoops machine, and shuffleboard only against a bot; pass all but those two machines. */
   function offered(g) {
     if (g === 'shuffleboard') return pick === 'one' ? hasBot : true;
     if (g === 'alley') return pick !== 'pass';
-    if (g === 'hoops') return pick === 'one' && !room;
+    if (g === 'hoops') return pick !== 'pass'; // two iPads (both at once) or one; not pass and play
     if (g === 'bowling' || g === 'darts' || g === 'cornhole') return true;
     return false;
   }
@@ -769,7 +769,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       c.setAttribute('aria-pressed', on ? 'true' : 'false');
       const stamp = c.querySelector('.stamp');
       if (stamp) {
-        stamp.textContent = g === 'alley' ? 'Not pass and play' : g === 'hoops' ? 'One iPad for now' : 'Coming soon';
+        stamp.textContent = g === 'alley' || g === 'hoops' ? 'Not pass and play' : 'Coming soon';
         stamp.classList.toggle('hidden', ok);
       }
     }
@@ -891,8 +891,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       changed();
       // The alley has nothing to set: on its own it starts at once, and in the room it starts on both.
       if (g === 'alley' && pick === 'one') startAlley();
-      else if (g === 'hoops') startHoops();
-      else if (g === 'alley' && room) callSafe(onPick, roomChoice());
+      else if (g === 'hoops' && pick === 'one') startHoops();
+      else if ((g === 'alley' || g === 'hoops') && room) callSafe(onPick, roomChoice());
       else showScreen('setup');
     });
   }

@@ -10,35 +10,38 @@
 // after: `play.inputs` is `[{ tick, kind, ... }]`. Replaying those into a fresh machine from the
 // same tick gives the same game bit for bit (milestone 2 sends exactly these over the link).
 //
-// "A machine" is one object (`createMachine`): its sim, its match and round, its stage and its
-// inputs. The runner owns a list of one and one view. Milestone 2 will own two machines.
+// "A machine" is one object (`createMachine`, games/hoops/cab.js): its sim, its match and round, its
+// stage and its inputs. On one iPad the runner owns one and one view. On two iPads (`o.mode` 'host'
+// or 'guest', CONTRACT-hoops.md section 20) the table (games/hoops/table.js) owns two: mine, live,
+// and the other player's, replayed from the link; the view draws both side by side from two cameras,
+// and the result is the ordinary one-iPad front of my own machine after a dip to black.
 
 import { TUNING, TUNING_META, sanitizeTuning, floorZ } from './tuning.js';
-import { makeCamera, soloWorld, project } from './camera.js';
-import { createSim, DT, ST } from './sim.js';
-import { createMatch } from './rules.js';
+import { makeCamera, soloWorld, project, duoCameras } from './camera.js';
+import { DT, ST } from './sim.js';
+import { createMachine } from './cab.js';
+import { createHoopsTable } from './table.js';
+import { warpY } from './bridge.js';
 import { createThrow, perfectSpeed } from './throw.js';
 import { createView } from './view.js';
 import { createHoopsSounds } from './sounds.js';
 import { createHoopsHud } from './hud.js';
-import { FRONT, frontPose, glideCamera, slotPoint, buttonFace, displayText, ease } from './front.js';
+import { FRONT, frontPose, glideCamera, slotPoint, buttonFace, displayText, ease, PAPER_SCALE } from './front.js';
 import { createFrontResult } from './result.js';
 import { TEAMS } from './theme.js';
 import { NAME, TICKET_TITLE } from './name.js';
 import { createLane } from '../../lane.js';
 import { payout } from '../../tickets/payout.js';
+import { waitForTickets } from '../../ticketlock.js';
 
 const TUNING_KEY = 'recRoom.hoops.tuning.v1';
 const BEST_KEY = 'recRoom.hoops.best.v1';
 const LOOK_KEY = 'recRoom.hoops.look.v1';
-const TPS = 120; // ticks a second (sim.js DT)
-const GATE_TICKS = 42; // the coin drops through the mech, then the gate drops (0.35 s)
-const ROLL_TICKS = 132; // the balls roll down before the countdown starts (1.1 s)
 const MAX_CATCHUP_S = 3; // the most sim time made up in one frame (a tab that was hidden)
 const OVER_CARD_MS = 900; // the beat between the final score and the result
 const GLIDE_MS = 1400; // the camera's glide down to the machine's front, and back up (38.3)
 const ATTRACT_FRAME_MS = 40; // the idle attract screen draws at most 25 times a second
-const LOG_MAX = 4000;
+const DIP_MS = 220; // two iPads: the picture dips to black and comes back as the one-iPad front (20.6)
 const CAMERA_KEYS = ['soloPitchDeg', 'soloDist', 'soloRailFrac', 'soloTopFrac', 'soloTallPitchDeg', 'soloTallDist', 'soloTallRailFrac', 'soloTallTopFrac', 'soloTallFlick'];
 const LOOKS = TEAMS.map((t) => t.name[0].toUpperCase() + t.name.slice(1)); // 'Red', 'Blue'
 
@@ -69,225 +72,6 @@ function loadBest() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// One machine: the sim, the round, the stage, the inputs. No DOM.
-
-/**
- * @param {{ side: number, tuning: object, on: (type: string, data?: object) => void }} o
- *   `tuning` is a live object (the runner mutates it in place) so the rules see changes.
- *   `on` hears what happened: 'coin', 'gate', 'count' {n}, 'start', 'second' {n}, 'hot', 'end',
- *   'over' {stats}, and every sim event the machine passes on (rim, board, bounce, net, score,
- *   miss, lost, back, tray) with the round's verdict on score ({ res }) and miss ({ wasLit }).
- */
-function createMachine({ side, tuning, on }) {
-  const sim = createSim(tuning);
-  const geo = sim.geo;
-  let match = createMatch({ players: 1, tuning });
-  const inputs = [];
-  const held = new Map(); // ball id -> { x, y, z } while in a hand
-  let stage = 'attract'; // 'attract' | 'coin' | 'countdown' | 'play' | 'done' | 'over'
-  let coinTick = -1;
-  let gateTick = -1;
-  let countTick = -1; // the countdown starts
-  let lastCount = 0;
-  let lastSecond = 0;
-  let wasHot = false;
-
-  const round = () => match.rounds[0];
-  const log = (kind, data) => {
-    inputs.push({ tick: sim.tick, kind, ...data });
-    if (inputs.length > LOG_MAX) inputs.splice(0, inputs.length - LOG_MAX);
-  };
-  const ballOf = (id) => {
-    for (const b of sim.balls) if (b.id === id) return b;
-    return null;
-  };
-  const liveShots = () => {
-    let n = 0;
-    for (const b of sim.balls) if (b.live === true || b.shot > 0) n++;
-    return n;
-  };
-
-  function setStage(s) {
-    stage = s;
-  }
-
-  /** One sim tick, with the scheduled inputs (the gate) first. */
-  function step() {
-    if (stage === 'coin' && !sim.gateOpen && sim.tick >= gateTick) {
-      sim.openGate();
-      log('gate');
-      on('gate');
-    }
-    const evs = sim.step();
-    const tick = sim.tick;
-    const r = round();
-    for (let i = 0; i < evs.length; i++) {
-      const e = evs[i];
-      if (e.type === 'score') {
-        const res = r.onScore(e, tick);
-        on('score', { ...e, res });
-      } else if (e.type === 'miss') {
-        const wasLit = r.lit;
-        r.onMiss(e);
-        on('miss', { ...e, wasLit, out: wasLit && !r.lit });
-      } else {
-        on(e.type, e);
-      }
-    }
-    const ph = r.onTick(tick);
-    if (stage === 'coin' && tick >= countTick) setStage('countdown');
-    if (stage === 'countdown') {
-      const n = Math.max(1, Math.min(3, Math.ceil((r.startTick - tick) / TPS)));
-      if (n !== lastCount) {
-        lastCount = n;
-        on('count', { n });
-      }
-    }
-    if (ph === 'start') {
-      setStage('play');
-      lastSecond = 0;
-      on('start');
-    }
-    if (stage === 'play') {
-      const left = r.timeLeftS(tick);
-      const s = Math.ceil(left - 1e-9);
-      if (s !== lastSecond) {
-        lastSecond = s;
-        if (s >= 1 && s <= 5) on('second', { n: s });
-      }
-      const hot = r.hot(tick);
-      if (hot && !wasHot) on('hot');
-      wasHot = hot;
-    }
-    if (ph === 'end') {
-      setStage('done');
-      on('end');
-    }
-    if (stage === 'done') {
-      const d = match.decide(tick, [liveShots()]);
-      if (d && d.over) {
-        setStage('over');
-        on('over', { stats: r.stats() });
-      }
-    }
-  }
-
-  const m = {
-    side,
-    sim,
-    geo,
-    inputs,
-    held,
-    get match() {
-      return match;
-    },
-    get round() {
-      return round();
-    },
-    get stage() {
-      return stage;
-    },
-    get tick() {
-      return sim.tick;
-    },
-    get startTick() {
-      return round().startTick;
-    },
-    liveShots,
-    step,
-    /** The countdown's number now (3, 2, 1), or 0. */
-    countdownNow() {
-      if (stage !== 'countdown') return 0;
-      return Math.max(1, Math.min(3, Math.ceil((round().startTick - sim.tick) / TPS)));
-    },
-    /** 0 closed .. 1 dropped: the gate bar's slide, in ticks. */
-    gate01() {
-      if (!sim.gateOpen) return 0;
-      return gateTick < 0 ? 1 : Math.max(0, Math.min(1, (sim.tick - gateTick) / 24));
-    },
-    get canGrab() {
-      return sim.gateOpen && (stage === 'coin' || stage === 'countdown' || stage === 'play');
-    },
-    canShoot() {
-      return round().canShoot(sim.tick);
-    },
-    /** The coin is in: the gate drops a moment later, then the countdown, then the clock. */
-    coin() {
-      if (stage !== 'attract') return false;
-      coinTick = sim.tick;
-      gateTick = coinTick + GATE_TICKS;
-      countTick = gateTick + ROLL_TICKS;
-      const startTick = countTick + Math.round((tuning.countdownS || 3) * TPS);
-      round().arm(startTick);
-      lastCount = 0;
-      wasHot = false;
-      log('coin', { gateTick, startTick });
-      setStage('coin');
-      on('coin');
-      return true;
-    },
-    grab(id) {
-      if (!m.canGrab || held.has(id)) return false;
-      const b = ballOf(id);
-      if (!b || !sim.grab(id)) return false;
-      held.set(id, { x: b.x, y: b.y, z: b.z });
-      log('grab', { id });
-      return true;
-    },
-    /** The ball under the finger (drawing only: the sim does not see a held ball move). */
-    hold(id, x, y, z) {
-      const h = held.get(id);
-      if (!h) return;
-      h.x = x;
-      h.y = y;
-      h.z = z;
-    },
-    drop(id, x, y) {
-      if (!held.has(id)) return false;
-      held.delete(id);
-      const ok = sim.drop(id, x, y);
-      if (ok) log('drop', { id, x, y });
-      return ok;
-    },
-    /** A flick. Before the buzzer or after the horn the ball is only set down. */
-    shoot(id, shot) {
-      if (!held.has(id)) return 'none';
-      const h = held.get(id);
-      if (!round().canShoot(sim.tick)) {
-        m.drop(id, h.x, h.y);
-        return 'dropped';
-      }
-      held.delete(id);
-      if (!sim.shoot(id, shot)) {
-        sim.drop(id, h.x, h.y);
-        log('drop', { id, x: h.x, y: h.y });
-        return 'dropped';
-      }
-      round().onShot(sim.tick);
-      log('shoot', { id, shot: { ...shot } });
-      return 'shot';
-    },
-    /** A new game: every ball back behind a closed gate, a fresh match, the coin wanted. */
-    reset() {
-      held.clear();
-      sim.reset();
-      match = createMatch({ players: 1, tuning });
-      coinTick = gateTick = countTick = -1;
-      lastCount = lastSecond = 0;
-      wasHot = false;
-      inputs.length = 0;
-      log('reset');
-      setStage('attract');
-    },
-    setTuning(t) {
-      sim.setTuning(t);
-    },
-  };
-  log('reset');
-  return m;
-}
-
-// ---------------------------------------------------------------------------------------------
 // The runner
 
 /**
@@ -303,14 +87,16 @@ function createMachine({ side, tuning, on }) {
  */
 export function createPlay(o) {
   const { canvas, ctx, onLeave } = o;
-  const mode = 'solo'; // milestone 1: one machine, one iPad
+  const mode = o.mode === 'host' || o.mode === 'guest' ? o.mode : 'solo'; // 'solo': the one-iPad game
+  const duo = mode !== 'solo'; // two iPads (CONTRACT-hoops.md section 20)
   let viewW = o.cw;
   let viewH = o.ch;
   let pixelRatio = o.dpr;
   let disposed = false;
   let saved = loadHoopsTuning(); // what the sliders show and store
   const overrides = o.tuningOverrides && typeof o.tuningOverrides === 'object' ? o.tuningOverrides : null;
-  const tune = sanitizeTuning({ ...saved, ...overrides }); // the live object every part reads
+  // The live object every part reads. A guest plays on the host's tuning (from its `cfg` message).
+  const tune = mode === 'guest' ? sanitizeTuning(o.tuning) : sanitizeTuning({ ...saved, ...overrides });
   let best = loadBest();
   let newBest = false;
   let look = Number(loadJson(LOOK_KEY)) === 1 ? 1 : 0;
@@ -343,21 +129,83 @@ export function createPlay(o) {
   }
 
   const machines = [];
-  const mach = createMachine({ side: look, tuning: tune, on: (type, data) => onMachine(mach, type, data) });
-  machines.push(mach);
+  // Two iPads: the table owns my machine (`table.own`) and the other player's (a replica, and the
+  // ghost the far half draws). Seat 0 is the host (red), seat 1 the guest (blue).
+  const table = duo
+    ? createHoopsTable({ mode, cfg: o.cfg, tuning: tune, send: o.send, rtt: o.rtt, peerPresent: o.peerPresent, on: (type, data) => onTable(type, data) })
+    : null;
+  const me = table ? table.seat : 0;
+  const mach = table ? table.own : createMachine({ side: look, tuning: tune, on: (type, data) => onMachine(mach, type, data) });
+  if (!table) machines.push(mach);
   const geo = mach.geo;
+  // what drives my machine from the finger: the table on two iPads, the machine itself on one
+  const ctl = table || mach;
+
+  // Two iPads: the strip frame (section 13). `lane` is my strip (laneNear, the right half of the
+  // screen) and `cam` its near camera while the two machines show; for the result they are the
+  // one-iPad ones (`soloShown`).
+  let soloShown = !duo; // the one-iPad scene is on (always on one iPad; on two only for the result)
+  let lx0 = 0; // the screen x of the strip's left edge (my half)
+  let laneFar = null;
+  let farCam = null;
+  let duoLen = 0;
+  let roomLane = null; // the room's lane, for the seam target only
+  const rectNear = { x: 0, y: 0, w: 0, h: 0 };
+  const rectFar = { x: 0, y: 0, w: 0, h: 0 };
 
   function layoutScene() {
+    if (duo && !soloShown) layoutDuo();
+    else layoutSolo();
+  }
+
+  function layoutSolo() {
     const cfg = soloWorld(viewH, viewW); // a tall screen: the picture is the screen (38.2)
     lane = createLane(cfg);
     lane.setView('solo', viewW, viewH);
     cam = makeCamera(cfg, tune, 'solo');
+    lx0 = 0;
+    if (duo) {
+      hud.setArea(null);
+      view.setSolo();
+    }
     view.resize(viewW, viewH, pixelRatio);
     poseFront();
     for (const p of pointers.values()) p.thrower.setCamera(cam, geo, tune);
     placeHud();
     placeFront();
   }
+
+  function layoutDuo() {
+    const c = table.cfg;
+    const S = { W: c.W / 2, H: c.H, G: c.G };
+    const cams = duoCameras(S, tune);
+    laneNear = createLane(S);
+    laneNear.setView('host', viewW / 2, viewH); // my strip: I am at its near end
+    laneFar = createLane(S);
+    laneFar.setView('guest', viewW / 2, viewH); // the other strip: I am at its far end
+    lane = laneNear;
+    cam = cams.near;
+    farCam = cams.far;
+    duoLen = cams.len;
+    lx0 = viewW / 2;
+    rectNear.x = viewW / 2;
+    rectNear.y = 0;
+    rectNear.w = viewW / 2;
+    rectNear.h = viewH;
+    rectFar.x = 0;
+    rectFar.y = 0;
+    rectFar.w = viewW / 2;
+    rectFar.h = viewH;
+    roomLane = createLane(c);
+    roomLane.setView(mode, viewW, viewH);
+    view.resize(viewW, viewH, pixelRatio);
+    view.setDuo({ geo, len: duoLen, near: cam, far: farCam });
+    for (const p of pointers.values()) p.thrower.setCamera(cam, geo, tune);
+    hud.setArea({ x: viewW / 2, w: viewW / 2 });
+    placeHud();
+    placeSeam();
+  }
+  let laneNear = null;
 
   // --- the glide to the machine's front (38.3) ------------------------------------------------
   // `glide` 0 is the shooter's camera, 1 the front's; it moves toward `glideTo` in wall time (a
@@ -396,7 +244,14 @@ export function createPlay(o) {
   function placeFront() {
     if (!overShown || !frontAt || !cam) return;
     const c = viewCam || cam;
-    result.place({ play: rectOf(c, buttonFace('play')), change: rectOf(c, buttonFace('change')) });
+    const rects = { play: rectOf(c, buttonFace('play')), change: rectOf(c, buttonFace('change')) };
+    if (duo) {
+      // the ticket lock's line sits just above the display
+      const d = FRONT.display;
+      const dr = rectOf(c, { x0: d.x0, x1: d.x1, y: FRONT.y, z0: d.z0, z1: d.z1 });
+      rects.line = { x: dr.x + dr.w / 2, y: Math.max(22, dr.y - 26) };
+    }
+    result.place(rects);
     if (strip && typeof strip.layout === 'function') {
       const fc = glideCamera(cam, frontAt, 1, {});
       const sp = slotPoint();
@@ -409,7 +264,7 @@ export function createPlay(o) {
       const y0 = Math.max(0, mid.y - 12);
       strip.layout({
         vw: viewW, vh: viewH, dpr: pixelRatio,
-        slot: { x: mid.x, y: mid.y, w: r.x - l.x },
+        slot: { x: mid.x, y: mid.y, w: (r.x - l.x) * PAPER_SCALE },
         floorPx: floor.y, floor: 'carpet',
         box: { x: x0, y: y0, w: Math.min(viewW - x0, 2 * half), h: viewH - y0 },
       });
@@ -452,7 +307,7 @@ export function createPlay(o) {
   function toScreen(x, y, z, out = { x: 0, y: 0 }) {
     project(cam, x, y, z, tmpP);
     lane.laneToScreen(tmpP.u, tmpP.v, tmpS);
-    out.x = tmpS.x;
+    out.x = tmpS.x + lx0;
     out.y = tmpS.y;
     return out;
   }
@@ -474,7 +329,7 @@ export function createPlay(o) {
 
   // --- the HUD --------------------------------------------------------------------------------
   const hud = createHoopsHud({ onCoin: () => dropCoin(), reducedMotion });
-  const strip = o.tickets ? o.tickets.strip(o.tickets.whoOf(0, 0) || 'me', { title: TICKET_TITLE, paper: 'yellow', kind: 'paper' }) : null;
+  const strip = o.tickets ? o.tickets.strip(o.tickets.whoOf(me, me) || 'me', { title: TICKET_TITLE, paper: 'yellow', kind: 'paper' }) : null;
   // The result is the machine's own front (38.3): the DOM only lays real buttons over its caps.
   let press = 0; // a cap's flash when pressed, 0..1
   let pressWhich = '';
@@ -487,6 +342,11 @@ export function createPlay(o) {
       pressWhich = which;
     },
   });
+  // Two iPads: no new game until the other player has their tickets (CONTRACT.md 39.3). The lock
+  // dims the lit caps (`result.locked`) and the booth's line says why.
+  const tixWait = duo ? waitForTickets(o.tickets, [result.againBtn, result.leaveBtn], { before: result.againBtn }) : null;
+  const offLock = duo && o.tickets && typeof o.tickets.onLock === 'function' ? o.tickets.onLock((locked) => result.setLocked(locked)) : null;
+  if (duo && o.tickets && o.tickets.locked) result.setLocked(true);
   let resultInfo = null; // what the display says, less the ticket count
   let ticketWordNow = '';
   let overAt = 0; // when the result card is due, or 0
@@ -496,8 +356,47 @@ export function createPlay(o) {
   function placeHud() {
     if (!cam) return;
     const c = toScreen(0, geo.trayLen * 0.45, 0.02);
-    hud.showCoin(mach.stage === 'attract' && !overShown && !blockedNow && glide === 0, c.x, Math.min(viewH - 120, c.y - 20));
+    if (duo) {
+      coinWas = coinWanted();
+      hud.showCoin(coinWas, c.x, Math.min(viewH - 120, c.y - 20));
+      syncWait();
+    } else {
+      hud.showCoin(mach.stage === 'attract' && !overShown && !blockedNow && glide === 0, c.x, Math.min(viewH - 120, c.y - 20));
+    }
     syncHelp(true);
+  }
+
+  // Two iPads: the coin button shows when the table lets me coin in; a quiet line says what is awaited.
+  let coinWas = false;
+  const coinWanted = () => table.canCoin && !blockedNow && !overShown && !dip && !table.calibOn;
+  let starting = false; // a guest asked for a new game and waits for the host's word
+  function waitDue() {
+    if (!duo || overShown || soloShown || dip) return '';
+    if (starting) return 'Starting a new game';
+    if (table.phase === 'idle') return 'The other player is finishing up';
+    if (table.phase === 'attract') {
+      const peer = typeof o.peerPresent !== 'function' || !!o.peerPresent();
+      if (!peer || !table.linked) return 'Waiting for the other iPad';
+      const other = table.rep.stage !== 'attract';
+      if (mach.stage !== 'attract') return other ? '' : 'Waiting for the other player';
+      if (other) return 'The other player is ready';
+    }
+    return '';
+  }
+  function syncWait() {
+    hud.wait(waitDue(), viewH * 0.4); // over the empty ramp: the tray is where the balls are
+  }
+  /** The host's seam target (calibration) on both screens, from the room's lane (as cornhole's). */
+  const spot = { x: 0, y: 0 };
+  function placeSeam() {
+    if (!duo || !roomLane || soloShown) return hud.seamTarget(null);
+    if (table.calibOn) {
+      const c = table.cfg;
+      roomLane.roomToScreen(c.W / 2, roomLane.L / 2, spot);
+      hud.seamTarget(spot.x, spot.y, c.W * 0.32 * roomLane.scale);
+    } else {
+      hud.seamTarget(null);
+    }
   }
 
   /** Which line of help is due. */
@@ -513,12 +412,12 @@ export function createPlay(o) {
     const due = helpDue();
     if (due === helpKey && !force) return;
     helpKey = due;
-    const y = cam ? toScreen(0, geo.rampEndY * 0.62, 0.3).y : viewH * 0.55;
+    const y = cam ? (duo ? toScreen(0, geo.trayLen + 0.12, 0.3).y : toScreen(0, geo.rampEndY * 0.62, 0.3).y) : viewH * 0.55;
     hud.help(due, y);
   }
 
   function showBest() {
-    hud.best(best > 0 ? best : null);
+    hud.best(!duo && best > 0 ? best : null); // the best score belongs to a game played alone
   }
   showBest();
 
@@ -534,6 +433,30 @@ export function createPlay(o) {
     hud.call(text, p.x, p.y, kind);
   }
 
+  /**
+   * Two iPads: a call at the other player's hoop, which is on my screen's left half, half a turn
+   * round so that player reads it from their side. `farCallN` stacks the calls of one basket.
+   */
+  const pF = { u: 0, v: 0, d: 0 };
+  const sF = { x: 0, y: 0 };
+  let farCallN = 0;
+  let farCallAt = 0;
+  function farCall(text, kind) {
+    if (!farCam || !laneFar) return;
+    const t = clockMs;
+    farCallN = t - farCallAt < 500 ? farCallN + 1 : 0;
+    farCallAt = t;
+    const z = geo.rimZ + 0.06 + farCallN * 0.07;
+    const x = geo.rimR + 0.1;
+    project(farCam, x, warpY(geo, duoLen, geo.rimY + 0.06, z), z, pF);
+    laneFar.laneToScreen(pF.u, pF.v, sF);
+    hud.call(text, sF.x + rectFar.x, sF.y, kind, true);
+  }
+  /** Two iPads: a call in the middle of my half. */
+  function halfCall(text, kind, yFrac = 0.4) {
+    hud.call(text, viewW * 0.75, viewH * yFrac, kind);
+  }
+
   // --- input: a thrower per finger, so two hands hold two balls --------------------------------
   const pointers = new Map(); // pointerId -> { id, thrower }
   const pt = { x: 0, y: 0 };
@@ -541,13 +464,20 @@ export function createPlay(o) {
 
   function toLane(e) {
     const r = glCanvas.getBoundingClientRect();
-    lane.screenToLane(e.clientX - r.left, e.clientY - r.top, pt);
+    lane.screenToLane(e.clientX - r.left - lx0, e.clientY - r.top, pt);
     return pt;
   }
 
+  const pickPart = { model: modelForPick, cam: null, rect: rectNear, zone: 'near' };
+
   function startHold(e) {
     if (!mach.canGrab || blockedNow || overShown || glide > 0 || !lane) return false;
+    if (duo && (soloShown || dip || table.calibOn)) return false;
     const r = glCanvas.getBoundingClientRect();
+    const sx = e.clientX - r.left;
+    const sy = e.clientY - r.top;
+    // Two iPads: only my half takes touches; the other player's hoop is not a button (20.3).
+    if (duo && sx < viewW / 2) return false;
     modelForPick.lane = lane;
     modelForPick.balls = mach.sim.balls;
     mach.sim.grabbable(modelForPick.grabbable);
@@ -555,9 +485,15 @@ export function createPlay(o) {
       const k = modelForPick.grabbable.indexOf(p.id);
       if (k >= 0) modelForPick.grabbable.splice(k, 1);
     }
-    const id = view.pick(modelForPick, e.clientX - r.left, e.clientY - r.top);
+    let id;
+    if (duo) {
+      pickPart.cam = cam;
+      id = view.pickDuo(pickPart, sx, sy);
+    } else {
+      id = view.pick(modelForPick, sx, sy);
+    }
     if (id < 0) return false;
-    if (!mach.grab(id)) return false;
+    if (!ctl.grab(id)) return false;
     const rec = { id, thrower: null, u: 0, v: 0 };
     rec.thrower = createThrow({
       cam,
@@ -567,21 +503,21 @@ export function createPlay(o) {
         // The shot leaves from (x, y, handZ), clamped to the hold area. The ball is drawn on the
         // finger's own sight line at that depth, so it stays under the finger near the rail too.
         const q = onRay(rec.u, rec.v, y);
-        if (q) mach.hold(id, q.x, y, q.z);
-        else mach.hold(id, x, y, z);
+        if (q) ctl.hold(id, q.x, y, q.z);
+        else ctl.hold(id, x, y, z);
       },
       onShot: (shot) => {
-        const res = mach.shoot(id, shot);
+        const res = ctl.shoot(id, shot);
         if (res === 'shot') {
           shotsTaken += 1;
           const sp = Math.hypot(shot.vx, shot.vy, shot.vz);
           sfx.shot(Math.min(1, sp / (perfectSpeed(geo, tune, shot.x, shot.y) * 1.6)));
         }
       },
-      onLift: (x, y) => mach.drop(id, x, y),
+      onLift: (x, y) => ctl.drop(id, x, y),
       onCancel: () => {
         const h = mach.held.get(id);
-        if (h) mach.drop(id, h.x, h.y);
+        if (h) ctl.drop(id, h.x, h.y);
       },
     });
     const p = toLane(e);
@@ -589,7 +525,7 @@ export function createPlay(o) {
     rec.v = p.y;
     if (!rec.thrower.down(p.x, p.y, e.timeStamp)) {
       const b = mach.sim.balls.find((q) => q.id === id);
-      mach.drop(id, b ? b.x : 0, b ? b.y : geo.ballR);
+      ctl.drop(id, b ? b.x : 0, b ? b.y : geo.ballR);
       return false;
     }
     pointers.set(e.pointerId, rec);
@@ -687,7 +623,8 @@ export function createPlay(o) {
         break;
       case 'hot':
         sfx.hot();
-        if (cam) {
+        if (duo) halfCall('Hot shots: 3 points', 'big', 0.36);
+        else if (cam) {
           const p = toScreen(0, geo.rampEndY * 0.55, geo.boardZ0);
           hud.call('Hot shots: 3 points', p.x, p.y, 'big');
         }
@@ -697,7 +634,7 @@ export function createPlay(o) {
         sfx.horn();
         break;
       case 'over':
-        overAt = clockMs + OVER_CARD_MS;
+        if (!duo) overAt = clockMs + OVER_CARD_MS; // two iPads: the table's verdict starts the result (onTable)
         break;
       case 'rim':
         sfx.rim(loud(e.speed, 3.5));
@@ -719,6 +656,11 @@ export function createPlay(o) {
         if (!res) break; // shot before the buzzer or after the horn: no points
         sfx.score(res.points, res.lit);
         flash = 1;
+        if (duo) {
+          // my baskets are called out at my hoop, which is on the other iPad (onRep); nothing here
+          if (res.streak === Math.max(1, Math.round(tune.streakAt))) sfx.streak(true);
+          break;
+        }
         call(`+${res.points}`, 'pts', clockMs);
         if (e.swish) call('Swish!', '', clockMs);
         else if (e.bank) call('Bank!', '', clockMs);
@@ -736,6 +678,134 @@ export function createPlay(o) {
     }
   }
 
+  // --- the other machine and the link (two iPads) -----------------------------------------------
+  let farFlash = 0; // the far LED's score flash, from the replica's baskets
+  let duoRes = null; // the table's result: { sc, w, ot }
+
+  /** The replica's events: no sound (the other iPad plays its own machine), but its baskets are called at its hoop. */
+  function onRep(type, e) {
+    if (type !== 'score' || !e.res) return;
+    farFlash = 1;
+    farCall(`+${e.res.points}`, 'pts');
+    if (e.swish) farCall('Swish!', '');
+    else if (e.bank) farCall('Bank!', '');
+    if (e.res.streak === Math.max(1, Math.round(tune.streakAt))) farCall('Rim lit!', 'lit');
+  }
+
+  function onTable(type, d) {
+    if (disposed) return;
+    switch (type) {
+      case 'm':
+        if (d.copy === 'own') onMachine(mach, d.type, d.data);
+        else onRep(d.type, d.data);
+        break;
+      case 'go':
+        starting = false;
+        if (d.r >= 1 && !soloShown) halfCall('OVERTIME', 'big', 0.3);
+        syncWait();
+        break;
+      case 'over':
+        duoRes = d;
+        overAt = clockMs + OVER_CARD_MS;
+        halfCall(d.w === null ? 'A DRAW' : d.w === me ? 'YOU WIN' : 'YOU LOSE', 'big', 0.34);
+        break;
+      case 'phase':
+        if (d.phase === 'attract' || d.phase === 'idle') toAttract();
+        if (d.phase === 'attract') starting = false;
+        syncWait();
+        break;
+      case 'void':
+        if (d.why === 'again' && o.onNotice) o.onNotice('New game');
+        break;
+      case 'notice':
+        if (o.onNotice) o.onNotice(d.text);
+        break;
+      case 'cfg':
+        layoutScene();
+        view.invalidate();
+        break;
+      case 'calib':
+        placeSeam();
+        break;
+      default:
+      // 'link', 'desync': the table already acts on them
+    }
+  }
+
+  /** A new game is wanted (a rematch, a void, a reload of the other iPad): the machines show again, the result goes. */
+  function toAttract() {
+    if (dip && dip.then === cutToFront) {
+      dip = null; // the result never showed: a rematch came first
+      glCanvas.style.opacity = '';
+    }
+    cancelHolds();
+    overAt = 0;
+    duoRes = null;
+    hud.countdown('');
+    flash = 0;
+    farFlash = 0;
+    view.resetMotion();
+    if (overShown || soloShown) {
+      // the result closes: dip, and come back as the two machines
+      if (reducedMotion) {
+        endResult();
+        return;
+      }
+      if (dip && dip.then === endResult) return;
+      dip = { t: dip && dip.stage === 'out' ? dip.t : 0, stage: 'out', then: endResult };
+    } else {
+      placeHud();
+    }
+  }
+  function endResult() {
+    hideOver();
+    glide = 0;
+    glideTo = 0;
+    soloShown = false;
+    layoutScene();
+    view.resetMotion();
+    placeHud();
+  }
+
+  // --- the dip to black (20.6): out, swap the scene while black, back ----------------------------
+  let dip = null; // { t, stage: 'out' | 'in', then }
+  function stepDip(dtMs) {
+    if (!dip) return;
+    dip.t += dtMs;
+    if (dip.stage === 'out') {
+      glCanvas.style.opacity = String(Math.max(0, 1 - dip.t / DIP_MS));
+      if (dip.t >= DIP_MS) {
+        glCanvas.style.opacity = '0';
+        const f = dip.then;
+        dip = { t: 0, stage: 'in', then: null };
+        f();
+      }
+    } else {
+      glCanvas.style.opacity = String(Math.min(1, dip.t / DIP_MS));
+      if (dip.t >= DIP_MS) {
+        glCanvas.style.opacity = '';
+        dip = null;
+        placeHud();
+      }
+    }
+  }
+  /** The result's turn (the table said over, the card has been held): dip, then the one-iPad front. */
+  function beginResult(cut) {
+    overAt = 0;
+    if (reducedMotion || cut) {
+      cutToFront();
+      return;
+    }
+    dip = { t: 0, stage: 'out', then: cutToFront };
+  }
+  function cutToFront() {
+    soloShown = true;
+    glide = 0;
+    glideTo = 0;
+    layoutScene();
+    showOver();
+  }
+
   // --- the result -------------------------------------------------------------------------------
   function verdict(s) {
     if (s >= 70) return 'That is an arcade record kind of game.';
@@ -749,22 +819,35 @@ export function createPlay(o) {
     overAt = 0;
     cancelHolds();
     const st = mach.round.stats();
-    newBest = st.score > best;
+    // Two iPads: no best score; the payout knows who won, and the display carries both scores.
+    const dr = duo ? duoRes || { sc: [st.score, 0], w: null, ot: 0 } : null;
+    newBest = duo ? false : st.score > best;
     if (newBest) {
       best = st.score;
       saveJson(BEST_KEY, best);
       showBest();
       sfx.win();
     }
+    if (duo && dr.w === me) sfx.win();
     const parts = [`${st.baskets} of ${st.shots} ${st.shots === 1 ? 'shot' : 'shots'}`, `best streak ${st.bestStreak}`];
     if (st.swishes) parts.push(`${st.swishes} ${st.swishes === 1 ? 'swish' : 'swishes'}`);
     if (st.banks) parts.push(`${st.banks} ${st.banks === 1 ? 'bank' : 'banks'}`);
-    const pay = payout('hoops', { score: st.score, baskets: st.baskets, bestStreak: st.bestStreak, won: null });
+    const pay = payout('hoops', { score: st.score, baskets: st.baskets, bestStreak: st.bestStreak, won: duo ? (dr.w === null ? null : dr.w === me) : null });
     resultInfo = { ...st, newBest, best, ticketLines: pay.lines.map((l) => l.text), total: pay.total };
+    let note;
+    if (duo) {
+      const mine = dr.sc[me];
+      const theirs = dr.sc[1 - me];
+      const word = dr.w === null ? 'DRAW' : dr.w === me ? 'WIN' : 'LOSE';
+      resultInfo.score = mine;
+      resultInfo.duo = { me: mine, other: theirs, verdict: word, ot: dr.ot };
+      note = dr.w === null ? `A draw, ${mine} all${dr.ot > 0 ? ' after overtime' : ''}.` : `${dr.w === me ? 'You won' : 'You lost'}, ${mine} to ${theirs}${dr.ot > 0 ? ' after overtime' : ''}.`;
+    } else {
+      note = newBest ? 'A new high score on this device.' : `${verdict(st.score)} Best on this device: ${best}.`;
+    }
     ticketWordNow = '';
     view.setDisplay(displayText({ ...resultInfo, ticketWord: ticketWord(0, false) }));
-    const note = newBest ? 'A new high score on this device.' : `${verdict(st.score)} Best on this device: ${best}.`;
-    result.show(`${NAME}: ${st.score} points${newBest ? ', a new best' : ''}. ${parts.join(', ')}. ${note}`);
+    result.show(`${NAME}: ${resultInfo.score} points${newBest ? ', a new best' : ''}. ${parts.join(', ')}. ${note}`);
     result.arm(false);
     hud.help('');
     helpKey = '';
@@ -806,6 +889,18 @@ export function createPlay(o) {
 
   /** A new game on this machine: back to the coin, as Skee Ball does. The camera glides back up. */
   function restart() {
+    if (duo) {
+      // Either player's Play again, or the menu's New game: the table starts the game on both iPads and
+      // `onTable('phase')` puts the machines back. A guest asks and waits a few ms for the host's word.
+      cancelHolds();
+      table.again();
+      if (mode === 'guest' && table.phase !== 'attract') {
+        starting = true;
+        if (o.onNotice && (overShown || soloShown)) o.onNotice('Starting a new game');
+        syncWait();
+      }
+      return;
+    }
     cancelHolds();
     hideOver();
     mach.reset();
@@ -820,6 +915,7 @@ export function createPlay(o) {
   // --- the coin ---------------------------------------------------------------------------------
   function dropCoin() {
     if (disposed || blockedNow || glide > 0) return false;
+    if (duo) return !dip && !soloShown && table.coin();
     return mach.coin();
   }
 
@@ -858,17 +954,29 @@ export function createPlay(o) {
 
   // --- drawing ----------------------------------------------------------------------------------
   const proxies = []; // what the view draws: the sim's balls, with held ones at the hand
-  for (let i = 0; i < mach.sim.balls.length; i++) proxies.push({ id: 0, st: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, shot: 0 });
+  const proxiesFar = []; // two iPads: the same for the other player's machine
+  for (let i = 0; i < mach.sim.balls.length; i++) {
+    proxies.push({ id: 0, st: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, shot: 0 });
+    proxiesFar.push({ id: 0, st: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, shot: 0 });
+  }
   const model = {
     lane: null, balls: proxies, spinAngles: null, held: null, side: look, score: 0, timeLeftS: 0, hot: false, lit: false,
     phase: 'attract', countdown: 0, gate01: 0, gate: null, netKick: [], flashScore01: 0, otherScore: null,
     timeS: 0, reducedMotion, grabbable: [], front01: 0, dispK: 0.5, btnGlow: 0.3, btnPress: 0,
   };
+  // Two iPads: the other player's machine as a model of its own (the far half of my screen).
+  const farModel = {
+    lane: null, balls: proxiesFar, spinAngles: null, held: null, side: 0, score: 0, timeLeftS: 0, hot: false, lit: false,
+    phase: 'attract', countdown: 0, gate01: 0, gate: null, netKick: [], flashScore01: 0, otherScore: null,
+    timeS: 0, reducedMotion, grabbable: [], front01: 0, dispK: 0.5, btnGlow: 0, btnPress: 0,
+  };
+  const nearPart = { model, cam: null, rect: rectNear, zone: 'near' };
+  const farPart = { model: farModel, cam: null, rect: rectFar, zone: 'far' };
   let lastDrawMs = 0;
   let frameNow = 0;
 
-  function buildModel(now) {
-    const m = mach;
+  /** One machine as the view's model. `far`: the other player's (two iPads): no holds, nothing to grab. */
+  function buildModel(now, m = mach, md = model, prox = proxies, far = false) {
     const r = m.round;
     const tick = m.tick;
     const balls = m.sim.balls;
@@ -876,9 +984,9 @@ export function createPlay(o) {
     // free ball at its place, a held one at the hand and still (no spin while held).
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
-      const p = proxies[i];
+      const p = prox[i];
       p.id = b.id;
-      const h = m.held.get(b.id);
+      const h = far ? null : m.held.get(b.id);
       if (h) {
         p.st = ST.FREE;
         p.x = h.x;
@@ -902,28 +1010,48 @@ export function createPlay(o) {
     }
     const st = m.stage;
     const quiet = overShown || st === 'over';
-    model.lane = lane;
-    model.side = look;
-    model.score = r.score;
-    model.timeLeftS = r.timeLeftS(tick);
-    model.hot = !quiet && r.hot(tick);
-    model.lit = !quiet && r.lit && (st === 'play' || st === 'done');
-    model.phase = st === 'over' ? 'done' : st;
-    model.countdown = m.countdownNow();
-    model.gate01 = m.gate01();
-    model.gate = m.sim.gate;
-    model.flashScore01 = quiet ? 0 : flash;
-    model.front01 = ease(glide);
-    model.dispK = overShown ? 2.4 : 0.55;
-    model.btnGlow = (overShown ? 1.1 : 0.25) + (pressWhich === 'play' ? press * 1.5 : 0);
-    model.btnPress = pressWhich === 'change' ? press * 2 : 0;
-    model.timeS = now / 1000;
-    m.sim.grabbable(model.grabbable);
-    return model;
+    md.lane = far ? laneFar : lane;
+    md.side = duo ? (far ? 1 - me : me) : look;
+    md.score = r.score;
+    md.timeLeftS = r.timeLeftS(tick);
+    md.hot = !quiet && r.hot(tick);
+    md.lit = !quiet && r.lit && (st === 'play' || st === 'done' || st === 'wait');
+    md.phase = st === 'over' || st === 'wait' ? 'done' : st;
+    md.countdown = m.countdownNow();
+    md.gate01 = m.gate01();
+    md.gate = m.sim.gate;
+    md.flashScore01 = quiet ? 0 : far ? farFlash : flash;
+    if (duo && !soloShown) {
+      // the front is only seen through the one-iPad scene (the result); each machine shows the other's score on its LED
+      md.front01 = 0;
+      md.dispK = 0.55;
+      md.btnGlow = 0;
+      md.btnPress = 0;
+      md.otherScore = far ? mach.round.score : table.far.round.score;
+    } else {
+      md.front01 = ease(glide);
+      md.dispK = overShown ? 2.4 : 0.55;
+      md.btnGlow = (overShown ? (result.locked ? 0.12 : 1.1) : 0.25) + (pressWhich === 'play' ? press * 1.5 : 0);
+      md.btnPress = pressWhich === 'change' ? press * 2 : 0;
+    }
+    md.timeS = now / 1000;
+    if (far) md.grabbable.length = 0;
+    else m.sim.grabbable(md.grabbable);
+    return md;
+  }
+
+  function drawDuo(now) {
+    buildModel(now, mach, model, proxies, false);
+    buildModel(now, table.far, farModel, proxiesFar, true);
+    nearPart.cam = cam;
+    farPart.cam = farCam;
+    lastDrawMs = now;
+    view.drawDuo([nearPart, farPart], now);
   }
 
   function draw(now) {
     if (!lane) return;
+    if (duo && !soloShown) return drawDuo(now);
     const md = buildModel(now);
     // The idle attract screen needs only the slow chase of the bulbs.
     if (md.phase === 'attract' && glide === glideTo && now - lastDrawMs < ATTRACT_FRAME_MS) return;
@@ -931,9 +1059,44 @@ export function createPlay(o) {
     view.draw(md, now);
   }
 
+  /** One animation frame on two iPads: the table ticks always (the clock never pauses), then the picture. */
+  function frameDuo(now, blocked) {
+    if (blocked !== blockedNow) {
+      blockedNow = !!blocked;
+      if (blockedNow) cancelHolds(); // a menu cancels a hold and hides the coin; the clock runs on
+      placeHud();
+    }
+    const wallDt = frameNow ? Math.min(100, now - frameNow) : 0;
+    frameNow = now;
+    table.tick(now);
+    stepGlide(wallDt);
+    stepDip(wallDt);
+    if (press > 0) press = Math.max(0, press - wallDt / 260);
+    flash = Math.max(0, flash - (wallDt / 1000) * 2.2);
+    farFlash = Math.max(0, farFlash - (wallDt / 1000) * 2.2);
+    sfx.roll(soloShown ? 0 : rollLevel());
+    if (overAt && now >= overAt && !overShown && !dip) beginResult(false);
+    if (duo && mode === 'host') sendTuning(now);
+    if (coinWanted() !== coinWas) placeHud();
+    syncWait();
+    syncDisplay();
+    syncHelp();
+    draw(now);
+  }
+
   layoutScene();
 
   // --- tuning -----------------------------------------------------------------------------------
+  // Two iPads, the host: a slider's value is saved at once and sent when it has rested and the table is
+  // between games (never with a ball in play, never while the result shows, which a new tuning would wipe).
+  let tuneAt = 0; // when a tuning is due to go out, or 0
+  function sendTuning(now) {
+    if (!tuneAt || now < tuneAt) return;
+    if (table.phase !== 'attract' || mach.stage !== 'attract' || table.calibOn) return; // held until the next attract
+    tuneAt = 0;
+    table.requestCfg(null, sanitizeTuning({ ...saved, ...overrides }));
+  }
+
   function applyTuning() {
     const before = CAMERA_KEYS.map((k) => tune[k]).join();
     Object.assign(tune, sanitizeTuning({ ...saved, ...overrides }));
@@ -983,10 +1146,22 @@ export function createPlay(o) {
     },
     tuningMeta: TUNING_META,
     get calibOn() {
-      return false;
+      return duo ? table.calibOn : false;
     },
     get lastTick() {
-      return lastTick;
+      return duo ? table.lastTick : lastTick;
+    },
+    table,
+    get soloShown() {
+      return soloShown;
+    },
+    get locked() {
+      return result.locked;
+    },
+    /** The ticket strip of this player (dev page and tests: tear it with strip.collect()). */
+    strip,
+    get dipping() {
+      return !!dip;
     },
     looks: LOOKS,
     lookLabel: 'Machine',
@@ -1008,6 +1183,7 @@ export function createPlay(o) {
     frame(now, blocked) {
       if (disposed) return;
       clockMs = now;
+      if (duo) return frameDuo(now, blocked);
       lastTick = now;
       if (blocked !== blockedNow) {
         blockedNow = !!blocked;
@@ -1037,6 +1213,13 @@ export function createPlay(o) {
     backgroundTick(now) {
       if (disposed) return;
       sfx.roll(0);
+      if (duo) {
+        // The clock never pauses on two iPads; a hidden tab catches its ticks up here (and in its next frame).
+        clockMs = now;
+        table.tick(now);
+        if (overAt && now >= overAt && !overShown && !dip) beginResult(true);
+        return;
+      }
       // The menu or the Tuning panel was open when the tab was hidden: the clock stays paused.
       if (blockedNow) {
         lastNow = now;
@@ -1048,11 +1231,13 @@ export function createPlay(o) {
       if (overAt && now >= overAt && !overShown) showOver();
     },
 
-    resize(w, h, ratio) {
+    resize(w, h, ratio, cfg) {
       viewW = w;
       viewH = h;
       pixelRatio = ratio;
       cancelHolds();
+      // the host's screen is the room's world: a new size is a new `cfg` for the guest too
+      if (duo && mode === 'host' && cfg) table.requestCfg(cfg, null);
       layoutScene();
     },
 
@@ -1060,29 +1245,39 @@ export function createPlay(o) {
 
     /** A slider moved: saved and applied at once (one iPad, so mid-round is fine). */
     setTuning(next) {
+      if (mode === 'guest') return; // a guest plays on the host's tuning
       saved = sanitizeTuning(next);
       saveJson(TUNING_KEY, saved);
+      if (duo) {
+        tuneAt = clockMs + 400; // the slider rests, then it goes to both iPads between games
+        return;
+      }
       applyTuning();
     },
     resetTuning() {
       play.setTuning({ ...TUNING });
     },
-    /** Two iPads only (milestone 2): nothing to do on one. */
-    requestCfg() {},
-    setCalib() {},
+    /** Two iPads only: the host's world (the gap slider). Nothing to do on one. */
+    requestCfg(cfg) {
+      if (duo && mode === 'host') table.requestCfg(cfg, null);
+    },
+    setCalib(on) {
+      if (duo) table.setCalib(on);
+    },
 
     get underWay() {
+      if (duo) return table.phase === 'round';
       const st = mach.stage;
       // The beat between the last ball settling and the card counts too: the best score and the
       // tickets are written when the card shows, so leaving then must ask first.
       return st === 'coin' || st === 'countdown' || st === 'play' || st === 'done' || (st === 'over' && !overShown);
     },
 
-    onMessage() {},
-    onPeer() {},
-    sync() {},
-    resync() {},
-    applyState() {},
+    onMessage: (msg) => (duo ? table.onMessage(msg) : undefined),
+    onPeer: (ev) => (duo ? table.onPeer(ev) : undefined),
+    sync: () => (duo ? table.sync() : undefined),
+    resync: () => (duo ? table.resync() : undefined),
+    applyState: (msg) => (duo ? table.applyState(msg) : undefined),
 
     clearBest() {
       best = 0;
@@ -1108,6 +1303,9 @@ export function createPlay(o) {
       if (disposed) return;
       disposed = true;
       cancelHolds();
+      if (table) table.dispose();
+      if (offLock) offLock();
+      if (tixWait) tixWait.dispose();
       glCanvas.removeEventListener('pointerdown', onDown);
       glCanvas.removeEventListener('pointermove', onMove);
       glCanvas.removeEventListener('pointerup', onUp);

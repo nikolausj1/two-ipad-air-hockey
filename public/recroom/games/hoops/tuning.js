@@ -70,19 +70,35 @@ export const TUNING = {
   countdownS: 3,
 
   // The picture (camera.js), one iPad: fractions of the picture's height.
-  soloPitchDeg: 34, // how far the camera looks down from level
-  soloDist: 1.6, // metres from the camera to the front rail along its view
-  soloRailFrac: 0.95, // the front rail is this far down the picture
-  soloTopFrac: 0.08, // the backboard's top edge is this far down the picture
+  soloPitchDeg: 44, // how far the camera looks down from level
+  soloDist: 1.8, // metres from the camera to the front rail along its view
+  soloRailFrac: 1.01, // the front rail is this far down the picture
+  soloTopFrac: 0.08, // the backboard's top edge is this far down the picture (used when soloRimFrac is 0)
+  soloRimFrac: 0.235, // when > 0: the rim's centre is pinned this far down the picture instead (a high hoop: the shot gets the screen's height)
 
   // One device on a screen taller than 820 : 1180 (a phone): the picture takes the screen's own
   // shape and these take over, blended in by how tall the screen is (camera.js `tallness`): 0 at
   // 820 : 1180 and wider (the values above, unchanged), 1 at a phone's 9 : 19.5. CONTRACT.md 38.2.
-  soloTallPitchDeg: 25, // a lower, closer camera: the machine fills the width, the marquee shows at the top
-  soloTallDist: 1.0,
-  soloTallRailFrac: 0.95,
-  soloTallTopFrac: 0.28, // the backboard's top edge lower down, so the score panel and the marquee fit above it
+  soloTallPitchDeg: 40, // the machine fills the width; the rim sits at soloTallRimFrac, the balls in the tray at the bottom
+  soloTallDist: 1.6,
+  soloTallRailFrac: 0.99,
+  soloTallTopFrac: 0.28, // (used when soloTallRimFrac is 0)
+  soloTallRimFrac: 0.28, // the same, for the phone
   soloTallFlick: 1.4, // the perfect flick is this many times faster (in screen heights per second) on a phone: a thumb flicks a short screen fast
+
+  // Two iPads (camera.js duoCameras, bridge.js; CONTRACT-hoops.md sections 15 and 16): each machine is a strip half the
+  // table wide and both iPads long. The near camera looks down on the owner's tray and the bridge, the far camera is
+  // the shooter's view of the hoop on the other iPad. Fractions are of one screen's height.
+  duoBridge: 0, // the bridge's visual length in metres; 0 = solved from the two cameras
+  duoCrossTicks: 2, // when solved: a normal shot is under the bezels this many ticks
+  duoNearPitchDeg: 66, // the near camera looks down this steeply
+  duoNearDist: 9, // its depth to the front rail, metres (large: the cabinet hardly tapers)
+  duoNearRailFrac: 0.965, // the rail's foot, down the owner's screen
+  duoNearFill: 0.95, // the cabinet's width at the rail, as a share of the half
+  duoFarPitchDeg: 18, // the far camera's pitch (a shooter's view of the hoop)
+  duoFarDist: 4.5, // its depth to the rim, metres
+  duoFarRimFrac: 0.3, // the rim's centre, this far from the seam edge of the far screen
+  duoFarBoardFill: 0.7, // the backboard's width as a share of the half width
 };
 
 const LABELS = {
@@ -101,9 +117,21 @@ const LABELS = {
   roundS: ['Round (seconds)', 10, 90, 5],
   soloPitchDeg: ['One iPad: camera pitch', 20, 65, 1],
   soloDist: ['One iPad: camera distance', 0.7, 4, 0.05],
+  soloRimFrac: ['One iPad: rim height on the screen (0 = pin the board top)', 0, 0.6, 0.005],
   soloTallPitchDeg: ['Phone: camera pitch', 12, 55, 1],
   soloTallDist: ['Phone: camera distance', 0.6, 3, 0.05],
+  soloTallRimFrac: ['Phone: rim height on the screen (0 = pin the board top)', 0, 0.6, 0.005],
   soloTallFlick: ['Phone: perfect flick speed ×', 0.6, 2.5, 0.05],
+  duoBridge: ['Two iPads: bridge length (0 = solve)', 0, 8, 0.05],
+  duoCrossTicks: ['Two iPads: ticks under the bezels', 0, 8, 1],
+  duoNearPitchDeg: ['Two iPads: near camera pitch', 40, 80, 1],
+  duoNearDist: ['Two iPads: near camera distance', 3, 20, 0.1],
+  duoNearRailFrac: ['Two iPads: rail height on the near screen', 0.8, 1, 0.005],
+  duoNearFill: ['Two iPads: cabinet width at the rail', 0.6, 1.1, 0.01],
+  duoFarPitchDeg: ['Two iPads: far camera pitch', 0, 40, 1],
+  duoFarDist: ['Two iPads: far camera distance', 2, 9, 0.1],
+  duoFarRimFrac: ['Two iPads: rim past the seam', 0.1, 0.5, 0.01],
+  duoFarBoardFill: ['Two iPads: backboard width', 0.4, 0.95, 0.01],
 };
 
 /** One slider per key worth one: `{ key, label, min, max, step }`. */
@@ -113,6 +141,7 @@ export const TUNING_META = Object.keys(LABELS).map((key) => ({
   min: LABELS[key][1],
   max: LABELS[key][2],
   step: LABELS[key][3],
+  ...(key.startsWith('duo') ? { group: 'Two iPads' } : null),
 }));
 
 /** A full tuning object: unknown keys dropped, numbers clamped to their slider's range, defaults filled. */

@@ -6,8 +6,10 @@ the same 3D approach: `docs/rec-room/CONTRACT-cornhole.md`. This file fixes the
 names and shapes the separately written files share. If something here turns
 out wrong, say so in your report; do not quietly change a shared name.
 
-**Scope of this file so far: M1, one machine on one iPad** (PRD section 9).
-Sections for M2 (two iPads at once) and M3 are added when M1 is checked.
+**Scope of this file:** sections 1 to 11 are one machine on one iPad (PRD section 9, M1 and
+the touches and tickets of M3). Sections 12 to 27 are **M2, two iPads at once**, written
+2026-12-16 (an architect's draft, accepted by the lead). Numbers there marked "measured"
+were run against the code of that day with a host world of W 820, H 1180, G 104.
 
 **The layout across two iPads (PRD 2.1) is settled.** On 2026-12-15 the owner
 picked **A, "Side by side, hoop just past the seam"** from the four mockups at
@@ -418,6 +420,23 @@ on a phone is ≈ 2,620 to 2,720 px/s, the same as the iPad's 2,714. The phone a
 separate in the Tuning panel. The sim, the input log and the make window are untouched (the window
 in launch power is the same; in finger speed it is the same share on both).
 
+**A high hoop on one iPad (2026-12-16, the owner's note: more height between the balls and the
+basket, the score aside if it must be).** The one-iPad camera pins the rim's centre, not the
+board's top: `soloRimFrac` 0.235 (iPad) and `soloTallRimFrac` 0.28 (phone) are the rim's height
+down the picture; 0 falls back to the old board-top pin. With them, pitch 44° / 40°, distance
+1.8 m / 1.6 m, and the rail at 1.01 / 0.99, so the balls in the tray lie at about 90% and a shot
+travels about two thirds of the screen (the rim was at 31.5% on the iPad and 43.8% on the phone).
+The flick scale is untouched (a perfect flick is still about 2,714 px/s). The top of the board is
+cut by about 8% on the iPad; the target square, rim and net are whole. With no room above the
+board, the score and the clock are two LED units on the wall under the backboard, either side of
+the net (`ledLayout` with `geo.ledAside`, set by the one-iPad scene only; the long cabinet of two
+iPads keeps its big strip). A ball flicked from a far slot of the tray can pass in front of a unit
+for a moment.
+
+**The balls (same date).** `ballart.js`: brown-orange rubber, fine pebbling as a bump, black sunk
+seams in the true eight panels, matte, no lettering; each ball's slot turns its pattern and wear
+(`uBSeed`), so the four are not copies.
+
 **The result is the machine's front (38.3).** New files: `front.js` (the front's layout in machine
 metres, `FRONT`; the seeded wear masks, brushed steel, button labels and the 5 × 7 dot font;
 `displayText` / `displayBits` / `paintDisplay`; `frontPose`, the camera on the front for any
@@ -446,3 +465,1385 @@ resets the machine and glides back up; the coin shows once the camera is home. `
 has the result card. Resize re-poses everything. Nothing draws once the front has settled.
 Checks: `tools/recroom-hoops-rules-test.mjs` (tall camera, the phone's flick, the front's framing,
 the glide, the display text).
+
+---
+
+## 12. What M2 is, and what is decided
+
+PRD-popashot.md milestone M2: both players shoot at the same time for 40
+seconds, each on their own machine. The owner picked layout A of
+`dev/hoops-layout.html`: two narrow machines side by side, head to toe.
+
+Decisions (each with its reason; the details are in the sections named):
+
+1. **Each machine is a strip half the table wide and both iPads long.** Your
+   machine is the right half of the table from where you sit. Its tray and
+   ramp are on your iPad; its hoop, backboard, LED and marquee are on the
+   other iPad, just past the seam, upright for you. (Section 13.)
+2. **The cabinet is drawn long; the sim stays short.** The sim's machine is
+   0.85 m deep. A strip is 410 by 2464 px, about 1 to 6. No true-perspective
+   camera of a 0.85 m machine fills it. So the view (only the view) splices a
+   "bridge" about 3 m long into the ramp between the tray and the hoop, and places the
+   balls through a fixed position warp. `sim.js`, `rules.js` and `throw.js`
+   do not change and the make window is the one-iPad one. Reason: every other
+   way (a longer sim machine, a stretched picture) either re-tunes the game or
+   smears the art. (Section 14.)
+3. **Two cameras per machine, cut at the seam**: `duoNear` looks down on the
+   tray and the bridge (the owner's iPad), `duoFar` is the shooter's frontal
+   view of the hoop (the other iPad). The bridge's length is not a free
+   number: it is solved from the two cameras so a normal shot leaves the near
+   screen as it enters the far one. (Section 15.)
+4. **One WebGL canvas and one context per iPad, two viewports**: right half =
+   my machine's near part, left half = the other machine's far part, turned
+   half a turn. (Section 17.)
+5. **Each device runs its own machine live and a replica of the other's from
+   tick-stamped inputs** (CONTRACT section 0, as Skee Ball). Both directions
+   at once: I am the driver of my machine and the follower of yours. New file
+   `games/hoops/table.js`, shaped like `games/alley/table.js`. (Section 19.)
+6. **The far part is drawn from a "ghost"**: a throwaway copy of the replica
+   stepped forward to the owner's present tick with no new inputs. Reason: the
+   far part of your machine is drawn by the other iPad; drawn from the plain
+   replica your ball would wait under the bezel for the link delay and a ball
+   rolling back would show on both screens at once. The ghost is exact for the
+   hoop end because nothing a player does at the tray can reach the hoop end
+   in under 0.25 s, and it costs about 0.1 ms a frame (measured: 3.9
+   microseconds a sim step). The replica itself stays the truth-exact copy.
+7. **The owner's machine is the truth for its own score.** Each owner sends
+   one `fin` message when its round has settled. The result on both iPads is
+   built from the same two `fin` messages, so the two iPads cannot show
+   different scores, whatever a replica did. Replicas are checked against the
+   owner once a second by a state hash and repaired by a snapshot.
+8. **The host owns the phases**: the countdown start, the tie decision,
+   overtime, the result, the rematch. The clock is each machine's own tick
+   count; the host starts both countdowns at the same wall moment (section
+   19.5). Both machines get exactly `roundS * 120` ticks.
+9. **A link drop or a reload before the result: the round is replayed.**
+   Simple and safe (PRD 5.3 allows it). A drop while the result is showing
+   loses nothing. (Section 19.9.)
+10. **The clock never pauses on two iPads.** A menu, a sheet or a hidden tab
+    does not stop either machine: a hidden tab catches its ticks up when it
+    comes back.
+11. **The result**: each iPad dips to black for a fifth of a second, comes
+    back as the ordinary one-iPad picture of its own machine, full screen,
+    and runs the one-iPad glide to the machine's front, tickets and buttons
+    unchanged. Reason: the front, the paper strip, the display and the buttons
+    are built and tested for a full screen, and when the round is over the
+    other player's hoop no longer needs my left half. (Section 20.6.)
+12. **Play again and Change game: either player, once both have taken their
+    tickets** (the booth's lock, CONTRACT.md 39.3). (Section 20.7.)
+13. **The one-iPad game does not go through `table.js`.** `play.js` keeps its
+    solo path; the machine moves to `games/hoops/cab.js` unchanged and both
+    paths import it. Reason: least risk to a shipped game.
+
+Not in M2: a computer opponent, pass and play, more than two players, sound
+of the other machine on my iPad (each iPad plays its own machine; both are in
+earshot).
+
+---
+
+## 13. Frames on two iPads
+
+The room frame is CONTRACT.md's: `cfg = { W, H, G }` in the host's CSS px,
+`L = 2H + G`. Seat 0 is the host (room y from `H + G` to `L` is its screen),
+seat 1 the guest (room y from 0 to `H`, turned half a turn).
+
+**The strip frame** of machine `s` (the machine of seat `s`): a picture `SW =
+W / 2` wide and `L` long. `u` runs to that machine's player's right, `v` runs
+toward that player. `v` in `[H + G, L]` is that player's own screen ("near
+screen"); `v` in `[0, H]` is the other iPad ("far screen").
+
+    seat 0's strip:  u = x - W / 2,   v = y          (room x in [W/2, W])
+    seat 1's strip:  u = W / 2 - x,   v = L - y      (room x in [0, W/2])
+
+So each player's machine is on that player's right, and the two strips meet on
+the table's centre line.
+
+**Lanes.** A strip is a lane world of its own: `S = { W: cfg.W / 2, H: cfg.H,
+G: cfg.G }`. The owner of a strip sees it as lane role `'host'`, the other
+device sees it as role `'guest'` (lane.js: `host: sx = x k, sy = (y - (H + G))
+k`; `guest: sx = (SW - x) k, sy = (H - y) k`). On every device, whatever its
+room role:
+
+```js
+laneNear = createLane(S); laneNear.setView('host',  cw / 2, ch);  // my strip: I am at its near end
+laneFar  = createLane(S); laneFar.setView('guest', cw / 2, ch);   // the other strip: I am at its far end
+rectNear = { x: cw / 2, y: 0, w: cw / 2, h: ch };   // CSS px, my right half
+rectFar  = { x: 0,      y: 0, w: cw / 2, h: ch };   // my left half
+```
+
+`k = (cw / 2) / SW = cw / W`, the same scale as the room lane's. A pointer at
+screen `(sx, sy)` is in my strip when `sx >= cw / 2`; its strip picture
+position is `laneNear.screenToRoom(sx - cw / 2, sy, out)`.
+
+What each iPad draws:
+
+| Half of my screen | What | From which copy | Camera |
+|---|---|---|---|
+| right | my machine: rail, tray, balls, my hands, the bridge | my live machine | `duoNear` |
+| left | the other player's machine: bridge end, gate, hoop, net, backboard, LED score and clock, marquee, turned half a turn (upright for them) | the ghost of my replica of their machine | `duoFar` |
+
+`play.js` also keeps one room lane (`createLane(cfg)`, `setView(mode, cw,
+ch)`) for the seam target only (section 20.8).
+
+---
+
+## 14. The long cabinet: `games/hoops/bridge.js` (new, package D1)
+
+Pure maths, no DOM, no state. The sim's coordinates are "true"; the picture's
+are "visual". Visual x and z equal true x and z; only y moves.
+
+```js
+/** Where the stretch sits, in true metres. */
+export const BRIDGE = {
+  y0: 0.34,    // on the floor the stretch starts here (beyond every ball that rests in the tray)
+  y1: 0.48,    // and ends here (before a ball touching the rim's front, centre at about 0.49)
+  yAir: 0.20,  // high in the air it starts here (MACHINE.holdMaxY: a held ball is never stretched)
+  h0: 0.20,    // a ball lower than this above the ramp counts as on the floor
+  h1: 0.75,    // at this height the start has moved all the way to yAir
+  ease: 0.5,   // how much smoothstep is mixed in for a ball in the air (0 on the floor)
+};
+
+/** True (y, z) of a ball's centre -> visual y. `len` 0 gives y back unchanged. */
+export function warpY(geo, len, y, z) {
+  if (!(len > 0)) return y;
+  const h = Math.max(0, z - floorZ(geo, y));
+  const lift = clamp01((h - BRIDGE.h0) / (BRIDGE.h1 - BRIDGE.h0));
+  const ya = BRIDGE.y0 - lift * (BRIDGE.y0 - BRIDGE.yAir);
+  const t = clamp01((y - ya) / (BRIDGE.y1 - ya));
+  const e = BRIDGE.ease * lift;
+  return y + len * ((1 - e) * t + e * t * t * (3 - 2 * t));
+}
+
+/** The machine's geometry in visual coordinates: a copy of `geo` (tuning.js machineGeometry()). */
+export function visualGeometry(geo, len) -> vgeo
+/** The ramp's height at visual y (three straight pieces). */
+export function visualFloorZ(vgeo, yv) -> z
+```
+
+Facts the functions must have (the camera test checks them):
+
+- `warpY` is the identity for `y <= 0.20` at any height and for `y <= 0.34` on
+  the floor: the tray, the hold box, `throw.js` and `view.pick` work in true
+  coordinates with no change.
+- `warpY(y, z) = y + len` exactly for `y >= 0.48` at any height: the gate
+  (0.6), the rim (0.69), the net, the backboard (0.85) are rigid, only moved.
+  The far screen shows an exact true-perspective picture of the true
+  machine's far part.
+- On the floor the stretch is linear in y, so the visual ramp is three
+  straight pieces: true slope from `trayLen` to `y0`; one long nearly flat
+  piece from `(y0, floorZ(y0))` to `(y1 + len, floorZ(y1))`; true slope again
+  from `y1 + len` to `rampEndY + len`. `visualFloorZ` is that profile. A ball
+  resting or rolling on the true ramp sits on the visual ramp.
+- `warpY` is continuous in y and z and never decreases in y.
+- `visualGeometry(geo, len)`: every y of `geo` at or beyond `gateY` moves by
+  `len` (`gateY`, `rimY`, `rampEndY`, `backY` and anything derived from them);
+  everything at or before `trayLen` stays; plus `bridge: { y0, y1, len, z0:
+  floorZ(geo, y0), z1: floorZ(geo, y1) }`. `len = 0` returns an object equal
+  to `geo` with `bridge: null`.
+
+What it looks like in motion (measured, default numbers of section 16): a
+shot leaves the hand at about 800 px/s for the first 0.14 s, runs up the
+bridge at 3,400 to 3,900 px/s for about 0.2 s, crosses the seam about 0.35 s
+after release and spends the last half second on the far screen, rising to
+its top at 0.6 s and dropping into the hoop at 0.86 s. A ball rolling home
+takes 0.6 s from under the hoop to the bridge on the far screen, then shoots
+down the whole bridge in about 0.2 s and rolls into the tray at its true
+speed. The middle of the machine is fast by construction: it is 14 cm of
+truth drawn about 3 m long. This is the look to judge at the first checkpoint
+(section 25).
+
+The net (`net.js`) simulates in true coordinates and is drawn moved by `len`.
+`netKick` stays in true coordinates. A ball's spin is its true spin (on the
+bridge a rolling ball slides visually; accepted).
+
+---
+
+## 15. Cameras: `camera.js` (package D1)
+
+One new export; `makeCamera(cfg, tuning, 'solo')` is untouched, bit for bit.
+
+```js
+/** The two cameras of one machine's strip, and the bridge's length they need. */
+export function duoCameras(S, tuning) -> { near, far, len }
+```
+
+`S` is the STRIP's world `{ W: W / 2, H, G }` (section 13). Both cameras see
+VISUAL coordinates. Each has the shape of today's camera (`{ kind, W, L, F,
+cx, cy, pitch, ex, ey, ez, f, u, tall, flickScale }`, `kind` `'duoNear'` or
+`'duoFar'`), with the principal point `(cx, cy)` at the centre of the camera's
+own screen instead of the picture's centre. The function is pure: the host
+and the guest get the same answer from the host's `cfg` and tuning. Both
+machines use the same pair (the machine is the same; only the lane differs).
+
+Both are ordinary pinholes fitted in closed form from a pitch, a depth `D`
+and one pinned point `P = (y, z)` that must land at picture height `vP`:
+
+```
+c = cos(pitch), s = sin(pitch)
+K  = (cy - vP) * D / F           // P's height over the optical axis, metres
+ey = P.y - (D * c + K * s)
+ez = P.z + D * s - K * c
+f  = [0, c, -s],  u = [0, s, c],  ex = 0
+```
+
+(the one-iPad camera is this with `P = (0, 0)`.) The scale at depth `D` is
+`F / D` px per metre.
+
+**`duoNear`** (the owner's screen, `v` in `[H + G, L]`):
+
+```
+SW = cfg.W, L = 2 * cfg.H + cfg.G
+pitch = tuning.duoNearPitchDeg,  D = tuning.duoNearDist
+cx = SW / 2,  cy = H + G + H / 2
+F  = D * tuning.duoNearFill * SW / (2 * (MACHINE.halfW + 0.03))     // the cabinet's width fills the half at the rail
+P  = (0, 0)  (the front rail's foot),  vP = H + G + tuning.duoNearRailFrac * H
+tall = 0
+flickScale = cfg.H / L      // throw.js divides |vel| by (cam.L * flickScale): the flick is measured in
+                            // screen heights a second, exactly as on one iPad (soloWorld has L = screen height)
+```
+
+**`duoFar`** (the other iPad, `v` in `[0, H]`), for a bridge of length `len`:
+
+```
+pitch = tuning.duoFarPitchDeg,  D = tuning.duoFarDist
+cx = SW / 2,  cy = H / 2
+F  = D * tuning.duoFarBoardFill * SW / (2 * MACHINE.boardHalfW)     // the backboard's share of the half width
+P  = (MACHINE.rimY + len, MACHINE.rimZ)  (the rim's centre),  vP = H - tuning.duoFarRimFrac * H
+tall = 0, flickScale = 1 (never thrown through)
+```
+
+**The bridge's length.** `tuning.duoBridge > 0` forces it. The default, 0,
+solves it: the reference shot (released at `(0, 0.12, MACHINE.handZ)`, loft
+`tuning.loftDeg`, gravity `tuning.gravity`, the speed that drops it through
+the rim's centre: `v = sqrt(g R^2 / (2 cos^2(loft) (R tan(loft) - h)))` with
+`R = rimY - 0.12`, `h = rimZ - handZ`) is flown as a plain parabola at 120
+steps a second; `out` is the first step its centre, warped, is above the
+near screen's top edge (`project(near, ...).v < H + G`), `in` the first step
+it is inside the far screen (`project(far, ...).v < H`, depth positive).
+`len` is the smallest length, to 1 cm, searched by halving between 0.5 and 8
+m, for which `in - out >= tuning.duoCrossTicks` (`in - out` grows with
+`len`). Measured: 2.98 m at 820 by 1180, 2.79 m on every 4 : 3 iPad, 3.22 m
+on an iPad mini (744 by 1133). Reason for solving it: the two cameras see a
+ball's height differently, so only one length makes a ball in the air hand
+over cleanly (at 2.3 m the ball showed on both screens for 8 ticks), and that
+length changes with the screen's shape.
+
+Neither camera depends on `G`: each is pinned to its own screen. The gap only
+shifts `v`. Reason: the bridge is an invention with no true length to keep,
+and its sides taper so little that a gap wrong by 20 mm would move them by
+under 2 px. The stretch of bridge hidden under the bezels is whatever the
+solved length leaves (about 0.9 m of visual floor, crossed by a rolling ball
+in about 50 ms; a ball in the air is hidden for `duoCrossTicks`).
+
+**Where things land** (measured, defaults, H 1180, SW 410; near values are
+from the top of the owner's screen, far values are `v` on the far screen,
+whose seam edge is `v = 1180`):
+
+| Near screen | px from its top | | Far screen | v | from the seam edge |
+|---|---|---|---|---|---|
+| rail foot | 1139 | | bridge end (`y1 + len`) | 1154 | 2% |
+| tray end (y 0.24) | 1019 | | gate | 1105 | 6% |
+| bridge starts (y 0.34) | 963 | | net bottom | 913 | 23% |
+| a held ball (y 0.12, z 0.3) | 1028 | | rim centre | 826 | 30% |
+| bridge meets the top edge | 0 (visual y about 2.5) | | rim front | 849 | 28% |
+| cabinet half width at the rail | 179 | | backboard top | 647 | 45% |
+| cabinet half width at the top edge | 162 | | cage wall top | 478 | 59% |
+| ball radius at the hand | 48 | | cabinet half width at the seam edge | 166 | |
+| | | | ball radius at the rim | 43 | |
+
+The top 40% of the far screen is for the LED score and clock and the marquee
+(`machine.js` `ledLayout`: make the digits big, the shooter reads them from
+half a metre).
+
+**Seam facts** (`tools/recroom-hoops-duocam-test.mjs` asserts them for these
+host screens: 820 by 1180, 834 by 1194, 744 by 1133, 768 by 1024, 810 by
+1080, 834 by 1112, 1024 by 1366, 1032 by 1376, each with G 0, 83 and 312, the
+gap setting's range):
+
+1. The hoop does not lie across the seam: the projections through `duoFar` of
+   the rim (all of its ring), the net's bottom, the backboard's four corners
+   and the LED panel are all inside `v` in `[0.04 H, 0.90 H]`, and inside the
+   half's width.
+2. The rail, the tray, a held ball anywhere in the hold box and the coin
+   button's spot project through `duoNear` inside the owner's screen.
+3. The cabinet's sides meet across the seam: the half width where `duoNear`
+   leaves its top edge and where `duoFar` leaves its bottom edge differ by
+   under 12 px (measured: 162 and 166 at 820 by 1180; 7 px apart on the mini,
+   1 px on the 4 : 3 iPads).
+4. The crossing: for the reference shot and the same shot 6% and 12% softer
+   and harder, `in - out` is 0 to 4 ticks, the far screen never first
+   (measured: 0 to 3 on every screen above).
+5. `flickScale`: the same finger speed in CSS px a second gives the same
+   `sp` in `throw.js` through `duoNear` as through the solo camera of a screen
+   as tall.
+6. `makeCamera(cfg, tuning, 'solo')` returns what it returned before (deep
+   equal against values frozen in the test), and `duoCameras` returns the
+   same object for the same input twice.
+
+**`pictureMatrix`.** `games/cornhole/camera.js` `pictureMatrix` assumes the
+principal point is the picture's centre. `games/hoops/camera.js` stops
+re-exporting it and exports its own:
+
+```js
+export function pictureMatrix(cam, near, far, out) {
+  cornholePictureMatrix(cam, near, far, out);
+  const ox = (2 * cam.cx) / cam.W - 1;
+  const oy = 1 - (2 * cam.cy) / cam.L;
+  if (ox !== 0 || oy !== 0) {            // never true for the solo camera: bit for bit
+    out[0] += ox * out[3];  out[4] += ox * out[7];  out[8] += ox * out[11];  out[12] += ox * out[15];
+    out[1] += oy * out[3];  out[5] += oy * out[7];  out[9] += oy * out[11];  out[13] += oy * out[15];
+  }
+  return out;
+}
+```
+
+(column-major: this adds `ox` times the w row to the x row and `oy` times it
+to the y row.) `project` and `unproject` already honour `cx` and `cy`. The
+test checks `pictureMatrix` against `project` for both new cameras: a point's
+clip position over w, mapped to the picture, equals `project`'s `(u, v)` to
+1e-6.
+
+---
+
+## 16. `tuning.js` (package D1)
+
+New keys in `TUNING` (so `sanitizeTuning` keeps them), with `LABELS` and
+`TUNING_META` entries in a group "Two iPads":
+
+| Key | Default | Meaning |
+|---|---|---|
+| `duoBridge` | 0 | the bridge's visual length in metres; 0 = solved from the cameras (section 15) |
+| `duoCrossTicks` | 2 | when solved: a normal shot is under the bezels this many ticks |
+| `duoNearPitchDeg` | 66 | the near camera looks down this steeply |
+| `duoNearDist` | 9 | its depth to the rail, metres (large: nearly no taper) |
+| `duoNearRailFrac` | 0.965 | the rail's foot, as a fraction of the owner's screen from its top |
+| `duoNearFill` | 0.95 | the cabinet's width at the rail as a fraction of the half |
+| `duoFarPitchDeg` | 18 | the far camera's pitch (a shooter's view of the hoop) |
+| `duoFarDist` | 4.5 | its depth to the rim, metres |
+| `duoFarRimFrac` | 0.30 | the rim's centre, as a fraction of H beyond the seam edge |
+| `duoFarBoardFill` | 0.70 | the backboard's width as a fraction of the half |
+
+`MACHINE`, `machineGeometry()`, `floorZ` and every existing key keep their
+values. `play.js` (D3) adds the ten keys to `CAMERA_KEYS`. D1 may change these
+defaults while tuning the look, provided the seam facts of section 15 hold.
+
+---
+
+## 17. The view on two iPads: `view.js`, `machine.js` (package D1)
+
+One canvas, one WebGL2 context, the existing programs and the one shadow
+target. New API beside the old, which does not change:
+
+```js
+view.setScene(geo, cam)                     // one iPad: as today
+view.draw(model, now)                       // one iPad: as today (same code path, same pixels)
+view.pick(model, sx, sy)                    // one iPad: as today
+
+view.setDuo({ geo, len, near, far })        // two iPads: geo = the true machineGeometry(); builds the long cabinet
+                                            // from visualGeometry(geo, len); near, far, len from duoCameras()
+view.drawDuo(parts, now)                    // parts = [nearPart, farPart], drawn in that order
+view.pickDuo(part, sx, sy)                  // a grabbable ball of part.model under screen (sx, sy), or -1
+view.setSolo()                              // back to the scene given to setScene (the result, section 20.6)
+```
+
+```js
+part = {
+  model,                 // a section 7 model; model.lane is the STRIP's lane (laneNear or laneFar)
+  cam,                   // the near or the far camera
+  rect: { x, y, w, h },  // the viewport in CSS px, top left origin (rectNear, rectFar)
+  zone: 'near' | 'far',
+}
+```
+
+`drawDuo`, per part: shadow pass into the shared shadow target with the
+light's box fitted to that part's visible stretch of the cabinet (near:
+visual y from -0.15 to where the near camera's top edge meets the ramp, plus
+0.3; far: from where its bottom edge meets the ramp, less 0.3, to `backY + len
++ 0.1`); then `gl.viewport` and `gl.scissor` to `rect` (device px, y
+flipped), scissor test on, clear; then `pictureMatrix(part.cam, 0.05, 40,
+picM)`, `screenMatrix(model.lane, rect.w, rect.h, scrM)`, `mul4(scrM, picM,
+vpM)` and the usual order (cabinet, gate, room, balls, net, cage). The scissor
+test is switched off after both parts. Differences from the one-iPad draw:
+
+- every ball is placed at `(x, warpY(geo, len, y, z), z)`; the gate bar and
+  the net are drawn moved by `len`; ball shadows follow from the visual place;
+- no idle neighbours (`setNeighbours(false)` is implied);
+- `model.side` picks red or blue per part (two machines, two colours: both
+  board and sign paints exist already, `model.side` wins over `setSide`);
+- the "nothing changed, skip the frame" signature is not used: both parts are
+  drawn every frame while `phase` is not `'attract'`; in attract the
+  one-iPad 25 fps cap applies;
+- `model.front01`, `dispK`, `btnGlow`, `btnPress` are 0 or absent (the front
+  is only seen through the solo scene).
+
+`machine.js` `buildMachine(geo)`: when `geo.bridge` is set, the ramp is the
+three pieces of section 14, the cabinet's sides, rods and trim run the whole
+length, and along the bridge (visual y from `y0` to `y1 + len`) the sides are
+low walls (`railZ + 0.04` high) with no cage netting and no roof bars, so the
+near camera looks straight down onto the ramp; the full cage starts at `y1 +
+len`. Chevrons or lane marks on the bridge's ramp (layout A shows chevrons)
+make its length read; they repeat about every 0.3 m. With `geo.bridge` null
+the function builds exactly what it builds today. `gateBar`, `ledLayout`,
+`paintBoard`, `paintSign`, `machinePitch` take the visual geometry and need
+no other change.
+
+`model.otherScore` (section 7) is used at last: each part's model carries the
+OTHER player's score for the small second readout on that machine's LED.
+
+Performance budget: two parts, two shadow passes, eight balls, 60 fps at dpr 2
+on an iPad. If the two shadow passes cost too much, the far part's shadow may
+drop to every second frame; say so in the handback.
+
+Done means: the camera test passes; `dev/hoops-duo-look.html` (section 24)
+shows both strips of both machines head to toe with a ball visibly crossing
+the seam; `dev/hoops-art.html` and `dev/hoops.html` look and measure as before
+(same fps, a screenshot at a fixed time compares equal to one taken before the
+change); `tools/recroom-hoops-test.mjs`, `recroom-hoops-rules-test.mjs` and
+`recroom-hoops-sound-check.mjs` pass untouched.
+
+---
+
+## 18. The machine: `games/hoops/cab.js` (new, package D2)
+
+`createMachine` moves out of `play.js` word for word (with `TPS`,
+`GATE_TICKS`, `ROLL_TICKS`, `LOG_MAX`, which it exports), and gains what two
+iPads need. With the new options left out it behaves exactly as today.
+
+```js
+export const TPS = 120, GATE_TICKS = 42, ROLL_TICKS = 132, LOG_MAX = 4000;
+
+export function createMachine({ side, tuning, on, duel = false, onInput = null }) -> machine
+```
+
+- `onInput(entry)`: called from `log()` for every entry pushed to `inputs`
+  (`{ tick, kind, ...data }`), after the push. The table sends them.
+- `duel: true` changes four things:
+  1. `coin()` drops the gate only: `gateTick = coinTick + GATE_TICKS`,
+     `countTick = -1`, no `round().arm`. It logs `coin { gateTick }`.
+  2. The stage test in `step()` becomes `stage === 'coin' && countTick >= 0 &&
+     tick >= countTick` (the same thing on one iPad, where `countTick` is
+     never negative in stage `'coin'`).
+  3. In stage `'done'`, instead of `match.decide(...)`: when
+     `round().settled(tick, liveShots())` the stage becomes `'wait'` and
+     `on('settled', { r: part, score: round().score, tick })` fires. The
+     machine never decides it is over by itself.
+  4. New stage `'wait'`: settled, the verdict is the table's. `canGrab` is
+     false in it (as in `'done'`).
+- New members:
+
+```js
+machine.duel
+machine.part                 // 0 the round, 1.. the overtimes
+machine.rolled               // sim.gateOpen && sim.tick >= gateTick + ROLL_TICKS
+machine.countTick            // -1 or the tick the countdown starts
+machine.count(at, r)         // duel only. Legal when (r === 0 && stage === 'coin' && countTick < 0)
+                             // or (r === part + 1 && stage === 'wait'), and at > sim.tick. Sets part = r,
+                             // countTick = at, startTick = at + Math.round((tuning.countdownS || 3) * TPS);
+                             // r === 0: round().arm(startTick); else round().armOvertime(startTick);
+                             // lastCount = 0, wasHot = false, stage = 'coin'; logs count { at, r };
+                             // on('armed', { r, at, startTick }). Returns true if it took.
+machine.finish()             // duel only: stage = 'over'; on('over', { stats: round().stats() }). Not logged.
+machine.apply(entry)         // a replica replays one logged entry: 'reset' -> reset(), 'coin' -> coin(),
+                             // 'count' -> count(entry.at, entry.r), 'grab' -> grab(entry.id),
+                             // 'drop' -> drop(entry.id, entry.x, entry.y), 'shoot' -> shoot(entry.id, entry.shot).
+                             // 'gate' is never sent (step() makes it). Returns false if the machine refused
+                             // (a replica that refuses is out of step: section 19.8).
+machine.getState()           // { sim: sim.getState(), match: match.getState(), stage, part, coinTick, gateTick,
+                             //   countTick, lastCount, lastSecond, wasHot, held: [[id, x, y, z], ...] }
+machine.setState(s)          // the inverse; survives JSON; no events
+machine.hash()               // unsigned 32-bit FNV-1a over sim.tick, sim.gateOpen, every ball's FIELDS values
+                             // in sim.getState() order, then the round's state fields in rules.js FIELDS order.
+                             // Numbers as their 8 Float64 bytes, true 1, false 0, null or undefined -1,
+                             // strings by char code. Stage and held are not in it.
+```
+
+In a duel the overtime's stage order is `wait -> coin -> countdown -> play ->
+done -> wait`: the gate is already open, so stage `'coin'` only waits for
+`countTick` and lets the players pick balls up. `'second'`, `'hot'`, `'end'`
+fire as in the round (`round().hot` is false in overtime already).
+
+`shoot()` on a replica: the log only ever holds a `shoot` entry for a shot
+that went (a refused one is logged as `drop`), so `apply` of a `shoot` entry
+must return `'shot'`; anything else is a refusal.
+
+---
+
+## 19. The link: `games/hoops/table.js` (new, package D2)
+
+No DOM. One per device, on two iPads only.
+
+```js
+export function createHoopsTable({ mode, cfg, tuning, send, rtt, peerPresent, random, now, on }) -> table
+```
+
+`mode` `'host' | 'guest'`. `cfg` the host's world. `tuning` a live sanitized
+object (the host's own; on a guest, the one in the host's `cfg` message).
+`send(msg)`, `rtt()` (ms or null), `peerPresent()` as main.js passes them.
+`now()` defaults to `performance.now`, `random` to `Math.random` (unused
+today, kept so the signature matches alley's). `on(type, data)` hears events.
+
+### 19.1 Members
+
+```js
+table.mode, table.seat            // 0 host, 1 guest
+table.cfg, table.tuning
+table.own                         // my machine (cab.js, duel: true): live
+table.rep                         // the replica of the other machine: truth, a little behind
+table.far                         // the other machine as drawn: the ghost (19.4); a cab.js machine too
+table.linked                      // the replica has a base and no known hole
+table.phase                       // 'attract' | 'round' | 'over' | 'idle'
+table.epoch                       // the host's game counter, from 1
+table.part                        // 0 the round, 1.. overtimes
+table.result                      // null | { sc: [s0, s1], w: 0 | 1 | null, ot }
+table.calibOn
+table.lastTick                    // the `now` of the last tick()
+table.canCoin                     // phase === 'attract' && own.stage === 'attract' && linked && peerPresent()
+
+table.tick(now)                   // every frame and every background tick
+table.coin()                      // my coin; false unless canCoin
+table.grab(id), table.hold(id, x, y, z), table.drop(id, x, y), table.shoot(id, shot)   // straight to own
+table.again()                     // a new game: the host does it, a guest asks
+table.onMessage(msg), table.onPeer(ev)          // ev: 'joined' | 'left' | 'rejoined'
+table.sync()                      // host: a guest is new here (main.js after creating; also on a forwarded `sync`)
+table.resync()                    // this tab woke: ask for what may have been missed
+table.applyState(msg)             // a guest's first `state` (main.js); the same as onMessage(msg)
+table.requestCfg(cfg, tuning)     // host: a new world and/or tuning (either may be null)
+table.setCalib(on)                // host: the seam target on both screens
+table.dispose()
+```
+
+Events: `'m' { seat, copy: 'own' | 'rep', type, data }` (every machine event of
+the live machine and of the replica; the ghost is mute), `'phase' { phase,
+epoch }`, `'go' { r }`, `'over' { sc, w, ot }`, `'void' { why: 'left' | 'reload'
+| 'again' | 'asked' }`, `'link' { linked }`, `'desync' { seat, k }`, `'cfg' {
+cfg, tuning }`, `'calib' { on }`, `'notice' { text }`.
+
+### 19.2 Constants
+
+```js
+const BEAT_TICKS = 4;        // a beat every 4 ticks (30 a second) from the first coin to the result
+const BEAT_IDLE_TICKS = 30;  // 4 a second otherwise
+const HASH_TICKS = 120;      // a state hash rides on a beat once a second
+const GHOST_MAX = 30;        // the ghost runs at most 0.25 s ahead of the replica
+const GO_TICKS = 60;         // the countdown starts half a second after the host says go
+const FIX_RETRY_MS = 1000;   // an unlinked follower asks again this often
+const MAX_STEPS = 1200;      // the most replica ticks made up in one tick() (10 s)
+const MAX_CATCHUP_S = 60;    // the most of my own machine's time made up in one tick()
+const MAX_OVERTIMES = 3;     // still level after this many: a draw (flagged for the owner, section 27)
+```
+
+### 19.3 My machine: the driver
+
+`table.tick(now)`, in this order:
+
+1. Step `own` so its tick follows the wall clock: `acc += min(dt,
+   MAX_CATCHUP_S)`, one `own.step()` per `1 / 120` s. No pause ever: `play.js`
+   passes no "blocked". (A tab hidden for 3 s steps 360 ticks in its next
+   frame; 12 000 steps measured at 47 ms.)
+2. If `own.tick` has passed a multiple of `HASH_TICKS`, take `h = own.hash()`
+   now, before anything of this frame enters.
+3. Host decisions and both sides' reports (19.5, 19.6). They may call
+   `own.count(...)`, which logs an input at `own.tick`.
+4. Inputs: every `onInput(entry)` from `own` is sent at once as an `in`
+   message, whether it came from a pointer event between frames or from step
+   3. `gate` entries are not sent.
+5. A `beat` if `own.tick - lastBeatTick >= BEAT_TICKS` (or the idle rate).
+6. The replica and the ghost (19.4).
+
+Every input is stamped with the tick it entered at (`entry.tick`, the sim's
+tick when the method was called: the machine applies inputs between steps).
+The promise, as alley's `k`: **a `beat { k }` says nothing of mine enters
+before tick `k` that I have not already sent**. An `in` with tick `k` says the
+same for itself.
+
+### 19.4 Your machine: the replica and the ghost
+
+The replica is a `createMachine({ duel: true, ... })` whose events go out as
+`'m'` with `copy: 'rep'`. It only ever moves by `setState` (a `snap`) and by
+`apply` and `step`, so it is the owner's machine exactly, some ticks late.
+
+- `next`: the index of the next `in` wanted. `in` messages are held in a map
+  by `i` and moved to an ordered list `todo` as they become consecutive (the
+  real link keeps order; the test's link does not).
+- `promise`: the highest tick the replica may reach. An `in` with tick `k`,
+  once everything up to it is in `todo`, raises it to `k`. A `beat { i, k }`
+  raises it to `k` once `next >= i`; an older beat is dropped.
+- The loop, each `tick()`:
+
+```
+n = 0
+loop:
+  while todo[0] and todo[0].k === rep.tick:  if (!rep.apply(todo.shift())) -> out of step (19.8)
+  if todo[0] and todo[0].k < rep.tick -> out of step
+  if rep.tick >= promise or n >= MAX_STEPS: stop
+  rep.step(); n++
+  if a hash is due for rep.tick and rep.hash() !== it -> out of step
+```
+
+  So the replica runs as far as it is allowed, at once. It is never smoothed
+  and never drawn. An input can be late in wall time but never late in ticks:
+  the replica cannot pass a tick whose inputs it might not have.
+
+- The owner's tick now, estimated: for every `in` and `beat` received at
+  local time `t` (ms): `o = k - t * 0.12`; `off = (off === null) ? o :
+  Math.max(off - 0.01, o)` (the freshest message wins, with a slow leak for
+  clock drift). `est(t) = t * 0.12 + off + (rtt() || 0) * 0.06`.
+- **The ghost**: a third machine (`duel: true`, `on` a no-op). After the
+  replica loop, if the replica's stage is `'attract'` or `'over'`, or not
+  linked, `table.far` IS the replica. Otherwise: `far = clamp(Math.floor(
+  est(now)), rep.tick, rep.tick + GHOST_MAX)`; `ghost.setState(
+  rep.getState())`; `while (ghost.tick < far) ghost.step()`; `table.far` is
+  the ghost. It is rebuilt from the replica every frame, so a wrong guess
+  lasts one frame. It is right for everything the far screen shows because an
+  input at the tray (a grab, a drop, a shot leaving the hand) needs more than
+  0.25 s to reach visual y beyond the seam. Its score and clock (the LED) are
+  the ghost's own: a basket shows the moment the ball drops.
+
+To switch the ghost off (if it ever misbehaves on real iPads): `GHOST_MAX =
+0` and make the replica loop stop at `min(promise, floor(est) - 10)`, alley's
+buffer. One line each; not built as a setting.
+
+### 19.5 Phases and the shared clock (the host decides)
+
+```
+attract --both coins in, both rolled--> round (part 0) --both settled-->  not level: over
+                                                                           level: round (part + 1), up to MAX_OVERTIMES
+over --again--> attract        any drop or reload before over --> attract (a new epoch)
+```
+
+- **Coin in.** `table.coin()` calls `own.coin()`: my gate drops, my balls
+  roll (the input `coin` goes to the other device, whose replica and ghost
+  drop the gate on its far screen). I may pick balls up; a flick before the
+  buzzer only sets the ball down, as on one iPad.
+- **Go.** The host, in step 3 of `tick`, when `phase === 'attract'`, `linked`,
+  `own.stage === 'coin'`, `rep.stage === 'coin'`, `own.rolled`, `rep.rolled`
+  and no go is out: `own.count(own.tick + GO_TICKS, 0)`, send `go { e, r: 0
+  }`, `phase = 'round'`, `part = 0`, `on('go', { r: 0 })`.
+- The guest, on `go { e, r }` for its epoch: `lead = Math.max(1, GO_TICKS -
+  Math.round((rtt() || 0) * 0.06))`; `own.count(own.tick + lead, r)`; `phase =
+  'round'`; `part = r`; `on('go', { r })`. If `count` refuses, send `void { e
+  }` (19.9).
+- So the "start tick both know" is, for each machine, a tick on that
+  machine's own line, put there by a `count` input that both copies of that
+  machine apply. The two countdowns start at the same wall moment to within
+  the link's asymmetry (a few ms on a LAN); each machine then runs exactly
+  `countdownS * 120` ticks of countdown and `roundS * 120` of play
+  (`overtimeS * 120` in overtime) on its own device's clock. Neither player
+  can get a longer clock: a slow device only gets its horn later in wall
+  time.
+- **The horn and a ball in the air.** Each owner's machine decides its own
+  shots: `round().canShoot(tick)` at release, and `rules.js` already counts a
+  basket whose `shotTick` is inside `[startTick, endTick)` even when it drops
+  after the horn. The machine goes to `'wait'` only when `round().settled`
+  (no live shot, or 4 s after the horn).
+- **Fin.** When `own` fires `'settled' { r, score, tick }`, the table records
+  `fin[seat][r]` and sends `fin { s, e, r, sc, k }`. When the replica fires
+  its own `'settled'` for the same part, its score is compared with the
+  owner's `fin`; a difference is `'desync'` (19.8). The replica's number is
+  never used for the result.
+- **The verdict.** The host, when it has `fin[0][part]` and `fin[1][part]`:
+  - scores differ, or `part === MAX_OVERTIMES`: `result = { sc, w, ot: part
+    }` (`w` the higher seat, or null when level), send `over { e, sc, w, ot
+    }`, `own.finish()`, `rep.finish()`, `phase = 'over'`, `on('over',
+    result)`.
+  - level: `own.count(own.tick + GO_TICKS, part + 1)`, send `go { e, r: part +
+    1 }`, `on('go', ...)`. The guest does as for the first go. Scores and
+    counts carry on; the streak starts again (`armOvertime`).
+- The guest, on `over`: `result` from the message, `own.finish()`,
+  `rep.finish()`, `phase = 'over'`, `on('over', result)`. It also checks
+  `sc[1]` against its own `fin` (a difference is `'desync'`, and cannot happen
+  on an in-order link).
+- **Again.** `table.again()`: the host runs `newGame('again')`: `epoch += 1`,
+  `own.reset()`, fins and result cleared, `phase = 'attract'`, send `state`,
+  `on('phase')`. A guest sends `again { e }`; the host, if `e` is its epoch,
+  does the same. A guest that receives any host message with a newer `e`
+  first does: `epoch = e`, `own.reset()`, clear, `phase = 'attract'`,
+  `on('phase')`, and then handles the message (so a `go` that overtakes its
+  `state` still works).
+
+### 19.6 Messages
+
+Every message gets `gm` from main.js's `send`. Names avoid main.js's link
+messages (`bye sync room pick game tix`) and the transport's (`hello welcome
+full _*`). `s` is the machine's seat (0 host, 1 guest), `e` the epoch, `k` a
+tick on machine `s`'s line. JSON carries doubles exactly, so a shot's numbers
+arrive bit for bit; they are sent, never recomputed (`throw.js` uses
+trigonometry).
+
+Machine stream (each device sends these about its own machine; no `e`: the
+stream is about the machine, not the game):
+
+| `t` | Fields | When | Size | Rate |
+|---|---|---|---|---|
+| `in` | `s, i, k, a` + the entry's own fields | every logged input of `own` except `gate`, at once. `i` counts this machine's `in` messages from 0 since the table was made; `a` is the entry's kind. `reset {}`; `coin { gateTick }`; `count { at, r }`; `grab { id }`; `drop { id, x, y }`; `shoot { id, shot: { x, y, z, vx, vy, vz[, wx, wy, wz] } }` | 45 to 160 bytes | a few a second at most |
+| `beat` | `s, i, k[, h]` | `i` = the next `in` index, `k = own.tick`. `h` = `own.hash()` at `k` when `k` crossed a multiple of `HASH_TICKS` this frame | 40 bytes | 30 a second from the first coin to the result, else 4 |
+| `snap` | `s, i, k, st` | `st = own.getState()`, `k = own.tick`, `i` = the next index. Sent on `fix`, on `onPeer('joined' | 'rejoined')`, by the host in `sync()`, and by a guest right after its first `state` | about 1 KB | rare |
+| `fix` | `s` | "send me a `snap` of machine `s`": from a follower that is not linked, at once and every `FIX_RETRY_MS` while `peerPresent()` | 20 bytes | rare |
+
+Game messages:
+
+| `t` | From | Fields | When |
+|---|---|---|---|
+| `cfg` | host | `game: 'hoops', W, H, G, tuning, e` | `sync()`, `requestCfg()`. main.js builds a guest from it; a running guest's table applies it (`'cfg'` event: `play.js` lays out again). A tuning that differs is only sent while `phase !== 'round'` and is followed by a new game (`newGame('asked')`), so no machine ever changes tuning with a ball in play |
+| `state` | host | `e, ph: 'attract' | 'round' | 'over', r, res: result | null, calib` | after every `cfg`, on every epoch change, on `onPeer('joined' | 'rejoined')`, in answer to `ask` |
+| `go` | host | `e, r` | 19.5 |
+| `fin` | both | `s, e, r, sc, k` | own machine settled part `r` |
+| `over` | host | `e, sc: [s0, s1], w, ot` | 19.5 |
+| `again` | guest | `e` | the guest's Play again, or its menu's New game |
+| `void` | guest | `e` | the guest dropped the round on its own (19.9) or could not take a `go` |
+| `ask` | guest | none | `resync()`: the host answers `state` |
+| `calib` | host | `on` | `setCalib` |
+
+A `sync` message (main.js forwards the link's `sync` to the host's
+`play.onMessage`) is handled as `table.sync()`.
+
+A guest's handling of `state`: a newer `e` as in 19.5; `ph: 'over'` with a
+`res` while the guest has no result of its own (it was reloaded after the
+result) sets `phase = 'idle'`: no coin, a help line, until the next epoch;
+`ph: 'round'` with the guest's own machine in `'attract'` (it dropped the
+round and the host did not) makes it send `void { e }`. `calib` sets
+`calibOn`.
+
+### 19.7 Late and out-of-order messages
+
+- A late `in` or `beat` only holds the replica back (19.4). The ghost stops
+  0.25 s ahead of the replica, so the far picture freezes rather than invents;
+  it jumps forward when the messages arrive.
+- The result waits for both `fin`s. An owner sends its `fin` after its own
+  machine settled, so no shot can arrive "after the result".
+- `go`, `fin`, `over`, `again`, `void` carry `e` and are ignored when `e` is
+  older than the receiver's epoch; `fin` and `go` are keyed by `r`, so a
+  repeat or a swap changes nothing.
+- The real link is ordered and reliable while it is up (CONTRACT-alley.md
+  section 14); the handling above is for the test's unkind link and for the
+  moments around a drop.
+
+### 19.8 Out of step
+
+A follower marks its replica not linked (`on('link', { linked: false })`) and
+sends `fix` when: it has no base yet; a hash differs; `apply` refuses; an
+input arrives for a tick already passed; a beat's `i` is more than 64 ahead
+of `next` for over a second (a lost input); a replica's settled score differs
+from the owner's `fin`. All but the first also fire `'desync'`. The owner
+answers with a `snap`; the follower does `rep.setState(st)`, `next = i`,
+`promise = k`, clears `todo` and the held map of older messages, and is
+linked. While not linked, `in` and `beat` for that machine are dropped and
+`table.far` is the frozen replica.
+
+On an in-order link with a correct sim this never fires after the first
+link-up; the test asserts so. It exists so a bug shows as a one-second
+freeze on the far screen instead of a wrong picture for the rest of the
+round, and because the result never depended on the replica anyway.
+
+### 19.9 Drops and reloads: the round is replayed
+
+PRD 5.3 offers "resume, or the round is replayed". **Replayed**, because a
+reloaded page has lost its own live machine and its player's clock has
+stalled while the other's ran on, and one rule for every kind of break is the
+one that gets tested.
+
+"Under way" below means `phase === 'round'`, or `phase === 'attract'` with
+`own.stage !== 'attract'` (a coin is in).
+
+- **`onPeer('left')`**, either device, under way: `own.reset()`, fins
+  cleared, `phase = 'attract'`, `on('void', { why: 'left' })`, notice "The
+  other iPad dropped out. This round starts over." The host also does `epoch
+  += 1`. A guest remembers `lost = epoch`. Not under way, or `phase ===
+  'over'`: nothing (the result and the tickets stay). In every case the
+  replica is marked not linked, and `canCoin` is false while the peer is
+  away (the coin button shows "Waiting for the other iPad").
+- **`onPeer('joined' | 'rejoined')`**: both send a `snap`; the host sends
+  `state`; a guest with `lost === epoch` sends `void { e: lost }`.
+- **Host on `void { e }`** with `e === epoch` and under way: `newGame('left')`
+  (a new epoch, `state` out).
+- **Guest reloaded**: its page asks the room (`sync`); main.js answers `game`
+  and forwards `sync` to the host's table: `table.sync()`. If under way:
+  `newGame('reload')` with the notice above. Then `cfg`, `state`, `snap`. The
+  new guest table is built by main.js from `cfg`, gets `state` (`applyState`
+  or `onMessage`), resets its machine, sends its own `snap`, and asks `fix`
+  for the host's machine. Both are in attract; the coins go in again.
+- **Host reloaded**: main.js's `game` message rebuilds the guest from the new
+  host's `cfg` (CONTRACT.md's rule). Everything is new on both; a round under
+  way is gone.
+- **A reload while the result shows**: the reloaded guest is `'idle'` (19.6)
+  until the host's player presses Play again or Change game; a reloaded host
+  takes both back to attract. Tickets already printed are in the wallets
+  (as on one iPad; a reload during the 1.4 s glide before the strip prints
+  loses that payout, also as on one iPad).
+- **A tab that was hidden and comes back with the link still up**
+  (`resync()`): `ask`, `fix` for the other machine, and a `snap` of its own.
+  Its own machine catches its ticks up in the next `tick()`. No round is
+  lost.
+
+---
+
+### 19.10 As built (D2, 2026-12-16): where the code differs from the text above
+
+`tools/recroom-hoops-duo-test.mjs`: 130 checks, about 21 s, T1 with the full 200 rounds. Trust the
+code over 19.1 to 19.9 on these points:
+
+1. While a replica is not linked, `in` and `beat` are kept (bounded), not dropped: a `snap` that the
+   stream overtakes on a reordering link would otherwise leave a hole. The snap discards what it
+   already contains. A snap older than a linked replica is ignored.
+2. Any hole in the `in` stream that lasts over 1 s (`HOLE_MS`) asks for a `fix` (the text's "64
+   ahead" would stall the far picture for the rest of the round after one lost input).
+3. A follower with no base sends its first `fix` after `FIX_RETRY_MS` (the host's snap normally
+   arrives with `state`); a repair after a desync asks at once.
+4. `'desync'` is `{ seat, k, why }`. `state` may carry `why`, so a guest's `'void'` has the right
+   reason.
+5. `table.far` builds the ghost lazily, on the first read after each `tick()` or snap.
+6. The beat that carries a hash goes out straight after stepping, before that frame's inputs, so its
+   `k` is the tick that was hashed.
+7. On `go` the guest steps its own machine to now before choosing its start tick.
+8. The machine's first `reset` entry (its birth) is not given to `onInput`. `sync()` marks the
+   replica unlinked (a reloaded guest's machine is new).
+9. `hash()` skips the round's `overtime` flag and folds -0 into 0 (JSON cannot tell them apart).
+10. A guest's `epoch` starts at 0 and takes the host's from its first message. A repeated `go` is
+    ignored. A guest in `'round'` that receives `state { ph: 'over', res }` treats it as `over`.
+11. `requestCfg(null, tuning)` applies whenever `phase !== 'round'`, the result included, and starts
+    a new game: `play.js` holds a tuning change until the result is gone.
+12. T10's frozen numbers depend on `tuning.js`'s physics defaults: change those and T10 must be
+    recorded again from the one-iPad machine.
+
+### 17.1 As built (D1, 2026-12-16)
+
+`camera.js` also exports `referenceShot` and `crossing` (the test uses them). Solved bridge lengths
+at G 0: 2.99 m (820 by 1180), 2.96 (834 by 1194), 3.23 (744 by 1133), 2.79 to 2.80 on the 4 : 3
+iPads. On the long cabinet only: the LED panel is 0.20 m tall with digits 0.128 m (the other
+player's score 0.088 m, on the same line, no unlit segments); low side walls (0.14 m) with amber
+lamps along the bridge; thinner chevrons in the machine's own enamel; the room's far-wall neon is
+replaced by a dim back wall; each part's shadows are drawn at half strength with a wider penumbra
+(`uShStr`, `shadowSoft`); the spot light's pool is set per part. `gateBar`, `ledLayout` and
+`buildMachine` read the visual floor when `geo.bridge` is set. No `duo*` default was changed.
+`tools/recroom-hoops-duocam-test.mjs`: 25 checks. One device's `drawDuo` at 1640 by 2360 measured
+3.7 to 3.8 ms a frame on a Mac's GPU. Still weak: the flat back wall; a ball mid-bridge looks large
+and low on the far screen for a moment; the blue machine's chevrons read lavender.
+
+---
+
+## 20. `play.js`, `hud.js`, `result.js` on two iPads (package D3)
+
+`createPlay(o)`: `const mode = o.mode === 'host' || o.mode === 'guest' ?
+o.mode : 'solo'`. `createMachine` is imported from `cab.js` and the copy in
+`play.js` is deleted. The solo path is otherwise untouched: same machine, same
+`advance`, same view calls, same HUD, same result.
+
+### 20.1 Set-up
+
+```js
+table = createHoopsTable({ mode, cfg: o.cfg, tuning: tune, send: o.send, rtt: o.rtt,
+                           peerPresent: o.peerPresent, on: onTable });
+me = table.seat;  mach = table.own;
+```
+
+The host's `tune` is its saved tuning (with `tuningOverrides`); a guest's is
+`sanitizeTuning(o.tuning)`. The machine's colour is the seat's: host red (0),
+guest blue (1); `setLook` is saved but not applied on two iPads.
+
+`layoutScene()` on two iPads: the lanes and rectangles of section 13; `{ near,
+far, len } = duoCameras(S, tune)` with `S` from `table.cfg`;
+`view.resize(viewW, viewH, pixelRatio)`; `view.setDuo({ geo, len, near, far
+})`; every thrower gets `setCamera(near, geo, tune)`; `hud.setArea({ x: viewW
+/ 2, w: viewW / 2 })`.
+
+### 20.2 A frame
+
+`frame(now, blocked)`: `table.tick(now)` always (no pause); `blocked` only
+cancels holds and hides the coin button. `backgroundTick(now)` is
+`table.tick(now)`. `lastTick` is `table.lastTick`. Then two models from one
+`buildModel(machine, model, opts)` (today's function, made to take the
+machine and the model object):
+
+- `nearModel` from `table.own`: `lane = laneNear`, `side = me`, held balls at
+  the hand, `grabbable` filled, `otherScore = table.far.round.score`.
+- `farModel` from `table.far`: `lane = laneFar`, `side = 1 - me`, no held
+  balls (a ball in the other player's hand is at their tray, off this
+  screen), `grabbable` empty, `otherScore = table.own.round.score`,
+  `flashScore01` from the replica's `score` events.
+
+`view.drawDuo([{ model: nearModel, cam: near, rect: rectNear, zone: 'near' },
+{ model: farModel, cam: far, rect: rectFar, zone: 'far' }], now)`.
+
+`hot`, `lit`, `countdown`, `timeLeftS`, `phase`, `gate01` come from whichever
+machine the model is built from, so the hot lights and the lit rim of my
+machine show on the other iPad from its ghost, and the tray end of my machine
+shows them from my live machine. Stage `'wait'` and `'over'` map to phase
+`'done'`.
+
+### 20.3 Touch
+
+Only my half takes touches: a pointer down at `sx < viewW / 2` is ignored
+(the other player's hoop is not a button). `view.pickDuo(nearPart, sx, sy)`
+finds the ball; the thrower works in strip picture coordinates
+(`laneNear.screenToRoom(sx - viewW / 2, sy, out)`); `onHold`, `onShot`,
+`onLift`, `onCancel` call `table.grab/hold/drop/shoot` exactly as they call
+the machine today. `throw.js` does not change (it reads `cam.L` and
+`cam.flickScale` only; `duoNear` sets both so a flick means what it means on
+one iPad).
+
+### 20.4 Coin, gate, countdown
+
+- `hud.showCoin(table.canCoin && !blocked, x, y)` in my half, over my tray
+  (the near camera's projection of the coin spot, plus `rectNear.x`).
+  `onCoin` calls `table.coin()`.
+- My coin is in and the other is not: `hud.wait('Waiting for the other
+  player')`. The other's is in and mine is not: `hud.wait('The other player is
+  ready')` above the coin button. The peer is away or the replica is not
+  linked: `hud.wait('Waiting for the other iPad')` and no coin button.
+  `phase === 'idle'`: `hud.wait('The other player is finishing up')`.
+- `'go'` then my machine's `'count' { n }` events: `hud.countdown('3' | '2' |
+  '1')` centred in my half, with the count sounds; `'start'`: the buzzer. In
+  overtime `'go' { r >= 1 }` first shows `hud.call('OVERTIME', ...)` in my
+  half. The far LED shows the same count from the ghost.
+- The gate is a bar on the machine's far part: I see my gate drop on the
+  other iPad, and my balls roll down the bridge onto mine.
+
+### 20.5 Sounds and calls
+
+- Sounds: every `'m'` event with `copy: 'own'` goes through today's
+  `onMachine` sound mapping. Events with `copy: 'rep'` make no sound (the
+  other iPad plays its own machine).
+- Calls at a hoop ("SWISH", "+3", the streak): the hoop of machine `s` is on
+  the other iPad, so they are shown there, from `copy: 'rep'` `score` events,
+  at the far camera's projection of the rim plus `rectFar`, turned half a
+  turn: `hud.call(text, x, y, kind, true)`. Nothing is called out in my own
+  half for my own baskets (my eyes are on the hoop).
+- `'second'` ticks and the horn: mine, from `copy: 'own'`.
+
+### 20.6 The result
+
+On `'over' { sc, w, ot }`:
+
+1. Hold `OVER_CARD_MS` (900 ms, today's constant) with the final LEDs
+   showing; `hud.call` in my half: "YOU WIN", "YOU LOSE", or "A DRAW".
+2. Dip: the WebGL canvas's opacity goes to 0 over `DIP_MS = 220`. While it
+   is black: the one-iPad layout of my own machine (`soloWorld`, the solo
+   lane, `makeCamera(cfg, tune, 'solo')`, `view.setScene(geo, cam)` /
+   `view.setSolo()`), with my live machine's state (balls where they lie).
+   Opacity back to 1.
+3. Today's `showOver()` from here on, unchanged in look: the glide to my
+   machine's front (`GLIDE_MS`, `frontPose`, `glideCamera`), the display, the
+   paper strip, the buttons. Differences: the payout is `payout('hoops', {
+   score, baskets, bestStreak, won: w === null ? null : w === me })` from my
+   own machine's `round.stats()`; the display reads my score big and under it
+   `WIN 34-28`, `LOSE 28-34` or `DRAW 30-30`, with `OT` added when `ot > 0`
+   (through `front.js`'s `displayText`, extended); no best score.
+4. With reduced motion: a cut for both the dip and the glide (as today).
+
+Each iPad shows its own machine's front, full screen. The other player's
+hoop leaves my screen at the dip; by then its LED has shown the final score
+for 0.9 s and my own display carries both numbers.
+
+`'phase'` to `'attract'` while the result shows (a rematch, by either
+player): `result.hide()`, dip back to the two-iPad layout, coin buttons.
+
+### 20.7 Tickets, Play again, Change game
+
+- The strip is this player's: `o.tickets.strip(o.tickets.whoOf(me, me) ||
+  'me', { title: TICKET_TITLE, paper: 'yellow', kind: 'paper' })`.
+- The lock (CONTRACT.md 39.3): `waitForTickets(o.tickets, [result.againBtn,
+  result.leaveBtn], { before: result.againBtn })` on two iPads. While the
+  other player's tickets are still on their strip both buttons are disabled
+  and the line reads "Waiting for the other player to take their tickets".
+  `result.js` gains `setLocked(locked)` so the front's lit buttons dim with
+  them (`btnGlow` low while locked); `play.js` calls it from
+  `o.tickets.onLock`.
+- **Play again**: either player, once unlocked. `restart()` on two iPads is
+  `table.again()`. The host's does it; the guest's asks and shows the notice
+  "Starting a new game" until the `state` arrives (a few ms). Both iPads go
+  back to attract together; the one who did not press sees its result close
+  (its tickets were already taken: that is what the lock is for).
+- **Change game**: either player, once unlocked: `o.onLeave` (main.js
+  `changeGame()` sends `room`; both go back to the room). No hoops message.
+- The menu's New game (main.js asks first when `play.underWay`): `underWay`
+  on two iPads is `table.phase === 'round'`; `restart()` as above (a guest's
+  `again` during a round makes the host start a new game: `'void' { why:
+  'again' }` on both, notice "New game").
+
+### 20.8 The rest of the runner API
+
+- `resize(cw, ch, dpr, cfg)`: lay out again; a host with a `cfg` calls
+  `table.requestCfg(cfg, null)`. `'cfg'` from the table (a guest): lay out
+  again with `table.cfg`.
+- `requestCfg(cfg)` (the gap slider): host: `table.requestCfg(cfg, null)`.
+- `setCalib(on)`, `calibOn`: the table's. While on, `hud.seamTarget(x, y,
+  size)` from the room lane, as cornhole's: `roomLane.roomToScreen(cfg.W / 2,
+  roomLane.L / 2, spot)`, size `cfg.W * 0.32 * roomLane.scale`.
+- `setTuning(next)`, `resetTuning()`: host only: saved at once; sent
+  (`table.requestCfg(null, saved)`) when the slider has rested and
+  `table.phase !== 'round'`, else when the round ends. It starts a new game on
+  both. A guest ignores them (main.js hides the menu for a guest).
+- `onMessage`, `onPeer`, `sync`, `resync`, `applyState`: the table's.
+- `best`, `clearBest`: one iPad only (main.js already hides the menu line).
+- `table`, `sim` (`table.own.sim`), `match` (`table.own.match`), `lane`
+  (`laneNear`) for `window.__rr`.
+- `dispose()`: also `table.dispose()` and the lock's `dispose()`.
+
+### 20.9 `hud.js` changes
+
+```js
+hud.setArea({ x, w })                  // the part of the screen this player's HUD lives in (CSS px);
+                                       // countdown() and help() centre in it. Default: the whole width.
+hud.call(text, x, y, kind, turned)     // turned (default false): drawn half a turn round, for the other player
+hud.wait(text)                         // a quiet line where the coin button sits ('' hides it)
+hud.seamTarget(x, y, size)             // null hides it; as games/cornhole/hud.js
+```
+
+`showCoin`, `countdown`, `help`, `best` keep their signatures. One iPad never
+calls `setArea`, `wait` or `seamTarget`.
+
+Done means (D3): `dev/hoops-duo.html` (section 24) plays a whole game on one
+screen: coins, countdown, both shooting, the horn, a forced tie into
+overtime, the result on both, tickets, Play again by either, a reload of
+either frame mid-round; `dev/hoops.html` (one iPad) plays as before; the
+three existing hoops tests and `tools/recroom-smoke.mjs` pass.
+
+---
+
+### 20.10 As built (D3, 2026-12-16)
+
+- `hud.wait(text, y)` takes an optional `y`: with no coin button the line sits at 40% of the
+  screen's height over the empty ramp (at the coin's spot it covered the balls in the tray).
+- A tuning change goes to the other iPad only when the phase and my machine's stage are both
+  `'attract'`, 400 ms after the slider rests.
+- While the seam target is up, grabs and the coin are blocked (as cornhole).
+- The calls for my own baskets show on the other iPad from the replica's `score` event, a few
+  milliseconds after the ghost shows the ball drop. "Hot shots" is called in my own half.
+- The one-iPad Best corner is hidden on two iPads.
+- `front.js` `displayText` takes `r.duo = { me, other, verdict, ot }`. `result.js` has
+  `setLocked(locked)`. `play.js` also exposes `strip`, `locked`, `soloShown`, `dipping` (tests).
+- `dev/hoops.html?mode=host|guest&link=bc[&chan=][&lat=][&gap=][&auto=hook]` and
+  `dev/hoops-duo.html` (two frames head to toe with buttons to cut the link, reload a frame and
+  force a tie).
+- Seen in headless Chrome on a Mac (two windows over a `BroadcastChannel`): coins, countdown,
+  real flicks, the last ten seconds, the horn, the result on both with both scores, tickets, the
+  lock, Play again by the guest, a forced tie into overtime, a guest reload and a cut link
+  mid-round (the round starts over on both), reloads behind the result. 60 fps on both. Not
+  exercised: reduced motion's cuts, two screens of different sizes, a real flick on the guest's
+  paper.
+
+---
+
+## 21. The shell (lead)
+
+**`lobby.js`**
+
+- `offered(g)`: the line `if (g === 'hoops') return pick === 'one' && !room;`
+  becomes `if (g === 'hoops') return room || pick === 'one';` (two iPads in
+  the room, or alone; still not pass and play, still no computer).
+- The stamp: `'One iPad for now'` goes; when hoops is not offered (pass and
+  play) the stamp reads `'Not pass and play'`, as alley's.
+- The card's click: `else if (g === 'hoops') { if (room) callSafe(onPick,
+  roomChoice()); else startHoops(); }` (alley's room path).
+
+**`main.js`**
+
+- `const ONE_IPAD_ONLY = {};` so `cleanChoice` accepts hoops from the room.
+- `startRunner` needs no change: it already passes `mode`, `cfg` (`ownCfg()`
+  for a host, the `cfg` message's `W, H, G` for a guest), `tuning` (the
+  message's, for a guest), `send`, `rtt`, `peerPresent`, `tickets`,
+  `onNotice`, and calls `play.sync()` and `setCalib(true)` for a host. A
+  guest is built by `buildGuest(msg)` from the hoops table's `cfg` message
+  (`game: 'hoops'`), then `play.applyState(lastStateMsg)`.
+- `frame(now, blocked)`: unchanged; hoops ignores `blocked` for its clock on
+  two iPads.
+- The `tix` message, `sendTix()`, `booth.setThemOut` and the booth's lock:
+  unchanged; hoops uses the lock through `ticketlock.js`.
+- Menus: Tuning shows for the host (`isAuthority()`), Gap for the host, Best
+  for one iPad only: all as the code already decides. New game asks "Both
+  scores go back to 0" when `play.underWay`: already so.
+- `onPeer` already forwards `'left'`, `'joined'`, `'rejoined'`; the forwarded
+  `sync` already reaches `play.onMessage` on the host.
+- Check when wiring: the toast main.js shows on `'left'` and the hoops notice
+  do not stack.
+
+**As built (lead, 2026-12-16):** `offered('hoops')` is `pick !== 'pass'`; the card starts the
+one-iPad game when the way is one iPad and starts it on both from the room. Checked with two
+pages through the real lobby, room, `main.js` and booth over a test-only link (the transport's API
+on a `BroadcastChannel`; headless Chrome's two pages did not pair over the public relays): pick
+from the room, the seam target, both coins, a round (85 to 27 on both), the ticket lock, Play
+again by the guest. The real link between two devices is not checked.
+
+**`index.html`**: nothing. **`sw.js`**: its list names the shell's files
+only; nothing. **README / docs**: the test list gains the two new tests; the
+PRD's M2 line is ticked when section 26 has been done on real iPads.
+
+---
+
+## 22. Determinism: what was checked, and what must change
+
+Checked in the code and by running it:
+
+- `sim.js` uses only `+ - * /`, `Math.sqrt`, `Math.min`, `Math.max`,
+  `Math.abs`, `Math.ceil`. No `Math.random`, no `Date`, no `performance`, no
+  trigonometry, no `Math.pow`. All of these are exactly specified by IEEE 754
+  and ECMAScript, so two iPads (or an iPad and a Mac) get the same bits.
+- Fixed step `DT = 1 / 120`; substeps `ceil(speed * DT / 0.006)` clamped 4 to
+  48, from the state alone; balls in array order; contacts in fixed order.
+- Inputs (`openGate`, `grab`, `drop`, `shoot`, `reset`) apply between steps;
+  `shoot` stamps `b.shot = sim.tick`. The sim never reads a held ball's
+  place: `machine.hold()` is drawing only, so holds are not sent.
+- `sim.getState()` is `{ tick, gateOpen, balls }` with all 31 fields of each
+  ball, the internals included; `setState(JSON.parse(JSON.stringify(...)))`
+  carries on identically (the existing test, check "setState(getState())
+  with a ball in the air", and re-run here).
+- Measured here: `reset()` from a dirty state (163 shots, 12 000 steps) gives
+  the same state as a new sim, tick aside, and keeps the tick; the settled
+  attract state does not change over 600 steps; `setState` moves the tick.
+  One step costs 3.9 microseconds, `getState` plus `setState` 5.
+- `rules.js` is pure and counted in ticks; a round's `getState/setState`
+  exist; `onScore` counts by `shotTick`, so the horn rule needs nothing new.
+- `tuning`: `createSim` keeps its own sanitized copy, changed only by
+  `setTuning`; the rules read the live object. Both devices therefore use the
+  host's tuning (in `cfg`) and it changes only between games (19.6).
+- A shot's numbers come from `throw.js`, which uses trigonometry and the
+  screen: they are sent as numbers, never recomputed.
+
+Not yet resumable or repeatable; must change (all in `cab.js`, section 18):
+
+1. The machine's own fields (`stage`, `coinTick`, `gateTick`, `countTick`,
+   `lastCount`, `lastSecond`, `wasHot`, `held`) are in no `getState`: new
+   `machine.getState/setState`.
+2. `coin()` schedules the countdown from the coin's own tick; two iPads need
+   it armed separately at a tick both copies know: `machine.count(at, r)`.
+3. The machine decides "over" by itself (`match.decide` with one player):
+   in a duel it stops at `'wait'` and the table decides.
+4. There is no way to replay a logged input on another copy: `machine.apply`
+   and `onInput`.
+5. `play.js` `advance` caps a frame's catch-up at 3 s and pauses while
+   blocked: on two iPads the table steps the machine with no pause and a 60 s
+   cap.
+6. `createMatch({ players: 2 })` assumes both rounds share one tick line. On
+   two iPads each machine has its own line, so each keeps its one-player
+   match and the table compares the two `fin` scores. `rules.js` does not
+   change.
+
+---
+
+## 23. Tests
+
+### 23.1 `tools/recroom-hoops-duo-test.mjs` (new, package D2)
+
+Shaped like `tools/recroom-alley-duo-test.mjs`: `makeWorld(opt)` builds a host
+table and a guest table on a fake clock (frames of 12 to 22 ms from a seeded
+generator) and a fake link. The link, per direction: a delay (`lat`, default
+40 ms), jitter (0 to `jit` ms more), and with probability `swap` a message is
+held one more frame so it lands after the next one. `w.sent` keeps every
+message; `w.ev` every event. The guest table is made the way main.js makes
+it: from the host's `cfg` message, then `applyState` with the `state` that
+followed. Scripted players call `table.coin/grab/shoot/drop` with shots from
+a seeded generator (a spread of makes, rim-outs and misses round the
+reference shot), up to three shots a second each, two balls in the air at
+times.
+
+It asserts:
+
+- **T1, equal scores.** 200 rounds over seeds, `lat` 5 to 120 each way
+  (unequal), `jit` 40, `swap` 0.1. Every round ends `'over'` on both;
+  `host.result` deep-equals `guest.result`; `result.sc[s]` equals machine
+  `s`'s owner's `round.score` and, once the replica has caught up, the
+  replica's; no `'desync'` event; no `fix` after the first link-up; at ten
+  sampled ticks per round the replica's `hash()` equals the owner's at the
+  same tick (the harness records the owner's hashes itself).
+- **T2, the horn.** (a) A shot released two ticks before the horn that drops
+  after it scores on the owner, on the replica and in the result. (b) A flick
+  one tick after the horn leaves no `shoot` input (a `drop` goes out) and no
+  points. (c) The `in` of a last-second shot held back 900 ms: the result
+  waits for it, the scores are equal, no `'desync'`. (d) Each machine's play
+  lasted exactly `roundS * 120` ticks.
+- **T3, the start.** With `lat` 40 both ways the two `count` ticks map to
+  wall times within 25 ms of each other; with 5 and 120, within 70 ms. The
+  host sends `go` only when both machines are in stage `'coin'` and rolled.
+  A coin with the peer away is refused.
+- **T4, overtime.** Scripts that end level (both players make the same
+  library shots; the harness finds makes by search): `go { r: 1 }` is sent
+  once; overtime lasts `overtimeS * 120` ticks on each machine; scores carry
+  over, streaks restart; a second tie gives `r: 2`; then a winner with `ot:
+  2` on both. Level after `MAX_OVERTIMES`: `w: null` on both.
+- **T5, reload mid-round.** (a) The guest table is thrown away 12 s into a
+  round and a new one built from a fresh `cfg` (the harness calls
+  `host.onMessage({ t: 'sync' })`): the host fires `'void' { why: 'reload'
+  }`, its epoch grew by one, both machines are in `'attract'`; coins again; a
+  whole round; equal results. (b) The same with the host thrown away and both
+  rebuilt. (c) A drop with no reload: `onPeer('left')` on both, 2 s of
+  silence, `onPeer('rejoined')`: both void, the same epoch on both after, a
+  whole round, equal results. (d) Only the guest sees `'left'`: it sends
+  `void`, the host follows. (e) A drop while `phase === 'over'`: both keep
+  the same result. (f) A guest rebuilt while the host shows a result is
+  `'idle'` and cannot coin until `again`.
+- **T6, rematch.** `guest.again()` and `host.again()` each give epoch + 1 and
+  `'attract'` on both, the machines reset; an `again` during a round fires
+  `'void' { why: 'again' }` on both; an `again` with an old `e` does nothing.
+- **T7, a hidden tab.** The guest's clock is not ticked for 3 s mid-round (no
+  `'left'`): its next `tick()` steps 360 ticks, its horn comes at the right
+  tick, results equal; meanwhile `host.far.tick - host.rep.tick <=
+  GHOST_MAX`.
+- **T8, the ghost.** Throughout T1: `far.tick >= rep.tick`; `far.tick -
+  rep.tick <= GHOST_MAX`; with steady `lat` 40 the ghost's tick is within 3
+  of the owner's true tick; the replica's hashes are the same with the ghost
+  on and with `GHOST_MAX` 0 (the ghost never touches the truth).
+- **T9, repair.** The harness overwrites one field of a replica ball
+  mid-round: `'desync'`, a `fix`, a `snap`, and within 2.5 s the hashes agree
+  again; the result is still equal (it never used the replica).
+- **T10, `cab.js` is the old machine.** A machine made with no new options
+  and driven by a fixed 60 s script (coin, grabs, shots, a refused late
+  flick) reaches a state hash and an event list frozen in the test. The
+  worker records them from the function as copied out of `play.js`, before
+  adding anything.
+- **T11, cfg.** `host.requestCfg({ W, H, G })` mid-round reaches the guest
+  and changes no machine; a tuning change is held until the round ends and
+  then starts a new game on both with the same tuning on both.
+
+### 23.2 `tools/recroom-hoops-duocam-test.mjs` (new, package D1)
+
+The facts of sections 14 and 15: the warp's identities and continuity, the
+visual ramp under a rolling ball, the six seam facts, `pictureMatrix` against
+`project`.
+
+### 23.3 Existing
+
+`tools/recroom-hoops-test.mjs`, `recroom-hoops-rules-test.mjs`,
+`recroom-hoops-sound-check.mjs` pass untouched (no file they import changes
+behaviour). `tools/recroom-smoke.mjs` passes. The trademark scan still finds
+the name only in `name.js`.
+
+---
+
+## 24. Dev pages
+
+- `dev/hoops-duo-look.html` + `.js` (D1): two canvases head to toe, 820 by
+  1180 each, with a gap the page can vary (the top one turned half a turn by
+  CSS). Each is a `createView` drawing `drawDuo` for one device: seat 0's and
+  seat 1's. Two `createSim` instances fed by a scripted shooter (no link, no
+  table: both canvases read the same two sims). Sliders for the ten `duo*`
+  keys, and the solved bridge length shown. Shows fps. This is the page the lead and the owner judge the layout
+  on before D3 starts.
+- `dev/hoops-duo.html` + `.js` (D3): two iframes head to toe (the top turned),
+  each `dev/hoops.html?mode=host` or `?mode=guest` with `&link=bc`;
+  `dev/hoops.js` (D3) reads the parameters and builds `createPlay` with a
+  `send` over a `BroadcastChannel`, a fake `rtt`, an optional added delay
+  (`&lat=80`), and buttons to cut and restore the link and to reload one
+  frame. Forced-tie button (both machines' scripted shooters stop).
+
+---
+
+## 25. Work packages
+
+Three packages for workers on disjoint files, and the lead's.
+
+| | Files | Starts | Tests alone with |
+|---|---|---|---|
+| **D1, the picture** | new `games/hoops/bridge.js`; `games/hoops/camera.js`, `tuning.js`, `view.js`, `machine.js` (and `net.js` only if drawing it moved needs it); new `dev/hoops-duo-look.html`, `dev/hoops-duo-look.js`; new `tools/recroom-hoops-duocam-test.mjs` | now | the camera test; the look page; `dev/hoops-art.html` and `dev/hoops.html` unchanged |
+| **D2, the link** | new `games/hoops/cab.js`, `games/hoops/table.js`; new `tools/recroom-hoops-duo-test.mjs` | now, beside D1 | the duo test, headless, all of it |
+| **D3, the game** | `games/hoops/play.js`, `hud.js`, `result.js`, `front.js` (`displayText` only); `dev/hoops.js`; new `dev/hoops-duo.html`, `dev/hoops-duo.js` | when D1's and D2's APIs have landed (it can read this contract and start on the HUD and result parts at once) | `dev/hoops-duo.html` in one window; `dev/hoops.html`; the smoke test |
+| **Lead** | `main.js`, `lobby.js`, `index.html` (nothing), `docs/rec-room/CONTRACT-hoops.md`, README | after D3 | two tabs, then two iPads |
+
+Order: D1 and D2 together. **Checkpoint after D1**: the lead and the owner
+look at `dev/hoops-duo-look.html`. If the look is right, D3. Then the shell,
+two tabs, two iPads.
+
+Every existing file that changes, and who changes it:
+
+| File | Who | What |
+|---|---|---|
+| `games/hoops/camera.js` | D1 | `duoCameras`, own `pictureMatrix` |
+| `games/hoops/tuning.js` | D1 | the ten `duo*` keys |
+| `games/hoops/view.js` | D1 | `setDuo`, `drawDuo`, `pickDuo`, `setSolo` |
+| `games/hoops/machine.js` | D1 | the long cabinet when `geo.bridge` is set |
+| `games/hoops/play.js` | D3 | imports `cab.js`; the two-iPad path |
+| `games/hoops/hud.js` | D3 | `setArea`, `wait`, `seamTarget`, turned calls |
+| `games/hoops/result.js` | D3 | `setLocked` |
+| `games/hoops/front.js` | D3 | `displayText` only: the two-player lines of section 20.6 (the one-iPad text unchanged) |
+| `dev/hoops.js` | D3 | `mode` and `link` parameters |
+| `lobby.js`, `main.js` | lead | section 21 |
+| `sim.js`, `rules.js`, `throw.js`, `sounds.js`, `net.js`, `theme.js`, `ballart.js`, `name.js`, `index.html`, `sw.js` | nobody | unchanged |
+
+Another session has small uncommitted edits in `games/hoops/play.js` and
+`front.js` today (the paper strip's width); D3 starts from whatever is
+committed then.
+
+Between D2 landing and D3 landing there are two copies of `createMachine`
+(`cab.js` and the old one inside `play.js`); D3 deletes the old one. T10 pins
+the copy to the original.
+
+Riskiest parts, in order:
+
+1. **The look of the long cabinet** (D1). The bridge is an invention: a ball
+   crosses about 3 m of drawn ramp in a fifth of a second, and a returning ball
+   shoots down it. On paper it matches layout A ("ball crosses the seam");
+   whether it reads as one machine is a judgement for eyes. It is isolated:
+   only D1's files know about it, and D2 can be finished and tested whatever
+   happens to it. If it is disliked the fallbacks are tuning (a shorter
+   bridge with a steeper near camera) or another layout from
+   `dev/hoops-layout.html`, neither of which touches the link.
+2. **The crossing** (D1 and D2 together): the ball must leave one iPad and
+   enter the other at the right moment though the two halves of one machine
+   are drawn by two devices. The ghost (19.4) and seam fact 4 are the two
+   halves of that. Only real iPads show whether it holds on a real link.
+3. **Two shadow passes and two machines at 60 fps** on an iPad at dpr 2.
+4. **`play.js`** is 1,139 lines with one machine assumed throughout
+   (`mach`, one `model`, one camera, the glide). D3 must thread the second
+   model and the dip through without disturbing the one-iPad path.
+5. **The start moment** depends on `rtt()` being sane; a wrong `rtt` shifts
+   the guest's start by half the error. It cannot change who gets how many
+   ticks.
+
+---
+
+## 26. What cannot be verified without two real iPads
+
+Said plainly: everything below is untested until two iPads lie end to end.
+
+- Whether the hoop reads as "just past the seam" with real bezels between,
+  and whether a shooter can read the LED score and clock on the other iPad
+  from where they sit, at that angle, under real light and glare.
+- Whether a throw feels like one throw: the ball leaving my glass and
+  arriving on the other at the right instant over a real link. In one window
+  the latency is zero and both halves share a clock.
+- The real link's delay, jitter and `rtt()` between two iPads, and so how far
+  the ghost really runs ahead and whether the far picture ever freezes.
+- How close the two countdowns and the two horns are in wall time, and
+  whether two buzzers from two speakers a few ms apart sound like one.
+- Sound in the room: my rim and net sound come from my iPad while the hoop
+  they belong to is drawn on the other one.
+- Touch on half a screen: flicking in a strip 410 px wide, a thumb or palm
+  landing on the other player's hoop next to it, two people's hands near the
+  seam.
+- 60 fps with two machines, two shadow passes and eight balls on an iPad's
+  GPU at dpr 2, and heat over many rounds.
+- What Safari on an iPad does to the link when a notification drops down, the
+  screen dims or the device locks: whether `'left'` comes, how fast, and how
+  often a round is lost to "replayed". If drops without a reload turn out to
+  be common, the next step is to let those resume from `snap`s (the pieces
+  exist); it is not built.
+- Two iPads of different sizes (the strips scale by `cw / W` as the room
+  does; the far camera is pinned to the far screen's height in the host's
+  px).
+- The gap setting: the picture does not use it (section 15); only the seam
+  target does.
+
+Two tabs or `dev/hoops-duo.html` prove the protocol, the scores, the phases
+and the result flow. They prove nothing in the list above.
+
+---
+
+## 27. Open points, and the lead's rulings (2026-12-16)
+
+Rulings: (1) the cap of three overtimes and then a draw stands, and the owner is told; (2) calls at the hoop on the other iPad stand; (3) to (6) stand as written. Each is cheap to change later.
+
+1. **Endless ties.** The PRD says overtime repeats. Two players who walk away
+   at 0 to 0 would loop for ever, so this draft stops after three overtimes
+   with a draw (`w: null`, payout `won: null`). The owner may prefer "for
+   ever" (set `MAX_OVERTIMES` high) or sudden death.
+2. **Calls on the other iPad.** "SWISH" and the points appear at the hoop,
+   so on the other player's iPad, turned to face the shooter (20.5). If that
+   is too busy next to the other player's tray, drop them and let the LED and
+   the sound carry it.
+3. **The result is full screen after a dip** (20.6), not a glide inside the
+   half. A glide in a 410 px half would need its own front layout.
+4. **Any drop before the result replays the round**, even a blip where no
+   page reloaded (19.9). Friendlier handling is possible later.
+5. **The colours are fixed by seat** (host red, guest blue) on two iPads.
+6. **`rimFrac` 0.30** puts the rim a little further past the seam than
+   layout A's drawing (28%), and the net's bottom at 23% rather than 11%,
+   because the true net is longer than the drawing's. D1 may tune.

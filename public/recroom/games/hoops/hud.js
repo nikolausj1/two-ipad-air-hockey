@@ -37,6 +37,13 @@ const CSS = `
   box-sizing: border-box; padding: 9px 16px; border-radius: 12px; background: ${HUD.panel};
   border: 1px solid ${HUD.panelEdge}; color: ${HUD.ink}; font-size: 19px; line-height: 1.25; text-align: center;
   display: none; }
+.hp-call.turned { transform: translate(-50%, -50%) rotate(180deg); animation-name: hp-rise-turned; }
+@keyframes hp-rise-turned { 0% { opacity: 0; margin-top: -10px; } 15% { opacity: 1; margin-top: 0; }
+  70% { opacity: 1; } 100% { opacity: 0; margin-top: 26px; } }
+.hp-wait { position: absolute; transform: translate(-50%, -50%); box-sizing: border-box; max-width: 86%; padding: 10px 18px;
+  border-radius: 12px; background: ${HUD.panel}; border: 1px solid ${HUD.panelEdge}; color: ${HUD.chrome}; font-size: 19px;
+  line-height: 1.25; text-align: center; width: max-content; display: none; }
+.hp-seam { position: absolute; display: none; pointer-events: none; }
 .hp-best { position: absolute; left: calc(var(--safe-l, 0px) + 10px); top: calc(var(--safe-t, 0px) + 10px);
   padding: 5px 10px 4px; border-radius: 8px; background: ${HUD.panel}; border: 1px solid ${HUD.panelEdge};
   font-family: ${HUD.numFont}; font-size: 18px; letter-spacing: 0.08em; color: ${HUD.chrome}; display: none; }
@@ -103,7 +110,15 @@ export function createHoopsHud({ onCoin, reducedMotion = false }) {
   const best = document.createElement('div');
   best.className = 'hp-best';
   const calls = document.createElement('div');
-  layer.append(calls, count, help, best);
+  const waitEl = document.createElement('div');
+  waitEl.className = 'hp-wait';
+  waitEl.setAttribute('aria-live', 'polite');
+  const seam = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  seam.setAttribute('class', 'hp-seam');
+  seam.innerHTML =
+    '<g fill="none" stroke-linecap="butt"><g stroke="rgba(20,16,10,0.85)" stroke-width="8"><circle cx="0" cy="0" r="1"/><path d="M-1.3-1.3L1.3 1.3M1.3-1.3L-1.3 1.3"/></g>' +
+    '<g stroke="#fff6dc" stroke-width="3.5"><circle cx="0" cy="0" r="1"/><path d="M-1.3-1.3L1.3 1.3M1.3-1.3L-1.3 1.3"/></g></g>';
+  layer.append(calls, count, help, best, waitEl, seam);
 
   // --- the coin mech ---
   const coin = document.createElement('div');
@@ -133,6 +148,27 @@ export function createHoopsHud({ onCoin, reducedMotion = false }) {
   coin.append(coinText, row);
   layer.append(coin);
   document.body.append(layer);
+
+  // Two iPads: the part of the screen this player's HUD lives in (CSS px). One iPad never sets it.
+  let area = null; // { x, w } or null (the whole width)
+  let coinPos = { x: 0, y: 0 };
+  let waitText = '';
+  let waitY = null; // where the line sits when the coin button does not show
+  function placeArea() {
+    const cx = area ? area.x + area.w / 2 : null;
+    count.style.left = cx == null ? '' : `${Math.round(cx)}px`;
+    help.style.left = cx == null ? '' : `${Math.round(cx)}px`;
+    help.style.maxWidth = area ? `${Math.round(Math.min(420, area.w * 0.92))}px` : '';
+    count.style.fontSize = area ? `min(${Math.round(area.w * 0.7)}px, 30vh)` : '';
+  }
+  function placeWait() {
+    waitEl.textContent = waitText;
+    waitEl.style.display = waitText ? 'block' : 'none';
+    if (!waitText) return;
+    waitEl.style.left = `${Math.round(coinPos.x)}px`;
+    waitEl.style.top = `${Math.round(coinOn ? coinPos.y - 150 : Number.isFinite(waitY) ? waitY : coinPos.y)}px`;
+    if (area) waitEl.style.maxWidth = `${Math.round(area.w * 0.86)}px`;
+  }
 
   let drag = null; // { id, x0, y0, dx, dy, moved }
   let coinBusy = false;
@@ -226,6 +262,8 @@ export function createHoopsHud({ onCoin, reducedMotion = false }) {
     /** Show the coin mech centred at screen (x, y), or hide it. */
     showCoin(on, x, y) {
       coinOn = !!on;
+      if (Number.isFinite(x) && Number.isFinite(y)) coinPos = { x, y };
+      if (waitText) placeWait();
       coin.style.display = on ? 'block' : 'none';
       if (on) {
         coin.style.left = `${Math.round(x)}px`;
@@ -257,10 +295,46 @@ export function createHoopsHud({ onCoin, reducedMotion = false }) {
       count.classList.add('pop');
     },
 
-    /** A brief pop at screen (x, y). kind: 'pts' | 'hot' | 'lit' | 'big' | ''. */
-    call(text, x, y, kind = '') {
+    /** Two iPads: the part of the screen this player's HUD lives in ({ x, w }, CSS px); null: the whole width. */
+    setArea(a) {
+      area = a && Number.isFinite(a.x) && Number.isFinite(a.w) ? { x: a.x, w: a.w } : null;
+      placeArea();
+      placeWait();
+    },
+
+    /** Two iPads: a quiet line above the coin button while it shows, else at screen height y (default: where the button sits); '' hides it. */
+    wait(text, y) {
+      const t = text || '';
+      const yy = Number.isFinite(y) ? y : null;
+      if (t === waitText && yy === waitY && (t === '' || waitEl.style.display === 'block')) return;
+      waitText = t;
+      waitY = yy;
+      placeWait();
+    },
+    get waitText() {
+      return waitText;
+    },
+
+    /** The ring of radius r (CSS px) centred at (x, y) that lines the two iPads up, or null to hide it. */
+    seamTarget(x, y, r) {
+      if (x == null) {
+        seam.style.display = 'none';
+        return;
+      }
+      const s = 1.5 * r;
+      seam.style.display = 'block';
+      seam.setAttribute('width', String(Math.ceil(2 * s)));
+      seam.setAttribute('height', String(Math.ceil(2 * s)));
+      seam.setAttribute('viewBox', '-1.5 -1.5 3 3');
+      seam.style.left = `${Math.round(x - s)}px`;
+      seam.style.top = `${Math.round(y - s)}px`;
+      for (const g of seam.querySelectorAll('g g')) g.setAttribute('stroke-width', g.getAttribute('stroke') === '#fff6dc' ? String(3.5 / r) : String(8 / r));
+    },
+
+    /** A brief pop at screen (x, y). kind: 'pts' | 'hot' | 'lit' | 'big' | ''. `turned`: half a turn round, for the other player. */
+    call(text, x, y, kind = '', turned = false) {
       const el = document.createElement('div');
-      el.className = `hp-call${kind ? ' ' + kind : ''}`;
+      el.className = `hp-call${kind ? ' ' + kind : ''}${turned ? ' turned' : ''}`;
       el.textContent = text;
       el.style.left = `${Math.round(x)}px`;
       el.style.top = `${Math.round(y)}px`;

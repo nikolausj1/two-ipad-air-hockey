@@ -323,9 +323,12 @@ const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
 {
   // 820 : 1180 and wider: the picture and the camera are exactly as before (the old formula, by hand).
   const old = (h) => {
+    // (round two: the second pin is the rim's centre when soloRimFrac is set, the backboard's top edge when it is 0)
     const W = (h * 820) / 1180, L = h, t = TUNING, pitch = (t.soloPitchDeg * Math.PI) / 180;
-    const c = Math.cos(pitch), s = Math.sin(pitch), v0 = t.soloRailFrac * L, v1 = t.soloTopFrac * L, D = t.soloDist, cy = L / 2;
-    const a1 = MACHINE.backY * c - MACHINE.boardZ1 * s, b1 = MACHINE.backY * s + MACHINE.boardZ1 * c;
+    const byRim = t.soloRimFrac > 0;
+    const c = Math.cos(pitch), s = Math.sin(pitch), v0 = t.soloRailFrac * L, v1 = (byRim ? t.soloRimFrac : t.soloTopFrac) * L, D = t.soloDist, cy = L / 2;
+    const pY = byRim ? MACHINE.rimY : MACHINE.backY, pZ = byRim ? MACHINE.rimZ : MACHINE.boardZ1;
+    const a1 = pY * c - pZ * s, b1 = pY * s + pZ * c;
     const FK = (cy - v0) * D, F = ((cy - v1) * (a1 + D) - FK) / b1, K = FK / F;
     return { W, L, F, ey: -(D * c + K * s), ez: D * s - K * c };
   };
@@ -345,9 +348,10 @@ const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
     const ball = project(c, 0, MACHINE.ballR + 0.02, MACHINE.ballR, {});
     const rimC = project(c, 0, MACHINE.rimY, MACHINE.rimZ, {});
     check(cfg.W === w && 2 * cfg.H === h && tallness(cfg) > 0.98, `${w} x ${h}: the picture is the screen, fully tall`);
-    check(rail.u > 0.9 * w && rail.u < 1.06 * w, `${w} x ${h}: the cabinet fills the width at the rail (${(rail.u / w).toFixed(2)})`);
+    check(rail.u > 0.9 * w && rail.u < 1.12 * w, `${w} x ${h}: the cabinet fills the width at the rail (${(rail.u / w).toFixed(2)})`);
     check(ball.v / h > 0.8 && rail.v / h > 0.9 && rail.v / h < 0.99, `${w} x ${h}: the balls and the rail at the bottom edge (${(ball.v / h).toFixed(2)}, ${(rail.v / h).toFixed(2)})`);
-    check(marquee.v > 0 && marquee.v / h < 0.2 && rimC.v / h > 0.3 && rimC.v / h < 0.55, `${w} x ${h}: the marquee's lettering on screen at the top, the hoop above the middle`);
+    // round two: the shot gets the screen's height: the rim high (about 28%), the marquee above the picture
+    check(rimC.v / h > 0.2 && rimC.v / h < 0.4 && marquee.v < 0, `${w} x ${h}: the hoop high on the screen (${(rimC.v / h).toFixed(2)}), the marquee above the picture`);
   }
   // Between the two, a blend: no jump at 820 : 1180.
   const just = makeCamera(soloWorld(1181, 820), TUNING, 'solo');
@@ -382,7 +386,7 @@ const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
     const S = (x, y, z) => { const p = project(fc, x, y, z, {}); return { x: map.ox + p.u * k, y: map.oy + p.v * k, d: p.d }; };
     const floor = S(0, FRONT.y, FRONT.z0);
     const l = S(FRONT.x0, FRONT.y, -0.5), r = S(FRONT.x1, FRONT.y, -0.5);
-    check(Math.abs(floor.y / h - 0.84) < 0.01 && Math.abs(floor.x - w / 2) < 1, `${w} x ${h}: the front's foot meets the carpet at 84% of the height`);
+    check(Math.abs(floor.y / h - 0.87) < 0.01 && Math.abs(floor.x - w / 2) < 1, `${w} x ${h}: the front's foot meets the carpet at 87% of the height`);
     check(l.x >= 0 && r.x <= w && (r.x - l.x) / w > 0.25, `${w} x ${h}: the whole front's width on screen (${Math.round(l.x)} .. ${Math.round(r.x)})`);
     const top = S(0, -0.02, 0.1);
     check(top.y > 0 && top.y < floor.y, `${w} x ${h}: the rail's top on screen above the front`);

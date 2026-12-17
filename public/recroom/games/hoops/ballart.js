@@ -1,5 +1,6 @@
-// Hoops: the ball. An orange mini basketball: pebbled rubber, eight panels parted by black seams
-// sunk into grooves, scuffed and a little dirty. Its surface is worked out in the shader from the
+// Hoops: the ball. A composite-rubber mini basketball: a deep brown-orange, fine dense pebbling (felt as a
+// bump, hardly as colour), eight panels parted by black channels sunk into the skin, and a matte, broad,
+// low highlight. Each of the eight balls sits at its own turn and carries its own scuffs and dust. Its surface is worked out in the shader from the
 // ball's own (object-space) direction, so the seams turn with the ball and its spin reads, and it
 // stays sharp however close the camera comes. See docs/rec-room/CONTRACT-hoops.md section 7.
 //
@@ -8,6 +9,8 @@
 //                    n: the unit direction from the ball's centre in its own frame; px: about how
 //                    much of n one screen pixel covers (fades the pebbles before they shimmer).
 //                    Returns the albedo (linear); h is a height for bump mapping (0..1).
+//   bSeed, bSpecK    globals: the caller sets bSeed (the ball's slot, 0..7) before ballSurface; ballSurface sets
+//                    bSpecK (how strong the highlight is) for the caller's shade().
 
 import { latheGeometry } from '../../gl/kit.js';
 import { MATS, lin } from './theme.js';
@@ -24,53 +27,94 @@ export function ballGeometry(r, seg = 40, rings = 22) {
 
 const f3 = (c) => lin(c).map((v) => v.toFixed(4)).join(', ');
 
+// The rubber's own colour (sRGB): lit by the machine's key light and tone-mapped it lands near #bf5d2a.
+const RUBBER = [0.56, 0.235, 0.085];
+const CHANNEL = [0.018, 0.014, 0.012];
+
 export const BALL_GLSL = `
+float bSeed = 0.0;
+float bSpecK = 0.1;
 float bHash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 vec3 bHash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+float bHash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float bNoise3(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(bHash13(i), bHash13(i + vec3(1,0,0)), f.x), mix(bHash13(i + vec3(0,1,0)), bHash13(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(bHash13(i + vec3(0,0,1)), bHash13(i + vec3(1,0,1)), f.x), mix(bHash13(i + vec3(0,1,1)), bHash13(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
-// the pebbles: distance to the nearest of a jittered lattice of points (a cell's middle is a dome)
+// the pebbles: a jittered lattice (points within a quarter cell of the cell's middle, so eight cells are enough);
+// returns the distance to the nearest point, in cells
 float bPebble(vec3 p) {
-  vec3 i = floor(p), f = fract(p);
-  float d = 8.0;
-  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec3 o = vec3(float(x), float(y), float(z));
-    vec3 r = o + 0.15 + 0.7 * bHash33(i + o) - f;
+  vec3 b = floor(p - 0.75) + 1.0;
+  float d = 4.0;
+  for (int k = 0; k < 8; k++) {
+    vec3 o = vec3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1));
+    vec3 c = b + o;
+    vec3 r = c + 0.5 * (bHash33(c + bSeed * 7.31) - 0.5) - p;
     d = min(d, dot(r, r));
   }
   return sqrt(d);
 }
-// the four seams: two great circles crossing at the poles (+-z), and a curved seam round each of +x and -x
+// each ball sits at its own turn: a fixed small rotation by its seed
+vec3 bTurn(vec3 n) {
+  float a = (bHash11(bSeed * 1.7 + 0.3) - 0.5) * 1.5;   // about +-43 degrees
+  float b = (bHash11(bSeed * 2.9 + 1.1) - 0.5) * 1.1;
+  float c = (bHash11(bSeed * 4.3 + 2.7) - 0.5) * 1.5;
+  float ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b), cc = cos(c), sc = sin(c);
+  n = vec3(ca * n.x - sa * n.y, sa * n.x + ca * n.y, n.z);
+  n = vec3(n.x, cb * n.y - sb * n.z, sb * n.y + cb * n.z);
+  n = vec3(cc * n.x + sc * n.z, n.y, -sc * n.x + cc * n.z);
+  return n;
+}
+// how far (about, in radii) the nearest seam is: two great circles crossing at the poles (+-z), and a curved
+// seam round each of +x and -x, an oval a little longer across y than across z, whose ends turn in towards the
+// meridian at the top and bottom: eight panels
 float bSeams(vec3 n) {
   float a = abs(n.x);
   float b = abs(n.y);
   float q = n.y * n.y + n.z * n.z + 1e-4;
-  float c = abs(a - (0.66 - 0.3 * (n.z * n.z - n.y * n.y) / q));
-  return min(min(a, b), c * 0.85);
+  float ang = atan(sqrt(q), a);                       // how far round from the +-x axis
+  float rho = 0.95 + 0.18 * (n.y * n.y - n.z * n.z) / q;
+  float c = abs(ang - rho) * 0.9;
+  // a smooth minimum, so where two seams meet the channels join in a rounded fillet and not a notch
+  float m = min(min(a, b), c);
+  float e = exp(-(a - m) / 0.016) + exp(-(b - m) / 0.016) + exp(-(c - m) / 0.016);
+  return m - 0.016 * log(e);
 }
-vec3 ballSurface(vec3 n, float px, out float h, out float seam, out float gloss) {
+vec3 ballSurface(vec3 n0, float px, out float h, out float seam, out float gloss) {
+  vec3 n = bTurn(n0);
   float sd = bSeams(n);
-  float w = 0.03; // the seam's half width (about 2.7 mm on a 7 in ball)
-  seam = 1.0 - smoothstep(w - px, w + px, sd);
-  float groove = smoothstep(w * 0.6, w * 2.6, sd); // the rubber dips into the seam
-  float peb = bPebble(n * 26.0);
-  float fade = 1.0 - smoothstep(0.009, 0.02, px);
-  float pebH = (1.0 - smoothstep(0.25, 0.7, peb)) * fade;
-  h = mix(0.0, 0.35 + 0.65 * pebH, groove) * (1.0 - seam);
-  vec3 orange = vec3(${f3(MATS.ball)});
-  // the rubber: a slow mottle, darker in the grooves, the tops of the pebbles a touch lighter
-  float mott = bNoise3(n * 4.0 + 3.1) * 0.6 + bNoise3(n * 11.0) * 0.4;
-  vec3 col = orange * (0.82 + 0.3 * mott);
-  col *= mix(0.72, 1.0, groove);
-  col *= mix(0.95, 0.9 + 0.16 * pebH, fade);
-  // scuffs and grime: patches of dull brown-grey rubbed into it
-  float scuff = smoothstep(0.62, 0.8, bNoise3(n * 6.0 + 11.0)) * (0.55 + 0.45 * bNoise3(n * 40.0));
-  col = mix(col, col * vec3(0.6, 0.55, 0.52), scuff * 0.7);
-  col = mix(col, vec3(${f3(MATS.seam)}), seam);
-  gloss = mix(0.28 - 0.18 * scuff, 0.2, seam);
+  float w = 0.030;                                     // the channel's half width: 3% of the diameter across
+  seam = 1.0 - smoothstep(w * 0.85 - px, w * 0.85 + px, sd);
+  // the channel is sunk: the skin dips towards it over a soft shoulder
+  float shoulder = smoothstep(0.0, w * 2.6, sd);
+  float groove = shoulder * shoulder * (3.0 - 2.0 * shoulder);
+  // fine pebbles, felt as a bump; they fade out as they get down to a pixel or two
+  float peb = bPebble(n * 30.0);
+  float fade = 1.0 - smoothstep(0.011, 0.024, px);
+  float pebH = (1.0 - smoothstep(0.05, 0.7, peb)) * fade;
+  float coarse = bNoise3(n * 7.0 + bSeed * 3.7);        // a slow swell in the skin
+  h = (0.5 * groove + 0.4 * pebH * groove + 0.06 * coarse * groove) * (1.0 - 0.6 * seam);
+
+  vec3 rub = vec3(${f3(RUBBER)});
+  // the colour is nearly flat: a slow mottle, the pebble tops a touch lighter, the dips a touch darker
+  float mott = bNoise3(n * 3.0 + 3.1 + bSeed) * 0.65 + bNoise3(n * 9.0 + bSeed * 5.0) * 0.35;
+  vec3 col = rub * (0.94 + 0.12 * mott);
+  col *= mix(0.94, 1.03, pebH);
+  // dirt gathers along the channels, a little wider than the channel itself
+  float dirt = 1.0 - smoothstep(w, w * 5.0, sd);
+  col *= 1.0 - 0.28 * dirt * (0.6 + 0.4 * bNoise3(n * 22.0 + bSeed));
+  // wear: pale dust (more on some balls than others) and a few dull scuffs, in patches
+  float dustK = 0.25 + 0.5 * bHash11(bSeed * 3.3 + 0.9);
+  float dust = smoothstep(0.5, 0.95, bNoise3(n * 5.0 + 17.0 + bSeed * 9.0) * 0.6 + bNoise3(n * 17.0 + bSeed) * 0.4) * dustK;
+  col = mix(col, vec3(0.5, 0.33, 0.22), dust * 0.14);
+  float sc = bNoise3(n * vec3(5.0, 16.0, 5.0) + bSeed * 13.0 + 5.0) * bNoise3(n * 3.0 + bSeed * 6.0);
+  float scuff = smoothstep(0.2, 0.34, sc) * (0.4 + 0.6 * bHash11(bSeed + 4.0));
+  col = mix(col, col * vec3(0.62, 0.56, 0.52), scuff * 0.55);
+  col = mix(col, vec3(${f3(CHANNEL)}), seam);
+  // rubber is matte: a broad, low highlight, a little more where it is dusty
+  gloss = mix(0.22 + 0.1 * pebH - 0.08 * dust, 0.12, seam);
+  bSpecK = mix(0.1 + 0.04 * pebH, 0.04, seam) * (1.0 - 0.4 * dust);
   return col;
 }
 `;

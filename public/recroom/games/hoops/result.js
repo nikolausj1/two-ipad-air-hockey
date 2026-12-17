@@ -7,6 +7,7 @@
 //   const r = createFrontResult({ strip, onAgain, onLeave, onPress });
 //   r.show(summaryText); r.place({ play: rect, change: rect });   // screen CSS px, again on every move
 //   r.arm(true);   // the buttons take touches (once the camera has arrived)
+//   r.setLocked(true);  // two iPads: the other player's tickets are still on their strip (the runner dims the lit caps)
 //   r.hide(); r.dispose();
 
 const STYLE_ID = 'hoops-front-styles';
@@ -19,6 +20,10 @@ const CSS = `
   color: transparent; font-size: 1px; cursor: pointer; pointer-events: none; touch-action: manipulation;
   -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 .hp-front.armed .hp-fbtn { pointer-events: auto; }
+.hp-front.locked .hp-fbtn { cursor: default; }
+.hp-front .rr-tixwait { position: absolute; transform: translate(-50%, -50%); margin: 0; box-sizing: border-box; max-width: 92%;
+  padding: 7px 14px; border-radius: 10px; background: rgba(10, 8, 14, 0.82); border: 1px solid rgba(230, 200, 119, 0.5);
+  pointer-events: none; z-index: 2; }
 .hp-fbtn:focus { outline: none; }
 .hp-fbtn:focus-visible { outline: 3px solid #ffd06a; outline-offset: 4px; }
 .hp-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
@@ -62,7 +67,9 @@ export function createFrontResult({ strip = null, onAgain, onLeave, onPress }) {
     b.className = 'hp-fbtn';
     b.textContent = name;
     b.setAttribute('aria-label', name);
-    b.addEventListener('pointerdown', () => onPress && onPress(which));
+    b.addEventListener('pointerdown', () => {
+      if (!b.disabled && onPress) onPress(which);
+    });
     b.addEventListener('click', () => fn && fn());
     return b;
   };
@@ -70,6 +77,10 @@ export function createFrontResult({ strip = null, onAgain, onLeave, onPress }) {
   const leave = mk('Change game', 'change', onLeave);
   root.append(paper, said, tix, again, leave);
   document.body.append(root);
+
+  let locked = false;
+  let lineEl = null; // the ticket lock's line (tickets/ticketlock.js puts it in just before Play again)
+  const findLine = () => lineEl || (lineEl = root.querySelector('.rr-tixwait'));
 
   const put = (b, r) => {
     if (!r) return;
@@ -113,10 +124,23 @@ export function createFrontResult({ strip = null, onAgain, onLeave, onPress }) {
         }
       }
     },
-    /** Lay the buttons over the caps: { play, change } rects in screen CSS px ({ x, y, w, h }). */
+    /** Lay the buttons over the caps: { play, change } rects in screen CSS px ({ x, y, w, h }); `line` ({ x, y }) is where the ticket lock's line sits. */
     place(rects) {
       put(again, rects.play);
       put(leave, rects.change);
+      const l = findLine();
+      if (l && rects.line) {
+        l.style.left = `${Math.round(rects.line.x)}px`;
+        l.style.top = `${Math.round(rects.line.y)}px`;
+      }
+    },
+    /** Two iPads: the other player's tickets are still on their strip. The runner dims the lit caps while it is so. */
+    setLocked(on) {
+      locked = !!on;
+      root.classList.toggle('locked', locked);
+    },
+    get locked() {
+      return locked;
     },
     dispose() {
       root.remove();

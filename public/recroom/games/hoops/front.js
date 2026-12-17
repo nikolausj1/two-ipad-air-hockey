@@ -32,7 +32,7 @@ export const FRONT = {
   change: { x0: -0.315, x1: -0.115, z0: -0.432, z1: -0.33, d: 0.016 },
   play: { x0: 0.115, x1: 0.315, z0: -0.432, z1: -0.33, d: 0.02 },
   // the ticket dispenser between them; the paper comes out of its slot at the foot
-  disp: { x0: -0.075, x1: 0.075, z0: -0.46, z1: -0.3, d: 0.034, slotW: 0.09, slotZ0: -0.452, slotZ1: -0.438 },
+  disp: { x0: -0.075, x1: 0.075, z0: -0.405, z1: -0.292, d: 0.034, slotW: 0.09, slotZ0: -0.397, slotZ1: -0.383 }, // raised 2026-12-16: the paper has more face to hang down
   // the coin door (lower left) and the service plate with the sticker's ghost (lower right)
   door: { x0: -0.305, x1: -0.075, z0: -0.79, z1: -0.53, d: 0.008 },
   plate: { x0: 0.085, x1: 0.305, z0: -0.77, z1: -0.55, d: 0.003 },
@@ -40,6 +40,9 @@ export const FRONT = {
   // the kick plate along the floor
   kick: { z0: -0.92, z1: -0.8, d: 0.006 },
 };
+
+/** The paper's width as a share of the slot opening's drawn width: real tickets are small beside the dispenser, and the smaller the paper the more of it hangs before the floor (CONTRACT 40). */
+export const PAPER_SCALE = 0.75;
 
 /** The ticket slot: its centre (where the paper leaves) and the opening's width, machine metres. */
 export function slotPoint() {
@@ -63,9 +66,9 @@ export function buttonFace(which) {
 // The camera on the front.
 
 const FRONT_PITCH = (15 * Math.PI) / 180; // looking down a little, like a player standing at the machine
-const FLOOR_AT = 0.84; // the face meets the carpet this far down the screen (room for the pile below)
-const TOP_AT = 0.1; // ...and the rail's top is no higher than this
-const FILL_W = 0.96; // the face's width at most this share of the screen's
+const FLOOR_AT = 0.87; // the face meets the carpet this far down the screen (the pile lies on the carpet below it) (was 0.84: more room for the paper to hang, 2026-12-16)
+const TOP_AT = 0.03; // ...and the 0.1 m above the rail is no higher than this
+const FILL_W = 1.0; // the face's width at most this share of the screen's (the panel just fits)
 
 /**
  * The pose that frames the machine's front on this screen, with the play camera's focal length
@@ -524,7 +527,8 @@ export function dotSafe(text, n = 99) {
 
 /**
  * What the display says. `r` null: the idle message. Otherwise
- * { score, newBest, best, shots, baskets, bestStreak, swishes, banks, ticketLines: [text], ticketWord }.
+ * { score, newBest, best, shots, baskets, bestStreak, swishes, banks, ticketLines: [text], ticketWord }
+ * (two iPads add duo: { me, other, verdict: 'WIN' | 'LOSE' | 'DRAW', ot }, and then no best score).
  * Returns { big, side: [line, line], left: [..4], right: [..4] } (already safe for the dots).
  */
 export function displayText(r) {
@@ -537,9 +541,14 @@ export function displayText(r) {
   left.push(...extra);
   const right = (r.ticketLines || []).slice(0, 3).map((t) => dotSafe(t, COL));
   if (r.ticketWord) right.push(dotSafe(r.ticketWord, COL));
+  // Two iPads: my score big, and under POINTS the verdict with both numbers (`WIN 34-28`, `LOSE 28-34`,
+  // `DRAW 30-30`, with OT added after an overtime). No best score.
+  const side = r.duo
+    ? ['POINTS', dotSafe(`${r.duo.verdict} ${Math.round(r.duo.me)}-${Math.round(r.duo.other)}${r.duo.ot > 0 ? ' OT' : ''}`, 18)]
+    : [r.newBest ? 'NEW BEST!' : 'POINTS', r.newBest ? 'POINTS' : r.best > 0 ? `BEST ${r.best}` : ''];
   return {
     big: String(Math.max(0, Math.min(999, Math.round(r.score || 0)))),
-    side: [r.newBest ? 'NEW BEST!' : 'POINTS', r.newBest ? 'POINTS' : r.best > 0 ? `BEST ${r.best}` : ''],
+    side,
     left: left.slice(0, 4).map((t) => dotSafe(t, COL)),
     right: right.slice(0, 4),
     idle: null,
