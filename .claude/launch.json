@@ -32,6 +32,16 @@
         "docs/ideas"
       ],
       "port": 8092
+    },
+    {
+      "name": "static-fresh",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "tools/dev-server.py",
+        "8090",
+        "public"
+      ],
+      "port": 8090
     }
   ]
 }

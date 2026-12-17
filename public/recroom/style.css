@@ -376,6 +376,8 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
 .overlay .card .note { color: #cfc3a6; }
 #menu .card .note:empty { display: none; }
 #menu .card .note { font-size: 17px; letter-spacing: 0.14em; text-transform: uppercase; font-style: normal; color: var(--brass-light); }
+/* The screen-stays-on line is a quiet aside, not a heading. */
+#menu .card #m-wake { font-size: 14px; letter-spacing: 0; text-transform: none; font-style: italic; color: #cfc3a6; }
 
 #options { z-index: 20; }
 #opt-level-row { display: flex; flex-direction: column; gap: 6px; }

@@ -44,6 +44,7 @@ import { createLobby } from './lobby.js';
 import { createTable } from './table.js';
 import { PHASE } from './turns.js';
 import { createFlick, bindFlickPointer } from './flick.js';
+import { createWake } from './wake.js';
 import { TUNING, TUNING_META, sanitizeTuning } from './tuning.js';
 import { createView, GHOST_MS } from './games/shuffleboard/view.js';
 import { ST } from './games/shuffleboard/sim.js';
@@ -57,6 +58,7 @@ import { createPlay as createDartsPlay } from './games/darts/play.js';
 import { createPlay as createCornholePlay } from './games/cornhole/play.js';
 import { createPlay as createHoopsPlay } from './games/hoops/play.js';
 import { NAME as HOOPS_NAME } from './games/hoops/name.js';
+import { TUNING as HOOPS_TUNING } from './games/hoops/tuning.js';
 import { NAME as ALLEY_NAME } from './games/alley/name.js';
 import { createBooth } from './tickets/booth.js';
 import { payout } from './tickets/payout.js';
@@ -90,6 +92,8 @@ const el = {
   mThrow: $('m-throw'),
   mMachine: $('m-machine'),
   mGap: $('m-gap'),
+  mWake: $('m-wake'),
+  mView: $('m-view'),
   mBest: $('m-best'),
   mChange: $('m-change'),
   mLeave: $('m-leave'),
@@ -141,6 +145,11 @@ let peerSaidBye = false; // the other iPad left on purpose; its drop is not news
 let leaving = false; // `bye` is on its way out; stop() follows
 let leaveTimer = 0;
 let tuneTimer = 0;
+let view3d = null; // shuffleboard's first-person view while it is on (see "The menu's View row")
+let view3dCanvas = null; // its WebGL canvas, above the shell's
+let view3dMod = null; // the module, loaded the first time it is asked for
+let view3dLoading = false;
+let view3dBroken = false; // no WebGL2 here, or it would not build: the overhead view stays
 let overModel = null; // the match-over card's texts, built once per finished match
 let botPlan = null; // the computer's turn in progress: { thinkUntil, shot, t0 }
 let raf = 0;
@@ -196,8 +205,8 @@ function loadSkee3d() {
 }
 // Games that are one iPad only for now: a room of two iPads never starts them.
 const ONE_IPAD_ONLY = {}; // none now: the hoops machine plays on two iPads too (CONTRACT-hoops.md section 21)
-const CORN_PLACES = ['yard', 'arcade', 'beach']; // cornhole's places (CONTRACT 38.4)
-const CORN_WHERE = { arcade: ' in the arcade', beach: ' on the beach' }; // for the other iPad's notice
+/** A scene's index as it arrives over the link or from the lobby (CONTRACT-scenes): 0..2, else undefined. */
+const cleanLook = (v) => (Number.isInteger(v) && v >= 0 && v <= 2 ? v : undefined);
 
 const audio = createAudio();
 const hud = createHud();
@@ -361,7 +370,7 @@ function cleanChoice(c) {
     const kind = ['x01', 'cricket', 'clock', 'countup'].includes(d.game) ? d.game : 'x01';
     darts = { game: kind, opts: d.opts && typeof d.opts === 'object' ? { ...d.opts } : {} };
   }
-  return { game, target, frames, darts, wind: c.wind === true, place: CORN_PLACES.includes(c.place) ? c.place : 'yard' };
+  return { game, target, frames, darts, wind: c.wind === true, look: cleanLook(c.look) };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
@@ -369,7 +378,7 @@ function describeChoice(c) {
   if (c.game === 'shuffleboard') return `Shuffleboard, first to ${c.target}`;
   if (c.game === 'bowling') return `Bowling, ${c.frames} frames`;
   if (c.game === 'alley') return ALLEY_NAME;
-  if (c.game === 'cornhole') return `Cornhole${CORN_WHERE[c.place] || ''}${c.wind ? ', with a breeze' : ''}`;
+  if (c.game === 'cornhole') return `Cornhole${c.wind ? ', with a breeze' : ''}`;
   if (c.game === 'hoops') return HOOPS_NAME;
   const d = c.darts || {};
   const o = d.opts || {};
@@ -417,7 +426,7 @@ function hostStartGame(choice, by) {
   endGame();
   inRoom = false;
   lobby.hide();
-  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, wind: c.wind, place: c.place, bot: null, pass: false });
+  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, wind: c.wind, look: c.look, bot: null, pass: false });
   session.what = describeChoice(c);
   gameSeq += 1;
   // Ahead of the game's own `cfg` and `state`, which carry its number.
@@ -537,9 +546,12 @@ function startRunner(s, cfgMsg) {
       darts: s.darts,
       // Cornhole: the breeze (the host's or the only iPad's; a guest takes the host's from its `cfg`).
       wind: guest ? !!cfgMsg.wind : !!s.wind,
-      // Cornhole: where it is played (CONTRACT 38.4), the same way.
-      place: CORN_PLACES.includes(guest ? cfgMsg.place : s.place) ? (guest ? cfgMsg.place : s.place) : 'yard',
+      // The scene (CONTRACT-scenes): the lobby's choice here, the host's on a guest.
+      look: cleanLook(guest ? cfgMsg.look : s.look),
     });
+    // Bowling and darts keep their scene in their own tuning: the lobby's choice is set once they are
+    // built (on a host this is before its first `cfg`, which carries the tuning, so the guest starts in it too).
+    if (!guest && play.setLook && cleanLook(s.look) !== undefined && play.look !== s.look) play.setLook(s.look);
   } catch (err) {
     console.error(err);
     play = null;
@@ -571,6 +583,7 @@ function startRunner(s, cfgMsg) {
   // Darts: this iPad's own way of throwing.
   show(el.mThrow, !!play.setThrowMode);
   markThrow();
+  markView();
   if (el.mClear) el.mClear.textContent = 'New game';
   markMenu();
   cancelAnimationFrame(raf);
@@ -617,7 +630,7 @@ function build(newCfg, newTuning) {
     onShot: (shot) => table.fire(shot),
     onCancel: () => table.holdOff(),
   });
-  unbindPointer = bindFlickPointer(canvas, table.lane, flick);
+  syncView3d(); // binds the pointer to the view in use (overhead, or first person when the tuning says so)
   measureLane();
   overModel = null;
   botPlan = null;
@@ -633,6 +646,7 @@ function build(newCfg, newTuning) {
   show(el.mClear, true);
   show(el.mTune, isAuthority());
   show(el.mGap, session.mode === 'host');
+  markView();
   if (el.mClear) el.mClear.textContent = 'Restart match';
   markMenu();
   cancelAnimationFrame(raf);
@@ -670,6 +684,8 @@ function endGame() {
   clearTimeout(tuneTimer);
   if (view) view.dispose();
   view = null;
+  dropView3d();
+  rememberLook();
   if (play) play.dispose();
   play = null;
   table = null;
@@ -683,6 +699,7 @@ function endGame() {
   show(el.mLook, false);
   show(el.mThrow, false);
   show(el.mMachine, false);
+  show(el.mView, false);
   closeMenu();
   closeOptions();
   closeConfirm();
@@ -724,7 +741,13 @@ function onTableEvent(type, data) {
       // New geometry or tuning (the guest gets its tuning from the host).
       if (flick) flick.setGeo(table.sim.geo, table.tuning);
       if (view) view.setGeo(table.sim.geo, table.tuning);
+      if (view3d) view3d.setGeo(table.sim.geo, table.tuning);
+      syncView3d(); // the view is part of the tuning (`view3d`): a guest gets it from the host here
       measureLane();
+      break;
+    case 'viewAsk':
+      // The guest asked for the other view: the host's tuning changes and goes to both.
+      setShuffleView(data.v);
       break;
     case 'cancelInput':
       if (flick && flick.held) flick.cancel();
@@ -1033,15 +1056,11 @@ function backgroundTick() {
 
 function draw(now) {
   const { lane, sim, turns } = table;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  view.drawBackdrop(ctx, canvas.width, canvas.height);
-
-  lane.applyLaneTransform(ctx, dpr);
   const ghosts = table.ghosts;
   for (const g of ghosts) g.ageMs = now - g.t0;
   // Undo the table's turn (and the guest's flipped view) so labels read upright here.
   const upright = -(lane.angle + (session.mode === 'guest' ? Math.PI : 0));
-  view.draw(ctx, {
+  const model = {
     pucks: sim.pucks,
     hand: turns.phase === PHASE.AIM ? table.hand : null,
     turn: turns.turn,
@@ -1052,7 +1071,23 @@ function draw(now) {
     upright2: isSolo() && !hasBot() ? upright + Math.PI : undefined,
     summary: turns.phase === PHASE.PAUSE ? table.summary : null,
     ghosts,
-  });
+  };
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (view3d) {
+    // First person: the table is drawn on its own WebGL canvas above this one, which stays clear.
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    model.angle = lane.angle;
+    model.mode = session.mode;
+    model.cfg = table.cfg;
+    model.view = { w: cw, h: ch };
+    model.calibOn = table.calibOn;
+    view3d.draw(model);
+    return;
+  }
+  view.drawBackdrop(ctx, canvas.width, canvas.height);
+
+  lane.applyLaneTransform(ctx, dpr);
+  view.draw(ctx, model);
 
   if (table.calibOn) {
     // A ring and a cross centred on the seam. They line up when the gap is right.
@@ -1318,6 +1353,7 @@ function openMenu() {
   menuOpen = true;
   markLook();
   markThrow();
+  markView();
   if (flick && flick.held) flick.cancel();
   show(el.menu, true);
 }
@@ -1438,6 +1474,189 @@ if (el.mMachine) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// The menu's View row: shuffleboard's overhead or first-person table (tuning `view3d`, one for both
+// iPads; games/shuffleboard/view3d.js, CONTRACT-shuffle3d.md), and Pop-A-Shot's cameras on two iPads.
+
+/** What the pointer is mapped through while the first-person view is on. */
+const view3dLane = {
+  screenToLane(sx, sy, out) {
+    return view3d ? view3d.screenToLane(sx, sy, out) : table.lane.screenToLane(sx, sy, out);
+  },
+};
+
+function dropView3d() {
+  if (view3d) {
+    try {
+      view3d.dispose();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  view3d = null;
+  if (view3dCanvas) view3dCanvas.remove();
+  view3dCanvas = null;
+}
+
+/** The first-person canvas fills the screen: the view sets only its bitmap (CSS px times the pixel ratio), so its CSS size is set here. */
+function sizeView3d() {
+  if (!view3d || !view3dCanvas) return;
+  view3dCanvas.style.width = `${cw}px`;
+  view3dCanvas.style.height = `${ch}px`;
+  view3d.resize(cw, ch, dpr);
+}
+
+function view3dFailed(err) {
+  console.error(err);
+  dropView3d();
+  view3dBroken = true;
+  toast('The first-person view cannot run here. This is the overhead one.');
+}
+
+/** Bring the view in line with the table's tuning, and the pointer with the view. Called at every build and `cfg`. */
+function syncView3d() {
+  const want = !!(!play && table && table.tuning.view3d && !view3dBroken);
+  if (want && !view3d) {
+    if (!view3dMod) {
+      if (!view3dLoading) {
+        view3dLoading = true;
+        import('./games/shuffleboard/view3d.js').then(
+          (m) => {
+            view3dMod = m;
+            view3dLoading = false;
+            if (table && !play) syncView3d();
+          },
+          (err) => {
+            view3dLoading = false;
+            view3dFailed(err);
+            markView();
+          },
+        );
+      }
+    } else {
+      try {
+        view3dCanvas = document.createElement('canvas');
+        view3dCanvas.setAttribute('aria-label', 'Shuffleboard table');
+        view3dCanvas.style.cssText = 'position:fixed;left:0;top:0;display:block;touch-action:none;-webkit-user-select:none;user-select:none;';
+        canvas.parentNode.insertBefore(view3dCanvas, canvas.nextSibling);
+        view3d = view3dMod.createView3d({ canvas: view3dCanvas, geo: table.sim.geo, tuning: table.tuning });
+        sizeView3d();
+      } catch (err) {
+        view3dFailed(err);
+      }
+    }
+  } else if (!want && view3d) {
+    dropView3d();
+  }
+  // The finger goes through whichever view is on screen.
+  if (flick && table) {
+    if (flick.held) flick.cancel();
+    if (unbindPointer) unbindPointer();
+    unbindPointer = view3d ? bindFlickPointer(view3dCanvas, view3dLane, flick) : bindFlickPointer(canvas, table.lane, flick);
+  }
+  markView();
+}
+
+/** Shuffleboard: the overhead (0) or first-person (1) view, for both iPads. A guest asks the host. */
+function setShuffleView(v) {
+  if (!running || play || !table) return;
+  const to = v ? 1 : 0;
+  if (!isAuthority()) {
+    table.askView(to);
+    return;
+  }
+  if ((tuning.view3d ? 1 : 0) === to) return;
+  tuning = sanitizeTuning({ ...tuning, view3d: to });
+  saveTuning();
+  table.requestCfg(ownCfg(), tuning);
+}
+
+// Pop-A-Shot on two iPads: three ways of looking down the machine, to try on real iPads. They are
+// camera numbers only (the host's tuning, so both iPads follow at the next game): 'Flat' is the
+// shipped one, your lane from straight above; 'Angled' and 'Deep' look down the lane from the rail.
+const HOOPS_CAM_KEYS = ['duoNearPitchDeg', 'duoNearDist', 'duoFarPitchDeg', 'duoFarDist', 'duoFarBoardFill', 'duoFarRimFrac'];
+const HOOPS_CAMS = [
+  { name: 'Flat', keys: {} },
+  { name: 'Angled', keys: { duoNearPitchDeg: 50, duoNearDist: 4.5, duoFarPitchDeg: 26, duoFarDist: 7, duoFarBoardFill: 0.8, duoFarRimFrac: 0.26 } },
+  { name: 'Deep', keys: { duoNearPitchDeg: 45, duoNearDist: 3, duoFarPitchDeg: 26 } },
+];
+function hoopsCamKeys(i) {
+  const out = {};
+  for (const k of HOOPS_CAM_KEYS) out[k] = HOOPS_TUNING[k];
+  return Object.assign(out, HOOPS_CAMS[i].keys);
+}
+
+/** The row for the game on screen: { label, names, cur, set(i), said(i) }, or null when it has none. */
+function viewChoice() {
+  if (!running || !session) return null;
+  if (!play) {
+    if (!table || view3dBroken) return null;
+    const names = ['Overhead', 'First person'];
+    return {
+      label: 'View',
+      names,
+      cur: table.tuning.view3d ? 1 : 0,
+      set: setShuffleView,
+      said: (i) => (isAuthority() ? `View: ${names[i]}` : 'The other iPad is asked to change the view.'),
+    };
+  }
+  if (session.game === 'hoops' && session.mode === 'host' && play.setTuning) {
+    const t = play.tuning || {};
+    return {
+      label: 'Camera',
+      names: HOOPS_CAMS.map((c) => c.name),
+      cur: HOOPS_CAMS.findIndex((c, i) => {
+        const want = hoopsCamKeys(i);
+        return HOOPS_CAM_KEYS.every((k) => t[k] === want[k]);
+      }),
+      set: (i) => play.setTuning({ ...play.tuning, ...hoopsCamKeys(i) }),
+      said: (i) => `Camera: ${HOOPS_CAMS[i].name}, on both iPads.`,
+    };
+  }
+  return null;
+}
+
+function markView() {
+  if (!el.mView) return;
+  const c = viewChoice();
+  show(el.mView, !!c);
+  if (!c) return;
+  const label = el.mView.querySelector('.field-label');
+  if (label) label.textContent = c.label;
+  for (const b of el.mView.querySelectorAll('[data-view]')) {
+    const i = Number(b.dataset.view);
+    const name = c.names[i];
+    b.textContent = name || '';
+    b.classList.toggle('hidden', !name);
+    const on = i === c.cur;
+    b.classList.toggle('selected', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+if (el.mView) {
+  for (const b of el.mView.querySelectorAll('[data-view]')) {
+    b.addEventListener('click', () => {
+      closeMenu();
+      const c = viewChoice();
+      const i = Number(b.dataset.view);
+      if (!c || !c.names[i] || i === c.cur) return;
+      c.set(i);
+      toast(c.said(i));
+      markView();
+    });
+  }
+}
+
+/** The scene in use goes back to the lobby's settings, so the next game of this kind starts in it. */
+function rememberLook() {
+  if (!play || !play.setLook || !session || !lobby.settings.looks) return;
+  const g = session.game;
+  const i = cleanLook(play.look);
+  if (!(g in lobby.settings.looks) || i === undefined || lobby.settings.looks[g] === i) return;
+  lobby.settings.looks = { ...lobby.settings.looks, [g]: i };
+  lobby.saveSettings();
+}
+
 /** Mark the theme in use on the menu's row (bowling, darts). */
 function markLook() {
   if (!el.mLook || !play || !play.setLook) return;
@@ -1459,6 +1678,7 @@ if (el.mLook) {
       if (!name) return;
       for (const o of el.mLook.querySelectorAll('[data-look]')) o.classList.toggle('selected', o === b);
       toast(`${play.lookLabel || 'Lane theme'}: ${name}`);
+      rememberLook();
     });
   }
 }
@@ -1710,6 +1930,7 @@ function onResize() {
     if (!running || (cw === w0 && ch === h0)) return;
     if (play) return play.resize(cw, ch, dpr, session.mode === 'host' ? ownCfg() : null);
     table.setView(cw, ch);
+    sizeView3d();
     measureLane();
     if (isAuthority()) table.requestCfg(ownCfg(), tuning); // the world is the host's screen
   }, 150);
@@ -1722,26 +1943,29 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault());
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
-let wakeLock = null;
-async function requestWakeLock() {
-  try {
-    if (!wakeLock && navigator.wakeLock) {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => {
-        wakeLock = null;
-      });
-    }
-  } catch {
-    /* not allowed right now; tried again when the page is shown */
-  }
+// The screen stays on while a table is open (wake.js asks again by itself when the page comes back,
+// at a touch, and when the system takes the lock away). The menu says whether the iPad agreed.
+function markWake(state) {
+  if (!el.mWake) return;
+  // Said in the menu so a player can see on the iPad itself whether it agreed (the line is in capitals: keep it short).
+  const words = {
+    lock: 'Screen stays on while you play',
+    video: 'Screen stays on while you play',
+    touch: 'Touch the table once to keep the screen on',
+    refused: 'This iPad will not keep its screen on. Is Low Power Mode on?',
+    none: 'This browser cannot keep the screen on',
+  }[state] || '';
+  el.mWake.textContent = words;
+  show(el.mWake, !!words);
+}
+// `var` with no value: requestWakeLock is hoisted and may run before this line of the module has.
+var wake;
+function requestWakeLock() {
+  if (!wake) wake = createWake({ onChange: markWake });
+  wake.hold();
 }
 function releaseWakeLock() {
-  try {
-    if (wakeLock) wakeLock.release();
-  } catch {
-    /* ignore */
-  }
-  wakeLock = null;
+  if (wake) wake.release();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !session) return;

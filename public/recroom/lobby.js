@@ -16,6 +16,10 @@ import { createTransport } from '../transport.js';
 import { NAME, TAGLINE } from './games/alley/name.js';
 import { NAME as HOOPS_NAME, TAGLINE as HOOPS_TAGLINE } from './games/hoops/name.js';
 import { createMenuLooks, ACCENTS } from './menu/looks.js';
+import { LOOKS as BOWL_LOOKS } from './games/bowling/tuning.js';
+import { LOOKS as DART_LOOKS } from './games/darts/tuning.js';
+import { LOOKS as CORN_LOOKS } from './games/cornhole/tuning.js';
+import { LOOKS as HOOPS_LOOKS } from './games/hoops/tuning.js';
 
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
@@ -27,7 +31,14 @@ const DEFAULT_GAME = 'shuffleboard';
 const DART_GAMES = ['301', '501', '701', 'cricket', 'clock', 'countup'];
 const DEFAULT_DART_GAME = '501';
 const LEVELS = ['easy', 'medium', 'hard'];
-const CORN_PLACES = ['yard', 'arcade', 'beach']; // cornhole's places (CONTRACT 38.4)
+// The games with scenes (CONTRACT-scenes): the row's label, the three names, and for the two games
+// that keep their scene in their own saved tuning, where to read it before this iPad has chosen here.
+const SCENES = {
+  bowling: { label: 'Lane theme', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1' },
+  darts: { label: 'Room', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1' },
+  cornhole: { label: 'Scene', names: CORN_LOOKS },
+  hoops: { label: 'Scene', names: HOOPS_LOOKS },
+};
 const DEFAULT_LEVEL = 'medium';
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const REJOIN_KEY = 'recRoom.rejoin.v1';
@@ -46,6 +57,19 @@ const PICKS = {
   one: 'One iPad, on your own',
   pass: 'One iPad, two players',
 };
+
+/** The scene chosen for each game on this iPad: an index, or null where none has been chosen here yet. */
+function cleanLooks(v, place) {
+  const src = v && typeof v === 'object' ? v : {};
+  const out = {};
+  for (const g of Object.keys(SCENES)) {
+    const n = src[g] === null || src[g] === undefined ? NaN : Number(src[g]);
+    out[g] = Number.isInteger(n) && n >= 0 && n < SCENES[g].names.length ? n : null;
+  }
+  // An iPad that chose where cornhole is played before there were scenes: the arcade's room is the blacklight one now.
+  if (out.cornhole === null && typeof place === 'string') out.cornhole = place === 'beach' ? 1 : place === 'arcade' ? 2 : place === 'yard' ? 0 : null;
+  return out;
+}
 
 /** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated, game, bowling frames 5|10 and solo mode, the darts choices, and cornhole's breeze and solo mode. */
 function sanitize(s) {
@@ -71,7 +95,7 @@ function sanitize(s) {
     dartCricket: src.dartCricket === 'quick' ? 'quick' : 'points',
     dartSolo: src.dartSolo === 'bot' ? 'bot' : 'score',
     wind: src.wind === true,
-    place: CORN_PLACES.includes(src.place) ? src.place : 'yard', // cornhole: 'yard' | 'arcade' | 'beach'
+    looks: cleanLooks(src.looks, src.place), // the scene of each game that has scenes
     cornSolo: src.cornSolo === 'score' ? 'score' : 'bot',
   };
 }
@@ -464,6 +488,26 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     return { game: 'x01', opts: { start: Number(g), out: settings.dartFinish, legs: alone ? 1 : settings.dartLegs } };
   }
 
+  /**
+   * The scene a game starts in: the one chosen on this iPad's set-up screen (or in the game's menu),
+   * else the one the game itself last saved, else the first. Undefined for a game without scenes.
+   */
+  function lookOf(game) {
+    const sc = SCENES[game];
+    if (!sc) return undefined;
+    const own = settings.looks ? settings.looks[game] : null;
+    if (Number.isInteger(own) && own >= 0 && own < sc.names.length) return own;
+    if (sc.saved) {
+      try {
+        const n = Number((JSON.parse(localStorage.getItem(sc.saved)) || {}).look);
+        if (Number.isInteger(n) && n >= 0 && n < sc.names.length) return n;
+      } catch {
+        /* nothing saved, or storage is off */
+      }
+    }
+    return 0;
+  }
+
   function makeSession(mode, transport, code, game) {
     const bowling = game === 'bowling';
     const darts = game === 'darts';
@@ -482,7 +526,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       pass: (bowling || darts || corn) && mode === 'solo' && way === 'pass', // bowling, darts or cornhole, one iPad, two players
       frames: settings.frames, // a guest's is ignored: the host's cfg decides
       wind: corn && settings.wind, // cornhole's breeze
-      place: corn ? settings.place : 'yard', // and where it is played
+      look: lookOf(game), // the scene, for a game that has scenes
     };
     if (darts) session.darts = dartsConfig();
     return session;
@@ -491,12 +535,13 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   /** The game and its options as set on this iPad, for a start from the room. */
   function roomChoice() {
     way = 'duo';
-    const choice = { game: settings.game, target: settings.target, frames: settings.frames, wind: settings.game === 'cornhole' && settings.wind, place: settings.game === 'cornhole' ? settings.place : 'yard' };
+    const choice = { game: settings.game, target: settings.target, frames: settings.frames, wind: settings.game === 'cornhole' && settings.wind, look: lookOf(settings.game) };
     if (settings.game === 'darts') choice.darts = dartsConfig();
     return choice;
   }
 
   function startSolo() {
+    if (settings.game === 'hoops') return startHoops();
     cancelPairing();
     finish(makeSession('solo', null, null, settings.game === 'bowling' || settings.game === 'darts' || settings.game === 'cornhole' ? settings.game : undefined));
   }
@@ -507,10 +552,10 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'alley', bot: null, pass: false, frames: settings.frames, wind: false });
   }
 
-  /** The basketball machine: one iPad, one player, no setup screen (two iPads come with its next milestone). */
+  /** The basketball machine: one iPad, one player. Its set-up screen has the scene and nothing else. */
   function startHoops() {
     cancelPairing();
-    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'hoops', bot: null, pass: false, frames: settings.frames, wind: false });
+    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'hoops', bot: null, pass: false, frames: settings.frames, wind: false, look: lookOf('hoops') });
   }
 
   /** Host: start once both the table is open and a guest has joined. */
@@ -782,7 +827,6 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     markSeg('setup-dcricket', 'dcricket', settings.dartCricket);
     markSeg('setup-solo', 'solo', settings.game === 'darts' ? settings.dartSolo : settings.game === 'cornhole' ? settings.cornSolo : settings.bowlSolo);
     markSeg('setup-wind', 'wind', settings.wind ? 'on' : 'off');
-    markSeg('setup-place', 'place', settings.place);
     markSeg('opt-target', 'target', settings.target);
     markSeg('opt-level', 'level', settings.level);
     const snd = $('btn-sound');
@@ -813,16 +857,28 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     const bowl = settings.game === 'bowling';
     const dart = settings.game === 'darts';
     const corn = settings.game === 'cornhole';
+    const hoops = settings.game === 'hoops';
+    // The scene row, in the game's own words (CONTRACT-scenes section 3).
+    const scene = SCENES[settings.game] || null;
+    $('setup-look-row').classList.toggle('hidden', !scene);
+    if (scene) {
+      $('setup-look-label').textContent = scene.label;
+      for (const b of document.querySelectorAll('#setup-look .seg-btn')) {
+        const name = scene.names[Number(b.dataset.look)];
+        b.textContent = name || '';
+        b.classList.toggle('hidden', !name);
+      }
+      markSeg('setup-look', 'look', lookOf(settings.game));
+    }
     const x01 = ['301', '501', '701'].includes(settings.dartGame);
     // The alley has no match length and no computer: its setup is just Host / Join.
     // Bowling counts frames instead of points, and on your own asks who to play.
     // Darts has its own rows instead: game, then finish and length (x01) or scoring (cricket).
-    $('setup-target-label').classList.toggle('hidden', alley || bowl || dart || corn);
-    $('setup-target').classList.toggle('hidden', alley || bowl || dart || corn);
+    $('setup-target-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
+    $('setup-target').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
     $('setup-frames-label').classList.toggle('hidden', !bowl);
     $('setup-frames').classList.toggle('hidden', !bowl);
     $('setup-wind-row').classList.toggle('hidden', !corn);
-    $('setup-place-row').classList.toggle('hidden', !corn);
     $('setup-dgame-row').classList.toggle('hidden', !dart);
     $('setup-dout-row').classList.toggle('hidden', !(dart && x01));
     // Alone there is nobody to win a second leg from: a solo game is one leg, so the row goes.
@@ -833,11 +889,11 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('setup-solo').querySelector('[data-solo="score"]').textContent = dart ? 'On my own' : 'For a high score';
     $('btn-start').textContent = bowl ? 'Start bowling' : 'Start';
     const t = $('setup-title');
-    const wayName = (bowl || dart || corn) && way === 'bot' ? 'On your own' : WAYS[way] || WAYS.duo;
+    const wayName = (bowl || dart || corn || hoops) && way === 'bot' ? 'On your own' : WAYS[way] || WAYS.duo;
     t.textContent = `${gameName(settings.game)} · ${wayName}`;
     $('setup-level-row').classList.toggle(
       'hidden',
-      bowl || dart || corn ? !(way === 'bot' && (bowl ? settings.bowlSolo : corn ? settings.cornSolo : settings.dartSolo) === 'bot') : way !== 'bot' || alley,
+      bowl || dart || corn ? !(way === 'bot' && (bowl ? settings.bowlSolo : corn ? settings.cornSolo : settings.dartSolo) === 'bot') : way !== 'bot' || alley || hoops,
     );
     $('setup-duo').classList.toggle('hidden', !room);
     $('setup-one').classList.toggle('hidden', room);
@@ -877,9 +933,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       changed();
     });
   }
-  for (const b of document.querySelectorAll('#setup-place .seg-btn')) {
+  for (const b of document.querySelectorAll('#setup-look .seg-btn')) {
     b.addEventListener('click', () => {
-      settings.place = CORN_PLACES.includes(b.dataset.place) ? b.dataset.place : 'yard';
+      const sc = SCENES[settings.game];
+      const i = Number(b.dataset.look);
+      if (!sc || !sc.names[i]) return;
+      settings.looks = { ...settings.looks, [settings.game]: i };
       changed();
     });
   }
@@ -930,9 +989,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     way = pick === 'one' ? 'bot' : pick; // 'one' at shuffleboard is the computer
     changed();
     // The alley has nothing to set: on its own it starts at once, and in the room it starts on both.
+    // (The hoops machine did the same until it had scenes to choose from.)
     if (g === 'alley' && pick === 'one') startAlley();
-    else if (g === 'hoops' && pick === 'one') startHoops();
-    else if ((g === 'alley' || g === 'hoops') && room) callSafe(onPick, roomChoice());
+    else if (g === 'alley' && room) callSafe(onPick, roomChoice());
     else showScreen('setup');
   }
 

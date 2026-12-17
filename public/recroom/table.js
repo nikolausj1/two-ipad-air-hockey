@@ -185,6 +185,10 @@ export function createTable(o) {
         // A second press, or one that crossed the host's own restart, is stale.
         if (msg.e === epoch) again();
         break;
+      case 'view':
+        // The guest asks for the other view (tuning `view3d`): the shell decides and sends a `cfg`.
+        emit('viewAsk', { v: msg.v ? 1 : 0 });
+        break;
       default:
     }
   }
@@ -612,6 +616,10 @@ export function createTable(o) {
     /** Authority: new world or tuning, applied (and sent) once nothing is moving. */
     requestCfg(newCfg, newTuning) {
       if (authority) wantCfg = { cfg: newCfg, tuning: newTuning };
+    },
+    /** Guest: ask the host for the overhead (0) or first-person (1) view; the answer is a `cfg`. */
+    askView(v) {
+      if (mode === 'guest') send({ t: 'view', v: v ? 1 : 0 });
     },
     /** This screen changed size. */
     setView(w, h) {

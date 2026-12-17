@@ -205,12 +205,12 @@
           <button class="btn seg-btn" type="button" data-frames="5" aria-pressed="false">5</button>
           <button class="btn seg-btn" type="button" data-frames="10" aria-pressed="true">10</button>
         </div>
-        <div id="setup-place-row" class="setup-row hidden">
-          <div class="field-label" id="setup-place-label">Where</div>
-          <div id="setup-place" class="seg" role="group" aria-labelledby="setup-place-label">
-            <button class="btn seg-btn" type="button" data-place="yard" aria-pressed="true">Backyard</button>
-            <button class="btn seg-btn" type="button" data-place="arcade" aria-pressed="false">Arcade</button>
-            <button class="btn seg-btn" type="button" data-place="beach" aria-pressed="false">Beach</button>
+        <div id="setup-look-row" class="setup-row hidden">
+          <div class="field-label" id="setup-look-label">Scene</div>
+          <div id="setup-look" class="seg" role="group" aria-labelledby="setup-look-label">
+            <button class="btn seg-btn" type="button" data-look="0" aria-pressed="true"></button>
+            <button class="btn seg-btn" type="button" data-look="1" aria-pressed="false"></button>
+            <button class="btn seg-btn" type="button" data-look="2" aria-pressed="false"></button>
           </div>
         </div>
         <div id="setup-wind-row" class="setup-row hidden">
@@ -311,6 +311,15 @@
           <button class="btn" type="button" data-machine="3d">3D (new)</button>
         </div>
       </div>
+      <div id="m-view" class="menu-look hidden" role="group" aria-labelledby="m-view-label">
+        <div class="field-label" id="m-view-label">View</div>
+        <div class="seg">
+          <button class="btn" type="button" data-view="0">Overhead</button>
+          <button class="btn" type="button" data-view="1">First person</button>
+          <button class="btn hidden" type="button" data-view="2"></button>
+        </div>
+      </div>
+      <p id="m-wake" class="note hidden"></p>
       <button id="m-gap" class="btn" type="button">Seam gap</button>
       <button id="m-best" class="btn hidden" type="button">Clear high score</button>
       <button id="m-change" class="btn" type="button">Change game</button>

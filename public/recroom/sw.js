@@ -12,7 +12,8 @@
 // shared files Rec Room loads from the folder above (../transport.js,
 // ../vendor/*). Pages under dev/ are passed straight through and not stored.
 // Every game module is a static import of main.js, so one online visit
-// stores the whole room.
+// stores the whole room. The one thing loaded on demand, shuffleboard's
+// first-person view, is listed in CORE for the same reason.
 //
 // Two iPads still need the internet to find each other (the relays); one-iPad
 // play works offline.
@@ -29,6 +30,8 @@ const CORE = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/favicon-32.png',
+  'games/shuffleboard/view3d.js',
+  'games/shuffleboard/camera3d.js',
   '../transport.js',
   '../vendor/trystero.js',
   '../vendor/qrcode.js',

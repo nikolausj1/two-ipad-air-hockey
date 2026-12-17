@@ -23,6 +23,7 @@ export const TUNING = {
   flickWindowMs: 80, // how far back the release velocity looks
   spinMs: 1000, // table spin duration
   summaryMs: 3500, // how long the round summary shows
+  view3d: 0, // 0: the table from straight above; 1: first person, from the shooter's end (games/shuffleboard/view3d.js). One for both iPads.
 };
 
 /** Allowed range of every key (used by sanitizeTuning). */
@@ -45,6 +46,7 @@ const RANGES = {
   flickWindowMs: [20, 250, 5],
   spinMs: [200, 4000, 50],
   summaryMs: [1000, 8000, 100],
+  view3d: [0, 1, 1],
 };
 
 const LABELS = {
