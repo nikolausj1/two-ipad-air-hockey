@@ -34,7 +34,7 @@ export const FRONT = {
   y: FACE_Y,
   x0: -0.62,
   x1: 0.62,
-  z0: -0.8, // the floor
+  z0: -1.35, // the floor (CONTRACT 40: the cabinet is 1.35 m, so the paper has face to hang down before the carpet; play.js sets the tuning's floorDrop to match)
   z1: -0.055, // under the lip
   // the yellow lip along the top edge: a bullnose, proud of the face
   lip: { z0: -0.062, z1: 0.0, d: 0.032 },
@@ -52,8 +52,11 @@ export const FRONT = {
   door: { x0: -0.5, x1: -0.2, z0: -0.775, z1: -0.645, d: 0.008 },
   plate: { x0: 0.18, x1: 0.5, z0: -0.765, z1: -0.65, d: 0.004 },
   sticker: { x0: 0.23, x1: 0.42, z0: -0.735, z1: -0.675 },
-  kick: { z0: -0.8, z1: -0.7, d: 0.007 },
+  kick: { z0: -1.35, z1: -1.25, d: 0.007 },
 };
+
+/** The paper's width as a share of the slot opening's drawn width: real tickets are small beside the dispenser, and the smaller the paper the more of it hangs before the floor (CONTRACT 40). */
+export const PAPER_SCALE = 0.75;
 
 /** The ticket slot: its centre (where the paper leaves) and the opening's width, machine metres. */
 export function slotPoint() {
@@ -79,8 +82,9 @@ export function buttonFace(which) {
 // The camera on the front.
 
 const FRONT_PITCH = (21 * Math.PI) / 180; // looking down a little, like a player standing at the machine
-const LIP_AT = 0.33; // the yellow lip's top edge lands this far down the screen: the lane and the board recede above it, in the top third
-const FILL_W = 0.88; // the face spans this share of the picture's width
+const LIP_AT = 0.22; // the yellow lip's top edge lands this far down the screen: the lane and the board recede above it (was 0.33: the whole front sits higher, CONTRACT 40)
+const FLOOR_MAX = 0.88; // the face's foot lands no lower than this (the paper's pile lies on the carpet in front)
+const FILL_W = 0.94; // the face spans this share of the picture's width
 const DIST = 1.75; // the eye this far from the face
 
 function mkCam() {
@@ -103,9 +107,11 @@ export function frontPose(world, geo, out) {
   const zMid = -0.4;
   // px per metre at the face: the face's width fills FILL_W of the picture, but never so large that the
   // floor line would pass 62 % of the picture's height (a wide, short screen)
-  let pxm = (FILL_W * W) / faceW;
+  // a tall, narrow screen (a phone) fills the width more: the face's red skirts at the sides run off the edge, the blocks do not
+  const tallness = Math.max(0, Math.min(1, (L / W - 1.44) / 0.72));
+  let pxm = ((FILL_W + 0.28 * tallness) * W) / faceW;
   const hProj = (0 - FRONT.z0) * c;
-  pxm = Math.min(pxm, ((0.62 - LIP_AT) * L) / hProj);
+  pxm = Math.min(pxm, ((FLOOR_MAX - LIP_AT) * L) / hProj);
   const F = pxm * DIST;
   // the eye: aim at the face's middle, DIST away along the view (0, c, -s)
   const ey = FRONT.y - c * DIST;
@@ -177,7 +183,7 @@ export function faceRect(cam, face, viewW, viewH, out) {
 // scuffs, the sticker's paper).
 
 const WEAR_W = 1024;
-const WEAR_H = 662;
+const WEAR_H = Math.round((662 * (FRONT.z1 - FRONT.z0)) / 0.745); // the face's wear masks keep their pixels per metre as the cabinet grows
 
 /** The face's wear masks. uv: u = (x - x0) / width, v = (z1 - z) / height (v down). */
 export function paintFrontWear(seed = 71) {

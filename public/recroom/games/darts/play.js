@@ -73,6 +73,10 @@ function worldFor(h) {
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
+/** Where the result card sits: high on the screen (clear of the notch and the home bar), so the paper strip hangs a good way below it before it reaches the floor (CONTRACT 40). */
+const CARD_TOP = 'calc(env(safe-area-inset-top, 0px) + 2.5vh)';
+const CARD_BOTTOM = 'calc(env(safe-area-inset-bottom, 0px) + 2.5vh)';
+
 /** What a best is filed under: a 501 double out is not a 301 straight out. */
 function bestKey(match) {
   const o = match.opts || {};
@@ -530,7 +534,7 @@ export function createPlay(o) {
   const overTickets = document.createElement('div');
   overTickets.style.cssText = 'display:flex;gap:12px;width:100%;';
   const printing = []; // { seat, strip, hole, paper }
-  const HOLE_W = 68; // the dispenser bezel's width; the opening is 6 px less (CONTRACT 36.3)
+  const HOLE_W = (typeof window !== 'undefined' && window.innerWidth < 500) ? 54 : 68; // a phone's smaller paper hangs further before the floor (CONTRACT 40); // the dispenser bezel's width; the opening is 6 px less (CONTRACT 36.3)
   // The paper strips' layer: above the dim and the card (.overlay is z-index 20), under the corner stacks (30).
   const tixLayer = document.createElement('div');
   tixLayer.style.cssText = 'position:fixed;inset:0;z-index:22;pointer-events:none;';
@@ -587,9 +591,14 @@ export function createPlay(o) {
   card.style.position = 'relative';
   card.style.overflow = 'visible';
   card.style.maxHeight = 'none';
+  if (typeof window !== 'undefined' && window.innerWidth < 500) {
+    // a phone: a snugger card, so its slot sits higher and the strip hangs further
+    card.style.gap = '8px';
+    card.style.padding = '16px 14px';
+  }
   if (printing.length) {
     over.style.alignItems = 'flex-start';
-    over.style.paddingTop = '8vh';
+    over.style.paddingTop = CARD_TOP;
   }
   over.append(card);
   document.body.append(over, tixLayer);
@@ -641,8 +650,8 @@ export function createPlay(o) {
     // screen, so the card moves down the screen and its tickets hang toward the player who finished.
     if (printing.length) {
       over.style.alignItems = turnedCard ? 'flex-end' : 'flex-start';
-      over.style.paddingTop = turnedCard ? '' : '8vh';
-      over.style.paddingBottom = turnedCard ? '8vh' : '';
+      over.style.paddingTop = turnedCard ? '' : CARD_TOP;
+      over.style.paddingBottom = turnedCard ? CARD_BOTTOM : '';
     }
     if (alone) {
       const key = bestKey(match);

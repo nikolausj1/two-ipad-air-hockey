@@ -79,6 +79,10 @@ export function loadCornholeTuning() {
 }
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+/** Where the result card sits: high on the screen (clear of the notch and the home bar), so the paper strip hangs a good way below it before it reaches the floor (CONTRACT 40). */
+const CARD_TOP = 'calc(env(safe-area-inset-top, 0px) + 2.5vh)';
+const CARD_BOTTOM = 'calc(env(safe-area-inset-bottom, 0px) + 2.5vh)';
 const ease = (t) => t * t * (3 - 2 * t);
 
 /**
@@ -752,7 +756,7 @@ export function createPlay(o) {
   const overTickets = document.createElement('div');
   overTickets.style.cssText = 'display:flex;gap:12px;width:100%;';
   const printing = []; // { seat, strip, hole, paper }
-  const HOLE_W = 68;
+  const HOLE_W = (typeof window !== 'undefined' && window.innerWidth < 500) ? 54 : 68; // a phone's smaller paper hangs further before the floor (CONTRACT 40);
   const tixLayer = document.createElement('div');
   tixLayer.style.cssText = 'position:fixed;inset:0;z-index:22;pointer-events:none;';
   let cardTurned = false;
@@ -805,9 +809,14 @@ export function createPlay(o) {
   card.style.position = 'relative';
   card.style.overflow = 'visible';
   card.style.maxHeight = 'none';
+  if (typeof window !== 'undefined' && window.innerWidth < 500) {
+    // a phone: a snugger card, so its slot sits higher and the strip hangs further
+    card.style.gap = '8px';
+    card.style.padding = '16px 14px';
+  }
   if (printing.length) {
     over.style.alignItems = 'flex-start';
-    over.style.paddingTop = '8vh';
+    over.style.paddingTop = CARD_TOP;
   }
   over.append(card);
   document.body.append(over, tixLayer);
@@ -867,8 +876,8 @@ export function createPlay(o) {
     cardTurned = turnedCard;
     if (printing.length) {
       over.style.alignItems = turnedCard ? 'flex-end' : 'flex-start';
-      over.style.paddingTop = turnedCard ? '' : '8vh';
-      over.style.paddingBottom = turnedCard ? '8vh' : '';
+      over.style.paddingTop = turnedCard ? '' : CARD_TOP;
+      over.style.paddingBottom = turnedCard ? CARD_BOTTOM : '';
     }
     const nm = names();
     const s = match.scores;

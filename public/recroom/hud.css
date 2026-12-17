@@ -204,7 +204,7 @@
   display: flex;
   /* high on the screen, so the ticket strip has room to hang below the card */
   align-items: flex-start;
-  padding-top: 8vh;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 2.5vh); /* was 8vh: the paper hangs further before the floor (CONTRACT 40) */
   justify-content: center;
   background: rgba(0, 0, 0, 0.6);
 }
@@ -255,3 +255,8 @@
 .hud-tix-col { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; flex: 1 1 0; text-align: center; }
 .hud-tix-who { font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
 .hud-over-tix .rr-ticket-count { font-size: 17px; }
+/* a phone: a snugger card and a smaller slot (the paper hangs further) */
+@media (max-width: 500px) {
+  .hud-over-card { padding: 16px 14px 14px; gap: 8px; }
+  .hud-tix-slot { width: 54px; }
+}

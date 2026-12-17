@@ -1830,3 +1830,31 @@ is off and its texture dim) and a line says why: `'them'`: "Waiting for the othe
 their tickets"; `'strips'`: pass and play "Tear off both strips to go on", computer "The computer is
 taking its tickets". The corner menu still leaves a game at any time: that is the way out if the
 other player has walked off. A restart that arrives from the other iPad is obeyed as before.
+
+## 40. Room for the paper to hang (the owner, 2026-12-16)
+
+The owner: "make the ticket dispenser high enough and the ground low enough so the tickets have
+space to hang and come out before they hit the ground", on every payout screen of every game.
+
+**The rule for any payout screen, new or changed.** The slot sits high and the floor low: a typical
+strip (8 tickets) hangs with most of its length clear before it reaches the floor, and a short one
+(3) hangs completely clear with air beneath it. The measure is **tickets of room**: the distance
+from the slot to the floor divided by one ticket's length, which is 2.16 times the paper's width
+(`strip3d.js` ties the paper's width to `slot.w`). Zooming a machine front adds no tickets of room:
+only a higher slot, a lower floor, a taller front or smaller paper does. Targets: at least 3 tickets
+of room on an iPad upright (820 by 1180) and about 2.5 on a phone (390 by 844); result cards, which
+hang their paper to the screen's edge, at least 4.
+
+**As built** (measured in headless Chrome, 8 tickets; "room" is slot to floor):
+
+| Screen | 820 by 1180 | 390 by 844 | How |
+|---|---|---|---|
+| Darts, bowling, cornhole result cards | 4.1 to 5.2 tickets | 2.4 to 4.2 | the card's top padding is the safe area plus 2.5vh (was 8vh), also for the turned card; on a narrow screen the card is snugger and the slot 54 px wide |
+| Shuffleboard's card (`hud.css`) | 4.7 to 4.9 | 3.5 | the same |
+| Skee Ball in 3D (`games/skee3d/front.js`) | 3.0 (was 0.8) | 3.0 | a taller cabinet (`FRONT.z0` -1.35), the lip higher on the screen, the floor's cap 88%, `PAPER_SCALE` 0.75 |
+| The hoops machine (`games/hoops/front.js`) | 3.0 (was 2.0) | 2.6 | the dispenser 0.055 m higher on the face, `FLOOR_AT` 0.87, `TOP_AT` 0.03, `PAPER_SCALE` 0.75 |
+| Classic Skee Ball (`games/alley/`) | see 40.1 | | |
+
+Bowling's two-player card on a phone (2.4) is held down by its tall scoresheet. Not measured on
+screen: cornhole pass and play (the same card code as darts and bowling), two-iPad shuffleboard
+(computed), the hoops machine's phone payout (numbers from the logged layout calls).

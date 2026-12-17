@@ -24,7 +24,7 @@ import { createGame, readBest, saveBest, forgetMemBest, BEST_KEY } from './rules
 import { createThrow } from './throw.js';
 import { createView, lookCamera } from './view.js';
 import { createLights } from './lights.js';
-import { frontPose, glideCamera, slotPoint, buttonFace, faceRect, displayText, ease, FRONT } from './front.js';
+import { frontPose, glideCamera, slotPoint, buttonFace, faceRect, displayText, ease, FRONT, PAPER_SCALE } from './front.js';
 import { createRecorder, planReplay, replayShot, exitShot, REPLAY } from './replay.js';
 import { createSkeeHud } from './hud.js';
 import { createAlleySounds } from '../alley/sounds.js';
@@ -90,7 +90,8 @@ export function createPlay(o) {
   let disposed = false;
   let saved = sanitizeTuning(loadJson(TUNING_KEY));
   const overrides = o.tuningOverrides && typeof o.tuningOverrides === 'object' ? o.tuningOverrides : null;
-  const tune = sanitizeTuning({ ...saved, ...overrides });
+  // The cabinet is as tall as the front's drawing (front.js FRONT.z0), whatever the tuning says: the paper needs the face to hang down.
+  const tune = { ...sanitizeTuning({ ...saved, ...overrides }), floorDrop: -FRONT.z0 };
   const geo = geometry(tune);
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sfx = createAlleySounds(o.audio || { output: null });
@@ -233,7 +234,7 @@ export function createPlay(o) {
         vw: viewW,
         vh: viewH,
         dpr: pixelRatio,
-        slot: { x: mid.x, y: mid.y, w: rr.x - l.x },
+        slot: { x: mid.x, y: mid.y, w: (rr.x - l.x) * PAPER_SCALE },
         floorPx: floor.y,
         floor: 'carpet',
         box: { x: x0, y: y0, w: Math.min(viewW - x0, 2 * half), h: viewH - y0 },
