@@ -37,11 +37,20 @@ const f3 = (c) => lin(c).map((v) => v.toFixed(4)).join(', ');
 
 // The rubber's own colour (sRGB): lit by the machine's key light and tone-mapped it lands near #bf5d2a.
 const RUBBER = [0.56, 0.235, 0.085];
+const RUBBER_RETRO = [0.5, 0.25, 0.1]; // an old ball, faded to a tired brown-orange
+const RUBBER_UV = [0.95, 0.4, 0.04]; // a fluorescent orange
 const CHANNEL = [0.018, 0.014, 0.012];
 
-export const BALL_GLSL = `
+/**
+ * The ball's surface shader for scene `look` (0 Classic, 1 Retro, 2 Blacklight). Classic is the code
+ * that always was; the other two add to it under `#if LOOK`, so Classic's compiled shader is unchanged.
+ */
+export function ballGlsl(look = 0) {
+  const rubber = look === 1 ? RUBBER_RETRO : look === 2 ? RUBBER_UV : RUBBER;
+  return `
 float bSeed = 0.0;
 float bSpecK = 0.1;
+vec3 bGlow = vec3(0.0);   // the ball's own light (the blacklight scene): the caller adds it
 float bHash13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 vec3 bHash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 float bHash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
@@ -104,7 +113,7 @@ vec3 ballSurface(vec3 n0, float px, out float h, out float seam, out float gloss
   float coarse = bNoise3(n * 7.0 + bSeed * 3.7);        // a slow swell in the skin
   h = (0.5 * groove + 0.4 * pebH * groove + 0.06 * coarse * groove) * (1.0 - 0.6 * seam);
 
-  vec3 rub = vec3(${f3(RUBBER)});
+  vec3 rub = vec3(${f3(rubber)});
   // the colour is nearly flat: a slow mottle, the pebble tops a touch lighter, the dips a touch darker
   float mott = bNoise3(n * 3.0 + 3.1 + bSeed) * 0.65 + bNoise3(n * 9.0 + bSeed * 5.0) * 0.35;
   vec3 col = rub * (0.94 + 0.12 * mott);
@@ -119,11 +128,35 @@ vec3 ballSurface(vec3 n0, float px, out float h, out float seam, out float gloss
   float sc = bNoise3(n * vec3(5.0, 16.0, 5.0) + bSeed * 13.0 + 5.0) * bNoise3(n * 3.0 + bSeed * 6.0);
   float scuff = smoothstep(0.2, 0.34, sc) * (0.4 + 0.6 * bHash11(bSeed + 4.0));
   col = mix(col, col * vec3(0.62, 0.56, 0.52), scuff * 0.55);
+#if LOOK == 1
+  // years in a bar: patches the sun and hands have faded, pale scuffed rubber, grime packed in the channels
+  float tired = smoothstep(0.3, 0.8, bNoise3(n * 3.0 + bSeed * 4.1));
+  col = mix(col, vec3(0.34, 0.25, 0.17), tired * 0.3);
+  float rubbed = smoothstep(0.58, 0.78, bNoise3(n * vec3(22.0, 7.0, 22.0) + bSeed * 7.0) * 0.6 + bNoise3(n * 40.0 + bSeed) * 0.4);
+  col = mix(col, vec3(0.5, 0.4, 0.3), rubbed * 0.18);
+  col *= 1.0 - 0.3 * (1.0 - smoothstep(w, w * 7.0, sd));
+  dust += 0.25 * tired;
+#endif
   col = mix(col, vec3(${f3(CHANNEL)}), seam);
   // rubber is matte: a broad, low highlight, a little more where it is dusty
   gloss = mix(0.22 + 0.1 * pebH - 0.08 * dust, 0.12, seam);
   // no glint in the channel or on its walls: the bump's steep sides there would catch the lamp as a pale streak
   bSpecK = (0.1 + 0.04 * pebH) * (1.0 - 0.4 * dust) * groove * groove * (1.0 - seam);
+#if LOOK == 1
+  gloss *= 0.8;
+  bSpecK *= 0.7;
+#endif
+#if LOOK == 2
+  // a fluorescent ball: it lights itself. The body glows orange, the channels glow lime and bleed a little
+  // into the skin round them, so the ball reads in flight and the spin shows in the seams
+  float bleed = 1.0 - smoothstep(w * 0.9, w * 2.6, sd);
+  bGlow = col * (0.55 + 0.2 * pebH) + vec3(0.42, 1.0, 0.1) * (seam * 1.5 + bleed * 0.55);
+  col = mix(col, vec3(0.03, 0.06, 0.01), seam);
+  bSpecK *= 0.5;
+#endif
   return col;
 }
 `;
+}
+
+export const BALL_GLSL = ballGlsl(0);

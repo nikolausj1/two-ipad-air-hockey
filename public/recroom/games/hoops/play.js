@@ -16,7 +16,7 @@
 // and the other player's, replayed from the link; the view draws both side by side from two cameras,
 // and the result is the ordinary one-iPad front of my own machine after a dip to black.
 
-import { TUNING, TUNING_META, sanitizeTuning, floorZ } from './tuning.js';
+import { TUNING, TUNING_META, sanitizeTuning, floorZ, LOOKS } from './tuning.js';
 import { makeCamera, soloWorld, project, duoCameras } from './camera.js';
 import { DT, ST } from './sim.js';
 import { createMachine } from './cab.js';
@@ -25,10 +25,10 @@ import { warpY } from './bridge.js';
 import { createThrow, perfectSpeed } from './throw.js';
 import { createView } from './view.js';
 import { createHoopsSounds } from './sounds.js';
+import { pickLook } from './theme.js';
 import { createHoopsHud } from './hud.js';
 import { FRONT, frontPose, glideCamera, slotPoint, buttonFace, displayText, ease, PAPER_SCALE } from './front.js';
 import { createFrontResult } from './result.js';
-import { TEAMS } from './theme.js';
 import { NAME, TICKET_TITLE } from './name.js';
 import { createLane } from '../../lane.js';
 import { payout } from '../../tickets/payout.js';
@@ -36,14 +36,14 @@ import { waitForTickets } from '../../ticketlock.js';
 
 const TUNING_KEY = 'recRoom.hoops.tuning.v1';
 const BEST_KEY = 'recRoom.hoops.best.v1';
-const LOOK_KEY = 'recRoom.hoops.look.v1';
+const SIDE_KEY = 'recRoom.hoops.look.v1'; // the cabinet's colour on one iPad, red (0) or blue (1): no menu row any more, but a saved one still counts
+const SCENE_KEY = 'recRoom.hoops.scene.v1'; // the scene (tuning.js LOOKS)
 const MAX_CATCHUP_S = 3; // the most sim time made up in one frame (a tab that was hidden)
 const OVER_CARD_MS = 900; // the beat between the final score and the result
 const GLIDE_MS = 1400; // the camera's glide down to the machine's front, and back up (38.3)
 const ATTRACT_FRAME_MS = 40; // the idle attract screen draws at most 25 times a second
 const DIP_MS = 220; // two iPads: the picture dips to black and comes back as the one-iPad front (20.6)
 const CAMERA_KEYS = ['soloPitchDeg', 'soloDist', 'soloRailFrac', 'soloTopFrac', 'soloTallPitchDeg', 'soloTallDist', 'soloTallRailFrac', 'soloTallTopFrac', 'soloTallFlick'];
-const LOOKS = TEAMS.map((t) => t.name[0].toUpperCase() + t.name.slice(1)); // 'Red', 'Blue'
 
 function loadJson(key) {
   try {
@@ -99,7 +99,10 @@ export function createPlay(o) {
   const tune = mode === 'guest' ? sanitizeTuning(o.tuning) : sanitizeTuning({ ...saved, ...overrides });
   let best = loadBest();
   let newBest = false;
-  let look = Number(loadJson(LOOK_KEY)) === 1 ? 1 : 0;
+  let side = Number(loadJson(SIDE_KEY)) === 1 ? 1 : 0; // one iPad: the cabinet's colour
+  // The scene: one for both iPads (the host's). `o.look`, when it is a scene, wins over the saved one.
+  const isScene = (v) => Number.isInteger(v) && v >= 0 && v < LOOKS.length;
+  let scene = pickLook(o.look, loadJson(SCENE_KEY));
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sfx = createHoopsSounds(o.audio || { output: null });
 
@@ -122,7 +125,7 @@ export function createPlay(o) {
   let cam = null;
   let view;
   try {
-    view = createView({ canvas: glCanvas, tuning: tune, side: look });
+    view = createView({ canvas: glCanvas, tuning: tune, side, look: scene });
   } catch (err) {
     glCanvas.remove(); // no WebGL2: do not leave a canvas over the lobby
     throw err;
@@ -132,10 +135,10 @@ export function createPlay(o) {
   // Two iPads: the table owns my machine (`table.own`) and the other player's (a replica, and the
   // ghost the far half draws). Seat 0 is the host (red), seat 1 the guest (blue).
   const table = duo
-    ? createHoopsTable({ mode, cfg: o.cfg, tuning: tune, send: o.send, rtt: o.rtt, peerPresent: o.peerPresent, on: (type, data) => onTable(type, data) })
+    ? createHoopsTable({ mode, cfg: o.cfg, tuning: tune, look: scene, send: o.send, rtt: o.rtt, peerPresent: o.peerPresent, on: (type, data) => onTable(type, data) })
     : null;
   const me = table ? table.seat : 0;
-  const mach = table ? table.own : createMachine({ side: look, tuning: tune, on: (type, data) => onMachine(mach, type, data) });
+  const mach = table ? table.own : createMachine({ side, tuning: tune, on: (type, data) => onMachine(mach, type, data) });
   if (!table) machines.push(mach);
   const geo = mach.geo;
   // what drives my machine from the finger: the table on two iPads, the machine itself on one
@@ -329,6 +332,7 @@ export function createPlay(o) {
 
   // --- the HUD --------------------------------------------------------------------------------
   const hud = createHoopsHud({ onCoin: () => dropCoin(), reducedMotion });
+  hud.setLook(scene);
   const strip = o.tickets ? o.tickets.strip(o.tickets.whoOf(me, me) || 'me', { title: TICKET_TITLE, paper: 'yellow', kind: 'paper' }) : null;
   // The result is the machine's own front (38.3): the DOM only lays real buttons over its caps.
   let press = 0; // a cap's flash when pressed, 0..1
@@ -692,6 +696,15 @@ export function createPlay(o) {
     if (e.res.streak === Math.max(1, Math.round(tune.streakAt))) farCall('Rim lit!', 'lit');
   }
 
+  /** Swap the scene in place: the shaders, palettes and prints, the HUD's colours. No game state is touched. */
+  function applyScene(v, save) {
+    if (!isScene(v)) return;
+    scene = v;
+    view.setLook(v);
+    hud.setLook(v);
+    if (save) saveJson(SCENE_KEY, v);
+  }
+
   function onTable(type, d) {
     if (disposed) return;
     switch (type) {
@@ -723,6 +736,10 @@ export function createPlay(o) {
       case 'cfg':
         layoutScene();
         view.invalidate();
+        break;
+      case 'look':
+        // the host's scene (its own choice, or a guest's it took): swapped in place, the round goes on
+        applyScene(d.look, mode === 'host');
         break;
       case 'calib':
         placeSeam();
@@ -960,7 +977,7 @@ export function createPlay(o) {
     proxiesFar.push({ id: 0, st: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, shot: 0 });
   }
   const model = {
-    lane: null, balls: proxies, spinAngles: null, held: null, side: look, score: 0, timeLeftS: 0, hot: false, lit: false,
+    lane: null, balls: proxies, spinAngles: null, held: null, side, score: 0, timeLeftS: 0, hot: false, lit: false,
     phase: 'attract', countdown: 0, gate01: 0, gate: null, netKick: [], flashScore01: 0, otherScore: null,
     timeS: 0, reducedMotion, grabbable: [], front01: 0, dispK: 0.5, btnGlow: 0.3, btnPress: 0,
   };
@@ -1011,7 +1028,7 @@ export function createPlay(o) {
     const st = m.stage;
     const quiet = overShown || st === 'over';
     md.lane = far ? laneFar : lane;
-    md.side = duo ? (far ? 1 - me : me) : look;
+    md.side = duo ? (far ? 1 - me : me) : side;
     md.score = r.score;
     md.timeLeftS = r.timeLeftS(tick);
     md.hot = !quiet && r.hot(tick);
@@ -1164,19 +1181,35 @@ export function createPlay(o) {
       return !!dip;
     },
     looks: LOOKS,
-    lookLabel: 'Machine',
+    lookLabel: 'Scene',
     get look() {
-      return look;
+      return scene;
     },
-    /** Red (0) or blue (1) cabinet. Returns its name, or '' when there is no such look. */
+    /**
+     * Choose a scene (CONTRACT-scenes.md): 0 Classic, 1 Retro, 2 Blacklight. One iPad: applied at once and
+     * saved. Two iPads: the host decides, and a guest asks the host, which tells both tables. Never
+     * restarts the round. Returns the scene's name, or '' when `i` is no scene.
+     */
     setLook(i) {
       const v = Number(i);
-      if (!Number.isInteger(v) || v < 0 || v >= LOOKS.length) return '';
-      look = v;
-      saveJson(LOOK_KEY, v);
+      if (!isScene(v)) return '';
+      if (!duo) applyScene(v, true);
+      else if (mode === 'host') table.setLook(v); // applies here through the table's 'look'
+      else if (!table.askLook(v)) return '';
+      return LOOKS[v];
+    },
+    /** One iPad: the cabinet's colour, red (0) or blue (1) (kept from before the scenes: no menu row). */
+    get side() {
+      return side;
+    },
+    setSide(i) {
+      const v = Number(i) === 1 ? 1 : 0;
+      if (duo) return side;
+      side = v;
+      saveJson(SIDE_KEY, v);
       for (const m of machines) m.side = v;
       view.setSide(v);
-      return LOOKS[v];
+      return side;
     },
 
     /** One animation frame. `blocked`: a menu or sheet is open; the clock waits (one iPad). */

@@ -8,46 +8,46 @@
 // The machine itself (LED score and clock, lights, the lit rim) is drawn by view.js.
 // See docs/rec-room/CONTRACT-hoops.md section 9.
 
-import { HUD } from './theme.js';
+import { HUD, SCENES } from './theme.js';
 
 const STYLE_ID = 'hoops-hud-styles';
 
 const CSS = `
 .hp-layer { position: fixed; inset: 0; z-index: 4; pointer-events: none; overflow: hidden;
-  font-family: ${HUD.font}; color: ${HUD.ink}; -webkit-user-select: none; user-select: none; }
+  font-family: ${HUD.font}; color: var(--hp-ink, ${HUD.ink}); -webkit-user-select: none; user-select: none; }
 .hp-count { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
   font-family: ${HUD.numFont}; font-weight: 700; font-size: min(34vw, 30vh); line-height: 1;
-  color: ${HUD.led}; text-shadow: 0 0 18px rgba(255, 50, 20, 0.75), 0 0 3px #fff2, 0 6px 22px #000c;
+  color: var(--hp-led, ${HUD.led}); text-shadow: 0 0 18px var(--hp-glow, rgba(255, 50, 20, 0.75)), 0 0 3px #fff2, 0 6px 22px #000c;
   display: none; }
-.hp-count.go { color: ${HUD.hot}; text-shadow: 0 0 22px rgba(255, 178, 46, 0.8), 0 6px 22px #000c; }
+.hp-count.go { color: var(--hp-hot, ${HUD.hot}); text-shadow: 0 0 22px rgba(255, 178, 46, 0.8), 0 6px 22px #000c; }
 .hp-count.pop { animation: hp-pop 0.9s ease-out both; }
 @keyframes hp-pop { 0% { transform: translate(-50%, -50%) scale(1.35); opacity: 0; }
   12% { opacity: 1; } 70% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
   100% { transform: translate(-50%, -50%) scale(0.92); opacity: 0; } }
 .hp-call { position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
   font-family: ${HUD.numFont}; font-weight: 700; font-size: 30px; letter-spacing: 0.02em;
-  color: ${HUD.ink}; text-shadow: 0 0 8px #000, 0 2px 4px #000; animation: hp-rise 1s ease-out both; }
+  color: var(--hp-ink, ${HUD.ink}); text-shadow: 0 0 8px #000, 0 2px 4px #000; animation: hp-rise 1s ease-out both; }
 .hp-call.pts { color: #ffe9a8; font-size: 36px; }
-.hp-call.hot { color: ${HUD.hot}; }
+.hp-call.hot { color: var(--hp-hot, ${HUD.hot}); }
 .hp-call.lit { color: #ff8a3a; }
-.hp-call.big { font-size: 42px; color: ${HUD.hot}; }
+.hp-call.big { font-size: 42px; color: var(--hp-hot, ${HUD.hot}); }
 @keyframes hp-rise { 0% { opacity: 0; margin-top: 10px; } 15% { opacity: 1; margin-top: 0; }
   70% { opacity: 1; } 100% { opacity: 0; margin-top: -26px; } }
 .hp-help { position: absolute; left: 50%; transform: translate(-50%, -50%); max-width: min(86vw, 420px);
-  box-sizing: border-box; padding: 9px 16px; border-radius: 12px; background: ${HUD.panel};
-  border: 1px solid ${HUD.panelEdge}; color: ${HUD.ink}; font-size: 19px; line-height: 1.25; text-align: center;
+  box-sizing: border-box; padding: 9px 16px; border-radius: 12px; background: var(--hp-panel, ${HUD.panel});
+  border: 1px solid var(--hp-panelEdge, ${HUD.panelEdge}); color: var(--hp-ink, ${HUD.ink}); font-size: 19px; line-height: 1.25; text-align: center;
   display: none; }
 .hp-call.turned { transform: translate(-50%, -50%) rotate(180deg); animation-name: hp-rise-turned; }
 @keyframes hp-rise-turned { 0% { opacity: 0; margin-top: -10px; } 15% { opacity: 1; margin-top: 0; }
   70% { opacity: 1; } 100% { opacity: 0; margin-top: 26px; } }
 .hp-wait { position: absolute; transform: translate(-50%, -50%); box-sizing: border-box; max-width: 86%; padding: 10px 18px;
-  border-radius: 12px; background: ${HUD.panel}; border: 1px solid ${HUD.panelEdge}; color: ${HUD.chrome}; font-size: 19px;
+  border-radius: 12px; background: var(--hp-panel, ${HUD.panel}); border: 1px solid var(--hp-panelEdge, ${HUD.panelEdge}); color: var(--hp-chrome, ${HUD.chrome}); font-size: 19px;
   line-height: 1.25; text-align: center; width: max-content; display: none; }
 .hp-seam { position: absolute; display: none; pointer-events: none; }
 .hp-best { position: absolute; left: calc(var(--safe-l, 0px) + 10px); top: calc(var(--safe-t, 0px) + 10px);
-  padding: 5px 10px 4px; border-radius: 8px; background: ${HUD.panel}; border: 1px solid ${HUD.panelEdge};
-  font-family: ${HUD.numFont}; font-size: 18px; letter-spacing: 0.08em; color: ${HUD.chrome}; display: none; }
-.hp-best b { color: ${HUD.led}; font-weight: 700; margin-left: 6px; }
+  padding: 5px 10px 4px; border-radius: 8px; background: var(--hp-panel, ${HUD.panel}); border: 1px solid var(--hp-panelEdge, ${HUD.panelEdge});
+  font-family: ${HUD.numFont}; font-size: 18px; letter-spacing: 0.08em; color: var(--hp-chrome, ${HUD.chrome}); display: none; }
+.hp-best b { color: var(--hp-led, ${HUD.led}); font-weight: 700; margin-left: 6px; }
 .hp-coin { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; touch-action: none;
   box-sizing: border-box; width: 300px; padding: 12px 16px 14px; border-radius: 16px;
   background: linear-gradient(180deg, #24202c, #121017); border: 2px solid #4a4458;
@@ -66,9 +66,9 @@ const CSS = `
 .hp-coin-mouth { position: absolute; left: 50%; top: 12px; width: 10px; height: 40px; margin-left: -5px; border-radius: 5px;
   background: #050406; box-shadow: inset 0 2px 4px #000, 0 0 0 2px #3a3d44; }
 .hp-coin-led { position: absolute; left: 6px; right: 6px; bottom: 6px; font-family: ${HUD.numFont}; font-size: 11px;
-  letter-spacing: 0.08em; color: ${HUD.led}; background: #1a0503; border-radius: 3px; padding: 2px 0;
-  text-shadow: 0 0 6px rgba(255, 42, 18, 0.9); animation: hp-blink 1.1s steps(2, start) infinite; }
-.hp-coin.hot .hp-coin-slot { box-shadow: inset 0 1px 0 #fff8, 0 0 0 3px ${HUD.hot}, 0 2px 6px #000a; }
+  letter-spacing: 0.08em; color: var(--hp-led, ${HUD.led}); background: #1a0503; border-radius: 3px; padding: 2px 0;
+  text-shadow: 0 0 6px var(--hp-glow, rgba(255, 42, 18, 0.9)); animation: hp-blink 1.1s steps(2, start) infinite; }
+.hp-coin.hot .hp-coin-slot { box-shadow: inset 0 1px 0 #fff8, 0 0 0 3px var(--hp-hot, ${HUD.hot}), 0 2px 6px #000a; }
 @keyframes hp-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) {
   .hp-count.pop, .hp-call { animation-duration: 0.01s; }
@@ -119,6 +119,19 @@ export function createHoopsHud({ onCoin, reducedMotion = false }) {
     '<g fill="none" stroke-linecap="butt"><g stroke="rgba(20,16,10,0.85)" stroke-width="8"><circle cx="0" cy="0" r="1"/><path d="M-1.3-1.3L1.3 1.3M1.3-1.3L-1.3 1.3"/></g>' +
     '<g stroke="#fff6dc" stroke-width="3.5"><circle cx="0" cy="0" r="1"/><path d="M-1.3-1.3L1.3 1.3M1.3-1.3L-1.3 1.3"/></g></g>';
   layer.append(calls, count, help, best, waitEl, seam);
+
+  /** The scene's colours (CSS variables on the layer; the defaults in the stylesheet are Classic's). */
+  function setLook(i) {
+    const sc = SCENES[i] || SCENES[0];
+    const h = sc.hud;
+    layer.style.setProperty('--hp-ink', h.ink);
+    layer.style.setProperty('--hp-led', h.led);
+    layer.style.setProperty('--hp-hot', h.hot);
+    layer.style.setProperty('--hp-panel', h.panel);
+    layer.style.setProperty('--hp-panelEdge', h.panelEdge);
+    layer.style.setProperty('--hp-chrome', h.chrome);
+    layer.style.setProperty('--hp-glow', h.glow);
+  }
 
   // --- the coin mech ---
   const coin = document.createElement('div');
@@ -366,6 +379,9 @@ export function createHoopsHud({ onCoin, reducedMotion = false }) {
       best.append(b);
       best.style.display = 'block';
     },
+
+    /** The scene's colours (tuning.js LOOKS index). */
+    setLook,
 
     dispose() {
       for (const t of timers) clearTimeout(t);

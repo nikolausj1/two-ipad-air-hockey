@@ -90,7 +90,8 @@ export function createNet(geo, hooks, opt = {}) {
   for (let s = 0; s < segs; s++) {
     const v = s * 4;
     index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], s * 6);
-    uv.set([0, -1, 0, 1, 1, -1, 1, 1], s * 8);
+    // u runs along the cord (0.01 to 0.99) on top of the cord's number, so a scene's shader can tell the cords apart (the Retro net has snapped ones); v across, -1 to 1
+    uv.set([s + 0.01, -1, s + 0.01, 1, s + 0.99, -1, s + 0.99, 1], s * 8);
   }
 
   let acc = 0;

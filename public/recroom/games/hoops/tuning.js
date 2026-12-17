@@ -180,5 +180,11 @@ export function floorZ(geo, y) {
 /** The two machines' colours, by seat. */
 export const SIDES = ['red', 'blue'];
 
+/**
+ * The scenes (CONTRACT-scenes.md): the machine's whole look, in the order the menus list them. The
+ * palettes, lights and paints of each are in theme.js (`SCENES`), in this order.
+ */
+export const LOOKS = ['Classic', 'Retro', 'Blacklight'];
+
 /** How the computer shoots at each level: seconds between shots and the chance a shot is a good one. */
 export const LEVELS = ['easy', 'medium', 'hard'];

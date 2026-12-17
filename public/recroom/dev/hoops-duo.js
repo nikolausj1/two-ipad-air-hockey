@@ -10,6 +10,7 @@
 //      &lat=<ms> a delay added each way   &gap=<px> the seam gap (default 83)   &roundS=<s> ...any hoops.html
 //      option (tuning keys, err, again=1)   &scale=<k>  stage scale (default: fit the window)   &ui=0 hides the bar
 //      &chan=<name> the BroadcastChannel (default: a fresh one for this page)
+//      &look=0|1|2 the host's scene (the guest takes it from the host's cfg)   &askLook=<i> / &hostLook=<i> &askAt=<ms>  change it mid-game
 // See docs/rec-room/CONTRACT-hoops.md section 24.
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +71,23 @@ const post = (d) => {
     }
   }
 };
+// the scene: the host's table applies it and tells the guest's; a guest's `setLook` asks the host
+function setLook(who, i) {
+  try {
+    frames[who].contentWindow.__hp.play.setLook(i);
+    setTimeout(() => {
+      // (headless runs read the title with --dump-dom)
+      try { document.title = `scene: host ${frames.host.contentWindow.__hp.play.look}, guest ${frames.guest.contentWindow.__hp.play.look}`; } catch { /* not ready */ }
+    }, 700);
+  } catch {
+    /* not ready */
+  }
+}
+for (const b of document.querySelectorAll('button.look')) b.addEventListener('click', () => setLook(b.dataset.who, Number(b.dataset.look)));
+// &askLook=<i> [&askAt=<ms>]: the guest asks for a scene once the game is under way (screenshots, the live check)
+if (qs.has('askLook')) setTimeout(() => setLook('guest', Number(qs.get('askLook'))), Number(qs.get('askAt')) || 6000);
+if (qs.has('hostLook')) setTimeout(() => setLook('host', Number(qs.get('hostLook'))), Number(qs.get('askAt')) || 6000);
+
 $('cut').addEventListener('click', () => post({ t: 'dev-link', up: false }));
 $('restore').addEventListener('click', () => post({ t: 'dev-link', up: true }));
 // A tie needs both players on the same score: stop both shooters and start a new game (0 to 0), so the round

@@ -1847,3 +1847,44 @@ Rulings: (1) the cap of three overtimes and then a draw stands, and the owner is
 6. **`rimFrac` 0.30** puts the rim a little further past the seam than
    layout A's drawing (28%), and the net's bottom at 23% rather than 11%,
    because the true net is longer than the drawing's. D1 may tune.
+
+## 41. Scenes (Classic, Retro, Blacklight)
+
+See also `CONTRACT-scenes.md` section 2. Three looks for the whole game, picked before the game and
+the same on both iPads. Scoring, physics, camera and layout do not change; sounds stay.
+
+**API.** `tuning.js` exports `LOOKS = ['Classic', 'Retro', 'Blacklight']`. `createPlay({ look })`:
+an integer 0..2 wins over anything saved. `play.looks`, `play.lookLabel` (`'Scene'`), `play.look`,
+`play.setLook(i)` (returns the name, or `''` for a bad index). The old cabinet colour
+(key `recRoom.hoops.look.v1`) still works silently on one device (`play.side`, `play.setSide`),
+with no menu row. The scene is saved under `recRoom.hoops.scene.v1`. `theme.js` `pickLook(optLook, saved)`
+is the start-up rule (tested).
+
+**One scene for both iPads.** The host decides. A guest's `setLook` sends `{ t: 'look', look }`; the host
+applies it and tells both tables with its `cfg` message, which carries `look`. `table.js`: `look` state,
+`setLook` (host), `askLook` (guest), event `'look'`. The scene is not part of the sim: a change
+touches no tick, hash, score or ball (tested, tools/recroom-hoops-duo-test.mjs T12).
+
+**Scene data.** `theme.js` `SCENES[i] = { name, teams, light, mats, hud, fx }`. Classic is today's data
+unchanged. Retro: faded brick red and denim blue, wood laminate, yellowed board with a worn target,
+chipped rim, grey frayed net, warm tungsten light, a desaturating mix in `finish()`, amber digits.
+Blacklight: deep violet, fluorescent pink and cyan machines, glowing board lines, lane marks, cabinet
+stripes, carpet ink, net, rim and ball seams; digits stay bright; the ball, rim and net are always lit.
+
+**How it is drawn.** The fragment shaders are functions of the look (`fsMach(look)`, `fsBall(look)`,
+`fsNet(look)`, `fsCage(look)`, `ballGlsl(look)`), compiled with `#define LOOK n`. Classic's code is
+textually unchanged and the Retro and Blacklight code sits in `#if LOOK == 1/2` blocks, so Classic costs
+nothing. The board, panel and marquee textures are painted per scene (`machine.js`
+`paintBoardRetro`, `paintBoardUV`, `paintSign` wear). `net.js` encodes the cord id in `uv.x` so Retro can
+drop snapped cords. `view.setLook(i)` frees and rebuilds the 4 programs and the 3 look textures (in the
+solo set and the duo set), keeping the GL context, meshes, net and balls. The HUD (`hud.js`) takes its
+colours from CSS variables set by `hud.setLook`. `front.js`/`cab.js` follow through the same uniforms.
+
+**Cost.** Per scene: 3 painted 1024 px textures (same count as before), no new passes or draw calls,
+Blacklight adds a few emissive terms, Retro one desaturation mix. A switch recompiles 4 programs
+(`dev/hoops-art.html?churn=45` measured 44 ms median, 102 ms worst on a laptop in headless Chrome with
+software GL; an iPad is unmeasured) and does not leak GL objects (counts equal after 45 swaps).
+
+**Dev pages.** `dev/hoops.html?look=N`, `dev/hoops-art.html?look=N` (and a Scene select),
+`dev/hoops-duo.html?look=N` with `&askLook=i` / `&hostLook=i` (`&askAt=ms`) and Scene buttons.
+`dev/hoops.html?ff=<s>&ffdraw=<s>` runs the game forward before the first picture (the result front).

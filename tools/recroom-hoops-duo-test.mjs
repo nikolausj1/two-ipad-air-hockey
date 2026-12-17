@@ -10,6 +10,8 @@ import {
 import { TUNING, sanitizeTuning, machineGeometry } from '../public/recroom/games/hoops/tuning.js';
 import { createSim } from '../public/recroom/games/hoops/sim.js';
 import { launch } from '../public/recroom/games/hoops/throw.js';
+import { LOOKS } from '../public/recroom/games/hoops/tuning.js';
+import { pickLook, SCENES } from '../public/recroom/games/hoops/theme.js';
 
 let failures = 0;
 let checks = 0;
@@ -181,6 +183,7 @@ function makeWorld(opt = {}) {
       mode: role,
       cfg,
       tuning,
+      look: cfgMsg ? cfgMsg.look : opt.look, // a guest is built from the host's `cfg` (main.js)
       random: mulberry32(seed + (role === 'host' ? 0 : 99) + w.seq),
       now: () => w.t,
       ghostMax: opt.ghostMax,
@@ -1126,6 +1129,56 @@ section('T11: cfg');
   w.advance(2500);
   check('the next round runs on the new tuning on both machines: 30 s, exactly', ['host', 'guest'].every((r) => ['own', 'rep'].every((c) => sameJ(playTicks(w, r, c).slice(-1), [30 * TPS]))), J([playTicks(w, 'host', 'own'), playTicks(w, 'guest', 'rep')]));
   check('...with equal results and no desync', sameJ(w.host.result, w.guest.result) && scoresRight(w) && evs(w, 'host', 'desync').length + evs(w, 'guest', 'desync').length === 0 && first !== undefined);
+}
+
+// ===========================================================================
+// T12: scenes (CONTRACT-scenes.md): one scene for both iPads, the host decides
+
+section('T12: scenes');
+{
+  check('LOOKS is Classic, Retro, Blacklight and theme.js has a scene for each', sameJ(LOOKS, ['Classic', 'Retro', 'Blacklight']) && SCENES.length === 3 && SCENES.every((sc, i) => sc.name === LOOKS[i]));
+  check('pickLook: a scene given wins over the saved one; a bad one falls back to the saved; nothing is Classic', pickLook(2, 1) === 2 && pickLook(0, 2) === 0 && pickLook(undefined, 1) === 1 && pickLook(9, 2) === 2 && pickLook(undefined, 7) === 0 && pickLook(null, null) === 0 && pickLook(1.5, '2') === 2);
+
+  // the scene travels host to guest in `cfg`
+  const w = makeWorld({ seed: 121, look: 2 });
+  w.advance(600);
+  const cfgs = msgs(w, 'cfg', 'host');
+  check('the host\'s cfg message carries look', cfgs.length >= 1 && cfgs.every((m) => m.msg.look === 2), J(cfgs.map((m) => m.msg.look)));
+  check('the guest is built in the host\'s scene (its table starts with cfg.look)', w.guest && w.guest.look === 2 && w.host.look === 2);
+
+  // a guest's choice reaches the host, which tells both
+  const before = msgs(w, 'cfg', 'host').length;
+  const sentLook = w.guest.askLook(1);
+  w.advance(500);
+  check('askLook(1) on the guest sends { t: "look", look: 1 } and the host takes it', sentLook === true && msgs(w, 'look', 'guest').length === 1 && msgs(w, 'look', 'guest')[0].msg.look === 1 && w.host.look === 1);
+  check('the host answers with a cfg that carries the new scene, and both end on the same scene', msgs(w, 'cfg', 'host').length === before + 1 && msgs(w, 'cfg', 'host').slice(-1)[0].msg.look === 1 && w.guest.look === 1 && w.host.look === w.guest.look);
+  check("both tables fired 'look' once", evs(w, 'host', 'look').length === 1 && evs(w, 'guest', 'look').length === 1 && evs(w, 'guest', 'look')[0][1].look === 1);
+  check('a bad scene is refused on both sides (guest will not send, host ignores a forged one)', w.guest.askLook(7) === false && w.host.setLook(-1) === false && w.guest.setLook(2) === false && (w.host.onMessage({ t: 'look', look: 9 }), w.host.look === 1));
+  check('the host can set it itself: applied at once, one cfg to the guest', (() => { const n = msgs(w, 'cfg', 'host').length; const ok = w.host.setLook(0); w.advance(300); return ok && w.host.look === 0 && w.guest.look === 0 && msgs(w, 'cfg', 'host').length === n + 1; })());
+
+  // a scene change in the middle of a round touches no clock, score or ball
+  const run = (change) => {
+    const x = makeWorld({ seed: 122, look: 0 });
+    const play = autoplay(x, mulberry32(122), 0.05);
+    playUntil(x, play, () => inPlay(x.host, 12) && inPlay(x.guest, 12));
+    const snap = () => ({ tick: x.host.own.tick, hash: x.host.own.hash(), score: x.host.own.round.score, stage: x.host.own.stage, balls: J(x.host.own.sim.getState()), rep: x.host.rep.hash(), epoch: x.host.epoch });
+    let moved = null;
+    if (change) {
+      const a = snap();
+      x.guest.askLook(1);
+      x.host.setLook(2);
+      const b = snap();
+      moved = sameJ(a, b);
+    }
+    playUntil(x, play, () => bothOver(x));
+    x.advance(2500);
+    return { x, moved };
+  };
+  const A = run(true);
+  const B = run(false);
+  check('the call itself leaves the tick, the hash, the score, the balls and the epoch exactly as they were', A.moved === true);
+  check('...and the round plays out the same as one with no change: same result, same final hash, same epoch, no desync, no void', sameJ(A.x.host.result, B.x.host.result) && A.x.host.own.hash() === B.x.host.own.hash() && A.x.host.epoch === B.x.host.epoch && sameJ(A.x.guest.result, A.x.host.result) && evs(A.x, 'host', 'desync').length + evs(A.x, 'guest', 'desync').length === 0 && evs(A.x, 'host', 'void').length === 0, J([A.x.host.result, B.x.host.result]));
+  check('...and both iPads ended on the same scene (the host applies a guest\'s ask when it arrives, so the later word wins)', A.x.host.look === A.x.guest.look && A.x.host.look === 1, J([A.x.host.look, A.x.guest.look]));
 }
 
 console.log('\nchecks per section:');

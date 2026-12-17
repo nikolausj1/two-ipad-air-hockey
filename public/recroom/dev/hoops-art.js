@@ -4,6 +4,7 @@
 // on the hot seconds and the lit rim, red or blue, the one-iPad camera at 820 x 1180 or a free
 // orbit camera for inspecting. Click a ball in the tray to shoot it.
 // URL: ?frame=solo|half|orbit &side=0|1 &scene=play|gate|tray|air|net|hot|lit|orbit|close
+//      &look=0|1|2 (the scene: Classic, Retro, Blacklight)
 //      &shot=1 (no controls, a fixed scene, for screenshots) &dpr=1|2 &yaw &pitch &dist (orbit, degrees / metres)
 // See docs/rec-room/CONTRACT-hoops.md section 7.
 //
@@ -21,10 +22,22 @@ const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
 const shot = qs.get('shot') === '1';
 if (shot) document.body.classList.add('shot');
-for (const k of ['frame', 'side', 'dpr']) if (qs.has(k)) $(k).value = qs.get(k);
+for (const k of ['frame', 'side', 'dpr', 'look']) if (qs.has(k)) $(k).value = qs.get(k);
 const scene = qs.get('scene') || 'play';
 if (scene === 'orbit' || scene === 'close') $('frame').value = 'orbit';
 if (qs.get('nb') === '0') $('nb').checked = false;
+
+// ?churn=N: a check that swapping the scene frees what the old one held. WebGL object creation is counted
+// (live programs, textures, buffers, vertex arrays); the scene is swapped N times and the counts must come back.
+const live = { program: 0, texture: 0, buffer: 0, vertexArray: 0 };
+if (qs.has('churn')) {
+  const P = WebGL2RenderingContext.prototype;
+  for (const k of Object.keys(live)) {
+    const make = P['create' + k[0].toUpperCase() + k.slice(1)], del = P['delete' + k[0].toUpperCase() + k.slice(1)];
+    P['create' + k[0].toUpperCase() + k.slice(1)] = function (...a) { live[k]++; return make.apply(this, a); };
+    P['delete' + k[0].toUpperCase() + k.slice(1)] = function (o) { if (o) live[k]--; return del.apply(this, arguments); };
+  }
+}
 
 const tuning = { ...TUNING };
 const geo = machineGeometry();
@@ -160,7 +173,7 @@ function rebuild() {
   lane = createLane(cfg);
   lane.setView('solo', cw, ch);
   cam = makeCamera(cfg, tuning, 'solo');
-  view = createView({ canvas: cv, tuning, side: +$('side').value });
+  view = createView({ canvas: cv, tuning, side: +$('side').value, look: +$('look').value });
   view.resize(cw, ch, dpr);
   view.setScene(geo, cam);
   view.setOrbit(frame === 'orbit' ? orbit() : null);
@@ -292,6 +305,8 @@ $('gate').addEventListener('click', () => { sim.openGate(); });
 $('reset').addEventListener('click', () => { sim.reset(); game.gate01 = 0; game.held = null; game.score = 0; game.streak = 0; view.resetMotion(); });
 for (const id of ['frame', 'dpr']) $(id).addEventListener('change', () => { rebuild(); });
 $('side').addEventListener('change', () => view.invalidate());
+// the scene is swapped in place (no rebuild), as the game does it in the middle of a round
+$('look').addEventListener('change', () => view.setLook(+$('look').value));
 $('nb').addEventListener('change', () => view.setNeighbours($('nb').checked));
 
 // orbit: drag to turn, wheel to come closer
@@ -341,6 +356,21 @@ const t0 = performance.now();
 if (shot || scene !== 'play') runScene();
 else drawNow(t0);
 $('out').textContent = `first draw ${(performance.now() - t0).toFixed(0)} ms\n` + logs.join('\n');
+if (qs.has('churn')) {
+  const n = +qs.get('churn') || 45;
+  const t1 = performance.now();
+  const start = { ...live };
+  const startLook = view.look;
+  const times = [];
+  for (let i = 1; i <= n; i++) { const a = performance.now(); view.setLook(i % 3); view.draw(makeModel(), performance.now() + i); times.push(performance.now() - a); }
+  view.setLook(startLook);
+  view.draw(makeModel(), performance.now());
+  const same = Object.keys(live).every((k) => live[k] === start[k]);
+  times.sort((a, b) => a - b);
+  const msg = `churn ${n} swaps: GL objects before ${JSON.stringify(start)} after ${JSON.stringify(live)} ${same ? 'SAME' : 'LEAK'}; a swap and draw takes ${times[Math.floor(times.length / 2)].toFixed(0)} ms (median), ${times[times.length - 1].toFixed(0)} ms (worst)`;
+  $('out').textContent += msg + '\n';
+  document.title = msg;
+}
 if (qs.get('bench')) bench(+qs.get('bench'));
 document.title = 'Hoops art check (drawn)';
 if (!shot) {

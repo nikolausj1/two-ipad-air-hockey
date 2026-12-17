@@ -6,6 +6,8 @@
 //                  on the machine's canvas: down on a ball, a flick up, up); &err=0.06 its scatter
 //   ?skipcoin=1    the coin goes in by itself
 //   &again=1 (guest) / &norestart=1   whether the robots press Play again at the result (two iPads)
+//   ?look=0|1|2    the scene: Classic, Retro, Blacklight (a guest takes the host's). __hp.play.setLook(i) changes it live.
+//   ?ff=<s>        run the game forward this many seconds before the first picture (screenshots); &ffdraw=<s> plays on with frames
 //   ?status=1      a status line (stage, tick, score, fps)
 //   ?<tuning key>=<number>  any key of TUNING laid over the saved tuning, not saved (?roundS=10)
 //   Two iPads (see dev/hoops-duo.html, which puts two of these head to toe):
@@ -89,6 +91,8 @@ function startRunner() {
     mode: MODE,
     cfg: DUO ? (MODE === 'guest' ? { W: guestCfg.W, H: guestCfg.H, G: guestCfg.G } : { W: cw, H: ch, G: Number(qs.get('gap')) || 83 }) : undefined,
     tuning: MODE === 'guest' ? guestCfg.tuning : undefined,
+    // the scene: a guest's is the host's `cfg.look`; otherwise ?look=0|1|2 (default: the saved one)
+    look: MODE === 'guest' ? guestCfg.look : qs.has('look') ? Number(qs.get('look')) : undefined,
     send: DUO ? link.send : () => false,
     rtt: DUO ? () => link.rtt : () => null,
     peerPresent: DUO ? () => link.present : () => false,
@@ -105,14 +109,37 @@ function startRunner() {
   window.__hp.play = play;
   if (DUO) window.__h.play = play;
   if (qs.get('skipcoin') === '1') play.coin();
+  // ?ff=<seconds>: run the game forward without drawing (the hidden-tab path), the robot playing, so a
+  // screenshot can show the end of a round (&roundS=10 &norestart=1 &ff=15 shows the front)
+  const ff = Number(qs.get('ff')) || 0;
+  if (ff > 0 && !DUO) {
+    let t = performance.now();
+    const end = t + ff * 1000;
+    while (t < end) {
+      t += 1000 / 60;
+      play.backgroundTick(t);
+      if (robotOn) robotTick(t);
+    }
+    // ?ffdraw=<s> then plays this many more seconds with real frames (the over card and the glide to the front need them)
+    const drawEnd = t + (Number(qs.get('ffdraw')) || 0) * 1000;
+    while (t < drawEnd) {
+      t += 1000 / 30;
+      play.frame(t, false);
+      if (robotOn) robotTick(t);
+    }
+    tOff = t - performance.now();
+    play.hud.countdown(''); // (the 3-2-1's own timer never ran)
+  }
   if (MODE === 'host') play.sync(); // as main.js does for a host (nobody is there yet: it only builds the first `cfg`)
 }
 
 let frames = 0, fpsT = 0, fps = 0;
 const statusEl = document.getElementById('dev-status');
-function frame(now) {
+let tOff = 0; // ?ff=: the page's clock runs this far ahead of the real one
+function frame(now0) {
   if (!play) return;
   raf = requestAnimationFrame(frame);
+  const now = now0 + tOff;
   play.frame(now, blocked);
   if (robotOn) robotTick(now);
   frames++;
@@ -123,6 +150,7 @@ function frame(now) {
     if (document.body.classList.contains('dev-status')) {
       const g = play.game;
       statusEl.textContent = `${play.stage}  tick ${play.sim.tick}  score ${g.score}  ${g.baskets}/${g.shots}  ${fps} fps`;
+      document.title = statusEl.textContent + (play.overShown ? '  result' : ''); // (headless runs read it with --dump-dom)
     }
   }
 }

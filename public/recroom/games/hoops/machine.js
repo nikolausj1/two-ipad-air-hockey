@@ -527,7 +527,9 @@ export function buildMachine(geo) {
  * The backboard's print: white acrylic, a thin black border, the target square over the rim, the
  * marks where balls land. RGB colour (sRGB).
  */
-export function paintBoard(geo, w = 1024) {
+export function paintBoard(geo, w = 1024, look = 0) {
+  if (look === 1) return paintBoardRetro(geo, w);
+  if (look === 2) return paintBoardUV(geo, w);
   const bw = 2 * geo.boardHalfW, bh = geo.boardZ1 - geo.boardZ0;
   const h = Math.round((w * bh) / bw);
   const cv = canvas2d(w, h);
@@ -598,11 +600,177 @@ export function paintBoard(geo, w = 1024) {
 }
 
 /**
+ * Retro: a backboard from the seventies, the acrylic gone the yellow of old teeth, the black border
+ * faded to brown, the target square's paint worn off where balls hit it and chipped at its corners,
+ * rubber scuffs, a crack, grime in the corners and along the bottom edge.
+ */
+function paintBoardRetro(geo, w) {
+  const bw = 2 * geo.boardHalfW, bh = geo.boardZ1 - geo.boardZ0;
+  const h = Math.round((w * bh) / bw);
+  const cv = canvas2d(w, h);
+  const c = cv.getContext('2d');
+  const R = rng(191);
+  const pxm = w / bw;
+  const X = (x) => (x + geo.boardHalfW) * pxm;
+  const Z = (z) => (geo.boardZ1 - z) * pxm;
+  // sun-yellowed: cream in the middle, going to nicotine at the edges and the bottom
+  c.fillStyle = 'rgb(206, 186, 132)';
+  c.fillRect(0, 0, w, h);
+  const g = c.createRadialGradient(w * 0.5, h * 0.4, 10, w * 0.5, h * 0.5, w * 0.75);
+  g.addColorStop(0, 'rgba(240, 226, 176, 0.5)');
+  g.addColorStop(0.6, 'rgba(150, 118, 60, 0.0)');
+  g.addColorStop(1, 'rgba(110, 78, 34, 0.45)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  const g2 = c.createLinearGradient(0, 0, 0, h);
+  g2.addColorStop(0.7, 'rgba(100, 70, 30, 0)');
+  g2.addColorStop(1, 'rgba(90, 60, 26, 0.32)');
+  c.fillStyle = g2;
+  c.fillRect(0, 0, w, h);
+  // grime, thick at the edges
+  for (let i = 0; i < 3000; i++) {
+    const x = R() * w, y = R() * h;
+    const edge = Math.min(x, w - x, y, h - y) / w;
+    if (R() > 0.12 + 0.88 * Math.exp(-edge * 18)) continue;
+    c.fillStyle = `rgba(70, 52, 30, ${0.04 + R() * 0.09})`;
+    c.fillRect(x, y, 1 + R() * 5, 1 + R() * 4);
+  }
+  // the border: a brown band, faded, missing in places
+  const bi = 0.012 * pxm, bt = 0.012 * pxm;
+  c.strokeStyle = 'rgb(66, 44, 32)';
+  c.lineWidth = bt;
+  c.strokeRect(bi + bt / 2, bi + bt / 2, w - 2 * bi - bt, h - 2 * bi - bt);
+  // the target square: faded orange-red, the paint thin where hands of balls have rubbed it
+  const sw = 0.25, sh = 0.18, line = 0.015;
+  const sx0 = -sw / 2, sz0 = geo.rimZ + 0.004;
+  c.strokeStyle = 'rgb(176, 72, 40)';
+  c.lineWidth = line * pxm;
+  c.strokeRect(X(sx0) + (line * pxm) / 2, Z(sz0 + sh) + (line * pxm) / 2, sw * pxm - line * pxm, sh * pxm - line * pxm);
+  // paint worn off the square's lines and the border: patches of the board's yellow laid back over them
+  const patch = (x0, y0, x1, y1, n, k) => {
+    for (let i = 0; i < n; i++) {
+      const x = x0 + (x1 - x0) * R(), y = y0 + (y1 - y0) * R();
+      c.fillStyle = `rgba(214, 194, 138, ${0.5 + R() * 0.5})`;
+      c.beginPath();
+      c.ellipse(x, y, (2 + R() * 9) * k, (1 + R() * 4) * k, R() * Math.PI, 0, Math.PI * 2);
+      c.fill();
+    }
+  };
+  patch(X(sx0) - 6, Z(sz0 + sh) - 6, X(sx0 + sw) + 6, Z(sz0) + 6, 220, 1);
+  patch(0, 0, w, 40, 90, 1);
+  patch(0, h - 40, w, h, 120, 1);
+  patch(0, 0, 40, h, 60, 1);
+  patch(w - 40, 0, w, h, 60, 1);
+  // the square's bottom line is the worst: balls land there
+  patch(X(sx0), Z(sz0) - 8, X(sx0 + sw), Z(sz0) + 6, 120, 1.4);
+  // rubber scuffs: more of them, darker, in streaks where balls rub the board on the way in
+  for (let i = 0; i < 160; i++) {
+    const x = (R() - 0.5) * 0.5 + (R() - 0.5) * 0.1;
+    const z = geo.rimZ + 0.02 + R() * 0.3;
+    const r = (0.01 + R() * 0.035) * pxm;
+    const gg = c.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), r);
+    const a = 0.05 + R() * 0.12;
+    gg.addColorStop(0, `rgba(60, 40, 22, ${a})`);
+    gg.addColorStop(0.6, `rgba(80, 56, 30, ${a * 0.5})`);
+    gg.addColorStop(1, 'rgba(80, 56, 30, 0)');
+    c.fillStyle = gg;
+    c.fillRect(X(x) - r, Z(z) - r, 2 * r, 2 * r);
+  }
+  // scratches, and a crack running in from the lower left
+  c.lineWidth = 1;
+  for (let i = 0; i < 160; i++) {
+    const x = R() * w, y = R() * h, a = R() * Math.PI, l = 4 + R() * 36;
+    c.strokeStyle = `rgba(110, 86, 52, ${0.1 + R() * 0.15})`;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    c.stroke();
+  }
+  c.strokeStyle = 'rgba(70, 48, 28, 0.55)';
+  c.lineWidth = 1.6;
+  c.beginPath();
+  let cx = w * 0.06, cy = h * 0.86;
+  c.moveTo(cx, cy);
+  for (let i = 0; i < 9; i++) {
+    cx += 18 + R() * 26;
+    cy -= 8 + R() * 30;
+    c.lineTo(cx, cy);
+  }
+  c.stroke();
+  // screws' rust streaks at the corners
+  for (const [x, y] of [[0.03, 0.04], [0.97, 0.04], [0.03, 0.96], [0.97, 0.96]]) {
+    const gg = c.createLinearGradient(0, y * h, 0, y * h + 90);
+    gg.addColorStop(0, 'rgba(110, 54, 22, 0.5)');
+    gg.addColorStop(1, 'rgba(110, 54, 22, 0)');
+    c.fillStyle = gg;
+    c.fillRect(x * w - 3, y * h, 6, 90);
+  }
+  return cv;
+}
+
+/**
+ * Blacklight: the board is black under the UV and only what is painted with fluorescent ink shows:
+ * a cyan border and a second line inside it, the target square in lime, the ball marks a faint violet.
+ * The shader lights it as it is (the texture is its own light).
+ */
+function paintBoardUV(geo, w) {
+  const bw = 2 * geo.boardHalfW, bh = geo.boardZ1 - geo.boardZ0;
+  const h = Math.round((w * bh) / bw);
+  const cv = canvas2d(w, h);
+  const c = cv.getContext('2d');
+  const R = rng(291);
+  const pxm = w / bw;
+  const X = (x) => (x + geo.boardHalfW) * pxm;
+  const Z = (z) => (geo.boardZ1 - z) * pxm;
+  c.fillStyle = 'rgb(10, 5, 26)';
+  c.fillRect(0, 0, w, h);
+  // the acrylic itself glows a little, brighter in the middle
+  const g = c.createRadialGradient(w * 0.5, h * 0.55, 10, w * 0.5, h * 0.55, w * 0.7);
+  g.addColorStop(0, 'rgba(70, 30, 150, 0.30)');
+  g.addColorStop(1, 'rgba(20, 8, 60, 0.0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  const glowLine = (draw, color, blur, lw) => {
+    c.save();
+    c.shadowColor = color;
+    c.shadowBlur = blur;
+    c.strokeStyle = color;
+    c.lineWidth = lw;
+    draw();
+    c.stroke();
+    c.shadowBlur = 0;
+    c.restore();
+  };
+  const bi = 0.014 * pxm;
+  glowLine(() => { c.beginPath(); c.rect(bi, bi, w - 2 * bi, h - 2 * bi); }, 'rgb(90, 235, 255)', 14, 0.012 * pxm);
+  const bj = 0.04 * pxm;
+  glowLine(() => { c.beginPath(); c.rect(bj, bj, w - 2 * bj, h - 2 * bj); }, 'rgb(255, 70, 190)', 8, 0.005 * pxm);
+  // the target square, fluorescent lime
+  const sw = 0.25, sh = 0.18, line = 0.016;
+  const sx0 = -sw / 2, sz0 = geo.rimZ + 0.004;
+  glowLine(() => { c.beginPath(); c.rect(X(sx0) + (line * pxm) / 2, Z(sz0 + sh) + (line * pxm) / 2, sw * pxm - line * pxm, sh * pxm - line * pxm); }, 'rgb(205, 255, 60)', 16, line * pxm);
+  // a lime cross in the middle of the square, to aim at
+  glowLine(() => { c.beginPath(); c.moveTo(X(0) - 0.012 * pxm, Z(sz0 + sh * 0.55)); c.lineTo(X(0) + 0.012 * pxm, Z(sz0 + sh * 0.55)); c.moveTo(X(0), Z(sz0 + sh * 0.55) - 0.012 * pxm); c.lineTo(X(0), Z(sz0 + sh * 0.55) + 0.012 * pxm); }, 'rgb(205, 255, 60)', 6, 0.004 * pxm);
+  // ball marks: rubber that glows a faint violet
+  for (let i = 0; i < 60; i++) {
+    const x = (R() - 0.5) * 0.46, z = geo.rimZ + 0.03 + R() * 0.28;
+    const r = (0.012 + R() * 0.03) * pxm;
+    const gg = c.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), r);
+    const a = 0.05 + R() * 0.1;
+    gg.addColorStop(0, `rgba(150, 90, 255, ${a})`);
+    gg.addColorStop(1, 'rgba(150, 90, 255, 0)');
+    c.fillStyle = gg;
+    c.fillRect(X(x) - r, Z(z) - r, 2 * r, 2 * r);
+  }
+  return cv;
+}
+
+/**
  * The back wall under the board and the marquee: masks the shader colours.
  * R: the team's paint, G: white ink, B: the team's stripe colour. Black where none.
  * @param {'panel'|'marquee'} kind
  */
-export function paintSign(geo, kind, w = 1024) {
+export function paintSign(geo, kind, w = 1024, look = 0) {
   const W = geo.halfW;
   const led = ledLayout(geo);
   const hM = kind === 'panel' ? geo.boardZ0 - geo.rampTopZ : geo.wallZ - led.z1;
@@ -612,7 +780,10 @@ export function paintSign(geo, kind, w = 1024) {
   const R = rng(kind === 'panel' ? 23 : 29);
   c.fillStyle = '#000';
   c.fillRect(0, 0, w, h);
-  const font = (px, weight = 900) => `italic ${weight} ${px}px 'Avenir Next Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif`;
+  const font = look === 1
+    // Retro: a heavy upright slab, as a 1970s sign painter would letter it
+    ? (px, weight = 900) => `${weight} ${Math.round(px * 0.92)}px 'Rockwell', 'Roboto Slab', 'Georgia', 'Times New Roman', serif`
+    : (px, weight = 900) => `italic ${weight} ${px}px 'Avenir Next Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif`;
   if (kind === 'panel') {
     // team paint, with a white and a stripe-colour band slanting up across it
     c.fillStyle = 'rgb(255,0,0)';
@@ -684,6 +855,25 @@ export function paintSign(geo, kind, w = 1024) {
     c.fillStyle = 'rgb(0,0,255)';
     star(w * 0.06, h * 0.5, h * 0.2);
     star(w * 0.94, h * 0.5, h * 0.2);
+  }
+  if (look === 1) {
+    // chipped paint and rubbed lettering: black (the primer) knocked into the paint and the ink, thickest low down and at the edges
+    for (let i = 0; i < (kind === 'panel' ? 900 : 500); i++) {
+      const x = R() * w, y = R() * h;
+      const edge = Math.min(x, w - x, y, h - y) / h;
+      if (R() > 0.25 + 0.75 * Math.exp(-edge * 7) + (y / h) * 0.3) continue;
+      c.fillStyle = `rgba(0, 0, 0, ${0.5 + R() * 0.5})`;
+      c.fillRect(x, y, 1 + R() * 7, 1 + R() * 3);
+    }
+    c.lineWidth = 1;
+    for (let i = 0; i < 90; i++) {
+      const x = R() * w, y = R() * h, a = R() * Math.PI, l = 8 + R() * 50;
+      c.strokeStyle = `rgba(0, 0, 0, ${0.3 + R() * 0.4})`;
+      c.beginPath();
+      c.moveTo(x, y);
+      c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      c.stroke();
+    }
   }
   return cv;
 }

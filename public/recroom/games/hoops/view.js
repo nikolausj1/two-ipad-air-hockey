@@ -11,6 +11,7 @@
 //   view.resize(cw, ch, dpr);  view.setScene(geo, cam);  view.draw(model, now);
 //   view.pick(model, sx, sy) -> ball id or -1;  view.dispose();
 //   view.setSide(0 | 1);  view.setOrbit({ eye, target, fovDeg } | null);  view.invalidate();
+//   view.setLook(0 | 1 | 2);  the scene (tuning.js LOOKS: Classic, Retro, Blacklight; CONTRACT-hoops.md section 41)
 //
 // The view keeps no game state: everything it draws comes in `model` each frame (the net's swing
 // and, when the runner does not keep them, the balls' turned orientations are the view's own
@@ -23,9 +24,10 @@ import { buildMachine, paintBoard, paintSign, gateBar, machinePitch, MAT, SIMFIX
 import { visualGeometry, visualFloorZ, warpY } from './bridge.js';
 import { FRONT, LABEL_ROWS, dispenserFace, paintFrontWear, paintSteel, paintLabels, paintDisplay, displayBits, displayText } from './front.js';
 import { canvas2d } from '../../gl/kit.js';
-import { ballGeometry, BALL_GLSL } from './ballart.js';
+import { ballGeometry, ballGlsl } from './ballart.js';
 import { createNet } from './net.js';
-import { TEAMS, LIGHT, MATS, lin } from './theme.js';
+import { SCENES, lin } from './theme.js';
+import { LOOKS } from './tuning.js';
 
 const MAX_BALLS = 8;
 const MAX_LIGHTS = 4;
@@ -166,6 +168,9 @@ vec3 shade(vec3 P, vec3 N, vec3 albedo, float gloss, float specK, float ao, floa
 vec4 finish(vec3 c) {
   c *= uExposure;
   vec3 t = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14);
+#if LOOK == 1
+  t = mix(vec3(dot(t, vec3(0.3, 0.59, 0.11))), t, 0.78); // old colour: a little washed out
+#endif
   t += (ign(gl_FragCoord.xy + 7.0) - 0.5) / 255.0;
   return vec4(pow(clamp(t, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
 }
@@ -215,8 +220,14 @@ void main() {
 }
 `;
 
-const FS_MACH = `${HEAD}
+const fsMach = (look) => {
+  const MATS = SCENES[look].mats;
+  return `${HEAD}
+#define LOOK ${look}
 ${GLSL}
+uniform vec3 uFluor;       // a blacklight machine's neon (its team colour, linear)
+uniform vec3 uDispTint;    // what the result's dot display is multiplied by (the scenes tint it)
+uniform float uGlowK;      // how much of the neon shows (the idle machines either side show less)
 uniform sampler2D uBoardTex;
 uniform sampler2D uPanelTex;
 uniform sampler2D uMarqTex;
@@ -320,6 +331,15 @@ void main() {
     albedo = mix(albedo, vec3(0.06, 0.058, 0.055), rub * 0.6 * stud);
     gloss = 0.35; specK = 0.12;
     h = stud; bk = 0.0006;
+#if LOOK == 1
+    // years of balls: worn grey where they rest, a skin of dust, cigarette grime
+    albedo = mix(albedo, vec3(0.075, 0.07, 0.06), 0.5 * fbm(vUV * 9.0 + 2.0));
+    albedo += vec3(0.02, 0.018, 0.014) * smoothstep(0.6, 0.9, fbm(vUV * 28.0));
+    gloss *= 0.7;
+#endif
+#if LOOK == 2
+    emit = vec3(0.3, 0.09, 0.8) * stud * 0.5; // the studs glow
+#endif
   } else if (mat == ${MAT.RAMP}) {
     // maple planks running up the ramp under worn varnish, the gate's slot across them
     float x = vUV.x, s = vUV.y;
@@ -357,10 +377,43 @@ void main() {
       albedo = mix(albedo, mix(uPaint * 0.8, vec3(0.8, 0.72, 0.55), 0.06) * worn, chev * 0.85);
       albedo = mix(albedo, vec3(0.62, 0.55, 0.42) * worn, guide * 0.8);
       gloss = mix(gloss, 0.55, max(chev, guide));
+#if LOOK == 2
+      emit += uFluor * (chev * 0.85 + guide * 0.9);
+#endif
     }
     // darker up under the board, where the light falls off
     ao = mix(1.0, 0.6, smoothstep(uAoStart, uRampLen, s));
     h = grain * 0.3 - joint; bk = 0.0004;
+#if LOOK == 1
+    {
+      // an old ramp: grime along the walls and up under the board, pale scuffs where balls land,
+      // the varnish gone dull and bare along the busy lanes
+      float axr = abs(x - 0.34);
+      float rimG = smoothstep(0.22, 0.335, axr) * 0.55 + smoothstep(uAoStart * 0.6, uRampLen, s) * 0.3;
+      albedo = mix(albedo, vec3(0.045, 0.03, 0.018), rimG * (0.4 + 0.6 * fbm(vec2(x * 22.0, s * 6.0) + 1.0)));
+      float scuf = smoothstep(0.74, 0.9, fbm(vec2(x * 40.0, s * 10.0) + 9.0)) * smoothstep(0.1, 0.4, s);
+      albedo = mix(albedo, vec3(0.66, 0.52, 0.34), scuf * 0.4);
+      float bareV = smoothstep(0.7, 0.85, fbm(vec2(x * 16.0, s * 3.0) + 4.0)) * lane;
+      albedo = mix(albedo, vec3(0.68, 0.5, 0.3), bareV * 0.3);
+      // a century of ball rubber: dark streaks along the lanes, the whole ramp gone a dingy amber
+      float streak = smoothstep(0.55, 0.85, fbm(vec2(x * 70.0, s * 2.0) + 7.0)) * smoothstep(0.1, 0.6, s);
+      albedo = mix(albedo, vec3(0.03, 0.02, 0.012), streak * 0.5);
+      albedo *= vec3(0.8, 0.7, 0.54);
+      gloss *= 0.55; specK *= 0.6;
+    }
+#endif
+#if LOOK == 2
+    {
+      // fluorescent lane marks: a line along each wall, two lane lines, and a tick across every quarter metre
+      float axr = abs(x - 0.34);
+      float aaw = fwidth(x) * 1.5 + 0.0015;
+      float edgeL = 1.0 - smoothstep(0.005, 0.005 + aaw, abs(axr - 0.3));
+      float laneL = 1.0 - smoothstep(0.0035, 0.0035 + aaw, abs(axr - 0.115));
+      float ds = abs(fract(s / 0.25 + 0.5) - 0.5) * 0.25;
+      float tick = (1.0 - smoothstep(0.003, 0.003 + fwidth(s) * 1.5 + 0.0005, ds)) * step(axr, 0.2) * step(0.5, fract(axr / 0.03));
+      emit += uFluor * (edgeL * 0.9 + laneL * 0.7 + tick * 0.3);
+    }
+#endif
   } else if (mat == ${MAT.PAINT}) {
     // the cabinet's enamel: glossy, a little flake, kicked and chipped low down
     albedo = uPaint * (0.92 + 0.12 * vnoise(L.yz * 30.0 + L.x));
@@ -370,9 +423,45 @@ void main() {
     // the pinstripe along the side panels
     float st = abs(L.z - (-0.06)) ;
     if (abs(N0.x) > 0.9 && L.y > -0.05) albedo = mix(albedo, uStripe, 1.0 - smoothstep(0.004, 0.006, st));
+#if LOOK == 1
+    {
+      // wood-grain laminate, scuffed pale low down where shoes go, a painted band in the team's faded colour
+      vec2 gp = vec2(L.y + L.x * 0.6, L.z);
+      float gr = fbm(vec2(gp.x * 4.0, gp.y * 55.0));
+      float ring = sin(gp.y * 160.0 + gr * 9.0 + L.x * 30.0) * 0.5 + 0.5;
+      vec3 wd = mix(vec3(0.065, 0.028, 0.011), vec3(0.2, 0.1, 0.04), 0.3 + 0.5 * gr + 0.25 * ring);
+      float kick = smoothstep(-0.55, -0.9, L.z);
+      wd = mix(wd, vec3(0.3, 0.2, 0.12), kick * fbm(L.yz * 25.0) * 0.8);
+      wd = mix(wd, vec3(0.025, 0.018, 0.012), smoothstep(0.7, 0.8, fbm(L.yz * 60.0 + 3.0)) * 0.5);
+      float band = 1.0 - smoothstep(0.018, 0.021, abs(L.z + 0.06));
+      if (abs(N0.x) > 0.9 && L.y > -0.05) wd = mix(wd, uPaint * (0.8 + 0.3 * fbm(L.yz * 30.0)), band);
+      albedo = wd;
+      gloss = 0.35; specK = 0.25;
+    }
+#endif
+#if LOOK == 2
+    {
+      // black enamel with two neon lines along the sides
+      albedo = uPaint * (0.9 + 0.2 * vnoise(L.yz * 30.0));
+      gloss = 0.75; specK = 0.5;
+      float aaP = 0.0012 + fwidth(L.z);
+      float l1 = 1.0 - smoothstep(0.0035, 0.0035 + aaP, abs(L.z + 0.06));
+      float l2 = 1.0 - smoothstep(0.0018, 0.0018 + aaP, abs(L.z + 0.095));
+      float sideK = abs(N0.x) > 0.9 ? 1.0 : 0.3;
+      emit = uFluor * (l1 * 1.6 + l2 * 0.8) * sideK * step(-0.05, L.y);
+    }
+#endif
   } else if (mat == ${MAT.BOARD}) {
     albedo = texture(uBoardTex, vec2(vUV.x, 1.0 - vUV.y)).rgb;
     gloss = 0.9; specK = 0.55;
+#if LOOK == 1
+    gloss = 0.5; specK = 0.28;
+#endif
+#if LOOK == 2
+    // the board's print is its own light (paintBoardUV): only the ink shows
+    emit = max(albedo - vec3(0.004, 0.002, 0.012), vec3(0.0)) * 1.7;
+    albedo *= 0.3; specK = 0.7;
+#endif
   } else if (mat == ${MAT.DARK}) {
     albedo = vec3(0.025, 0.025, 0.03) * (0.85 + 0.3 * vnoise(vPos.xz * 300.0));
     gloss = 0.35; specK = 0.2;
@@ -383,6 +472,18 @@ void main() {
     if (param > 2.5) { albedo = vec3(0.16, 0.155, 0.145) * (0.6 + 0.6 * vnoise(L.xz * 900.0)); gloss = 0.45; specK = 0.35; } // a zinc screw, dulled
     else if (param > 1.5) { albedo = vec3(0.022, 0.022, 0.026); gloss = 0.55; specK = 0.35; } // black powder coat
     else if (param > 0.5) { albedo *= 0.35; gloss = 0.8; specK = 0.6; }
+#if LOOK == 1
+    {
+      // dull steel, never chrome: duller, and rust in the pits
+      float rust = smoothstep(0.58, 0.78, fbm(vec2(L.x + L.y, L.z) * 60.0 + 3.0));
+      albedo = mix(albedo * 0.72, vec3(0.2, 0.085, 0.035), rust * 0.65);
+      gloss = mix(gloss * 0.6, 0.25, rust); specK *= mix(0.6, 0.15, rust);
+    }
+#endif
+#if LOOK == 2
+    albedo *= 0.5;
+    if (param > 1.5 && param < 2.5) emit = uFluor * 0.25 + vec3(0.1, 0.04, 0.3) * 0.3; // the cage's tubes glow
+#endif
   } else if (mat == ${MAT.RIM}) {
     // orange paint over steel, chipped where the balls hit (the tube's top and front)
     vec3 paint = vec3(${lin(MATS.rimPaint).map((v) => v.toFixed(4)).join(', ')});
@@ -395,12 +496,27 @@ void main() {
       float ang = atan(L.y - uRimY, L.x);
       float chips = fbm(vec2(ang * 26.0, L.z * 420.0 + N0.y * 3.0));
       float hitZone = smoothstep(-0.2, 0.9, N0.z) * 0.22 + smoothstep(0.0, -0.9, N0.y) * 0.12;
+#if LOOK == 1
+      bare = smoothstep(0.64 - hitZone * 0.7, 0.68 - hitZone * 0.7, chips);
+#else
       bare = smoothstep(0.76 - hitZone * 0.6, 0.79 - hitZone * 0.6, chips);
+#endif
       paint *= 0.9 + 0.2 * vnoise(vec2(ang * 40.0, L.z * 600.0));
     }
     albedo = mix(paint, vec3(0.16, 0.15, 0.15), bare);
     gloss = mix(0.6, 0.75, bare); specK = mix(0.35, 0.7, bare);
     emit = uRimGlow * uLit * (0.75 + 0.25 * sin(uTime * 7.0)) * (1.0 - bare * 0.5);
+#if LOOK == 1
+    {
+      // the paint chipped more, rust where it is bare
+      float rustR = smoothstep(0.6, 0.75, fbm(vPos.xz * 90.0 + vPos.y * 40.0)) * 0.5;
+      albedo = mix(paint * 0.85, vec3(0.2, 0.09, 0.04), clamp(bare + rustR, 0.0, 1.0));
+      gloss *= 0.7;
+    }
+#endif
+#if LOOK == 2
+    emit += paint * (1.0 - bare) * 0.95; // fluorescent orange
+#endif
   } else if (mat == ${MAT.LED}) {
     if (param > 0.5) {
       // the coin slot's lamp
@@ -424,6 +540,20 @@ void main() {
     h = wr; bk = 0.0008;
     float seam = (1.0 - smoothstep(0.0008, 0.0016, abs(L.z - 0.035))) * step(L.y, -0.036) * step(0.5, fract(L.x * 160.0));
     albedo = mix(albedo, uVinyl * 1.6, seam);
+#if LOOK == 1
+    {
+      // cracked, a strip of silver tape over a split
+      float cr = fbm(vec2(L.x * 40.0, L.z * 90.0 + L.y * 90.0));
+      albedo = mix(albedo, albedo * 0.35, (1.0 - smoothstep(0.0, 0.035, abs(cr - 0.5))) * 0.75);
+      albedo = mix(albedo, albedo * 0.7 + vec3(0.05), smoothstep(0.62, 0.8, fbm(L.xz * 14.0)) * 0.5);
+      float tp = step(abs(L.x - 0.18), 0.04) * step(abs(L.z - 0.04), 0.014) * smoothstep(0.25, 0.4, vnoise(L.xz * 30.0 + 2.0) + 0.3);
+      albedo = mix(albedo, vec3(0.2, 0.19, 0.17) * (0.7 + 0.5 * vnoise(L.xz * 220.0)), tp);
+      gloss = mix(0.35, 0.5, tp);
+    }
+#endif
+#if LOOK == 2
+    emit = uFluor * (0.3 + 0.35 * seam);
+#endif
   } else if (mat == ${MAT.CARPET}) {
     // 1990s arcade carpet: dark ground, neon shapes that glow under the blacklight
     vec2 p = vUV;
@@ -449,6 +579,26 @@ void main() {
     albedo = mix(albedo, ink * 0.35, inked);
     emit = ink * inked * 0.05;
     gloss = 0.05; specK = 0.02;
+#if LOOK == 1
+    {
+      // worn lino tiles, brick and cream, grout black with grime, a path scuffed in front of the machine, stains
+      vec2 cp = p / 0.3;
+      vec2 ci = floor(cp);
+      vec2 cf = fract(cp);
+      float chk = mod(ci.x + ci.y, 2.0);
+      albedo = mix(vec3(0.09, 0.028, 0.02), vec3(0.3, 0.25, 0.17), chk) * (0.75 + 0.5 * vnoise(p * 90.0));
+      float grout = 1.0 - smoothstep(0.012, 0.03, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
+      albedo = mix(albedo, vec3(0.03, 0.025, 0.02), grout * 0.7);
+      float traffic = exp(-pow(vPos.x / 0.8, 2.0)) * smoothstep(0.4, -1.4, vPos.y);
+      albedo = mix(albedo, vec3(0.3, 0.26, 0.2), traffic * (0.2 + 0.5 * fbm(p * 14.0)) * chk);
+      albedo = mix(albedo, vec3(0.025, 0.018, 0.012), smoothstep(0.62, 0.8, fbm(p * 2.6 + 4.0)) * 0.6);
+      emit = vec3(0.0);
+    }
+#endif
+#if LOOK == 2
+    emit = ink * inked * 0.8;
+    emit += uInk[2] * step(0.992, hash12(floor(p * 55.0))) * 0.35; // a few specks glow too
+#endif
     // the pools of light in front of each machine
     ao = 1.0;
   } else if (mat == ${MAT.BULB}) {
@@ -456,6 +606,9 @@ void main() {
     if (uChase > 0.9) on = step(0.5, fract(param * 7.0 - uTime * 2.2));
     else if (uChase > 0.2) on = 0.35 + 0.65 * step(0.75, fract(param * 3.0 - uTime * 0.6));
     else on = 1.0;
+#if LOOK == 1
+    on *= (1.0 - step(0.8, hash12(vec2(floor(param * 83.0), 5.0)))) * (0.7 + 0.3 * hash12(vec2(floor(param * 83.0), 9.0))); // a few are blown, the rest tired
+#endif
     albedo = vec3(0.6, 0.55, 0.45);
     gloss = 0.9; specK = 0.6;
     emit = uBulbCol * uBulbs * on;
@@ -468,6 +621,27 @@ void main() {
     albedo = base;
     gloss = 0.6; specK = 0.3;
     if (mat == ${MAT.MARQUEE}) { emit = base * 0.9 * uBulbs; gloss = 0.85; specK = 0.4; }
+#if LOOK == 1
+    {
+      // faded paint over bare primer, yellowed cream letters, years of smoke
+      vec3 b1 = mix(vec3(0.05, 0.035, 0.025), uPaint, t.r);
+      b1 = mix(b1, vec3(0.74, 0.62, 0.4), t.g);
+      b1 = mix(b1, uStripe, t.b);
+      b1 *= 0.82 + 0.22 * fbm(vUV * vec2(9.0, 4.0) + 2.0);
+      b1 = mix(b1, vec3(0.1, 0.075, 0.04), smoothstep(0.55, 0.9, fbm(vUV * vec2(14.0, 6.0) + 9.0)) * 0.4);
+      albedo = b1; gloss = 0.35; specK = 0.15;
+      emit = vec3(0.0);
+      if (mat == ${MAT.MARQUEE}) emit = b1 * 0.55 * uBulbs; // a tired tube behind the sign
+    }
+#endif
+#if LOOK == 2
+    {
+      // the panel is black; its stripe and its lettering are fluorescent
+      albedo = mix(vec3(0.006, 0.004, 0.014), uPaint, t.r);
+      gloss = 0.7; specK = 0.4;
+      emit = (uFluor * t.b * 1.4 + vec3(0.8, 0.7, 1.3) * t.g * 0.8) * (mat == ${MAT.MARQUEE} ? 1.1 : 0.9);
+    }
+#endif
   } else if (mat == ${MAT.FRONT}) {
     // the front's enamel, worn by the masks: thin where hands go, chipped to primer and metal at the
     // edges and at shoe height, grime in the corners and under every ledge, pale scratches and scuffs
@@ -491,6 +665,19 @@ void main() {
     specK = mix(0.5, 0.06, grime) * (1.0 - marks * 0.5);
     specK = mix(specK, 0.55, bare);
     h = keep * 0.7 + marks * 0.15 - grime * 0.1; bk = 0.0003;
+#if LOOK == 1
+    albedo = mix(albedo, vec3(0.34, 0.27, 0.16), 0.1 + 0.1 * fbm(L.xz * 7.0)); // smoke on the paint
+#endif
+#if LOOK == 2
+    {
+      // black enamel, a neon border and a neon line under the panel
+      float e = min(min(fuv.x, 1.0 - fuv.x), min(fuv.y, 1.0 - fuv.y));
+      float aaF = fwidth(fuv.x) * 1.5 + 0.002;
+      float l1 = 1.0 - smoothstep(0.012, 0.012 + aaF, abs(e - 0.035));
+      float l2 = 1.0 - smoothstep(0.008, 0.008 + aaF, abs(fuv.y - 0.54));
+      emit = uFluor * (l1 * 1.5 + l2) * (1.0 - grime * 0.8);
+    }
+#endif
   } else if (mat == ${MAT.WORN}) {
     // steel that has been kicked and keyed: brushed grain, scratches, dull where hands and rags went
     float st = texture(uSteelTex, vec2(L.x, L.z) * 2.4 + vec2(0.0, L.y * 4.0)).r;
@@ -519,6 +706,9 @@ void main() {
     emit = dt * uDispK;
     float sc = texture(uSteelTex, vUV * vec2(1.3, 0.45) + 0.37).r;
     emit += vec3(0.012, 0.006, 0.002) * uDispK * (0.2 + 0.5 * fbm(vUV * vec2(7.0, 2.5)));
+#if LOOK != 0
+    emit *= uDispTint;
+#endif
     gloss = 0.93 - abs(sc - 0.55) * 0.9; specK = 0.35;
   } else if (mat == ${MAT.BUTTON}) {
     // a push button's deep plastic cap, its label printed on the face, grubby at the edges
@@ -553,10 +743,41 @@ void main() {
       emit = mix(vec3(0.01, 0.007, 0.025), vec3(0.04, 0.016, 0.06), hz);
       emit *= 0.8 + 0.2 * smoothstep(0.45, 0.5, abs(fract(vPos.x / 0.9) - 0.5));
     } else if (param > 1.5) emit = uNeonB * 2.5; else if (param > 0.5) emit = uNeonA * 2.5;
+#if LOOK == 1
+    if (param < 0.5) {
+      // a bar's wall: dark vertical boards up to the chair rail, nicotine plaster above it
+      float wh = vUV.y;
+      if (wh < 1.5) {
+        float bf = fract(vUV.x / 0.14);
+        float gv = 1.0 - smoothstep(0.0, 0.06, min(bf, 1.0 - bf));
+        albedo = mix(vec3(0.07, 0.035, 0.016) * (0.6 + 0.8 * fbm(vec2(vUV.x * 8.0, wh * 1.5))), vec3(0.01), gv * 0.8);
+      } else {
+        albedo = vec3(0.2, 0.15, 0.08) * (0.7 + 0.4 * fbm(vUV * 2.0));
+        albedo = mix(albedo, vec3(0.03, 0.02, 0.012), 1.0 - smoothstep(0.0, 0.05, abs(wh - 1.5)));
+      }
+      emit += albedo * 0.22;
+    }
+    if (param > 2.5) emit = vec3(0.045, 0.026, 0.01) * (0.6 + 0.4 * smoothstep(-0.9, 1.3, vPos.z));
+#endif
+#if LOOK == 2
+    if (param < 0.5 || param > 2.5) {
+      // splatters of fluorescent paint on black walls
+      vec2 q = vUV * 1.6;
+      vec2 cid = floor(q);
+      vec2 f = fract(q) - 0.5;
+      vec2 off = (vec2(hash12(cid + 3.1), hash12(cid + 7.7)) - 0.5) * 0.5;
+      float rad = 0.04 + 0.1 * hash12(cid + 1.9);
+      float sp = step(0.45, hash12(cid)) * (1.0 - smoothstep(rad * 0.7, rad, length(f - off)));
+      emit += uInk[int(hash12(cid + 5.5) * 3.99)] * sp * 0.5 + vec3(0.015, 0.006, 0.04);
+    }
+#endif
   }
   if (bk > 0.0) N = bumpN(N, vPos, h, bk);
   float sh = keyShadow(vPos, N0);
   ao *= ballOcc(vPos, N0, -1);
+#if LOOK == 2
+  emit *= uGlowK;
+#endif
   vec3 col = shade(vPos, N, albedo, gloss, specK, ao, sh) + emit;
   if (mat == ${MAT.CARPET}) {
     // the floor is lit by the room's spots, not the machine's
@@ -567,6 +788,7 @@ void main() {
   fragColor = finish(col);
 }
 `;
+};
 
 // --- the balls ---
 const VS_BALL = `${HEAD}
@@ -581,9 +803,10 @@ void main() {
   gl_Position = uVP * w;
 }
 `;
-const FS_BALL = `${HEAD}
+const fsBall = (look) => `${HEAD}
+#define LOOK ${look}
 ${GLSL}
-${BALL_GLSL}
+${ballGlsl(look)}
 uniform int uSelf;
 uniform int uBSeed;
 in vec3 vPos; in vec3 vN; in vec3 vObj;
@@ -599,6 +822,9 @@ void main() {
   float sh = keyShadow(vPos, N0);
   float ao = ballOcc(vPos, N0, uSelf) * mix(0.55, 1.0, smoothstep(-0.9, 0.3, N0.z));
   vec3 col = shade(vPos, N, albedo, gloss, bSpecK, ao, sh);
+#if LOOK == 2
+  col += bGlow;
+#endif
   // rubber: a soft sheen at the rim of the silhouette
   vec3 V = normalize(uEye - vPos);
   col += albedo * pow(1.0 - max(dot(N0, V), 0.0), 3.0) * uKCol * 0.04 * spot(vPos);
@@ -616,12 +842,20 @@ uniform vec3 uOff;  // the net is simulated in true metres and drawn moved (two 
 out vec3 vPos; out vec3 vSide; out vec2 vUV;
 void main() { vPos = aPos + uOff; vSide = aNrm; vUV = aUV; gl_Position = uVP * vec4(vPos, 1.0); }
 `;
-const FS_NET = `${HEAD}
+const fsNet = (look) => `${HEAD}
+#define LOOK ${look}
 ${GLSL}
 uniform vec3 uNetCol;
+uniform vec3 uNetGlow;
 in vec3 vPos; in vec3 vSide; in vec2 vUV;
 out vec4 fragColor;
 void main() {
+#if LOOK == 1
+  // a net that has seen a lot of games: some cords snapped, their ends hanging short (the cord's id is the whole part of uv.x)
+  float segId = floor(vUV.x);
+  float along = fract(vUV.x);
+  if (hash12(vec2(segId, 3.7)) > 0.93 && along > 0.35 + 0.4 * hash12(vec2(segId, 1.3))) discard;
+#endif
   vec3 S = normalize(vSide);
   vec3 V = normalize(uEye - vPos);
   vec3 F = normalize(V - S * dot(V, S));
@@ -633,6 +867,12 @@ void main() {
   vec3 col = shade(vPos, N, albedo, 0.25, 0.15, ao, sh);
   // nylon lets light through: a soft glow from the spot behind it
   col += albedo * uKCol * spot(vPos) * sh * 0.12;
+#if LOOK == 1
+  col *= 0.78 + 0.3 * vnoise(vPos.xz * 60.0 + vPos.y * 20.0); // grey and grubby
+#endif
+#if LOOK == 2
+  col += uNetGlow * (0.8 + 0.2 * vnoise(vPos.xy * 300.0 + vPos.z * 100.0)); // white nylon glows under UV
+#endif
   fragColor = finish(col);
 }
 `;
@@ -647,9 +887,11 @@ uniform mat4 uModel;
 out vec3 vPos; out vec3 vN; out vec2 vUV;
 void main() { vec4 w = uModel * vec4(aPos, 1.0); vPos = w.xyz; vN = aNrm; vUV = aUV; gl_Position = uVP * w; }
 `;
-const FS_CAGE = `${HEAD}
+const fsCage = (look) => `${HEAD}
+#define LOOK ${look}
 ${GLSL}
 uniform vec3 uCageCol;
+uniform vec3 uCageEmit;
 in vec3 vPos; in vec3 vN; in vec2 vUV;
 out vec4 fragColor;
 void main() {
@@ -669,6 +911,9 @@ void main() {
   if (dot(N, V) < 0.0) N = -N;
   float sh = keyShadow(vPos, N);
   vec3 col = shade(vPos, N, uCageCol, 0.2, 0.06, 1.0, sh);
+#if LOOK == 2
+  col += uCageEmit;
+#endif
   vec4 c = finish(col);
   fragColor = vec4(c.rgb, cov * 0.92);
 }
@@ -679,10 +924,17 @@ void main() {
 /**
  * @param {{ canvas: HTMLCanvasElement, tuning?: object, side?: number, shadowSize?: number }} o
  */
-export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
+export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: look0 = 0 }) {
   let kit = null;
   let gl = null;
   let res = null;
+  // The scene (tuning.js LOOKS): Classic 0, Retro 1, Blacklight 2. What it changes: the palettes below,
+  // the shaders (compiled for it: `#define LOOK`) and the painted board and signs.
+  let look = Number.isInteger(look0) && look0 >= 0 && look0 < LOOKS.length ? look0 : 0;
+  let LT = SCENES[look].light;
+  let teams = SCENES[look].teams;
+  let mats = SCENES[look].mats;
+  let fx = SCENES[look].fx;
   let geo = null, cam = null;
   let sideI = side ? 1 : 0;
   let cw = canvas.clientWidth || 820, ch = canvas.clientHeight || 1180, dpr = 1;
@@ -694,7 +946,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
   let lastNow = -1;
   let neighbours = true;
   let shStr = 1; // shadow strength (1 on one iPad)
-  let keyCone = LIGHT.keyCone; // the spot's pool: the one-iPad machine's, or the long cabinet's part's
+  let keyCone = LT.keyCone; // the spot's pool: the one-iPad machine's, or the long cabinet's part's
   // The front's painted pieces, kept so a lost context can be rebuilt without painting again.
   const art = { wear: null, steel: null, labels: null, disp: canvas2d(8, 8), dispKey: '' };
   paintDisplay(art.disp, displayBits(displayText(null)));
@@ -727,7 +979,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
   const tmpP = { u: 0, v: 0, d: 0 };
   const tmpL = { x: 0, y: 0 };
   const keyDir = (() => {
-    const d = LIGHT.keyDir, l = Math.hypot(d[0], d[1], d[2]);
+    const d = SCENES[0].light.keyDir, l = Math.hypot(d[0], d[1], d[2]); // one direction for every scene
     return [d[0] / l, d[1] / l, d[2] / l];
   })();
   let shadowTexel = 1 / shadowSize;
@@ -749,10 +1001,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     const k = kit;
     const r = {};
     r.pDepth = k.program(VS_DEPTH, FS_DEPTH);
-    r.pMach = k.program(VS_MACH, FS_MACH);
-    r.pBall = k.program(VS_BALL, FS_BALL);
-    r.pNet = k.program(VS_NET, FS_NET);
-    r.pCage = k.program(VS_CAGE, FS_CAGE);
+    buildLookPrograms(r);
     r.shadow = k.shadowTarget(shadowSize);
     res = r;
     if (geo) buildScene();
@@ -760,10 +1009,31 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     dirty = true;
   }
 
+  /** The shaders of the scene in use (Classic's are the code that always was; the others add under `#if LOOK`). */
+  function buildLookPrograms(r) {
+    for (const key of ['pMach', 'pBall', 'pNet', 'pCage']) {
+      if (r[key]) { r[key].dispose(); r[key] = null; }
+    }
+    r.pMach = kit.program(VS_MACH, fsMach(look));
+    r.pBall = kit.program(VS_BALL, fsBall(look));
+    r.pNet = kit.program(VS_NET, fsNet(look));
+    r.pCage = kit.program(VS_CAGE, fsCage(look));
+  }
+
+  /** The painted pieces that differ by scene: the backboard's print and the two signs. */
+  function buildLookTextures(target, g, mg) {
+    for (const key of ['boardTex', 'panelTex', 'marqTex']) {
+      if (target[key]) { target[key].dispose(); target[key] = null; }
+    }
+    target.boardTex = kit.texture(paintBoard(g, 1024, look), { mipmap: true, srgb: true, aniso: 8 });
+    target.panelTex = kit.texture(paintSign(mg, 'panel', 1024, look), { mipmap: true, srgb: false, aniso: 8 });
+    target.marqTex = kit.texture(paintSign(mg, 'marquee', 1024, look), { mipmap: true, srgb: false, aniso: 8 });
+  }
+
   function buildScene() {
     const r = res;
     if (!r) return;
-    for (const key of ['cabinet', 'netting', 'gate', 'room', 'ball', 'net', 'boardTex', 'panelTex', 'marqTex', 'frontTex', 'steelTex', 'labelTex', 'dispTex']) {
+    for (const key of ['cabinet', 'netting', 'gate', 'room', 'ball', 'net', 'frontTex', 'steelTex', 'labelTex', 'dispTex']) {
       if (r[key]) { r[key].dispose(); r[key] = null; }
     }
     // one iPad: the score and the clock in two units under the board (machine.js ledLayout), as the camera leaves no room above it
@@ -777,9 +1047,8 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     const bg = ballGeometry(geo.ballR);
     r.ball = kit.mesh({ position: bg.position, normal: bg.normal, uv: bg.uv, index: bg.index });
     r.led = m.led;
-    r.boardTex = kit.texture(paintBoard(geo), { mipmap: true, srgb: true, aniso: 8 });
-    r.panelTex = kit.texture(paintSign(mg, 'panel'), { mipmap: true, srgb: false, aniso: 8 });
-    r.marqTex = kit.texture(paintSign(mg, 'marquee', 1024), { mipmap: true, srgb: false, aniso: 8 });
+    buildLookTextures(r, geo, mg);
+    r.mg = mg;
     if (!art.wear) art.wear = paintFrontWear();
     if (!art.steel) art.steel = paintSteel();
     if (!art.labels) art.labels = paintLabels();
@@ -931,18 +1200,18 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     const u = p.u;
     gl.uniform3f(u.uEye, eye[0], eye[1], eye[2]);
     gl.uniform3f(u.uKDir, keyDir[0], keyDir[1], keyDir[2]);
-    gl.uniform3fv(u.uKCol, LIGHT.keyCol);
+    gl.uniform3fv(u.uKCol, LT.keyCol);
     gl.uniform4fv(u.uKCone, keyCone);
     gl.uniform1f(u.uMachineX, 0);
     gl.uniform1f(u.uKeyK, 1);
-    gl.uniform3fv(u.uSky, LIGHT.skyCol);
-    gl.uniform3fv(u.uGround, LIGHT.groundCol);
-    gl.uniform3fv(u.uEnvTop, LIGHT.envTop);
-    gl.uniform3fv(u.uEnvHorizon, LIGHT.envHorizon);
-    gl.uniform3fv(u.uEnvSpot, LIGHT.envSpot);
-    gl.uniform3fv(u.uNeonA, LIGHT.envNeonA);
-    gl.uniform3fv(u.uNeonB, LIGHT.envNeonB);
-    gl.uniform1f(u.uExposure, LIGHT.exposure);
+    gl.uniform3fv(u.uSky, LT.skyCol);
+    gl.uniform3fv(u.uGround, LT.groundCol);
+    gl.uniform3fv(u.uEnvTop, LT.envTop);
+    gl.uniform3fv(u.uEnvHorizon, LT.envHorizon);
+    gl.uniform3fv(u.uEnvSpot, LT.envSpot);
+    gl.uniform3fv(u.uNeonA, LT.envNeonA);
+    gl.uniform3fv(u.uNeonB, LT.envNeonB);
+    gl.uniform1f(u.uExposure, LT.exposure);
     gl.uniformMatrix4fv(u.uShVP, false, lightVP);
     gl.uniform1f(u.uShTexel, shadowTexel);
     gl.uniform1f(u.uShSoft, shadowSoft);
@@ -959,22 +1228,22 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     const hot = !!model.hot;
     const flash = model.flashScore01 || 0;
     // 0: the LED panel's glow on the board top; 1: the lit rim; 2: the hot wash; 3: the marquee
-    const ledK = LIGHT.ledLight * (1 + flash * 1.5) * (hot ? 1.6 : 1);
+    const ledK = LT.ledLight * (1 + flash * 1.5) * (hot ? 1.6 : 1);
     setLight(0, 0, g.backY - 0.3, L.zc - 0.02, -0.05, team.led[0] * ledK, team.led[1] * ledK, team.led[2] * ledK);
     const lit = model.lit ? 1 : 0;
-    const rk = LIGHT.rimLight * lit * (0.8 + 0.2 * Math.sin(tS * 7));
-    setLight(1, 0, g.rimY, g.rimZ + 0.01, 0.01, LIGHT.rimGlow[0] * rk, LIGHT.rimGlow[1] * rk, LIGHT.rimGlow[2] * rk);
+    const rk = LT.rimLight * lit * (0.8 + 0.2 * Math.sin(tS * 7));
+    setLight(1, 0, g.rimY, g.rimZ + 0.01, 0.01, LT.rimGlow[0] * rk, LT.rimGlow[1] * rk, LT.rimGlow[2] * rk);
     const hk = hot ? 0.55 + 0.45 * Math.sin(tS * 9) : 0;
-    setLight(2, 0, 0.45 + yOff, 1.15, -0.12, LIGHT.hotWash[0] * hk, LIGHT.hotWash[1] * hk, LIGHT.hotWash[2] * hk);
+    setLight(2, 0, 0.45 + yOff, 1.15, -0.12, LT.hotWash[0] * hk, LT.hotWash[1] * hk, LT.hotWash[2] * hk);
     const mk = 0.03;
     setLight(3, 0, 0.3 + yOff, 1.0, -0.1, team.led[0] * mk, team.led[1] * mk, team.led[2] * mk);
     // At the machine's front (the result): a warm room spot on it, and the display's amber spill.
     const fr = Math.max(0, Math.min(1, model.front01 || 0));
     if (fr > 0 && !hot) {
-      const k = LIGHT.frontSpot * fr;
-      setLight(2, 0.2, -1.1, 0.75, 0.3, 2.5 * k, 2.05 * k, 1.6 * k);
-      const dk = LIGHT.dispSpill * fr * Math.max(0, model.dispK || 0);
-      setLight(3, 0, FRONT.y - 0.12, (FRONT.display.z0 + FRONT.display.z1) / 2, -0.02, 1.0 * dk, 0.45 * dk, 0.1 * dk);
+      const k = LT.frontSpot * fr;
+      setLight(2, 0.2, -1.1, 0.75, 0.3, LT.frontCol[0] * k, LT.frontCol[1] * k, LT.frontCol[2] * k);
+      const dk = LT.dispSpill * fr * Math.max(0, model.dispK || 0);
+      setLight(3, 0, FRONT.y - 0.12, (FRONT.display.z0 + FRONT.display.z1) / 2, -0.02, LT.dispCol[0] * dk, LT.dispCol[1] * dk, LT.dispCol[2] * dk);
     }
   }
 
@@ -983,22 +1252,34 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     lightCol[i * 3] = r; lightCol[i * 3 + 1] = g; lightCol[i * 3 + 2] = b;
   }
 
-  const tLin = [lin(TEAMS[0].paint), lin(TEAMS[1].paint)];
-  const vLin = [lin(TEAMS[0].vinyl), lin(TEAMS[1].vinyl)];
-  const sLin = [lin(TEAMS[0].stripe), lin(TEAMS[1].stripe)];
-  const ledOffLin = [lin(TEAMS[0].ledOff), lin(TEAMS[1].ledOff)];
+  // the scene's colours as the shaders want them (linear); applyPalette() fills them for the scene in use
+  let tLin, vLin, sLin, ledOffLin, carpetLin, woodLin, woodDarkLin, netLin, cageLin;
   const inkLin = new Float32Array(12);
-  MATS.carpetInk.forEach((c, i) => inkLin.set(lin(c), i * 3));
-  const carpetLin = lin(MATS.carpet);
-  const woodLin = lin(MATS.wood), woodDarkLin = lin(MATS.woodDark);
-  const netLin = lin(MATS.net), cageLin = lin(MATS.cage);
+  const ZERO3 = [0, 0, 0];
+  function applyPalette() {
+    const sc = SCENES[look];
+    LT = sc.light; teams = sc.teams; mats = sc.mats; fx = sc.fx;
+    keyCone = LT.keyCone;
+    tLin = [lin(teams[0].paint), lin(teams[1].paint)];
+    vLin = [lin(teams[0].vinyl), lin(teams[1].vinyl)];
+    sLin = [lin(teams[0].stripe), lin(teams[1].stripe)];
+    ledOffLin = [lin(teams[0].ledOff), lin(teams[1].ledOff)];
+    mats.carpetInk.forEach((c, i) => inkLin.set(lin(c), i * 3));
+    carpetLin = lin(mats.carpet);
+    woodLin = lin(mats.wood); woodDarkLin = lin(mats.woodDark);
+    netLin = lin(mats.net); cageLin = lin(mats.cage);
+  }
+  applyPalette();
 
   function machineUniforms(p, ti, model, tS, dp, neighbour, L = res.led) {
     const u = p.u;
-    const team = TEAMS[ti];
+    const team = teams[ti];
     gl.uniform3fv(u.uPaint, tLin[ti]);
     gl.uniform3fv(u.uVinyl, vLin[ti]);
     gl.uniform3fv(u.uStripe, sLin[ti]);
+    gl.uniform3fv(u.uFluor, team.fluor || ZERO3);
+    gl.uniform3fv(u.uDispTint, fx.dispTint);
+    gl.uniform1f(u.uGlowK, neighbour ? 0.55 : 1);
     if (neighbour) {
       gl.uniform3f(u.uLed, team.led[0] * 0.8, team.led[1] * 0.8, team.led[2] * 0.8);
       gl.uniform1fv(u.uDig, digNb);
@@ -1029,7 +1310,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
       gl.uniform4f(u.uLedScore, L.score.x, L.score.zc, L.score.h, 0.8);
       gl.uniform4f(u.uLedClock, L.clock.x, L.clock.zc, L.clock.h, 0.8);
     }
-    const ot = TEAMS[1 - ti].led;
+    const ot = teams[1 - ti].led;
     gl.uniform3f(u.uLedOther, ot[0] * 1.2, ot[1] * 1.2, ot[2] * 1.2);
     gl.uniform4f(u.uLedOther4, L.other.x, L.other.zc, L.other.h, 1);
     gl.uniform3fv(u.uLedOff, ledOffLin[ti]);
@@ -1058,7 +1339,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     const dtS = lastNow < 0 ? 0 : Math.max(0, Math.min(0.05, (now - lastNow) / 1000));
     lastNow = now;
     const ti = model.side != null ? (model.side ? 1 : 0) : sideI;
-    const team = TEAMS[ti];
+    const team = teams[ti];
     const tS = model.timeS != null ? model.timeS : now / 1000;
     const ballSig = fillBalls(model, dtS);
     const netAwake = !model.reducedMotion ? net.step(dtS, shown, nShown, geo.ballR) : (net.reset(), false);
@@ -1132,8 +1413,8 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     { const d = dispenserFace(); gl.uniform4f(p.u.uBtnDisp, d.x0, d.x1, d.z0, d.z1); }
     gl.uniform4f(p.u.uDoorRect, FRONT.door.x0, FRONT.door.x1, FRONT.door.z0, FRONT.door.z1);
     gl.uniform1f(p.u.uTime, tS);
-    gl.uniform3fv(p.u.uRimGlow, LIGHT.rimGlow);
-    gl.uniform3fv(p.u.uBulbCol, LIGHT.bulbCol);
+    gl.uniform3fv(p.u.uRimGlow, LT.rimGlow);
+    gl.uniform3fv(p.u.uBulbCol, LT.bulbCol);
     gl.uniform1f(p.u.uGateS, (geo.gateY - geo.trayLen) * r.rampLen / (geo.rampEndY - geo.trayLen));
     gl.uniform1f(p.u.uRampLen, r.rampLen);
     gl.uniform1f(p.u.uAoStart, Math.fround(Math.fround(r.rampLen) * 0.75));
@@ -1198,6 +1479,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     setLighting(np);
     gl.uniformMatrix4fv(np.u.uVP, false, vpM);
     gl.uniform3fv(np.u.uNetCol, netLin);
+    gl.uniform3fv(np.u.uNetGlow, fx.netGlow);
     gl.uniform3f(np.u.uOff, 0, 0, 0);
     r.net.draw(gl.TRIANGLES, (nv / 4) * 6, 0);
 
@@ -1207,6 +1489,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     setLighting(cp);
     gl.uniformMatrix4fv(cp.u.uVP, false, vpM);
     gl.uniform3fv(cp.u.uCageCol, cageLin);
+    gl.uniform3fv(cp.u.uCageEmit, fx.cageEmit);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
@@ -1276,9 +1559,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     const bg = ballGeometry(vg.ballR);
     d.ball = kit.mesh({ position: bg.position, normal: bg.normal, uv: bg.uv, index: bg.index });
     d.led = m.led;
-    d.boardTex = kit.texture(paintBoard(vg), { mipmap: true, srgb: true, aniso: 8 });
-    d.panelTex = kit.texture(paintSign(vg, 'panel'), { mipmap: true, srgb: false, aniso: 8 });
-    d.marqTex = kit.texture(paintSign(vg, 'marquee', 1024), { mipmap: true, srgb: false, aniso: 8 });
+    buildLookTextures(d, vg, vg);
     if (!art.wear) art.wear = paintFrontWear();
     if (!art.steel) art.steel = paintSteel();
     if (!art.labels) art.labels = paintLabels();
@@ -1411,7 +1692,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     const st = dparts[zone];
     const vg = duo.vgeo;
     const ti = model.side != null ? (model.side ? 1 : 0) : sideI;
-    const team = TEAMS[ti];
+    const team = teams[ti];
     const tS = model.timeS != null ? model.timeS : now / 1000;
     fillDuo(st, model, dtS);
     ballU.set(st.ballU);
@@ -1494,8 +1775,8 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     { const f = dispenserFace(); gl.uniform4f(p.u.uBtnDisp, f.x0, f.x1, f.z0, f.z1); }
     gl.uniform4f(p.u.uDoorRect, FRONT.door.x0, FRONT.door.x1, FRONT.door.z0, FRONT.door.z1);
     gl.uniform1f(p.u.uTime, tS);
-    gl.uniform3fv(p.u.uRimGlow, LIGHT.rimGlow);
-    gl.uniform3fv(p.u.uBulbCol, LIGHT.bulbCol);
+    gl.uniform3fv(p.u.uRimGlow, LT.rimGlow);
+    gl.uniform3fv(p.u.uBulbCol, LT.bulbCol);
     gl.uniform1f(p.u.uGateS, d.gateS);
     gl.uniform1f(p.u.uRampLen, d.rampLen);
     gl.uniform1f(p.u.uAoStart, d.aoStart);
@@ -1534,6 +1815,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
       setLighting(np);
       gl.uniformMatrix4fv(np.u.uVP, false, vpM);
       gl.uniform3fv(np.u.uNetCol, netLin);
+      gl.uniform3fv(np.u.uNetGlow, fx.netGlow);
       gl.uniform3f(np.u.uOff, 0, duo.len, 0);
       d.net.draw(gl.TRIANGLES, (nv / 4) * 6, 0);
     }
@@ -1544,6 +1826,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     setLighting(cp);
     gl.uniformMatrix4fv(cp.u.uVP, false, vpM);
     gl.uniform3fv(cp.u.uCageCol, cageLin);
+    gl.uniform3fv(cp.u.uCageEmit, fx.cageEmit);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
@@ -1552,7 +1835,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
-    keyCone = LIGHT.keyCone;
+    keyCone = LT.keyCone;
     shStr = 1;
   }
 
@@ -1659,6 +1942,27 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048 }) {
     /** Back to the scene given to setScene. */
     setSolo() { duoOn = false; dirty = true; },
     get duo() { return duoOn; },
+    /**
+     * The scene (0 Classic, 1 Retro, 2 Blacklight): the shaders, palettes, board print and signs are
+     * swapped and the old ones freed; the GL context, the cabinet's meshes, the net and the balls are
+     * kept, so it can be done in the middle of a game. Returns the index in use.
+     */
+    setLook(i) {
+      const v = Number(i);
+      if (!Number.isInteger(v) || v < 0 || v >= LOOKS.length) return look;
+      if (v === look) return look;
+      look = v;
+      applyPalette();
+      if (res && kit && !kit.lost) {
+        buildLookPrograms(res);
+        if (geo && res.cabinet) buildLookTextures(res, geo, res.mg || geo);
+        if (res.d && duo) buildLookTextures(res.d, duo.vgeo, duo.vgeo);
+      }
+      dirty = true;
+      lastDuoDraw = -1e9;
+      return look;
+    },
+    get look() { return look; },
     /** Red (0) or blue (1), when the model does not say (model.side wins). */
     setSide(s) { sideI = s ? 1 : 0; dirty = true; },
     get side() { return sideI; },
