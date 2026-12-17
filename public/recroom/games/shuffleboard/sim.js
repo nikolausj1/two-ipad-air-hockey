@@ -5,7 +5,7 @@
 // (rad/s). A flick with a sideways share sets it turning, and two pucks that meet off centre rub
 // spin into each other. The spin is a passenger: it never changes where a puck goes, so the game,
 // the computer player and every old test play exactly as before. It is there to be looked at.
-import { laneGeometry, sanitizeTuning } from '../../tuning.js';
+import { laneGeometry, sanitizeTuning, playTuning } from '../../tuning.js';
 
 export const DT = 1 / 120; // fixed step, seconds
 export const FALL_S = 1.2; // how long a fallen puck stays in the gutter before it is taken away
@@ -30,7 +30,8 @@ function capSpin(w) {
  * @param {object} tuning
  */
 export function createSim(cfg, tuning) {
-  let tune = sanitizeTuning(tuning);
+  // The physics plays with playTuning: on the long table the speeds, friction and drag are rescaled.
+  let tune = playTuning(sanitizeTuning(tuning));
   let events = [];
 
   const sim = {
@@ -135,7 +136,7 @@ export function createSim(cfg, tuning) {
     },
 
     setConfig(cfg2, tuning2) {
-      tune = sanitizeTuning(tuning2);
+      tune = playTuning(sanitizeTuning(tuning2));
       sim.geo = laneGeometry(cfg2, tune);
     },
   };

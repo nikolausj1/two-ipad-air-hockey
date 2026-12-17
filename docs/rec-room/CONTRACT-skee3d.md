@@ -223,3 +223,79 @@ through `lights.js`. The front follows `games/hoops/front.js`'s shape (`FRONT`, 
   `recRoom.skee3d.view`; the best score at `recRoom.skee3d.best`; a replay only for a 100; a hot hand pays 3 tickets
   on the third ball of a run of 40s or better and 2 on each after.
 - **Not done:** two iPads; the classic and 3D machines sharing one front; real-device checks.
+
+## 10. Two iPads (the duo machine), as built 2026-12-17
+
+The owner chose to keep the classic Skee Ball and add the 3D machine for two iPads. The 3D machine on one
+iPad is unchanged. On two iPads one machine stands across both screens, as one picture.
+
+### 10.1 Files
+
+- `games/skee3d/duocam.js` (pure): the two-iPad camera. `duoWorld({W,H,G})` is the picture, W by `L = 2H + G`
+  (the far iPad's screen is rows 0 to H, the gap H to H+G, the near iPad's H+G to L). `duoCamera(world, geo, 'stand'|'top')`
+  fits one pinhole camera with lens shift to pinned picture points. `deviceCamera(base, world, vw, vh, beta, out)` is one
+  screen's piece: the picture rolled by `beta` about its centre, then cut at row H+G; the host's `beta` is the table's angle,
+  the guest's is the angle plus pi. `blendDuo`/`copyDuo` for a view change.
+- `games/skee3d/table.js` (no DOM, runs under node): the link, the match and the turn.
+- `games/skee3d/playduo.js`: the runner (`createDuoPlay`). `play.js` `createPlay(o)` hands over to it when `o.mode`
+  is `'host'` or `'guest'`; the one-iPad code is untouched.
+- Tests: `tools/recroom-skee3d-duo-test.mjs` (two tables, a fake link with delay, loss and reordering) and
+  `tools/recroom-skee3d-duocam-test.mjs` (the camera).
+- Dev: `dev/skee3d-duo.html?mode=host|guest&room=x` (two tabs joined by a BroadcastChannel standing in for the link).
+
+### 10.2 The picture
+
+The camera is fitted with two pins: the highest key point of the machine sits `topM` (3 percent of H) under the top
+edge of the far screen, and the hand ball sits `handFrac` (15 percent of H) above the bottom edge of the near screen.
+That fixes the focal length and the principal point; eye distance back, eye height (1.2 to 2.0 m) and pitch (45 to 88
+degrees) are searched for the largest board, with the rack inside the width and the board's near edge above the gap
+(`lipM`), so the board is never half under the bezel. On 820 x 1180 with a 30 mm gap the board is about 456 px wide
+(56 percent of the width) and sits wholly inside the far screen; the hand ball, the rack and the lane's near end are
+on the near screen; the hop sits at the seam. The fit takes 4 to 11 ms and runs only when the world changes.
+There is no vignette (`look.vignette = 0`) so the two screens' edges do not darken at the seam.
+The views offered on two iPads are `stand` and `top` (the host owns the choice; either iPad's button asks the host,
+`{ t: 'view', v }`, and `cfg`/`state` carry it). The ball camera is not offered: it leaves the one picture.
+
+### 10.3 Messages
+
+`cfg` (host to guest) is `{ t: 'cfg', game: 'alley', style: 1, W, H, G, view }`: the shell keys the machine on `style`.
+Everything else carries the match number `e` (epoch) and `g` (generation):
+
+- `state` host to guest: `{ epoch, gen, seq, phase, facing, match, spin, calib, view, wait, n, res, ago, ball }`. At every
+  change and as a heartbeat about every 1.5 s. A guest takes only a state newer than the last, and not one that is older than
+  its own last ball.
+- `roll` roller to the other: `{ e, g, n, pos, vel, spin, snap }`. `ball` about 20 times a second while the ball is out:
+  `{ e, g, n, k, tm, p, q, v, st, ev, snap (every 10th) }`. `end` `{ e, g, n, how: 'drop'|'back', ring, value, tm, p, gutter }`,
+  resent every 400 ms until `ack { e, g, n }` (or a state that shows it). `sync`, `again`, `calib`, `view`.
+- The ball runs only on the roller's device (sim.js is not bit-for-bit repeatable between engines, because of sin, cos and
+  exp). The watcher draws it 100 ms behind the newest sample, between samples, and fires the sounds and the drop when its
+  picture reaches their time. The score is counted once per ball number (`end`); the host's `state` is the match, so the
+  scoreboards cannot disagree for longer than the next state. If the guest's ball goes quiet for a second the host picks it
+  up from the last snapshot (`gen + 1`) and plays it out; the guest's late messages of the old generation are refused.
+
+### 10.4 Turn flow
+
+As the classic table: the main run is nine balls each, then one ball each until the totals differ. After a run's last ball
+sinks the score holds `HOLD_MS` (1400), the table turns for `SPIN_MS` (1000, eased) and both iPads show the turn
+together; the seat that rolled second starts the rematch. `canRoll` is false while the table turns, during a hold, while the
+host plays out a taken-over ball, and with the seam target up. No coin and no lever on this machine: the match's prep is
+completed at once.
+
+### 10.5 Lights, sounds, streaks, tickets
+
+The same events drive the lights (`lights.ring`, `show100`, the marquee `race` on a hot hand, the dimmed room on the last
+ball) and the sounds on both iPads; a ball sound is made on the iPad whose screen shows the ball at that moment. A hot hand
+(three 40s or better in a row; 3 tickets, then 2 each) is counted per seat from the drop events. At the end the picture
+dips to black (220 ms) and each iPad shows its own one-iPad front with the result ("YOU WIN" or "YOU LOSE", the two totals)
+and its own tickets: the classic alley payout (points, hundreds, a 100 on the last ball, the win) plus the hot-hand tickets.
+
+### 10.6 Seam target
+
+`setCalib(true)` on the host shows a line along the top edge of both screens with a ring across it; nobody can roll while it
+is up. The gap's millimetres are the shell's (`requestCfg`), as the classic game.
+
+### 10.7 Not on two iPads
+
+The ball camera and the replay of a 100 (the picture would leave the one machine), the tuning panel, the best score kept on
+the iPad. The watcher does not see the roller's finger carry the ball before it is flicked; the ball stays in the hand until
+it rolls.

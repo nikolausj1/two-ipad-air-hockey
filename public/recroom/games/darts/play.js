@@ -4,7 +4,7 @@
 
 import { waitForTickets } from '../../ticketlock.js';
 import { bindFlickPointer } from '../../flick.js';
-import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, SETS, THROW_MODES, sanitizeTuning, setSpec } from './tuning.js';
+import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, STYLES, STYLE_LABEL, SETS, THROW_MODES, sanitizeTuning, setSpec } from './tuning.js';
 import { CALL_MS, INTRO_MS, LABEL_MS } from './cycle.js';
 import { targetPoint, parseTarget } from './board.js';
 import { createDartsTable } from './table.js';
@@ -16,6 +16,7 @@ import { payout } from '../../tickets/payout.js';
 
 const TUNING_KEY = 'recRoom.darts.tuning.v1';
 const THROW_KEY = 'recRoom.darts.throw.v1'; // this device's way of throwing: 'aim' or 'flick'
+const STYLE_KEY = 'recRoom.darts.style.v1'; // the view last used on this iPad (the host's, or the only iPad's)
 const BEST_KEY = 'recRoom.darts.best.v1'; // one iPad, one player: the best result on this device, per game
 const OVER_CARD_MS = 1400; // pause between the winning dart and the result card (the call is read first)
 const TUNE_REST_MS = 250; // a slider must rest this long before the table is rebuilt
@@ -116,6 +117,7 @@ function spoken(total) {
  * @param {boolean} [o.pass] one iPad: two people, a player at each end
  * @param {{W:number,H:number,G:number}} [o.cfg] two iPads: the world (the host's screen and gap)
  * @param {object} [o.tuning] guest: the host's tuning
+ * @param {number} [o.style] the view to start in (0 Classic, 1 First person); wins over the saved one. A guest passes the host's `cfg.style`
  * @param {(msg: object) => boolean} [o.send]
  * @param {() => number|null} [o.rtt]
  * @param {() => boolean} [o.peerPresent]
@@ -139,6 +141,7 @@ export function createPlay(o) {
   let pixelRatio = o.dpr;
   let saved = authority ? loadDartsTuning() : null; // what the sliders show and store
   let throwMode = loadThrowMode();
+  const startStyle = Number.isInteger(o.style) && o.style >= 0 && o.style < STYLES.length ? o.style : authority && STYLES[loadJson(STYLE_KEY)] ? loadJson(STYLE_KEY) : 0;
 
   let hand = null; // { x, y, set } while a dart is under a finger (or in the computer's hand)
   let call = null; // { kind, text, t0, spots } while a call is up
@@ -174,6 +177,7 @@ export function createPlay(o) {
     mode,
     cfg: solo ? worldFor(viewH) : o.cfg,
     tuning: authority ? saved : o.tuning,
+    style: startStyle,
     view: { w: viewW, h: viewH },
     players,
     game: want.game,
@@ -773,6 +777,14 @@ export function createPlay(o) {
         // A guest asked for a room theme (the table checked it): applied as the host's own choice.
         if (authority) applyLook(data.look);
         break;
+      case 'bounceOuts':
+        // A guest asked for bounce-outs on or off: applied as the host's own choice.
+        if (authority) applyBounceOuts(data.on);
+        break;
+      case 'style':
+        // The host's choice reached a guest, or a guest asked the host: only the picture changes, at once.
+        if (authority) applyStyle(data.style);
+        break;
       case 'notice':
         if (o.onNotice) o.onNotice(data.text);
         break;
@@ -1085,6 +1097,7 @@ export function createPlay(o) {
     }
     fillScorer(now);
 
+    view.setFirstPerson(table.style === 1); // the view: only the picture differs
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     view.drawBackdrop(ctx, canvas.width, canvas.height);
     lane.applyLaneTransform(ctx, pixelRatio);
@@ -1172,6 +1185,20 @@ export function createPlay(o) {
     table.requestCfg(null, saved);
   }
 
+  /** Authority: bounce-outs on or off is a tuning change (saved, applied when the table is idle, sent to the guest). */
+  function applyBounceOuts(on) {
+    saved = sanitizeTuning({ ...saved, bounceOuts: on ? 1 : 0 });
+    saveJson(TUNING_KEY, saved);
+    clearTimeout(tuneTimer);
+    table.requestCfg(null, saved);
+  }
+
+  /** Authority: the view is only a picture, so it is used at once; the table tells the other iPad. */
+  function applyStyle(v) {
+    if (!table.setStyle(v)) return;
+    saveJson(STYLE_KEY, v);
+  }
+
   placeHint();
 
   return {
@@ -1203,6 +1230,19 @@ export function createPlay(o) {
     },
     looks: LOOKS,
     lookLabel: 'Room theme',
+    /** The views (Classic, First person), the row's label and the one in use. Only the picture differs. */
+    styles: STYLES,
+    styleLabel: STYLE_LABEL,
+    get style() {
+      return table.style;
+    },
+    /**
+     * Bounce-outs (a dart on a wire may fall out): off unless turned on. One setting for both iPads, decided
+     * by the host. This is the value the host has chosen; the table takes it when it is idle (between darts).
+     */
+    get bounceOuts() {
+      return !!(authority && saved ? saved.bounceOuts : table.tuning.bounceOuts);
+    },
     /** This device's way of throwing, and the two there are. */
     get throwMode() {
       return throwMode;
@@ -1270,9 +1310,9 @@ export function createPlay(o) {
       }, TUNE_REST_MS);
     },
 
-    /** The sliders go back to the defaults; the look stays, it is not a slider. */
+    /** The sliders go back to the defaults; the look and the bounce-outs switch stay, they are menu rows. */
     resetTuning() {
-      this.setTuning({ ...TUNING, look: saved ? saved.look : 0 });
+      this.setTuning({ ...TUNING, look: saved ? saved.look : 0, bounceOuts: saved ? saved.bounceOuts : 0 });
     },
 
     /**
@@ -1288,6 +1328,30 @@ export function createPlay(o) {
         return '';
       }
       return LOOKS[v];
+    },
+
+    /**
+     * Turn bounce-outs on or off. The host (or the only iPad) applies it as a tuning change; a guest asks the
+     * host, which tells both tables. Returns the line for the toast: `Bounce-outs: on` or `Bounce-outs: off`.
+     */
+    setBounceOuts(on) {
+      const v = !!on;
+      if (authority) applyBounceOuts(v);
+      else if (!table.askBounceOuts(v)) return '';
+      return `Bounce-outs: ${v ? 'on' : 'off'}`;
+    },
+
+    /**
+     * Choose the view (0 Classic, 1 First person). Applied at once, since only the picture changes; on two iPads
+     * the host decides (a guest asks) and both follow. Returns `View: First person` / `View: Classic`, or '' when
+     * `i` is no view or the guest could not ask.
+     */
+    setStyle(i) {
+      const v = Number(i);
+      if (!Number.isInteger(v) || v < 0 || v >= STYLES.length) return '';
+      if (authority) applyStyle(v);
+      else if (!table.askStyle(v)) return '';
+      return `${STYLE_LABEL}: ${STYLES[v]}`;
     },
 
     /**

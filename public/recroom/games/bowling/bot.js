@@ -19,6 +19,14 @@ const LEVEL = {
   hard: { aim: 0.012, aimFirst: 0.03, wild: 0.01, wildK: 2.0, speed: 0.04, v: 1950, hook: 0.22, spinErr: 0.012 },
 };
 
+// The 3D lane (sim3d.js, real pins) carries a little differently: the same levels, aimed so each
+// scores about what it does on the classic lane (tools/recroom-bowling3d-bot-test.mjs).
+const LEVEL_3D = {
+  easy: { ...LEVEL.easy, aim: 0.15 },
+  medium: { ...LEVEL.medium, aim: 0.046 },
+  hard: { ...LEVEL.hard, aimFirst: 0.036 },
+};
+
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /** Roughly normal from two uniforms, cut at 3 sigma. Always consumes two randoms. */
@@ -111,12 +119,13 @@ function chooseBall(level, avail, nPins, u) {
 /**
  * One throw.
  * `balls` (optional): the ball indices on the rack right now (0..5); it chooses only from them.
+ * `lane` (optional): '3d' for the 3D lane's aim (bowling's style 1); anything else is the classic lane.
  * Consumes nine randoms (it was eight) per call (the ninth, drawn last, chooses the ball within a weight).
- * @param {{geo: object, tuning: object, standing: {id:number,x:number,y:number}[], level: 'easy'|'medium'|'hard', random: () => number, balls?: number[]}} a
+ * @param {{geo: object, tuning: object, standing: {id:number,x:number,y:number}[], level: 'easy'|'medium'|'hard', random: () => number, balls?: number[], lane?: string}} a
  * @returns {{x:number,y:number,vx:number,vy:number,spin:number,ball:number}}
  */
-export function chooseShot({ geo, tuning, standing, level, random, balls }) {
-  const lv = LEVEL[level] || LEVEL.medium;
+export function chooseShot({ geo, tuning, standing, level, random, balls, lane }) {
+  const lv = (lane === '3d' ? LEVEL_3D[level] : LEVEL[level]) || LEVEL.medium;
   const rnd = typeof random === 'function' ? random : Math.random;
   const pins = Array.isArray(standing) ? standing.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)) : [];
   const R = geo.r + geo.pr;

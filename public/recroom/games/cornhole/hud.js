@@ -9,7 +9,7 @@
 // in a dusky yard, apart from the walnut bar, the arcade and the alley.
 
 import { HUD, CLOTH, css } from './theme.js';
-import { BAG_STYLES } from './tuning.js';
+import { bagStyles } from './tuning.js';
 
 const CSS = `
 .chh { position: fixed; z-index: 4; pointer-events: none; box-sizing: border-box; font-family: ${HUD.font}; color: ${HUD.chalk}; -webkit-user-select: none; user-select: none; }
@@ -87,9 +87,23 @@ const CSS = `
 .chh-seam { z-index: 4; }
 `;
 
+let hudLook = 0; // the scene in use: Cosmic has its own bag set (tuning.js bagStyles)
+
 /** The cloth of a bag style as a CSS background (and an optional glyph for the star). */
-export function swatchStyle(i) {
-  const s = BAG_STYLES[i] || BAG_STYLES[0];
+export function swatchStyle(i, look = hudLook) {
+  const set = bagStyles(look);
+  const s = set[i] || set[0];
+  if (s.cosmic) {
+    const c = CLOTH[s.colour] || CLOTH.uvOrange;
+    const base = css(c.base), alt = css(c.alt), acc = css(c.acc);
+    const glyphs = { planet: '🪐', galaxy: '🌀', comet: '☄', stars: '✦', moon: '☾', grid: '' };
+    const bg = s.pattern === 'grid'
+      ? `repeating-linear-gradient(0deg, ${alt} 0 8%, transparent 8% 33%), repeating-linear-gradient(90deg, ${alt} 0 8%, transparent 8% 33%), ${base}`
+      : s.pattern === 'galaxy'
+        ? `radial-gradient(circle at 50% 50%, ${acc} 0 14%, ${alt} 15% 55%, ${base} 60%)`
+        : base;
+    return { bg, glyph: glyphs[s.pattern] || '', ink: s.pattern === 'planet' ? alt : acc };
+  }
   const c = CLOTH[s.colour] || CLOTH.red;
   const base = css(c.base);
   const alt = css(c.alt);
@@ -176,7 +190,7 @@ export function createCornholeHud() {
     } else {
       c.sw.style.display = 'none';
     }
-    const pipBg = d.style != null ? css((CLOTH[(BAG_STYLES[d.style] || BAG_STYLES[0]).colour] || CLOTH.red).base) : '';
+    const pipBg = d.style != null ? css((CLOTH[(bagStyles(hudLook)[d.style] || bagStyles(hudLook)[0]).colour] || CLOTH.red).base) : '';
     c.pips.style.display = d.pips == null ? 'none' : 'flex';
     for (let i = 0; i < 4; i++) {
       const p = c.pip[i];
@@ -318,18 +332,27 @@ export function createCornholeHud() {
   const cTitle = el('h2', '', chooser);
   const cNote = el('p', '', chooser);
   const grid = el('div', 'chh-grid', chooser);
-  const btns = BAG_STYLES.map((s, i) => {
+  const btns = bagStyles(0).map((_, i) => {
     const b = el('button', 'chh-style', grid);
     b.type = 'button';
-    const bag = el('span', 'bag', b);
-    const sw = swatchStyle(i);
-    bag.style.background = sw.bg;
-    bag.style.color = sw.ink;
-    bag.textContent = sw.glyph;
-    el('span', '', b).textContent = s.name;
+    el('span', 'bag', b);
+    el('span', '', b);
     b.addEventListener('click', () => chooserPick && chooserPick(i));
     return b;
   });
+  // the buttons show the bags of the scene in use (the cosmic set has its own names and cloth)
+  function paintButtons() {
+    const set = bagStyles(hudLook);
+    btns.forEach((b, i) => {
+      const bag = b.firstChild;
+      const sw = swatchStyle(i);
+      bag.style.background = sw.bg;
+      bag.style.color = sw.ink;
+      bag.textContent = sw.glyph;
+      b.lastChild.textContent = (set[i] || set[0]).name;
+    });
+  }
+  paintButtons();
   const ready = el('button', 'chh-ready', chooser);
   ready.type = 'button';
   ready.textContent = 'Ready';
@@ -395,6 +418,13 @@ export function createCornholeHud() {
     hint,
     choose,
     seamTarget,
+    /** The scene in use (0..2): the bag choices and swatches follow it. */
+    setLook(i) {
+      const n = Number(i) | 0;
+      if (n === hudLook) return;
+      hudLook = n;
+      paintButtons();
+    },
     /** The board's own height, for placing things under it. */
     get boardEl() {
       return board;

@@ -67,8 +67,9 @@ function rest(sim, owner, x, y) {
     const res = r.off ? `fell off the ${r.off.side} end` : zoneOf(geo, r.y);
     console.log(`     ${String(v).padStart(12)} | ${r.off ? '     -' : String(Math.round(r.d)).padStart(6)}           | ${res}`);
   }
-  const m = dist(3000);
-  check(!m.off && Math.abs(m.y - (geo.y0 + geo.farFoulY) / 2) < 250, 'lone puck: 3000 px/s stops roughly mid scoring area');
+  // 2500 since the defaults became friction 1000 and drag 1.2 (2026-12-17; it was 3000 on 900 and 1.8)
+  const m = dist(2500);
+  check(!m.off && Math.abs(m.y - (geo.y0 + geo.farFoulY) / 2) < 250, 'lone puck: 2500 px/s stops roughly mid scoring area');
   const t = dist(6000);
   check(t.off && t.off.side === 'far', 'lone puck: top of the range goes off the far end');
 }

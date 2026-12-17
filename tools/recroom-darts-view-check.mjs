@@ -269,6 +269,41 @@ try {
 }
 check(`createView / drawBackdrop / draw / setGeo / dispose run without throwing (${drawn} frames: 3 looks x 4 geometries x 3 scales)`, ok, msg);
 
+// ---- the first-person view (style 1): every look, geometry, scale and model, no NaN, switching back and forth
+
+{
+  let fpOk = true;
+  let fpMsg = '';
+  let frames = 0;
+  try {
+    for (const look of [0, 1, 2]) {
+      for (const cfg of cfgs) {
+        const tuning = { ...TUNING, look };
+        const geo = dartsGeometry(cfg, tuning);
+        const view = createView({ geo, tuning, scorer: stubScorer, art: stubArt });
+        view.setFirstPerson(true);
+        for (const scale of [0.5, 1, 2]) {
+          const cv = makeCanvasFor(cfg.W, 2 * cfg.H + cfg.G, scale);
+          const ctx = cv.getContext('2d');
+          for (const [, model] of models(geo, look)) {
+            view.draw(ctx, model);
+            frames++;
+          }
+        }
+        view.setFirstPerson(false);
+        view.draw(makeCanvasFor(cfg.W, cfg.H, 1).getContext('2d'), models(geo, look)[0][1]);
+        view.setFirstPerson(true);
+        view.draw(makeCanvasFor(cfg.W, cfg.H, 1).getContext('2d'), models(geo, look)[0][1]);
+        view.dispose();
+      }
+    }
+  } catch (e) {
+    fpOk = false;
+    fpMsg = e && e.stack ? e.stack.split('\n').slice(0, 5).join(' | ') : String(e);
+  }
+  check(`first person: draws without throwing (${frames} frames: 3 looks x 4 geometries x 3 scales)`, fpOk, fpMsg);
+}
+
 // ---- tuning changes: the look changes through setGeo, and through the tuning alone
 
 {

@@ -13,14 +13,14 @@
 // placekit.js's.
 
 import { roundedBoxGeometry, latheGeometry, cylinderGeometry, tubeGeometry, mergeGeometry, rng } from '../../gl/kit.js';
-import { tag, at, place, along, sheet, indexCount, throttle, chain, rotX, scaleXYZ } from './placekit.js';
+import { tag, at, place, along, sheet, indexCount, throttle, chain, rotX, scaleXYZ, WIND_SPOT } from './placekit.js';
 
 // ---- where things stand (metres: x right, y forward from the foul line, z up) ----------------
 // Board: x -0.305..0.305, y 0.55..1.75.
 const SHORE = 3.0; // the swash's lowest line: beyond it the sea is always in
 const WRACK = 2.14; // the last high tide's line of seaweed and shells
 const PERIOD = 7.4; // seconds from one wave's swash to the next
-const FLAG = { x: 0.42, y: 2.02, h: 0.46, hoist: 0.07, L: 0.22, H: 0.15 };
+const FLAG = { x: WIND_SPOT.x, y: WIND_SPOT.y, h: 0.28, hoist: 0.06, L: 0.16, H: 0.115 };
 const UMB = { x: -1.55, y: 2.0, tilt: [0.3, 0.22, 1], len: 1.38, r: 0.95 };
 const TOWEL = { x: -0.92, y: 1.32, yaw: 0.1, w: 0.68, l: 1.4 };
 const COOLER = { x: 0.95, y: 2.25, yaw: -0.35 };

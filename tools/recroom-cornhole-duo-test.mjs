@@ -1096,7 +1096,7 @@ function finishMatch(w) {
 // ---------------------------------------------------------------------------
 {
   // The scene (CONTRACT-scenes.md): three, one for both iPads, the host decides.
-  check('S1 the scenes are Backyard, Beach, Blacklight, with the places they play in', J(LOOKS) === J(['Backyard', 'Beach', 'Blacklight']) && J(LOOK_PLACE) === J(['yard', 'beach', 'arcade']));
+  check('S1 the scenes are Backyard, Beach, Cosmic, with the places they play in', J(LOOKS) === J(['Backyard', 'Beach', 'Cosmic']) && J(LOOK_PLACE) === J(['yard', 'beach', 'arcade']));
   check('S2 o.look in range wins over the saved one', startLook({ look: 2 }, 1) === 2 && startLook({ look: 0 }, 2) === 0 && startLook({ look: 1, place: 'arcade' }, 0) === 1);
   check('S3 no look: the old place maps over (yard 0, beach 1, arcade 2), then the saved one', startLook({ place: 'beach' }, 2) === 1 && startLook({ place: 'arcade' }, 0) === 2 && startLook({ place: 'yard' }, 2) === 0 && startLook({}, 1) === 1 && lookOfPlace('x') === 0);
   check('S4 a look out of range or junk is not taken (the saved one, or 0)', startLook({ look: 3 }, 1) === 1 && startLook({ look: -1 }, undefined) === 0 && startLook({ look: 1.5 }, 'x') === 0 && startLook(undefined, null) === 0);

@@ -45,7 +45,7 @@ import { createTable } from './table.js';
 import { PHASE } from './turns.js';
 import { createFlick, bindFlickPointer } from './flick.js';
 import { createWake } from './wake.js';
-import { TUNING, TUNING_META, sanitizeTuning } from './tuning.js';
+import { TUNING, TUNING_META, sanitizeTuning, migrateTuning, VIEWS } from './tuning.js';
 import { createView, GHOST_MS } from './games/shuffleboard/view.js';
 import { ST, spawnAngle } from './games/shuffleboard/sim.js';
 import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
@@ -58,7 +58,6 @@ import { createPlay as createDartsPlay } from './games/darts/play.js';
 import { createPlay as createCornholePlay } from './games/cornhole/play.js';
 import { createPlay as createHoopsPlay } from './games/hoops/play.js';
 import { NAME as HOOPS_NAME } from './games/hoops/name.js';
-import { TUNING as HOOPS_TUNING } from './games/hoops/tuning.js';
 import { NAME as ALLEY_NAME } from './games/alley/name.js';
 import { createBooth } from './tickets/booth.js';
 import { payout } from './tickets/payout.js';
@@ -93,6 +92,7 @@ const el = {
   mGap: $('m-gap'),
   mWake: $('m-wake'),
   mView: $('m-view'),
+  mBounce: $('m-bounce'),
   mBest: $('m-best'),
   mChange: $('m-change'),
   mLeave: $('m-leave'),
@@ -177,12 +177,15 @@ const mySeat = () => (session && session.mode === 'guest' ? 1 : 0);
 /** The games that bring their own runner, and how each is made. */
 const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay, darts: createDartsPlay, cornhole: createCornholePlay, hoops: createHoopsPlay };
 
-// Skee Ball has two machines (CONTRACT-skee3d 0): the classic one, and one in real 3D that a person may
-// try from the game's menu. The 3D one is for one person on one device; two iPads always play the classic.
+// Skee Ball has two machines (CONTRACT-skee3d 0): the classic one, and one in real 3D. On one device a
+// person tries it from the game's menu (kept on this device). On two iPads it is the game's style
+// (CONTRACT-scenes section 7): chosen on the set-up screen or in the menu, one machine for both, the
+// host's choice (`session.style` 1), which the guest learns from the host's `cfg` (`style: 1`).
 // Its code is loaded the first time it is asked for, so nobody else pays for it.
 const MACHINE_KEY = 'recRoom.alley.machine';
 let skee3d = null; // games/skee3d/play.js, once loaded
 let skee3dBroken = false; // it would not load or start on this device: the classic one from now on
+let playIs3d = false; // the runner on screen is the 3D machine
 function machineWanted() {
   try {
     return localStorage.getItem(MACHINE_KEY) === '3d' ? '3d' : 'classic';
@@ -193,8 +196,11 @@ function machineWanted() {
 function machineChoice(s) {
   return !!s && s.game === 'alley' && s.mode === 'solo' && !s.bot && !s.pass;
 }
-function wants3d(s) {
-  return machineChoice(s) && !skee3dBroken && machineWanted() === '3d';
+function wants3d(s, cfgMsg) {
+  if (!s || s.game !== 'alley' || skee3dBroken) return false;
+  if (s.mode === 'guest') return !!cfgMsg && cfgMsg.style === 1;
+  if (s.mode === 'host') return s.style === 1;
+  return machineChoice(s) && machineWanted() === '3d';
 }
 function loadSkee3d() {
   return import('./games/skee3d/play.js').then((m) => {
@@ -206,6 +212,8 @@ function loadSkee3d() {
 const ONE_IPAD_ONLY = {}; // none now: the hoops machine plays on two iPads too (CONTRACT-hoops.md section 21)
 /** A scene's index as it arrives over the link or from the lobby (CONTRACT-scenes): 0..2, else undefined. */
 const cleanLook = (v) => (Number.isInteger(v) && v >= 0 && v <= 2 ? v : undefined);
+/** A style's index the same way (CONTRACT-scenes section 7). */
+const cleanStyle = cleanLook;
 
 const audio = createAudio();
 const hud = createHud();
@@ -232,7 +240,8 @@ hud.onLeave = () => changeGame();
 
 function loadTuning() {
   try {
-    return sanitizeTuning(JSON.parse(localStorage.getItem(TUNING_KEY)));
+    // A tuning still on the old defaults for friction and drag takes the new ones (tuning.js migrateTuning).
+    return sanitizeTuning(migrateTuning(JSON.parse(localStorage.getItem(TUNING_KEY))));
   } catch {
     return sanitizeTuning(null);
   }
@@ -346,7 +355,7 @@ function launchGame() {
   measure();
   // The view chosen on the set-up screen (CONTRACT-scenes section 6): in the tuning before the table and the first `cfg`.
   const pick = cleanLook(session.look);
-  if (pick !== undefined && pick <= 1 && pick !== (tuning.view3d ? 1 : 0)) {
+  if (pick !== undefined && pick <= 2 && pick !== tuning.view3d) {
     tuning = sanitizeTuning({ ...tuning, view3d: pick });
     saveTuning();
   }
@@ -375,14 +384,14 @@ function cleanChoice(c) {
     const kind = ['x01', 'cricket', 'clock', 'countup'].includes(d.game) ? d.game : 'x01';
     darts = { game: kind, opts: d.opts && typeof d.opts === 'object' ? { ...d.opts } : {} };
   }
-  return { game, target, frames, darts, wind: c.wind === true, look: cleanLook(c.look) };
+  return { game, target, frames, darts, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
 function describeChoice(c) {
   if (c.game === 'shuffleboard') return `Shuffleboard, first to ${c.target}`;
-  if (c.game === 'bowling') return `Bowling, ${c.frames} frames`;
-  if (c.game === 'alley') return ALLEY_NAME;
+  if (c.game === 'bowling') return `Bowling${c.style === 1 ? ' in 3D' : ''}, ${c.frames} frames`;
+  if (c.game === 'alley') return c.style === 1 ? `${ALLEY_NAME}, the 3D machine` : ALLEY_NAME;
   if (c.game === 'cornhole') return `Cornhole${c.wind ? ', with a breeze' : ''}`;
   if (c.game === 'hoops') return HOOPS_NAME;
   const d = c.darts || {};
@@ -431,7 +440,7 @@ function hostStartGame(choice, by) {
   endGame();
   inRoom = false;
   lobby.hide();
-  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, wind: c.wind, look: c.look, bot: null, pass: false });
+  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
   session.what = describeChoice(c);
   gameSeq += 1;
   // Ahead of the game's own `cfg` and `state`, which carry its number.
@@ -504,18 +513,32 @@ function buildGuest(msg) {
  */
 function startRunner(s, cfgMsg) {
   // The 3D Skee Ball machine is fetched first; if it cannot be had, the classic one plays.
-  if (wants3d(s) && !skee3d) {
+  if (wants3d(s, cfgMsg) && !skee3d) {
     loadSkee3d()
       .catch((err) => {
         console.error(err);
         skee3dBroken = true;
       })
       .then(() => {
-        if (session === s && !running) startRunner(s, cfgMsg);
+        if (session !== s || running) return;
+        startRunner(s, cfgMsg);
+        // A guest: the host's state that came while the machine was loading.
+        if (play && lastStateMsg) {
+          play.applyState(lastStateMsg);
+          lastStateMsg = null;
+        }
       });
     return;
   }
-  const in3d = wants3d(s);
+  if (s.mode === 'guest' && s.game === 'alley' && cfgMsg && cfgMsg.style === 1 && skee3dBroken) {
+    // The host's 3D machine cannot run on this iPad: ask for the classic one, which starts afresh on both.
+    send({ t: 'style', style: 0 });
+    toast('The 3D machine cannot run on this iPad. Asking for the classic one.', 0);
+    return;
+  }
+  // The host's machine is the lobby's choice, unless it cannot run here.
+  if (s.mode === 'host' && s.game === 'alley' && s.style === 1 && skee3dBroken) s.style = 0;
+  const in3d = wants3d(s, cfgMsg);
   // Never two runners on one canvas: a start that crosses a rejoin replaces the old one.
   if (play) play.dispose();
   play = null;
@@ -553,6 +576,8 @@ function startRunner(s, cfgMsg) {
       wind: guest ? !!cfgMsg.wind : !!s.wind,
       // The scene (CONTRACT-scenes): the lobby's choice here, the host's on a guest.
       look: cleanLook(guest ? cfgMsg.look : s.look),
+      // The style (CONTRACT-scenes section 7), for a game that has styles: the same way.
+      style: cleanStyle(guest ? cfgMsg.style : s.style),
     });
     // Bowling and darts keep their scene in their own tuning: the lobby's choice is set once they are
     // built (on a host this is before its first `cfg`, which carries the tuning, so the guest starts in it too).
@@ -576,7 +601,9 @@ function startRunner(s, cfgMsg) {
   show(el.mClear, true);
   // The 3D machine is built once from its numbers: its tuning is the dev page's business.
   show(el.mTune, isAuthority() && !in3d);
-  show(el.mMachine, machineChoice(s) && !skee3dBroken);
+  playIs3d = in3d;
+  // Skee Ball's machine: alone it is this device's own choice; on two iPads either may choose (a guest asks the host).
+  show(el.mMachine, s.game === 'alley' && !s.bot && !s.pass && !skee3dBroken);
   markMachine(in3d);
   show(el.mGap, s.mode === 'host');
   // The saved best belongs to a game played alone on one iPad.
@@ -589,6 +616,7 @@ function startRunner(s, cfgMsg) {
   show(el.mThrow, !!play.setThrowMode);
   markThrow();
   markView();
+  markBounce();
   if (el.mClear) el.mClear.textContent = 'New game';
   markMenu();
   cancelAnimationFrame(raf);
@@ -596,7 +624,7 @@ function startRunner(s, cfgMsg) {
   clearInterval(timer);
   timer = setInterval(backgroundTick, 250);
   requestWakeLock();
-  window.__rr = { play, table: play.table, sim: play.sim, match: play.match, lane: play.lane, flick: play.flick, session, link, get game() { return play && play.game; } };
+  window.__rr = { play, table: play.table, get sim() { return play && play.sim; }, match: play.match, lane: play.lane, flick: play.flick, session, link, get game() { return play && play.game; } };
   if (s.mode === 'host') {
     play.sync();
     // The first table on this iPad starts with the seam lined up.
@@ -691,6 +719,7 @@ function endGame() {
   view = null;
   dropView3d();
   rememberLook();
+  rememberStyle();
   if (play) play.dispose();
   play = null;
   table = null;
@@ -705,6 +734,7 @@ function endGame() {
   show(el.mThrow, false);
   show(el.mMachine, false);
   show(el.mView, false);
+  show(el.mBounce, false);
   closeMenu();
   closeOptions();
   closeConfirm();
@@ -762,7 +792,7 @@ function onTableEvent(type, data) {
       toast(data.text);
       break;
     case 'shot':
-      audio.shot(clamp(data.speed / table.tuning.maxSpeed, 0, 1));
+      audio.shot(clamp(data.speed / table.playTuning.maxSpeed, 0, 1));
       break;
     case 'hit':
       audio.knock(clamp(data.speed / KNOCK_FULL, 0, 1));
@@ -885,6 +915,11 @@ function onMessage(msg) {
     else if (msg.t === 'state') lastStateMsg = msg;
     return;
   }
+  // Skee Ball's two machines are two runners, so the shell changes them: a guest's ask reaches the host here.
+  if (msg.t === 'style' && session.game === 'alley') {
+    if (session.mode === 'host') duoMachine(msg.style === 1 ? 1 : 0, 'guest');
+    return;
+  }
   if (play) play.onMessage(msg);
   else table.onMessage(msg);
 }
@@ -985,7 +1020,7 @@ function planBotShot() {
     console.error(err);
   }
   const geo = table.sim.geo;
-  return { x: geo.homeX, y: geo.homeY, vx: 0, vy: -0.75 * table.tuning.maxSpeed };
+  return { x: geo.homeX, y: geo.homeY, vx: 0, vy: -0.75 * table.playTuning.maxSpeed };
 }
 
 /**
@@ -1037,7 +1072,7 @@ function slideLevel() {
     const s = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
     if (s > top) top = s;
   }
-  return clamp(top / (table.tuning.maxSpeed * 0.8), 0, 1);
+  return clamp(top / (table.playTuning.maxSpeed * 0.8), 0, 1);
 }
 
 function frame(now) {
@@ -1367,6 +1402,7 @@ function openMenu() {
   markLook();
   markThrow();
   markView();
+  markBounce();
   if (flick && flick.held) flick.cancel();
   show(el.menu, true);
 }
@@ -1445,6 +1481,24 @@ if (el.mThrow) {
   }
 }
 
+/**
+ * Two iPads, the host: the other Skee Ball machine (0 classic, 1 the 3D one), asked for here or by the
+ * guest (`by`). The game under way is given up and a fresh one starts on that machine on both iPads.
+ */
+function duoMachine(to, by) {
+  const s = session;
+  if (!s || s.mode !== 'host' || s.game !== 'alley' || !running) return;
+  if ((playIs3d ? 1 : 0) === to) return;
+  if (to === 1 && skee3dBroken) return toast('The 3D machine cannot run on this iPad.');
+  hostStartGame({ game: 'alley', style: to }, by);
+  // After the old game has ended (ending it writes the machine it was on back to the settings).
+  if (lobby.settings.styles) {
+    lobby.settings.styles = { ...lobby.settings.styles, alley: to };
+    lobby.saveSettings();
+  }
+  toast(to === 1 ? 'The 3D machine, on both iPads. A new game starts.' : 'The classic machine, on both iPads. A new game starts.', 4000);
+}
+
 /** Mark the Skee Ball machine in use on the menu's row. */
 function markMachine(in3d) {
   if (!el.mMachine) return;
@@ -1459,8 +1513,17 @@ if (el.mMachine) {
     b.addEventListener('click', () => {
       closeMenu();
       const s = session;
-      if (!running || !play || !machineChoice(s)) return;
+      if (!running || !play || !s || s.game !== 'alley') return;
       const to = b.dataset.machine === '3d' ? '3d' : 'classic';
+      if (!isSolo()) {
+        // Two iPads: one machine for both. The host changes it; a guest asks the host.
+        const i = to === '3d' ? 1 : 0;
+        if (i === (playIs3d ? 1 : 0)) return;
+        if (s.mode === 'host') duoMachine(i, 'host');
+        else if (send({ t: 'style', style: i })) toast('The other iPad is asked to change the machine.');
+        return;
+      }
+      if (!machineChoice(s)) return;
       if (to === machineWanted()) return;
       try {
         localStorage.setItem(MACHINE_KEY, to);
@@ -1489,7 +1552,7 @@ if (el.mMachine) {
 
 // ---------------------------------------------------------------------------
 // The menu's View row: shuffleboard's overhead or first-person table (tuning `view3d`, one for both
-// iPads; games/shuffleboard/view3d.js, CONTRACT-shuffle3d.md), and Pop-A-Shot's cameras on two iPads.
+// iPads; games/shuffleboard/view3d.js, CONTRACT-shuffle3d.md), and the style row of a game that has styles.
 
 /** What the pointer is mapped through while the first-person view is on. */
 const view3dLane = {
@@ -1524,6 +1587,8 @@ function view3dFailed(err) {
   dropView3d();
   view3dBroken = true;
   toast('The first-person view cannot run here. This is the overhead one.');
+  // The long table cannot be drawn from above at its length: the iPad that owns the tuning goes back to Overhead.
+  if (table && table.tuning.view3d === 2 && isAuthority()) setShuffleView(0);
 }
 
 /** Bring the view in line with the table's tuning, and the pointer with the view. Called at every build and `cfg`. */
@@ -1570,34 +1635,19 @@ function syncView3d() {
   markView();
 }
 
-/** Shuffleboard: the overhead (0) or first-person (1) view, for both iPads. A guest asks the host. */
+/** Shuffleboard: the Overhead (0), First person (1) or Long table (2) view, for both iPads. A guest asks the host. */
 function setShuffleView(v) {
   if (!running || play || !table) return;
-  const to = v ? 1 : 0;
+  const to = v === 2 ? 2 : v ? 1 : 0;
   if (!isAuthority()) {
     table.askView(to);
     return;
   }
-  if ((tuning.view3d ? 1 : 0) === to) return;
+  if (tuning.view3d === to) return;
   tuning = sanitizeTuning({ ...tuning, view3d: to });
   saveTuning();
   table.requestCfg(ownCfg(), tuning);
   rememberLook();
-}
-
-// Pop-A-Shot on two iPads: three ways of looking down the machine, to try on real iPads. They are
-// camera numbers only (the host's tuning, so both iPads follow at the next game): 'Flat' is the
-// shipped one, your lane from straight above; 'Angled' and 'Deep' look down the lane from the rail.
-const HOOPS_CAM_KEYS = ['duoNearPitchDeg', 'duoNearDist', 'duoFarPitchDeg', 'duoFarDist', 'duoFarBoardFill', 'duoFarRimFrac'];
-const HOOPS_CAMS = [
-  { name: 'Flat', keys: {} },
-  { name: 'Angled', keys: { duoNearPitchDeg: 50, duoNearDist: 4.5, duoFarPitchDeg: 26, duoFarDist: 7, duoFarBoardFill: 0.8, duoFarRimFrac: 0.26 } },
-  { name: 'Deep', keys: { duoNearPitchDeg: 45, duoNearDist: 3, duoFarPitchDeg: 26 } },
-];
-function hoopsCamKeys(i) {
-  const out = {};
-  for (const k of HOOPS_CAM_KEYS) out[k] = HOOPS_TUNING[k];
-  return Object.assign(out, HOOPS_CAMS[i].keys);
 }
 
 /** The row for the game on screen: { label, names, cur, set(i), said(i) }, or null when it has none. */
@@ -1605,26 +1655,27 @@ function viewChoice() {
   if (!running || !session) return null;
   if (!play) {
     if (!table || view3dBroken) return null;
-    const names = ['Overhead', 'First person'];
+    const names = VIEWS;
     return {
       label: 'View',
       names,
-      cur: table.tuning.view3d ? 1 : 0,
+      cur: table.tuning.view3d,
       set: setShuffleView,
       said: (i) => (isAuthority() ? `View: ${names[i]}` : 'The other iPad is asked to change the view.'),
     };
   }
-  if (session.game === 'hoops' && session.mode === 'host' && play.setTuning) {
-    const t = play.tuning || {};
+  // A game with styles (CONTRACT-scenes section 7): the runner names them and changes them. On two
+  // iPads the host decides, and a guest's runner asks it.
+  if (play.styles && play.setStyle) {
     return {
-      label: 'Camera',
-      names: HOOPS_CAMS.map((c) => c.name),
-      cur: HOOPS_CAMS.findIndex((c, i) => {
-        const want = hoopsCamKeys(i);
-        return HOOPS_CAM_KEYS.every((k) => t[k] === want[k]);
-      }),
-      set: (i) => play.setTuning({ ...play.tuning, ...hoopsCamKeys(i) }),
-      said: (i) => `Camera: ${HOOPS_CAMS[i].name}, on both iPads.`,
+      label: play.styleLabel || 'Style',
+      names: play.styles,
+      cur: cleanStyle(play.style),
+      set: (i) => {
+        const line = play.setStyle(i);
+        rememberStyle();
+        return line;
+      },
     };
   }
   return null;
@@ -1654,11 +1705,41 @@ if (el.mView) {
       const c = viewChoice();
       const i = Number(b.dataset.view);
       if (!c || !c.names[i] || i === c.cur) return;
-      c.set(i);
-      toast(c.said(i));
+      // A runner's own row says its line itself; shuffleboard's has `said`.
+      const line = c.set(i);
+      toast(typeof line === 'string' ? line : c.said(i));
       markView();
     });
   }
+}
+
+/** Darts: bounce-outs, off unless switched on here (one setting for both iPads; a guest's runner asks the host). */
+function markBounce() {
+  if (!el.mBounce) return;
+  const has = !!(running && play && play.setBounceOuts);
+  show(el.mBounce, has);
+  if (has) el.mBounce.textContent = play.bounceOuts ? 'Bounce-outs: on' : 'Bounce-outs: off';
+}
+if (el.mBounce) {
+  el.mBounce.addEventListener('click', () => {
+    closeMenu();
+    if (!running || !play || !play.setBounceOuts) return;
+    const line = play.setBounceOuts(!play.bounceOuts);
+    if (line) toast(line);
+    markBounce();
+  });
+}
+
+/** The style in use goes back to the lobby's settings too (a guest remembers the host's, like the scene). */
+function rememberStyle() {
+  if (!session || !play || !lobby.settings.styles) return;
+  const g = session.game;
+  let i;
+  if (g === 'alley') i = isSolo() ? undefined : playIs3d ? 1 : 0;
+  else i = play.styles && play.setStyle ? cleanStyle(play.style) : undefined;
+  if (!(g in lobby.settings.styles) || i === undefined || lobby.settings.styles[g] === i) return;
+  lobby.settings.styles = { ...lobby.settings.styles, [g]: i };
+  lobby.saveSettings();
 }
 
 /** The scene in use goes back to the lobby's settings, so the next game of this kind starts in it. */
@@ -1666,7 +1747,7 @@ function rememberLook() {
   if (!session || !lobby.settings.looks) return;
   // Shuffleboard (no `play`, and no game name in its session) keeps its view in the table's tuning.
   const g = play ? session.game : 'shuffleboard';
-  const i = play ? (play.setLook ? cleanLook(play.look) : undefined) : table ? (table.tuning.view3d ? 1 : 0) : undefined;
+  const i = play ? (play.setLook ? cleanLook(play.look) : undefined) : table ? table.tuning.view3d : undefined;
   if (!(g in lobby.settings.looks) || i === undefined || lobby.settings.looks[g] === i) return;
   lobby.settings.looks = { ...lobby.settings.looks, [g]: i };
   lobby.saveSettings();
@@ -1941,8 +2022,11 @@ function onResize() {
   resizeTimer = setTimeout(() => {
     const w0 = cw;
     const h0 = ch;
+    const d0 = dpr;
     measure();
-    if (!running || (cw === w0 && ch === h0)) return;
+    // The pixel ratio alone can change (a desktop browser's zoom, a window moved to another display):
+    // the canvas has its new size by now, so the game must hear of it too.
+    if (!running || (cw === w0 && ch === h0 && dpr === d0)) return;
     if (play) return play.resize(cw, ch, dpr, session.mode === 'host' ? ownCfg() : null);
     table.setView(cw, ch);
     sizeView3d();

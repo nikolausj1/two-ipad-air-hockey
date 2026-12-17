@@ -14,7 +14,7 @@
 import { createKit, mat4 } from '../../gl/kit.js';
 import { rng, canvas2d } from '../../gl/kit.js';
 import { pictureMatrix, screenMatrix, mul4, project, unproject, scaleAt, handZone } from './camera.js';
-import { BAG_STYLES, LOOKS, LOOK_PLACE } from './tuning.js';
+import { BAG_STYLES, LOOKS, LOOK_PLACE, bagStyles } from './tuning.js';
 import { createBagMesher, poseBag, paintCloth } from './bagmesh.js';
 import { boardGeometry, paintDeck, paintGlow, frameFinish, frameGlow, deckFrame, BOARD_GLSL, ROUND_OVER } from './board.js';
 import { createProps } from './props.js';
@@ -437,7 +437,7 @@ void main() {
     bk = 0.00055;
     // under UV the neon paint glows on its own; where it has chipped or scuffed thin it glows less
     vec4 gl = texture(uGlow, tuv);
-    emit = gl.rgb * gl.a * (0.9 * cover * (1.0 - 0.45 * smoothstep(0.2, 0.9, scuff)) + 0.12);
+    emit = gl.rgb * gl.a * (0.7 * cover * (1.0 - 0.45 * smoothstep(0.2, 0.9, scuff)) + 0.12);
   } else if (mat == 1) {
     // raw ply: the cut edges and the underside
     albedo = plyEdge(vUV.x, vUV.y) * 0.85;
@@ -453,7 +453,7 @@ void main() {
       float worn = smoothstep(0.35, 0.75, arris + 0.4 * (vnoise(vec2(vUV.x * 80.0, vEx.w * 50.0)) - 0.5));
       vec3 pc = uFrameFin.rgb * (0.93 + 0.1 * (1.0 - g));
       albedo = mix(pc, wood * 0.8, worn * 0.8);
-      emit = uEdgeGlow * smoothstep(0.55, 0.93, arris) * (1.0 - worn * 0.5) * 1.3;
+      emit = uEdgeGlow * smoothstep(0.55, 0.93, arris) * (1.0 - worn * 0.5) * 0.95;
       gloss = mix(0.42, 0.1, worn); specK = mix(0.45, 0.08, worn);
       h = g * 0.3;
     } else {
@@ -484,7 +484,8 @@ void main() {
   if (bk > 0.0) N = bumpN(N, vPos, h, bk);
   float sh = keyShadow(vPos, normalize(vN));
   ao *= contact(vPos, normalize(vN));
-  vec3 col = shade(vPos, N, albedo, gloss, specK, ao, sh) + emit;
+  // fluorescent paint needs the UV tube's light: a bag's shadow on the deck, and the dim far edge of the room, dim it
+  vec3 col = shade(vPos, N, albedo, gloss, specK, ao, sh) + emit * (mat == 3 ? 1.0 : 0.4 + 0.6 * clamp(sh, 0.0, 1.0));
   fragColor = finish(col);
 }
 `;
@@ -553,7 +554,8 @@ void main() {
     vec3 s = pow(max(albedo, vec3(0.0005)), vec3(1.0 / 2.2));
     float m = max(max(s.r, s.g), s.b);
     vec3 fl = pow(s / m, vec3(uUVBag.x)) * (uUVBag.y + uUVBag.z * pow(m, 0.7));
-    col = col * 0.75 + pow(fl, vec3(2.2)) * uUVBag.w * (0.45 + 0.55 * ao) * (0.65 + 0.7 * relief);
+    // (the dye only glows where the UV tube reaches it: a bag in another's shadow, or one on the carpet in the dark, is dimmer)
+    col = col * 0.75 + pow(fl, vec3(2.2)) * uUVBag.w * (0.45 + 0.55 * ao) * (0.65 + 0.7 * relief) * (0.5 + 0.5 * clamp(sh, 0.0, 1.0));
   }
   fragColor = finish(col);
 }
@@ -639,6 +641,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
   let res = null; // GL resources (made again after a lost context)
   let geo = null, cam = null, zone = null;
   let lookI = Math.max(0, Math.min(LOOKS.length - 1, look | 0));
+  let clothSet = BAG_STYLES; // the bag styles whose cloth is in res.cloth
   let cw = canvas.clientWidth || 820, ch = canvas.clientHeight || 1180, dpr = 1;
   let mesher = null;
   let dirty = true;
@@ -702,10 +705,17 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     r.pBag = k.program(VS_BAG, FS_BAG);
     r.shadow = k.shadowTarget(shadowSize);
     r.stage = null; // the place's own ground and props: made on first use (makeStage)
-    r.cloth = k.textureArray(BAG_STYLES.map((s, i) => paintCloth(s, i + 1, 512)), { mipmap: true, repeat: false, srgb: true });
+    r.cloth = makeCloth();
     res = r;
     if (geo) buildScene();
     dirty = true;
+  }
+
+  // The bag cloths of the scene in use (Cosmic has its own six); painted again when the scene
+  // moves between the cosmic set and the others.
+  function makeCloth() {
+    clothSet = bagStyles(lookI);
+    return kit.textureArray(clothSet.map((s, i) => paintCloth(s, i + 1, 512)), { mipmap: true, repeat: false, srgb: true });
   }
 
   function buildScene() {
@@ -1108,6 +1118,10 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
       if (n === lookI) return;
       lookI = n;
       if (res && geo) makePaint();
+      if (res && res.cloth && bagStyles(n) !== clothSet) {
+        res.cloth.dispose();
+        res.cloth = makeCloth();
+      }
       // the scene is the place too: the old place's scenery is freed when the new one is first drawn
       placeI = placeId(LOOK_PLACE[n]);
       dirty = true;

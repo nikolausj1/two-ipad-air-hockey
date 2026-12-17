@@ -3,7 +3,7 @@
 // at night, LED red and chrome, so it must not look like the walnut bar, Skee Ball's alley or the
 // cornhole yard. Colours are sRGB 0..1 unless a name says linear. Pure data: no DOM.
 // The exports TEAMS, LIGHT, MATS and HUD are the Classic scene; SCENES (at the foot) holds all three
-// scenes (Classic, Retro, Blacklight; the names are LOOKS in tuning.js) in the same shapes.
+// scenes (Classic, Retro, Cosmic; the names are LOOKS in tuning.js) in the same shapes.
 // See docs/rec-room/CONTRACT-hoops.md sections 7 and 41.
 
 /** The two machines, by seat (SIDES order in tuning.js: red, blue). */
@@ -268,7 +268,7 @@ export const SCENES = [
   { name: 'Classic', teams: TEAMS, light: CLASSIC_LIGHT, mats: MATS, hud: { ...HUD, glow: 'rgba(255, 50, 20, 0.75)' }, fx: NO_FX },
   { name: 'Retro', teams: RETRO_TEAMS, light: RETRO_LIGHT, mats: RETRO_MATS, hud: RETRO_HUD, fx: { dispTint: [1.0, 0.8, 0.5], netGlow: [0, 0, 0], cageEmit: [0, 0, 0] } },
   {
-    name: 'Blacklight',
+    name: 'Cosmic',
     teams: BLACK_TEAMS,
     light: BLACK_LIGHT,
     mats: BLACK_MATS,

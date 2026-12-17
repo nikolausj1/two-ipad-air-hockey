@@ -213,6 +213,14 @@
             <button class="btn seg-btn" type="button" data-look="2" aria-pressed="false"></button>
           </div>
         </div>
+        <div id="setup-style-row" class="setup-row hidden">
+          <div class="field-label" id="setup-style-label">Style</div>
+          <div id="setup-style" class="seg" role="group" aria-labelledby="setup-style-label">
+            <button class="btn seg-btn" type="button" data-style="0" aria-pressed="false"></button>
+            <button class="btn seg-btn" type="button" data-style="1" aria-pressed="false"></button>
+            <button class="btn seg-btn" type="button" data-style="2" aria-pressed="false"></button>
+          </div>
+        </div>
         <div id="setup-wind-row" class="setup-row hidden">
           <div class="field-label" id="setup-wind-label">Breeze</div>
           <div id="setup-wind" class="seg" role="group" aria-labelledby="setup-wind-label">
@@ -319,6 +327,7 @@
           <button class="btn hidden" type="button" data-view="2"></button>
         </div>
       </div>
+      <button id="m-bounce" class="btn hidden" type="button">Bounce-outs: off</button>
       <p id="m-wake" class="note hidden"></p>
       <button id="m-gap" class="btn" type="button">Seam gap</button>
       <button id="m-best" class="btn hidden" type="button">Clear high score</button>

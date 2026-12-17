@@ -8,12 +8,19 @@
 //      &only=0|1 shows one device 1:1, upright as its player sees it   &ui=0 hides the controls
 //      &dpr=1|2  &gap=<px>  &scale=<k> (stage scale; default fits the window)  &side=1 (swap the colours)
 //      &<duo key>=<number> any of the ten duo* keys   &speed=<k>
+//      &style=0|1|2   the style (tuning.js STYLES): 0 Own hoop (each device shows its own whole machine, the one-iPad
+//                     picture), 1 Flat (default), 2 One view (one camera for the strip: the duoOne* keys)
+//      &flip=1        with &only: the device is turned half a turn (seat 1's far window then reads upright, as the other player sees it)
+//      &look=0|1|2    the scene (Classic, Retro, Cosmic)
+//      &state=tray|seam|seam2|rim   a fixed state instead of the script, for both machines: balls waiting in the tray, a ball
+//                     leaving the near screen (seam), a ball just come onto the far one (seam2), a ball at the rim
 // Headless Chrome with the real GPU (use-angle=metal) draws it; swiftshader works too, slowly.
 
 import { createView } from '../games/hoops/view.js';
 import { createSim, DT } from '../games/hoops/sim.js';
 import { launch } from '../games/hoops/throw.js';
-import { duoCameras } from '../games/hoops/camera.js';
+import { duoCameras, oneCamera, makeCamera, soloWorld, project } from '../games/hoops/camera.js';
+import { warpY } from '../games/hoops/bridge.js';
 import { TUNING, TUNING_META, machineGeometry, REF_W, REF_H } from '../games/hoops/tuning.js';
 import { createLane } from '../lane.js';
 
@@ -26,6 +33,9 @@ const W = REF_W, H = REF_H; // the host screen, CSS px
 const tuning = { ...TUNING };
 for (const m of TUNING_META) if (m.group === 'Two iPads' && qs.has(m.key) && Number.isFinite(+qs.get(m.key))) tuning[m.key] = +qs.get(m.key);
 let G = qs.has('gap') ? +qs.get('gap') : 83;
+let style = qs.has('style') ? +qs.get('style') : 1;
+const look = qs.has('look') ? +qs.get('look') : 0;
+const stateName = qs.get('state') || '';
 let dpr = qs.has('dpr') ? +qs.get('dpr') : 2;
 let speed = qs.has('speed') ? +qs.get('speed') : 1;
 const still = qs.has('still') ? +qs.get('still') : null;
@@ -153,6 +163,15 @@ function refreshModels() {
   if (swap) { models[0].side = 1; models[1].side = 0; }
 }
 
+// Own hoop: the one-iPad picture of a machine (the game's solo scene), upright for the device's own player
+let soloLane = null, soloCam = null;
+function soloSetup() {
+  const cfg = soloWorld(H, W);
+  soloLane = createLane(cfg);
+  soloLane.setView('solo', W, H);
+  soloCam = makeCamera(cfg, tuning, 'solo');
+}
+
 function partsFor(seat) {
   const rectNear = { x: W / 2, y: 0, w: W / 2, h: H };
   const rectFar = { x: 0, y: 0, w: W / 2, h: H };
@@ -176,7 +195,7 @@ function layout() {
   for (const d of devs) {
     d.el.style.top = (only >= 0 ? 0 : d.seat === 1 ? 0 : H + G) + 'px';
     d.el.style.display = only >= 0 && d.seat !== only ? 'none' : '';
-    d.el.classList.toggle('top', only < 0 && d.seat === 1);
+    d.el.classList.toggle('top', (only < 0 && d.seat === 1) || qs.get('flip') === '1');
   }
 }
 
@@ -188,8 +207,9 @@ function buildDevices() {
   const s = S();
   lanes.near = createLane(s); lanes.near.setView('host', W / 2, H);
   lanes.far = createLane(s); lanes.far.setView('guest', W / 2, H);
-  cams = duoCameras(s, tuning);
+  cams = camsFor(s);
   $('len').textContent = cams.len.toFixed(2);
+  soloSetup();
   for (let seat = 0; seat < 2; seat++) {
     const el = document.createElement('div');
     el.className = 'dev';
@@ -200,27 +220,50 @@ function buildDevices() {
     tag.textContent = seat === 0 ? 'seat 0 (host) iPad' : 'seat 1 (guest) iPad, turned';
     el.appendChild(tag);
     stage.appendChild(el);
-    const view = createView({ canvas, tuning, side: seat });
+    const view = createView({ canvas, tuning, side: seat, look });
     view.resize(W, H, dpr);
-    view.setDuo({ geo, len: cams.len, near: cams.near, far: cams.far });
+    setStyleOn(view);
     devs.push({ seat, canvas, view, el });
     views.push(view);
   }
   layout();
 }
 
+function camsFor(s) {
+  if (style === 2) {
+    const o = oneCamera(s, tuning);
+    return { near: o.cam, far: o.cam, len: o.len, one: o.cam };
+  }
+  return duoCameras(s, tuning);
+}
+function setStyleOn(view) {
+  if (style === 0) {
+    view.setOtherUnit(true);
+    view.setSolo();
+    view.setScene(geo, soloCam);
+  } else {
+    view.setOtherUnit(false);
+    view.setDuo({ geo, len: cams.len, near: cams.near, far: cams.far, H, G });
+  }
+}
 function applyCameras() {
   const s = S();
-  cams = duoCameras(s, tuning);
+  cams = camsFor(s);
   $('len').textContent = cams.len.toFixed(2);
-  for (const d of devs) d.view.setDuo({ geo, len: cams.len, near: cams.near, far: cams.far });
+  soloSetup();
+  for (const d of devs) setStyleOn(d.view);
 }
 
 function drawAll(now) {
   refreshModels();
   for (const d of devs) {
     if (only >= 0 && d.seat !== only) continue;
-    d.view.drawDuo(partsFor(d.seat), now);
+    if (style === 0) {
+      const m = models[d.seat];
+      m.lane = soloLane;
+      m.front01 = 0; m.dispK = 0.55; m.btnGlow = 0; m.btnPress = 0;
+      d.view.draw(m, now);
+    } else d.view.drawDuo(partsFor(d.seat), now);
   }
 }
 
@@ -255,6 +298,8 @@ buildSliders();
 $('gapv').textContent = G;
 $('gap').addEventListener('input', () => { G = +$('gap').value; $('gapv').textContent = G; clearTimeout(gapT); gapT = setTimeout(() => { lanes.near.setConfig({ W: W / 2, H, G }); lanes.far.setConfig({ W: W / 2, H, G }); applyCameras(); layout(); }, 80); });
 let gapT = 0;
+$('style').value = String(style);
+$('style').addEventListener('change', () => { style = +$('style').value; applyCameras(); layout(); });
 $('pause').addEventListener('click', () => { paused = !paused; $('pause').textContent = paused ? 'Play' : 'Pause'; });
 $('restart').addEventListener('click', reset);
 $('reset').addEventListener('click', () => {
@@ -286,11 +331,46 @@ function bench(n = 120) {
 $('bench').addEventListener('click', () => bench());
 
 // ---------------------------------------------------------------------------------------------
+// Fixed states (&state=): the same ball for both machines, so both seats can be looked at
+
+function setFixedState(name) {
+  reset();
+  // the gate opens and the balls roll down into the tray (the one-iPad coin, three seconds on)
+  for (const m of machines) { m.sim.openGate(); m.gate01 = 1; }
+  for (let i = 0; i < 360; i++) for (const m of machines) m.sim.step();
+  paused = true;
+  if (name === 'tray') return;
+  const strip = style === 2 ? cams.one : cams.near;
+  const p = { u: 0, v: 0, d: 0 };
+  machines.forEach((m, k) => {
+    const sim = m.sim;
+    const id = sim.grabbable()[0];
+    sim.grab(id);
+    sim.shoot(id, launch({ x: k ? -0.08 : 0.06, y: 0.12, power: 1, aim: 0 }, geo, tuning));
+    const b = sim.balls.find((q) => q.id === id);
+    let apex = false;
+    for (let i = 0; i < 600; i++) {
+      sim.step();
+      if (b.vz < 0) apex = true;
+      if (name === 'seam' || name === 'seam2') {
+        project(strip, b.x, warpY(geo, cams.len, b.y, b.z), b.z, p);
+        // seam: the ball is leaving the near screen (just short of its top edge); seam2: it has just come onto the far one
+        if (p.v < (name === 'seam' ? H + G + 50 : H - 50)) break;
+      } else if (apex && b.z < geo.rimZ + 0.07 && b.y > geo.rimY - 0.12) break;
+    }
+    m.held = null;
+    m.nextAt = 1e9;
+  });
+  paused = true;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Run
 
 buildDevices();
 reset();
-window.__look = { tuning, machines: () => machines, bench, get cams() { return cams; }, devs, views, drawAll, advance, stepTo, state: () => ({ simT, scores: machines.map((m) => m.score), made: machines.map((m) => m.made), shots: machines.map((m) => m.shots) }) };
+if (stateName) { setFixedState(stateName); for (let i = 0; i < 90; i++) drawAll(1000 + i * 17); }
+window.__look = { setFixedState, tuning, machines: () => machines, bench, get cams() { return cams; }, devs, views, drawAll, advance, stepTo, state: () => ({ simT, scores: machines.map((m) => m.score), made: machines.map((m) => m.made), shots: machines.map((m) => m.shots) }) };
 
 /** Run the script to `t` seconds, drawing the last stretch every 1/60 s so the net and the spin settle as they would. */
 function stepTo(t, lead = 0.9) {

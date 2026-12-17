@@ -17,10 +17,13 @@ import { makeCamera, soloWorld, handZone, unproject } from '../games/cornhole/ca
 import { TUNING, yardGeometry, REF_W, REF_H, BAG_STYLES, WORLD } from '../games/cornhole/tuning.js';
 import { createLane } from '../lane.js';
 import { LIGHT, PLACES } from '../games/cornhole/theme.js';
+import { WIND_SPOT } from '../games/cornhole/placekit.js';
 void PLACES;
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
+// &cosmic=1 is the Cosmic scene: its paint and its bags (look 2) in its room (place arcade)
+if (qs.get('cosmic') === '1') { qs.set('look', '2'); qs.set('place', 'arcade'); }
 const shot = qs.get('shot') === '1';
 if (shot) document.body.classList.add('shot');
 for (const k of ['frame', 'scene', 'look', 't', 'dpr', 'place', 'angle', 'wind']) if (qs.has(k)) $(k).value = qs.get(k);
@@ -243,6 +246,13 @@ function tallCam(cfg, far = 11.5) {
   return best || makeCamera(cfg, tuning, 'solo');
 }
 
+/** A camera looking down at ground point (x, y), `dist` m away along the line of sight, as the solo camera's shape. */
+function spotCam(x, y, z, dist, pitchDeg) {
+  const pitch = (pitchDeg * Math.PI) / 180;
+  const c = Math.cos(pitch), s = Math.sin(pitch);
+  return { kind: 'solo', W: REF_W, L: REF_H, F: 1500, cx: REF_W / 2, cy: REF_H / 2, pitch, ex: x, ey: y - c * dist, ez: z + s * dist, f: [0, c, -s], u: [0, s, c] };
+}
+
 function makeStage(kind, w, h, dpr, parent, cap) {
   const wrap = document.createElement('div');
   wrap.className = 'stage' + (kind === 'far' ? ' far' : '');
@@ -257,8 +267,8 @@ function makeStage(kind, w, h, dpr, parent, cap) {
   const lane = createLane(cfg);
   lane.setView(role, w, h);
   if (kind === 'near' || kind === 'far') lane.setAngle((+$('angle').value * Math.PI) / 180);
-  const cam = kind === 'close' ? closeCam() : kind === 'tallfar' ? tallCam(cfg) : makeCamera(cfg, tuning, camKind);
-  const z = kind === 'close' ? zone : handZone(cam);
+  const cam = kind === 'close' ? closeCam() : kind === 'tape' ? spotCam(+(qs.get('x') || 0.0), 0, 0, +(qs.get('dist') || 0.55), +(qs.get('pitch') || 62)) : kind === 'wind' ? spotCam(WIND_SPOT.x, WIND_SPOT.y, 0.1, +(qs.get('dist') || 0.9), +(qs.get('pitch') || 50)) : kind === 'tallfar' ? tallCam(cfg) : makeCamera(cfg, tuning, camKind);
+  const z = kind === 'close' || kind === 'tape' || kind === 'wind' ? zone : handZone(cam);
   const view = createView({ canvas: cv, tuning, look: +$('look').value, place: $('place').value });
   view.resize(w, h, dpr);
   view.setScene(geo, cam, z);

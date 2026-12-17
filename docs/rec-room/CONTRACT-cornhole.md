@@ -669,3 +669,66 @@ moves, a late guest, one device, `startLook`); `recroom-cornhole-test.mjs` secti
 board's distance, read from the source); `recroom-cornhole-rules-test.mjs`: the carry-clamp check takes the picture's
 edge into account and the fast-flick stroke is longer (the foul line is nearer the seam).
 Harness: `cornhole.html?mode=duo&layout=stack&look=0|1|2&go=1&switch=N&at=ms&who=guest`.
+
+## As built: Cosmic, round of 2026-12-17
+
+The third scene is now called **Cosmic** wherever a player reads it (`tuning.js` `LOOKS`, `theme.js` `PLACES` and `SCHEMES`, the
+lobby's row). Its index (2), the place id `'arcade'`, the saved value and every code name (`UV_BAG`, `UV_FLOOR`) are unchanged.
+
+**The tape line** (`arcade.js`, `tapeLine()` in the floor shader; the height field is `tapeH`). A used strip of gaffer tape 4.9 cm
+wide: it runs crooked (a 1.5 degree tilt and a slow wave, about 1.5 cm off at the ends; the rule still reads `y = 0` at its middle),
+the two edges are nibbled and worn with the odd nick, the ends are torn on a slant, a heel mark or two cross it, fine scuffs, flecks
+of dirt in the weave (the weave shows up close and fades before it can shimmer), a dark rim where the edge picked up dust, a ring of
+adhesive grime round it on the carpet, three creases (with a normal from the height field, so the light catches them), a shorter
+cleaner patch laid over a tear at the left (its edge a little proud, a bite out of the strip beside it), and at the right end the strip
+lifts and curls: a bright rolled edge, then the glue side (tan, carpet fibres stuck to it) and a shadow on the carpet. Under the UV
+the clean cloth glows cyan-white and the patch greener; grime, rubber and the glue side do not, so the line is lit unevenly but still
+reads from both ends of the table. The red foul flash still lights it. The confetti no longer glows through the tape.
+
+**Cosmic bags.** `tuning.js` `COSMIC_STYLES` (six, the same slots as `BAG_STYLES`, so a saved or chosen slot still means a bag of its
+own; `bagStyles(look)` returns the set of a scene, `COSMIC_LOOK` is 2): 0 Ringed planet (orange cloth, purple planet, yellow ring),
+1 Spiral galaxy (cyan, blue disc, pale arms), 2 Comet (green, tail and head), 3 Star field (violet, sparkles), 4 Moon (hot pink,
+cratered cream moon), 5 Neon grid (yellow, violet grid, bright nodes). Slots 0 and 1 are the seats' defaults: orange and cyan. Cloth
+dyes are `theme.js` `CLOTH.uvOrange ... uvYellow` (`base`, `alt`, `acc`, `thread`); the designs are `bagmesh.js` `paintCosmic()`,
+drawn before the duck weave, the slubs, the stitched seam and the shading go over them, so they are cloth. The bag shader's UV mapping
+is unchanged. `view.js` paints the cosmic cloth array only when the scene is Cosmic (`makeCloth`, repainted when the scene crosses
+between the cosmic set and the others), and `hud.js` `setLook(i)` (called by `play.js` at start and on a `look` event) makes the
+chooser buttons, the scoreboard swatches and the results use the scene's names and cloth.
+
+**A more believable Cosmic room.** What was wrong and what changed:
+* Everything fluoresced at full strength everywhere, as if each dye were a light. Now dye only glows where the UV tube reaches it: the
+  carpet confetti, the cabinet laminate and plush, the board's paint and the bags all scale with the key light's lit fraction `sh`
+  (which already carries the pool of light round the board and the shadow map), so a bag's shadow on the deck and carpet is dark and
+  the far room is dimmer. The board's paint glow is lower (0.9 to 0.7), the frame's arris glow 1.3 to 0.95, and the confetti 0.42 to 0.3.
+* Colours too clean: the confetti is slightly desaturated (15 percent) and its dye has faded unevenly (low-frequency patches), with
+  the worn paths as before; the bags carry far less yard dirt and what there is is dark violet.
+* The foul line was a clean glowing bar: see above.
+* The breeze fan was a full-size desk fan standing where the two-iPad picture cannot show it: it is now 62 percent size and stands
+  at the shared breeze spot.
+Left as it was: the cabinets, neon signs and their spill, the carpet's pattern, the prize counter. Not changed: lights with a source
+(signs, screens, kick strips).
+
+**Sound.** `sounds.js` `MASTER` = 0.63 (it was 0.9 at the bus input; 30 percent less), one factor for everything that plays,
+effects, stings and ambience together, so their balance is unchanged. There are no spoken calls in cornhole (no speech synthesis).
+
+**The breeze indicator.** `placekit.js` `WIND_SPOT = { x: -0.4, y: 1.9 }`: on the picture's left, just outside the board's left edge
+(95 mm) and 0.15 m behind its back. The yard's pennant (`props.js`, 0.27 m, cloth 0.16 x 0.115), the beach flag (`beach.js`, 0.28 m)
+and the arcade's fan (`arcade.js`, `FAN_S` 0.62) all stand there. Why there: the scoreboards sit at each player's own bottom-left
+corner, which on the far iPad is the picture's top right (the old spot, x 0.42, was under the board there); the two-iPad picture
+shows only about 0.2 m of floor beside the board and the board hides the ground right behind it, so the old y 2.02 put the pole's top
+above the top edge (v = -127) and nothing was seen. Now, in picture px: two iPads u 97, v 25 to 228 of 2460 (the far iPad's top
+left corner; a pennant blown right reaches u 213, one blown left runs off the frame's left edge by a few px at full strength); one
+iPad u 233, v 117 to 239; a 375 x 812 phone u 82, v 166 to 238 (right of the 66 px scoreboard column; a leftward pennant can touch
+the column). Checked by `tools/recroom-cornhole-cosmic-test.mjs` F1 to F8.
+
+**The breeze default.** The shell always passes `o.wind` as a boolean, so nothing changes there. If `o.wind` is absent the runner now
+means on in Backyard and Beach and off in Cosmic (the authority only; a guest takes the host's `cfg`). The dev harness passes nothing
+when `&wind` is absent, so it follows this.
+
+**Dev pages.** `dev/cornhole-art.html`: `&cosmic=1` (scene 2: its paint, bags and room), `&frame=tape&x=<m along the line>&dist=<m>&pitch=<deg>`
+(the tape close up; `x=0.7 dist=0.45` the curled end, `x=-0.4 dist=0.8` the patch, `dist=1.9` the whole strip), `&frame=wind&wind=0.45`
+(the breeze spot, flag or fan), `&scene=styles` (all six bags of the scene on the deck). `dev/cornhole.html?look=2` is the real runner in
+Cosmic (the bag chooser shows the cosmic bags).
+
+**Tests.** New: `tools/recroom-cornhole-cosmic-test.mjs` (names, the cosmic set and its hues, the spot in each camera's frame, the
+sound master, the breeze default). `recroom-cornhole-duo-test.mjs` S1 now expects the name Cosmic.

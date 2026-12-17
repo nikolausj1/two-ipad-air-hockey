@@ -10,6 +10,7 @@ import { createBowlingTable } from './table.js';
 import { createThrow } from './throw.js';
 import { createBowlingSounds } from './sounds.js';
 import { createView } from './view.js';
+import { createView3d } from './view3d.js';
 import { chooseShot } from './bot.js';
 import { BALL } from './sim.js';
 import { payout } from '../../tickets/payout.js';
@@ -30,6 +31,24 @@ const BOT_THINK_MAX_MS = 1700;
 const BOT_WIND_MS = 800; // carrying the ball across, drawing back and swinging through
 const BOT_CARRY_MS = 500; // the computer's ball travels from its place on the rack to its starting spot
 const PLACED_HINT_MS = 3500; // a ball set down this long without a flick gets a line of help
+// The lane's styles (CONTRACT-scenes section 7): the classic lane, and the 3D lane (sim3d.js and
+// view3d.js, real pins, docs/rec-room/CONTRACT-bowling3d.md). Changing it starts a fresh game.
+const STYLES = ['Classic', '3D'];
+const NO_3D = 'The 3D lane cannot run on this iPad.';
+
+/** Can this device draw the 3D lane? A throwaway WebGL2 context, let go at once. */
+function canRun3d() {
+  try {
+    if (typeof document === 'undefined') return false;
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return false;
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function loadJson(key) {
   try {
@@ -106,6 +125,7 @@ function callFor(res) {
  * @param {(text: string) => void} [o.onNotice] one line for the shell's toast
  * @param {object} [o.audio] the shell's audio object (this game plays into `audio.output`)
  * @param {object} [o.tickets] the ticket booth (tickets/booth.js); without it the card prints nothing
+ * @param {number} [o.style] the lane: 0 classic, 1 3D (CONTRACT-scenes 7.1; a guest's is the host's `cfg.style`)
  */
 export function createPlay(o) {
   const { canvas, ctx, onLeave } = o;
@@ -150,6 +170,17 @@ export function createPlay(o) {
   let newBest = false;
   const sfx = createBowlingSounds(o.audio || { output: null });
   const spot = { x: 0, y: 0 };
+  // The 3D lane: its own WebGL canvas under the shell's 2D one (which keeps the call panel and takes
+  // the touches), and its view. Null on the classic lane.
+  let no3d = !canRun3d();
+  let glCanvas = null;
+  let v3 = null;
+  let view2d = null;
+  let askedClassic = false; // a guest that cannot draw the 3D lane has asked the host for the classic one
+  const askedStyle = o.style === 1 ? 1 : 0;
+  // A device that cannot draw it: the host or the only iPad plays the classic lane; a guest keeps
+  // the host's physics (drawn by the classic view) and asks the host for the classic lane.
+  const startStyle = askedStyle === 1 && no3d && mode !== 'guest' ? 0 : askedStyle;
 
   const table = createBowlingTable({
     mode,
@@ -164,10 +195,99 @@ export function createPlay(o) {
     rtt: o.rtt,
     peerPresent: o.peerPresent,
     on: onEvent,
+    style: startStyle,
   });
-  const { sim, match, lane } = table;
+  const { match, lane } = table;
+  let sim = table.sim; // a new object when the lane style changes (onEvent 'cfg')
   const me = table.localSeat();
-  view = createView({ geo: sim.geo, tuning: table.tuning });
+  view2d = createView({ geo: sim.geo, tuning: table.tuning });
+  view = view2d;
+
+  /** Make the 3D view on its own canvas. False (and nothing left behind) when it cannot be made. */
+  function make3d() {
+    try {
+      glCanvas = document.createElement('canvas');
+      glCanvas.setAttribute('aria-hidden', 'true');
+      // Under the shell's 2D canvas: that one is cleared each frame, draws the calls and takes the touches.
+      glCanvas.style.cssText = 'position:fixed;left:0;top:0;display:block;pointer-events:none;';
+      if (canvas && canvas.parentNode) canvas.parentNode.insertBefore(glCanvas, canvas);
+      else document.body.prepend(glCanvas);
+      glCanvas.style.width = `${viewW}px`;
+      glCanvas.style.height = `${viewH}px`;
+      v3 = createView3d({ canvas: glCanvas, geo: sim.geo, tuning: table.tuning });
+      v3.resize(viewW, viewH, pixelRatio);
+      return true;
+    } catch (err) {
+      console.error(err);
+      drop3d();
+      return false;
+    }
+  }
+
+  /** Free the 3D view and its canvas (the context too: a page may hold only a few). */
+  function drop3d() {
+    if (v3) {
+      try {
+        v3.dispose();
+      } catch {
+        /* already gone */
+      }
+    }
+    v3 = null;
+    if (glCanvas) {
+      try {
+        const gl = glCanvas.getContext('webgl2');
+        const lose = gl && gl.getExtension('WEBGL_lose_context');
+        if (lose) lose.loseContext();
+      } catch {
+        /* already gone */
+      }
+      glCanvas.remove();
+    }
+    glCanvas = null;
+  }
+
+  /**
+   * The view follows the table's style. When the 3D view cannot be made, the lane goes back to the
+   * classic one (a guest asks the host for it) and the shell says so.
+   */
+  function syncStyleView() {
+    sim = table.sim;
+    const want3d = table.style === 1 && !no3d;
+    if (want3d && !v3 && !make3d()) no3d = true;
+    if ((!want3d || no3d) && v3) drop3d();
+    const next = v3 || view2d;
+    if (next !== view) {
+      view = next;
+      view.setGeo(sim.geo, table.tuning);
+    }
+    if (table.style === 1 && no3d && !askedClassic) {
+      askedClassic = !authority; // a guest asks once; the host's answer is its next `cfg`
+      table.setStyle(0);
+      sim = table.sim;
+      if (o.onNotice) o.onNotice(authority ? `${NO_3D} This is the classic lane.` : `${NO_3D} Asking for the classic lane.`);
+    }
+    if (table.style === 0) askedClassic = false;
+  }
+  syncStyleView();
+
+  // Where the lane is on this screen: the classic lane's transform, or the 3D view's camera. The
+  // touch goes through here too (the 3D view takes it at the height of a ball in the hand).
+  const scr = {
+    sx: 0,
+    sy: 0,
+    screenToLane(x, y, out) {
+      scr.sx = x;
+      scr.sy = y;
+      return v3 ? v3.screenToLane(x, y, out) : lane.screenToLane(x, y, out);
+    },
+    laneToScreen(x, y, out) {
+      return v3 ? v3.laneToScreen(x, y, out) : lane.laneToScreen(x, y, out);
+    },
+  };
+  /** CSS px per lane px across the lane at the foul line. */
+  const scrScale = () => (v3 ? v3.laneScreenW / sim.geo.lw : lane.scale);
+  const rackPt = { x: 0, y: 0 };
 
   /** The seat a finger on this device throws for right now. */
   const fingerSeat = () => (solo ? match.turn : me);
@@ -188,7 +308,8 @@ export function createPlay(o) {
     const k = ballSpec(ball, t).speed;
     return {
       ...t,
-      flickGain: t.flickGain * s * (solo ? ONE_IPAD_FLICK : 1) * k,
+      // The 3D lane: the same ball for the same finger on the glass as the classic lane, at the foul line.
+      flickGain: t.flickGain * s * (solo ? ONE_IPAD_FLICK : 1) * k * (v3 ? lane.scale / Math.max(1e-6, scrScale()) : 1),
       maxSpeed: t.maxSpeed * s * k,
       minShotSpeed: t.minShotSpeed * s,
     };
@@ -197,6 +318,12 @@ export function createPlay(o) {
   /** Which rack slot a touch is on, or -1. */
   function slotAt(x, y) {
     const g = sim.geo;
+    if (v3) {
+      // The rack stands higher than a ball in the hand: the touch is taken at the rack's height.
+      v3.screenToLane(scr.sx, scr.sy, rackPt, v3.rackZ);
+      x = rackPt.x;
+      y = rackPt.y;
+    }
     const reach = 1.15 * g.r;
     for (let i = 0; i < g.rackSlots.length; i++) {
       const s = g.rackSlots[i];
@@ -335,6 +462,7 @@ export function createPlay(o) {
   // lane is played. A touch is turned back to the lane as played, so the ball in the hand sits
   // under the finger and the ball goes where the finger sent it on the glass.
   const trueX = (x, y) => {
+    if (v3) return x; // the 3D view's touch is already the lane as played
     const g = sim.geo;
     return g.cx + (x - g.cx) / nearScale(g, table.tuning, y);
   };
@@ -384,7 +512,7 @@ export function createPlay(o) {
       return thrower.held;
     },
   };
-  const unbind = bindFlickPointer(canvas, lane, laneThrow);
+  const unbind = bindFlickPointer(canvas, scr, laneThrow);
 
   // --- DOM: one line of help over the lane, the totals, the result card ----------------------
   const hint = document.createElement('div');
@@ -401,8 +529,8 @@ export function createPlay(o) {
   /** The help sits on the lane just beyond the foul line, on the bowler's screen, turned to face them. */
   function placeHint() {
     const g = sim.geo;
-    const k = lane.scale;
-    lane.laneToScreen(g.cx, g.foulY - 0.13 * g.H, spot);
+    const k = scrScale();
+    scr.laneToScreen(g.cx, g.foulY - 0.13 * g.H, spot);
     const w = Math.max(150, Math.min(330, (g.gx1 - g.gx0) * k - 16));
     hint.style.width = `${w}px`;
     hint.style.left = `${Math.round(spot.x)}px`;
@@ -463,24 +591,34 @@ export function createPlay(o) {
 
   function updateBoard() {
     const g = sim.geo;
-    const k = lane.scale;
+    const k = scrScale();
     const near = showsLane();
     const turned = pass && table.facing === 1;
     const frameText = match.over ? '–' : `${Math.min(match.frames, table.phase === 'cycle' && table.last ? table.last.frame : match.frame)}/${match.frames}`;
-    const key = [near, turned, table.spinning, viewW, viewH, k, g.x0, g.foulY, match.scores[0], match.scores[1], match.turn, match.over, frameText, alone ? best[match.frames] : 0].join('|');
-    if (key === boardKey) return;
-    boardKey = key;
     // The bowler's screen: the strip left of the approach. The watcher's: the strip beside the
     // lane on their left, which is the lane's right.
     let stripW;
     if (near) {
-      lane.laneToScreen(g.x0 / 2, g.foulY + 0.52 * g.approach, spot);
+      scr.laneToScreen(g.x0 / 2, g.foulY + 0.52 * g.approach, spot);
       stripW = g.x0 * k;
     } else {
-      lane.laneToScreen(g.gx1 + (g.W - g.gx1) / 2, 0.62 * g.H, spot);
+      scr.laneToScreen(g.gx1 + (g.W - g.gx1) / 2, 0.62 * g.H, spot);
       stripW = (g.W - g.gx1) * k;
     }
-    const w = Math.max(44, Math.min(120, stripW - 12));
+    // The spot is part of the key: the 3D camera turns with the table a frame after the turn does.
+    const key = [near, turned, !!v3, Math.round(spot.x), Math.round(spot.y), table.spinning, viewW, viewH, k, g.x0, g.foulY, match.scores[0], match.scores[1], match.turn, match.over, frameText, alone ? best[match.frames] : 0].join('|');
+    if (key === boardKey) return;
+    boardKey = key;
+    let w = Math.max(44, Math.min(120, stripW - 12));
+    if (v3) {
+      // The 3D lane's camera leaves no strip beside the lane: the panel keeps a readable width and
+      // stays whole on the screen, clear of the corner buttons.
+      w = Math.min(104, Math.max(44, viewW * 0.2));
+      const padX = w / 2 + 10;
+      const padY = 84;
+      spot.x = Math.max(padX, Math.min(viewW - padX, spot.x));
+      spot.y = Math.max(padY, Math.min(viewH - padY, spot.y));
+    }
     const small = w < 76;
     board.style.width = `${w}px`;
     board.style.left = `${Math.round(spot.x)}px`;
@@ -758,7 +896,7 @@ export function createPlay(o) {
   /** Is this place on the lane drawn on this screen? */
   function here(y) {
     if (solo) return true;
-    lane.laneToScreen(sim.geo.cx, y, spot);
+    scr.laneToScreen(sim.geo.cx, y, spot);
     return spot.y >= 0 && spot.y <= viewH;
   }
   const loud = (speed, full) => Math.max(0.1, Math.min(1, speed / (full * sim.geo.s)));
@@ -779,6 +917,7 @@ export function createPlay(o) {
     if (!view || !thrower) return; // the table's own start-up, before the rest exists
     switch (type) {
       case 'cfg':
+        syncStyleView(); // the lane style may have changed with it (a new sim)
         view.setGeo(sim.geo, table.tuning);
         thrower.setGeo(sim.geo, throwTuning());
         // The lane changed under a ball in the hand or set down: it goes back to the rack.
@@ -796,6 +935,10 @@ export function createPlay(o) {
       case 'look':
         // A guest asked for a lane theme (the table checked it): applied as the host's own choice.
         if (authority) applyLook(data.look);
+        break;
+      case 'style':
+        // A guest asked for the other lane (the table checked it): a fresh game on it, for both.
+        if (authority && o.onNotice) o.onNotice(changeStyle(data.style, true));
         break;
       case 'notice':
         if (o.onNotice) o.onNotice(data.text);
@@ -913,7 +1056,7 @@ export function createPlay(o) {
       const up = sim.standing();
       const standing = [];
       for (const p of sim.pins) if (up.includes(p.id)) standing.push({ id: p.id, x: p.x, y: p.y });
-      const s = chooseShot({ geo: g, tuning: table.tuning, standing, level: bot, random: Math.random, balls: rack });
+      const s = chooseShot({ geo: g, tuning: table.tuning, standing, level: bot, random: Math.random, balls: rack, lane: table.style === 1 ? '3d' : '' });
       if (s && [s.x, s.y, s.vx, s.vy].every((n) => Number.isFinite(n)) && s.vy < 0) {
         const ball = rack.includes(s.ball) ? s.ball : rack[0];
         return { ...s, ball, spin: Number.isFinite(s.spin) ? s.spin : 0, foul: false };
@@ -987,6 +1130,7 @@ export function createPlay(o) {
   const cycleModel = { kind: '', t: 0, plan: null };
   const retModel = { t: 0, plan: null, color: 0 };
   const rackModel = { colors: [], out: [], pick: -1 };
+  const viewModel = { w: 0, h: 0 };
   for (let i = 0; i < BALL_COLORS; i++) rackModel.colors.push(i);
   const frameModel = {
     nowMs: 0, ball: null, ballColor: 0, hand: null, placed: null, pins: null, cycle: null, ret: null, rack: rackModel,
@@ -1024,7 +1168,7 @@ export function createPlay(o) {
     const cw = canvas.width;
     const ch = canvas.height;
     const g = sim.geo;
-    const laneW = g.lw * lane.scale * pixelRatio;
+    const laneW = g.lw * scrScale() * pixelRatio;
     const w = Math.min(0.86 * cw, Math.max(300, 1.15 * laneW));
     const h = w / 2;
     // The panel drops in from above it (turned: from below), about 0.65 of its width.
@@ -1094,6 +1238,20 @@ export function createPlay(o) {
     fillScorer(now);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (v3) {
+      // The 3D lane: the picture is on the WebGL canvas below; this one keeps only the calls.
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      m.angle = lane.angle;
+      m.mode = mode;
+      m.cfg = table.cfg;
+      viewModel.w = viewW;
+      viewModel.h = viewH;
+      m.view = viewModel;
+      m.calibOn = table.calibOn;
+      v3.draw(m);
+      if (call) drawCalls();
+      return;
+    }
     view.drawBackdrop(ctx, canvas.width, canvas.height);
     lane.applyLaneTransform(ctx, pixelRatio);
     view.draw(ctx, m);
@@ -1142,6 +1300,21 @@ export function createPlay(o) {
     return Math.min(1, Math.hypot(b.vx, b.vy) / (table.tuning.maxSpeed * sim.geo.s));
   }
 
+  /**
+   * The lane style (CONTRACT-scenes 7.1). The authority starts a fresh game on the new lane for both
+   * tables; a guest asks the host. `asked`: the other iPad asked for it. Returns the line to show.
+   */
+  function changeStyle(i, asked) {
+    if (i === 1 && no3d) return asked ? `The other iPad asked for the 3D lane. ${NO_3D}` : NO_3D;
+    if (!authority) return table.setStyle(i) ? 'The other iPad is asked to change the lane.' : '';
+    if (i === table.style) return `Lane: ${STYLES[i]}.`;
+    if (thrower.held) thrower.cancel();
+    hand = null;
+    botPlan = null;
+    table.setStyle(i);
+    return `Lane: ${STYLES[table.style]}. A new game starts.`;
+  }
+
   /** Authority: take a lane theme as a tuning change (saved, applied when the table is idle, sent to the guest). */
   function applyLook(v) {
     saved = sanitizeTuning({ ...saved, look: v });
@@ -1162,7 +1335,26 @@ export function createPlay(o) {
 
   return {
     table,
-    sim,
+    /** The sim in use (sim.js, or sim3d.js on the 3D lane): a new object when the lane changes. */
+    get sim() {
+      return sim;
+    },
+    /** The lane styles (CONTRACT-scenes section 7): the menu's Lane row. */
+    styles: STYLES,
+    styleLabel: 'Lane',
+    get style() {
+      return table.style;
+    },
+    /** Choose the lane (0 Classic, 1 3D). A change starts a fresh game. Returns the line to show, or ''. */
+    setStyle(i) {
+      const v = Number(i);
+      if (!Number.isInteger(v) || v < 0 || v >= STYLES.length || disposed) return '';
+      return changeStyle(v, false);
+    },
+    /** The 3D lane's view (view3d.js), or null on the classic lane. */
+    get view3d() {
+      return v3;
+    },
     match,
     lane,
     flick: thrower,
@@ -1226,6 +1418,11 @@ export function createPlay(o) {
       if (thrower.held) thrower.cancel();
       hand = null;
       table.setView(w, h);
+      if (v3 && glCanvas) {
+        glCanvas.style.width = `${w}px`;
+        glCanvas.style.height = `${h}px`;
+        v3.resize(w, h, ratio);
+      }
       if (solo) table.requestCfg(worldFor(h), saved);
       else if (authority && cfg) table.requestCfg(cfg, saved);
       placeHint();
@@ -1330,7 +1527,8 @@ export function createPlay(o) {
       tixWait.dispose();
       for (const { strip } of printing) strip.dispose();
       tixLayer.remove();
-      view.dispose();
+      drop3d();
+      view2d.dispose();
       hint.remove();
       board.remove();
       over.remove();

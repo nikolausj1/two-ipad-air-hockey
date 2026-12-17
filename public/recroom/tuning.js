@@ -13,8 +13,8 @@ export const TUNING = {
   farFoulFrac: 0.05, // far foul line: this fraction of H past the seam, on the far screen
   zone3Frac: 0.18, // depth of the 3 zone / H
   zone2Frac: 0.18, // depth of the 2 zone / H
-  friction: 900, // constant deceleration, px/s^2
-  drag: 1.8, // linear drag, 1/s
+  friction: 1000, // constant deceleration, px/s^2 (the owner's choice, 2026-12-17; was 900)
+  drag: 1.2, // linear drag, 1/s (the owner's choice, 2026-12-17; was 1.8)
   restitution: 0.9, // puck to puck
   stopSpeed: 6, // below this a puck is at rest, px/s
   maxSpeed: 6000, // cap on release speed, px/s
@@ -23,7 +23,7 @@ export const TUNING = {
   flickWindowMs: 80, // how far back the release velocity looks
   spinMs: 1000, // table spin duration
   summaryMs: 3500, // how long the round summary shows
-  view3d: 0, // 0: the table from straight above; 1: first person, from the shooter's end (games/shuffleboard/view3d.js). One for both iPads.
+  view3d: 0, // 0 Overhead: the table from straight above; 1 First person, from the shooter's end (games/shuffleboard/view3d.js); 2 Long table: first person on a table LONG.k times as long. One for both iPads.
 };
 
 /** Allowed range of every key (used by sanitizeTuning). */
@@ -46,7 +46,7 @@ const RANGES = {
   flickWindowMs: [20, 250, 5],
   spinMs: [200, 4000, 50],
   summaryMs: [1000, 8000, 100],
-  view3d: [0, 1, 1],
+  view3d: [0, 2, 1],
 };
 
 const LABELS = {
@@ -94,6 +94,70 @@ export function sanitizeTuning(obj) {
   return out;
 }
 
+/** The names of the views, by `view3d`. */
+export const VIEWS = ['Overhead', 'First person', 'Long table'];
+
+/**
+ * The long table (view3d 2). See docs/rec-room/CONTRACT-shuffle3d.md section 7.
+ * The board is `k` times as long as the others (same width, same puck); a shot takes `b` times as long.
+ * The camera is pinned in the picture by `nearV`, `farV`, `taper` and `nearWidth` (camera3d.js fits it);
+ * the foul lines are placed in the picture and turned into lane y through the camera's map along the
+ * centre line, so this file and the camera agree to the last bit.
+ */
+export const LONG = {
+  k: 2.5, // the board's length, against the other views' board
+  b: 1.3, // a shot lasts this many times as long (time scale of the physics)
+  // The finger's track on the long table is foreshortened more along the table (and a little less across it)
+  // than on the first-person table: these even it out, so the same finger movement on screen sends the puck
+  // to the same share of the table and the same place across it as there (measured near the near foul line).
+  flickY: 0.57,
+  flickX: 1.1,
+  nearV: 0.95, // the board's near end lands this far down the picture, as a fraction of its length 2H + G
+  farV: 0.09, // the board's far end lands this far into the FAR iPad from its outer edge, as a fraction of H
+  taper: 0.5, // the far end is this wide in the picture against the near end
+  nearWidth: 0.88, // the near end is this wide in the picture, as a fraction of W
+  foulV: 0.9, // the far foul line lands no nearer the seam than this, as a fraction of H on the far iPad
+  nearFoul: 0.6, // the near foul line lands this share of the overhead view's distance past the seam (nearFoulFrac):
+  // where the first-person view has it (0.25 H by default), so the finger has as long a run up
+};
+
+/**
+ * The tuning a game plays with: on the long table the speeds, friction and drag are rescaled so a shot is
+ * the same shot on a table `k` times as long that takes `b` times as long (positions along the table times
+ * k, time times b: speeds times k / b, friction times k / b^2, drag divided by b). The table is not wider, so
+ * a flick's sideways part is not stretched: `flickSide` scales it back (the flick's vx is multiplied by
+ * flickGain * flickSide, so a shot drifts across the long table as far as across the short one). Every user
+ * of the physics goes through this (the sim, the flick, the computer player), so the sliders keep meaning
+ * what they say. Any other view: `t` itself. Never sanitize the result: it may lie outside the sliders' ranges.
+ * @param {typeof TUNING} t a sanitized tuning
+ */
+export function playTuning(t) {
+  if (!t || t.view3d !== 2) return t;
+  const v = LONG.k / LONG.b;
+  return {
+    ...t,
+    friction: (t.friction * LONG.k) / (LONG.b * LONG.b),
+    drag: t.drag / LONG.b,
+    stopSpeed: t.stopSpeed * v,
+    maxSpeed: t.maxSpeed * v,
+    minShotSpeed: t.minShotSpeed * v,
+    flickGain: t.flickGain * v * LONG.flickY,
+    flickSide: LONG.flickX / (LONG.k * LONG.flickY),
+  };
+}
+
+/**
+ * A saved tuning, before it is sanitized: one that still holds exactly the old defaults for friction and
+ * drag (900 and 1.8) takes the new ones. Anything else is the person's own and is kept.
+ * @param {*} obj
+ */
+export function migrateTuning(obj) {
+  if (obj && typeof obj === 'object' && obj.friction === 900 && obj.drag === 1.8) {
+    return { ...obj, friction: TUNING.friction, drag: TUNING.drag };
+  }
+  return obj;
+}
+
 /** Width / height of the widest portrait iPad (4:3). */
 const PORTRAIT_MAX = 0.75;
 
@@ -111,6 +175,7 @@ export function laneGeometry(cfg, tuning) {
   // the height, and a puck sized from a landscape width is nearly as deep as a zone: almost every
   // puck would touch a line and score the lower value.
   const r = t.puckRFrac * Math.min(W, PORTRAIT_MAX * H);
+  if (t.view3d === 2) return longGeometry(cfg, t, r);
   const x0 = t.gutterFrac * W;
   const x1 = W - x0;
   const y0 = t.endFrac * H;
@@ -130,4 +195,66 @@ export function laneGeometry(cfg, tuning) {
     holdMaxX: x1 - r,
     holdMaxY: y1 - r,
   };
+}
+
+/**
+ * The long table's geometry. The world (the lane frame: the table, the sim, the flick) is `L` long; the
+ * picture (the two screens) is still `PL` = 2H + G long, and the camera maps one onto the other. The board
+ * is LONG.k times as long as the other views' board; the gutters at its ends are as deep as theirs; the 3 and
+ * 2 zones keep their share of the board (k times as deep). The foul lines are placed in the PICTURE: the far
+ * one at LONG.foulV of H on the far iPad (or farther from the seam if the slider says so), the near one
+ * LONG.nearFoul * nearFoulFrac of H past the seam (about where the first-person view has it). Rational
+ * arithmetic only.
+ */
+function longGeometry(cfg, t, r) {
+  const { W, H, G } = cfg;
+  const PL = 2 * H + G;
+  const x0 = t.gutterFrac * W;
+  const x1 = W - x0;
+  const y0 = t.endFrac * H;
+  const Lb = LONG.k * (PL - t.nearEndFrac * H - y0);
+  const y1 = y0 + Lb;
+  const L = y1 + t.nearEndFrac * H;
+  const yOfV = pictureToLaneY(cfg, Lb, y1);
+  const farFoulY = yOfV(H * Math.min(LONG.foulV, 1 - t.farFoulFrac));
+  const nearFoulY = yOfV(H + G + LONG.nearFoul * t.nearFoulFrac * H);
+  const zone3Y = y0 + LONG.k * t.zone3Frac * H;
+  const zone2Y = zone3Y + LONG.k * t.zone2Frac * H;
+  return {
+    W, H, G, L, r,
+    x0, x1, y0, y1,
+    nearFoulY, farFoulY,
+    zone3Y, zone2Y,
+    homeX: W / 2,
+    homeY: y1 - 2 * r,
+    holdMinX: x0 + r,
+    holdMaxX: x1 - r,
+    holdMaxY: y1 - r,
+    long: true,
+    PL,
+  };
+}
+
+/**
+ * The long table's camera along the board's centre line, as a map from picture v to lane y. The depth of a
+ * point l from the near end is proportional to D + l (D fixed by the taper), so v = A + B / (D + l), pinned
+ * at the near end (LONG.nearV of PL) and the far end (LONG.farV of H). camera3d.js fits its camera to the same
+ * pins, so this is exactly its map.
+ * @returns {(v: number) => number}
+ */
+export function pictureToLaneY(cfg, Lb, y1) {
+  const { D, A, B } = longMap(cfg, Lb);
+  return (v) => y1 - (B / (v - A) - D);
+}
+
+/** The constants of the long table's map along the centre line: v = A + B / (D + l). */
+export function longMap(cfg, Lb) {
+  const PL = 2 * cfg.H + cfg.G;
+  const rho = LONG.taper;
+  const D = (Lb * rho) / (1 - rho);
+  const vN = LONG.nearV * PL;
+  const vF = LONG.farV * cfg.H;
+  const B = ((vN - vF) * D * (D + Lb)) / Lb;
+  const A = vN - B / D;
+  return { D, A, B, vN, vF, rho };
 }

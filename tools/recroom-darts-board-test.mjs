@@ -17,6 +17,7 @@ const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
 
 check(LOOKS.length === 3 && SETS.length === 3 && THROW_MODES.join() === 'aim,flick', 'three looks, three sets, two throws');
 check(JSON.stringify(sanitizeTuning(null)) === JSON.stringify(TUNING), 'sanitizeTuning(null) is the defaults');
+check(TUNING.bounceOuts === 0 && sanitizeTuning({}).bounceOuts === 0 && sanitizeTuning({ look: 1, bounce: 0.3 }).bounceOuts === 0 && sanitizeTuning({ bounceOuts: 1 }).bounceOuts === 1 && sanitizeTuning({ bounceOuts: 5 }).bounceOuts === 1, 'bounceOuts is off by default and for a tuning saved before it existed');
 check(sanitizeTuning({ look: 7, bounce: -3, nonsense: 1 }).look === 2 && sanitizeTuning({ bounce: -3 }).bounce === 0 && !('nonsense' in sanitizeTuning({ nonsense: 1 })), 'sanitizeTuning clamps and drops unknown keys');
 check(TUNING_META.every((m) => m.key in TUNING && m.min <= TUNING[m.key] && TUNING[m.key] <= m.max && m.step > 0 && m.label), 'every slider has a key, a label and a range that holds its default');
 check(setSpec(1).sway === 1 && setSpec(1).speed === 1 && setSpec(99).grams === 22, 'the medium set is exactly 1, 1 and is the fallback');
@@ -116,7 +117,9 @@ check(wireDist(geo, geo.bx, geo.by) === r.bull && near(wireDist(geo, geo.bx, geo
   check(wireDist(geo, geo.bx, geo.by - geo.R) === Infinity, 'the number ring has no wires');
 
   const never = sanitizeTuning({ ...TUNING, bounce: 0 });
-  const always = sanitizeTuning({ ...TUNING, bounce: 1 });
+  const always = sanitizeTuning({ ...TUNING, bounceOuts: 1, bounce: 1 });
+  const offTuning = sanitizeTuning({ ...TUNING, bounceOuts: 0, bounce: 1 });
+  check(!resolveLanding(geo, offTuning, sx, sy, 7).bounce, 'bounceOuts 0: nothing falls out even with bounce 1');
   const out = resolveLanding(geo, always, sx, sy, 7);
   check(out.bounce && out.hit.ring === 'bounce' && out.hit.score === 0 && !out.off, 'bounce 1: a dart on a wire falls out and scores nothing');
   const kept = resolveLanding(geo, never, sx, sy, 7);
@@ -128,11 +131,12 @@ check(wireDist(geo, geo.bx, geo.by) === r.bull && near(wireDist(geo, geo.bx, geo
   const past = resolveLanding(geo, never, geo.bx + 3, geo.by - r.d1 - 0.3, 1);
   check(past.hit.ring === 'miss' && !past.off && !past.bounce, 'a dart just outside it is in the number ring');
   // The same seed gives the same answer; over many seeds the share that fall out is `bounce`.
+  const BOUNCY = { ...TUNING, bounceOuts: 1 };
   let outs = 0;
   let same = true;
   for (let seed = 1; seed <= 2000; seed++) {
-    const a1 = resolveLanding(geo, TUNING, sx, sy, seed);
-    const a2 = resolveLanding(geo, TUNING, sx, sy, seed);
+    const a1 = resolveLanding(geo, BOUNCY, sx, sy, seed);
+    const a2 = resolveLanding(geo, BOUNCY, sx, sy, seed);
     if (JSON.stringify(a1) !== JSON.stringify(a2)) same = false;
     if (a1.bounce) outs++;
   }
@@ -164,7 +168,7 @@ check(wireDist(geo, geo.bx, geo.by) === r.bull && near(wireDist(geo, geo.bx, geo
     if (Math.hypot(x - geo.bx, y - geo.by) > geo.Rd) continue;
     n++;
     if (wireDist(geo, x, y) < geo.wireW) wires++;
-    if (resolveLanding(geo, TUNING, x, y, n).bounce) outs++;
+    if (resolveLanding(geo, { ...TUNING, bounceOuts: 1 }, x, y, n).bounce) outs++;
   }
   const share = outs / n;
   console.log(`     (a dart anywhere on the face: ${(100 * wires / n).toFixed(1)}% touch a wire, ${(100 * share).toFixed(2)}% fall out)`);

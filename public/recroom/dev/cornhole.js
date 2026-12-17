@@ -10,7 +10,9 @@
 //   &wind=1      the breeze on          &bare=1     no harness buttons (screenshots)
 //   &go=1       skip the bag chooser (both seats ready), for screenshots
 //   &switch=N&at=ms[&who=guest]  choose scene N after `at` ms (a guest asks the host), to see a live change
-//   &look=0|1|2 the scene: Backyard, Beach, Blacklight (the host's in a duo page; the guest takes it)
+//   &look=0|1|2 the scene: Backyard, Beach, Cosmic (the host's in a duo page; the guest takes it). Cosmic has its own
+//        bag set in the bag chooser. Without &wind the breeze follows the runner's default (on outdoors, off in Cosmic).
+//   (the art page, cornhole-art.html, has the fixed pictures: &cosmic=1 &frame=tape&x=0.7&dist=0.45 &frame=wind &scene=styles)
 //
 // In duo the page holds two iframes, each a whole "iPad" (cornhole.html?role=host|guest&...), and
 // passes their messages through after `delay` ms (as JSON, like the real link). `layout=stack`
@@ -25,7 +27,7 @@ const qs = new URLSearchParams(location.search);
 const role = qs.get('role'); // 'host' | 'guest' inside a duo page
 const modeQ = qs.get('mode') || 'solo';
 const levelQ = ['easy', 'medium', 'hard'].includes(qs.get('level')) ? qs.get('level') : 'medium';
-const windQ = qs.get('wind') === '1';
+const windQ = qs.has('wind') ? qs.get('wind') === '1' : undefined; // absent: the runner's own default (on outdoors, off in Cosmic)
 // the scene (CONTRACT-scenes.md): &look=0|1|2, or the old &place=yard|beach|arcade
 const lookQ = qs.has('look') ? Number(qs.get('look')) : qs.has('place') ? { yard: 0, beach: 1, arcade: 2 }[qs.get('place')] : undefined;
 if (qs.get('bare') === '1') document.body.classList.add('bare');
@@ -188,6 +190,7 @@ function devicePage() {
       send({ t: 'sync' });
     } else start();
   });
+  if (lookQ >= 0 && lookQ <= 2) $('h-look').value = String(lookQ); // show the scene the page was opened in
   $('h-look').addEventListener('change', () => play && toast(`Scene: ${play.setLook(Number($('h-look').value))}`));
   let calib = false;
   $('h-calib').addEventListener('click', () => {

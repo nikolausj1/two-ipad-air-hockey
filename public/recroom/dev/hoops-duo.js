@@ -10,6 +10,7 @@
 //      &lat=<ms> a delay added each way   &gap=<px> the seam gap (default 83)   &roundS=<s> ...any hoops.html
 //      option (tuning keys, err, again=1)   &scale=<k>  stage scale (default: fit the window)   &ui=0 hides the bar
 //      &chan=<name> the BroadcastChannel (default: a fresh one for this page)
+//      &style=0|1|2 the host's style (Own hoop, Flat, One view; the guest takes it from the host's cfg)   &askStyle=<i> / &hostStyle=<i> &askAt=<ms>  change it mid-game
 //      &look=0|1|2 the host's scene (the guest takes it from the host's cfg)   &askLook=<i> / &hostLook=<i> &askAt=<ms>  change it mid-game
 // See docs/rec-room/CONTRACT-hoops.md section 24.
 
@@ -87,6 +88,23 @@ for (const b of document.querySelectorAll('button.look')) b.addEventListener('cl
 // &askLook=<i> [&askAt=<ms>]: the guest asks for a scene once the game is under way (screenshots, the live check)
 if (qs.has('askLook')) setTimeout(() => setLook('guest', Number(qs.get('askLook'))), Number(qs.get('askAt')) || 6000);
 if (qs.has('hostLook')) setTimeout(() => setLook('host', Number(qs.get('hostLook'))), Number(qs.get('askAt')) || 6000);
+
+// the style: the host's table keeps it and tells the guest's; a guest's `setStyle` asks the host. The line shows in the title.
+function setStyle(who, i) {
+  try {
+    const line = frames[who].contentWindow.__hp.play.setStyle(i);
+    document.title = `style ${who} -> ${i}: ${line}`;
+    setTimeout(() => {
+      try { document.title += ` | now host ${frames.host.contentWindow.__hp.play.style} (shown ${frames.host.contentWindow.__hp.play.styleShown}), guest ${frames.guest.contentWindow.__hp.play.style} (shown ${frames.guest.contentWindow.__hp.play.styleShown})`; } catch { /* not ready */ }
+    }, 700);
+  } catch {
+    /* not ready */
+  }
+}
+for (const b of document.querySelectorAll('button.style')) b.addEventListener('click', () => setStyle(b.dataset.who, Number(b.dataset.style)));
+// &askStyle=<i> / &hostStyle=<i> [&askAt=<ms>]: change the style once the game is under way
+if (qs.has('askStyle')) setTimeout(() => setStyle('guest', Number(qs.get('askStyle'))), Number(qs.get('askAt')) || 6000);
+if (qs.has('hostStyle')) setTimeout(() => setStyle('host', Number(qs.get('hostStyle'))), Number(qs.get('askAt')) || 6000);
 
 $('cut').addEventListener('click', () => post({ t: 'dev-link', up: false }));
 $('restore').addEventListener('click', () => post({ t: 'dev-link', up: true }));

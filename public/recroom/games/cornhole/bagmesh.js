@@ -339,6 +339,155 @@ export function poseBag(out, geo, x, y, z, yaw = 0, tilt = 0, droop = 0, seed = 
   return out;
 }
 
+/**
+ * The Cosmic bags' designs, drawn on the face before the weave goes over them. The cloth is a
+ * fluorescent dye (`pal.base`); `pal.alt` is a dark or contrasting dye, `pal.acc` the bright one.
+ * `size` px across the 0.15 m face, `k` px per metre. Everything stays 1.2 cm inside the seam.
+ */
+function paintCosmic(ctx, pattern, pal, size, k, R) {
+  const c = size / 2;
+  const col = (v, a = 1) => css(v, a);
+  const dot = (x, y, r, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+  const sparkle = (x, y, r, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.quadraticCurveTo(x, y, x, y + r);
+    ctx.quadraticCurveTo(x, y, x - r, y);
+    ctx.quadraticCurveTo(x, y, x, y - r);
+    ctx.fill();
+  };
+  const inside = () => 0.02 * k + R() * (size - 0.04 * k);
+  const specks = (n, fill, rmin, rmax, avoid) => {
+    for (let i = 0; i < n; i++) {
+      const x = inside(), y = inside();
+      if (avoid && Math.hypot(x - c, y - c) < avoid) continue;
+      dot(x, y, (rmin + R() * (rmax - rmin)) * k, fill);
+    }
+  };
+  if (pattern === 'planet') {
+    // the far half of the ring, the planet with its bands, the near half of the ring
+    const tilt = -0.38;
+    const ring = (from, to, w, fill) => {
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = w * k;
+      ctx.beginPath();
+      ctx.ellipse(c, c, 0.066 * k, 0.019 * k, tilt, from, to);
+      ctx.stroke();
+    };
+    specks(14, col(pal.alt, 0.7), 0.0016, 0.0034, 0.075 * k);
+    ring(Math.PI, Math.PI * 2, 0.0085, col(pal.acc));
+    const r = 0.037 * k;
+    const g = ctx.createRadialGradient(c - r * 0.35, c - r * 0.4, r * 0.1, c, c, r);
+    g.addColorStop(0, col(pal.alt.map((v) => Math.min(1, v * 1.6 + 0.12))));
+    g.addColorStop(1, col(pal.alt.map((v) => v * 0.55)));
+    dot(c, c, r, g);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(c, c, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = col(pal.base, 0.28);
+    for (const [dy, h] of [[-0.016, 0.006], [-0.002, 0.009], [0.014, 0.005]]) ctx.fillRect(c - r, c + dy * k, 2 * r, h * k);
+    ctx.restore();
+    ring(0, Math.PI, 0.0085, col(pal.acc));
+    ring(0, Math.PI, 0.0022, col(pal.base, 0.55));
+    sparkle(c - 0.052 * k, c - 0.05 * k, 0.009 * k, col(pal.acc));
+    sparkle(c + 0.05 * k, c + 0.046 * k, 0.006 * k, col(pal.alt));
+  } else if (pattern === 'galaxy') {
+    const halo = ctx.createRadialGradient(c, c, 0, c, c, 0.062 * k);
+    halo.addColorStop(0, col(pal.alt, 0.95));
+    halo.addColorStop(0.7, col(pal.alt, 0.7));
+    halo.addColorStop(1, col(pal.alt, 0));
+    dot(c, c, 0.062 * k, halo);
+    for (let arm = 0; arm < 2; arm++) {
+      for (let i = 0; i < 150; i++) {
+        const t = i / 149;
+        const th = t * 3.7 + arm * Math.PI + 0.3;
+        const r = (0.005 + t * 0.052) * k;
+        const x = c + Math.cos(th) * r + (R() - 0.5) * 0.007 * k * (0.3 + t);
+        const y = c + Math.sin(th) * r * 0.9 + (R() - 0.5) * 0.007 * k * (0.3 + t);
+        dot(x, y, (0.0042 - 0.0026 * t + R() * 0.0012) * k, col(pal.acc, 0.95 - 0.45 * t));
+      }
+    }
+    const core = ctx.createRadialGradient(c, c, 0, c, c, 0.014 * k);
+    core.addColorStop(0, col(pal.acc));
+    core.addColorStop(1, col(pal.acc, 0));
+    dot(c, c, 0.014 * k, core);
+    specks(18, col(pal.alt, 0.85), 0.0013, 0.0028, 0.07 * k);
+  } else if (pattern === 'comet') {
+    // a head up in the right corner, a tail of streaks back toward the lower left
+    const hx = c + 0.03 * k, hy = c - 0.034 * k, dx = -0.8, dy = 0.6; // the tail's direction
+    const L = 0.115 * k;
+    const tg = ctx.createLinearGradient(hx, hy, hx + dx * L, hy + dy * L);
+    tg.addColorStop(0, col(pal.alt, 0.95));
+    tg.addColorStop(1, col(pal.alt, 0));
+    ctx.fillStyle = tg;
+    ctx.beginPath();
+    ctx.moveTo(hx - dy * 0.019 * k, hy + dx * 0.019 * k);
+    ctx.lineTo(hx + dx * L, hy + dy * L);
+    ctx.lineTo(hx + dy * 0.019 * k, hy - dx * 0.019 * k);
+    ctx.closePath();
+    ctx.fill();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const off = (i - 4) * 0.0048 * k;
+      const len = L * (0.45 + R() * 0.5);
+      const sx = hx - dy * off, sy = hy + dx * off;
+      const sg = ctx.createLinearGradient(sx, sy, sx + dx * len, sy + dy * len);
+      sg.addColorStop(0, col(pal.acc, 0.95));
+      sg.addColorStop(1, col(pal.acc, 0));
+      ctx.strokeStyle = sg;
+      ctx.lineWidth = (0.0034 - Math.abs(i - 4) * 0.00045) * k;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + dx * len, sy + dy * len);
+      ctx.stroke();
+    }
+    dot(hx, hy, 0.017 * k, col(pal.alt));
+    dot(hx, hy, 0.012 * k, col(pal.acc));
+    specks(16, col(pal.alt, 0.8), 0.0014, 0.0032, 0);
+    sparkle(c - 0.045 * k, c - 0.04 * k, 0.008 * k, col(pal.alt));
+  } else if (pattern === 'stars') {
+    specks(70, col(pal.alt, 0.55), 0.0012, 0.0045, 0);
+    for (let i = 0; i < 26; i++) dot(inside(), inside(), (0.0016 + R() * 0.0026) * k, col(pal.acc, 0.9));
+    sparkle(c - 0.018 * k, c - 0.02 * k, 0.026 * k, col(pal.acc));
+    sparkle(c + 0.036 * k, c + 0.03 * k, 0.017 * k, col(pal.acc));
+    sparkle(c - 0.04 * k, c + 0.04 * k, 0.013 * k, col(pal.acc));
+    sparkle(c + 0.04 * k, c - 0.045 * k, 0.01 * k, col(pal.alt));
+  } else if (pattern === 'moon') {
+    const r = 0.04 * k;
+    // a soft glow round the disc, the disc, craters, and a shadowed side
+    const gl2 = ctx.createRadialGradient(c, c, r * 0.9, c, c, r * 1.5);
+    gl2.addColorStop(0, col(pal.acc, 0.5));
+    gl2.addColorStop(1, col(pal.acc, 0));
+    dot(c, c, r * 1.5, gl2);
+    dot(c, c, r, col(pal.acc));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(c, c, r, 0, Math.PI * 2);
+    ctx.clip();
+    for (const [x, y, rr] of [[-0.014, -0.012, 0.011], [0.016, 0.006, 0.014], [-0.006, 0.02, 0.008], [0.02, -0.022, 0.006], [-0.026, 0.008, 0.006]]) {
+      dot(c + x * k, c + y * k, rr * k, col(pal.alt, 0.7));
+      dot(c + (x - 0.002) * k, c + (y - 0.002) * k, rr * 0.8 * k, col(pal.acc, 0.6));
+    }
+    dot(c + 0.034 * k, c + 0.012 * k, r * 0.95, col(pal.base, 0.55));
+    ctx.restore();
+    specks(18, col(pal.acc, 0.9), 0.0012, 0.0028, 0.065 * k);
+    sparkle(c - 0.054 * k, c - 0.048 * k, 0.008 * k, col(pal.acc));
+  } else if (pattern === 'grid') {
+    // a neon grid: dark violet lines over the yellow, bright nodes where they cross
+    const p = 0.025 * k;
+    ctx.strokeStyle = col(pal.alt);
+    ctx.lineWidth = 0.0032 * k;
+    for (let x = c - 3 * p; x < size; x += p) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke(); }
+    for (let x = c - 3 * p; x > 0; x -= p) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke(); }
+    for (let y = c - 3 * p; y < size; y += p) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke(); }
+    for (let y = c - 3 * p; y > 0; y -= p) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke(); }
+    for (let x = c - 3 * p; x < size; x += p) for (let y = c - 3 * p; y < size; y += p) dot(x, y, 0.0036 * k, col(pal.acc, 0.9));
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The cloth, painted once per style on a 2D canvas (browser only; nothing runs at import): duck
 // canvas weave, the style's colour and pattern, a stitched seam just in from the edge, a little
@@ -380,6 +529,8 @@ export function paintCloth(style, seed = 1, size = 512) {
       ctx.fillRect(x, 0, s, size);
       ctx.fillRect(x + 2 * s, 0, s * 0.6, size);
     }
+  } else if (style.cosmic) {
+    paintCosmic(ctx, style.pattern, pal, size, k, R);
   } else if (style.pattern === 'star') {
     // one big five-pointed star in the middle
     const r1 = 0.047 * k, r2 = r1 * 0.4;
@@ -428,15 +579,18 @@ export function paintCloth(style, seed = 1, size = 512) {
     else ctx.fillRect(at, s0, tw, l);
   }
   // yard dirt: soft blotches, more toward the edges and one corner
-  for (let i = 0; i < 18; i++) {
+  // (a fluorescent bag in a clean arcade has far less of it, and it is dark violet, not yard dirt)
+  const dirtN = style.cosmic ? 7 : 18;
+  const dirtRGB = style.cosmic ? '40, 20, 60' : '70, 55, 38';
+  for (let i = 0; i < dirtN; i++) {
     const edge = R() < 0.6;
     let x = R() * size, y = R() * size;
     if (edge) { if (R() < 0.5) x = R() < 0.5 ? R() * size * 0.15 : size - R() * size * 0.15; else y = R() < 0.5 ? R() * size * 0.15 : size - R() * size * 0.15; }
     const r = size * (0.04 + R() * 0.12);
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     const a = 0.05 + R() * 0.08;
-    g.addColorStop(0, `rgba(70, 55, 38, ${a})`);
-    g.addColorStop(1, 'rgba(70, 55, 38, 0)');
+    g.addColorStop(0, `rgba(${dirtRGB}, ${a})`);
+    g.addColorStop(1, `rgba(${dirtRGB}, 0)`);
     ctx.fillStyle = g;
     ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
   }

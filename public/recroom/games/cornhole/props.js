@@ -26,6 +26,7 @@ import {
   rng, fbm2, canvas2d,
 } from '../../gl/kit.js';
 import { LIGHT } from './theme.js';
+import { WIND_SPOT } from './placekit.js';
 
 const WIND_MAX = 0.9; // tuning.windMax: the strongest breeze the sim makes, m/s^2
 
@@ -34,7 +35,7 @@ const WIND_MAX = 0.9; // tuning.windMax: the strongest breeze the sim makes, m/s
 // back, and none of it is in front of it.
 const COOLER = { x: -0.78, y: 2.3, yaw: 0.2 }; // its nearest corner is 0.42 m from the board's back left
 const CHAIR = { x: 0.93, y: 2.4, yaw: -0.75 };
-const FLAG = { x: 0.42, y: 2.02, h: 0.4, hoist: 0.07, L: 0.24, H: 0.13 }; // stick top z = h, hoist centre z = h - hoist
+const FLAG = { x: WIND_SPOT.x, y: WIND_SPOT.y, h: 0.27, hoist: 0.06, L: 0.16, H: 0.115 }; // stick top z = h, hoist centre z = h - hoist
 const STRING = { xe: 1.12, yMid: 1.93, yEnd: 2.45, zMid: 0.4, zEnd: 1.02, n: 8, step: 0.24, drop: 0.05, bulb: 0.85 };
 
 // ---------------------------------------------------------------------------------------------

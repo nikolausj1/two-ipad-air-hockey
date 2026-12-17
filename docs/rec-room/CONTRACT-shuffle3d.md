@@ -114,3 +114,57 @@ solo frame is `H / 2` tall by default; use `&h=2360` for the full 820 px wide, 1
 
 The dim fill is a flat constant (no real interreflection). Tilted pucks cast and receive shadows as upright cylinders. Pucks drawn in the
 gutter are not mirrored in the lacquer.
+
+## 7. As built: the long table (tuning view3d 2), 2026-12-17
+
+Three views now: 0 Overhead, 1 First person, 2 Long table (`VIEWS` in tuning.js). Views 0 and 1 are as they
+were, to the last bit: geometry, camera, sim and the computer player are checked against values captured
+before this work (tools/recroom-shuffle-long-test.mjs, section 1), and dev frames of view 1 hashed the same.
+
+**The board.** On the long table the board is `LONG.k` = 2.5 times as long, as wide, same puck. The world
+(lane) length `geo.L` and the picture length `geo.PL` (2H + G) are no longer the same; `pictureLength(geo)`
+in camera3d.js gives the picture's. The 3 and 2 zones keep their share of the board (k times as deep, about
+5.9 puck widths), so the game is no easier. The foul lines are placed in the picture through the camera's
+map along the centre line, `v = A + B / (D + l)` (rational, `longMap` in tuning.js): the far one at
+`LONG.foulV` (0.9) of H on the far iPad, the near one `LONG.nearFoul * nearFoulFrac` of H past the seam
+(0.25 H by default, about where view 1 has it). No line falls in the gap or within 24 px of a seam edge
+for gaps 0 to 60 mm (tested on five screen sizes).
+
+**The camera** (`fitLong`): far end pinned at 0.09 H, near end at 0.95 of the picture, near end 0.88 W wide,
+far end half that. The eye sits behind the near end. At 820 by 1180:
+
+| k | board, puck widths | pitch, degrees | eye height | eye behind near end | waiting puck seen from, degrees |
+| --- | --- | --- | --- | --- | --- |
+| 1.6 | 39 | 52.1 | 51 r | 14 r | 72.8 |
+| 2.0 | 49 | 39.1 | 64 r | 46 r | 52.8 |
+| **2.5** | 62 | 30.3 | 72 r | 81 r | **40.3** |
+| 3.0 | 74 | 24.9 | 75 r | 113 r | 32.9 |
+| 3.5 | 86 | 21.1 | 77 r | 143 r | 27.9 |
+
+So 30 to 42 degrees needs k of about 2.5 to 3.3 with these pins, not 1.6 to 2.0. k = 2.5 gives 40.3 to 40.5
+degrees on every screen and gap tested. The eye is still high (like standing on a step behind a long table).
+
+**Physics** (`playTuning`, one place): positions along the table times k, time times `LONG.b` = 1.3, so
+speeds times k / b, friction times k / b^2, drag divided by b. Sim, flick and computer player all go through
+it; the sliders keep their meaning. The flick also has `flickY` 0.57 (along) and `flickX` 1.1 (across,
+through `flickSide`), so the same finger movement on screen sends the puck the same share of the table and
+the same place across it as in view 1 (tested within 2 points and 3 px). The computer player's direction
+error is divided by k on the long table so it aims as well as on the short one (tested).
+
+**Changing length mid-game** (long to or from either other view): the round starts again on both iPads,
+pucks cleared, scores, round and who shoots first kept, and both show "The table changed length, so this
+round starts again." (table event `notice` with `length: true`). Overhead to First person stays seamless.
+
+**Look.** Lamps re-placed for the long table (`LAMP_Y_LONG`, `LAMP_R_LONG`) so their glints land in the 1
+zone and between seam and near foul line, clear of the lines. The table is baked anisotropically (more
+pixels along), long side at most 4096. The turn lifts to an overhead camera that shows the whole long table,
+the look-at point sliding to the middle; same timing on both iPads.
+
+**HUD** (all views, two iPads): the score bar and the menu button sit on each iPad's outer edge (the bottom
+of each screen), slim; the round summary sits by the seam edge. One iPad unchanged (`body.rr-hud-outer`).
+
+**Defaults**: friction 1000, drag 1.2. A saved tuning with exactly the old defaults (900 and 1.8) takes the
+new ones on load (`migrateTuning`).
+
+**Known limits.** A guest without WebGL2 on a host's long table draws the 2D view of a table that is the
+wrong shape (host falls back to Overhead only when it is the one that fails).

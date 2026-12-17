@@ -8,7 +8,7 @@
 
 import { waitForTickets } from '../../ticketlock.js';
 import { bindFlickPointer } from '../../flick.js';
-import { TUNING, TUNING_META, LOOKS, BAG_STYLES, sanitizeTuning, startLook } from './tuning.js';
+import { TUNING, TUNING_META, LOOKS, BAG_STYLES, COSMIC_LOOK, sanitizeTuning, startLook } from './tuning.js';
 import { soloWorld, project, unproject } from './camera.js';
 import { createCornholeTable } from './table.js';
 import { createThrow, launch } from './throw.js';
@@ -87,8 +87,8 @@ const ease = (t) => t * t * (3 - 2 * t);
 
 /**
  * @param {object} o the options main.js's startRunner builds (see games/bowling/play.js), plus
- * @param {boolean} [o.wind] the breeze option (the authority's choice; a guest takes the host's)
- * @param {number} [o.look] the scene (tuning.js LOOKS: Backyard, Beach, Blacklight), 0..2: the place, the board's
+ * @param {boolean} [o.wind] the breeze option (the authority's choice; a guest takes the host's). Absent: on in Backyard and Beach, off in Cosmic
+ * @param {number} [o.look] the scene (tuning.js LOOKS: Backyard, Beach, Cosmic), 0..2: the place, the board's
  *   paint, the light and the ambience together. When it is in range it wins over the one saved on this
  *   device; a guest takes the host's. One for both iPads: the host decides.
  * @param {string} [o.place] the old way to say it, used only when `look` is missing: 'yard' 0, 'beach' 1, 'arcade' 2
@@ -139,6 +139,7 @@ export function createPlay(o) {
 
   const sfx = createCornholeSounds(o.audio || { output: null });
   const hud = createCornholeHud();
+  hud.setLook(lookI);
   const spot = { x: 0, y: 0 };
   const spot2 = { x: 0, y: 0 };
   const tmpP = { u: 0, v: 0, d: 0 };
@@ -164,7 +165,9 @@ export function createPlay(o) {
     players,
     botSeat: bot ? BOT_SEAT : null,
     turns: !solo || pass,
-    wind: !!o.wind,
+    // an absent o.wind means the breeze is on outdoors (Backyard, Beach) and off indoors (Cosmic); the shell always
+    // passes a boolean, so this only matters for a harness. A guest takes the host's choice from the cfg.
+    wind: typeof o.wind === 'boolean' ? o.wind : authority && lookI !== COSMIC_LOOK,
     look: lookI,
     send: o.send,
     rtt: o.rtt,
@@ -1021,6 +1024,7 @@ export function createPlay(o) {
       if (disposed || data.look === lookI) return;
       lookI = data.look;
       view.setLook(lookI);
+      hud.setLook(lookI);
       sfx.setPlace(view.place);
       if (authority) saveJson(LOOK_KEY, lookI);
       hudDirty = true;

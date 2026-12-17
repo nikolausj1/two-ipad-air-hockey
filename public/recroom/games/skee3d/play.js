@@ -30,6 +30,7 @@ import { createSkeeHud } from './hud.js';
 import { createAlleySounds } from '../alley/sounds.js';
 import { NAME, TICKET_TITLE } from '../alley/name.js';
 import { createFrontResult } from '../hoops/result.js';
+import { createDuoPlay } from './playduo.js';
 
 export const VIEW_KEY = 'recRoom.skee3d.view';
 export const TUNING_KEY = 'recRoom.skee3d.tuning';
@@ -82,6 +83,8 @@ const copyCam = (a, out) => blendCamera(a, a, 0, out || {});
  * @param {number} [o.seed] dev only: the sim's seed
  */
 export function createPlay(o) {
+  // Two iPads: one machine across both screens (playduo.js, CONTRACT-skee3d.md section 10). One iPad is below, unchanged.
+  if (o && (o.mode === 'host' || o.mode === 'guest')) return createDuoPlay(o);
   const { canvas, ctx, onLeave } = o;
   const mode = 'solo';
   let viewW = o.cw;

@@ -2,6 +2,8 @@
 // millisecond timestamps in, no DOM); `bindFlickPointer` wires it to a canvas.
 // See docs/rec-room/CONTRACT.md section 6 and PRD 8.2 (F1 to F5).
 
+import { playTuning } from './tuning.js';
+
 const STILL_MS = 60; // finger still for this long before lift: velocity zero
 const MIN_SPAN_MS = 8; // a fit over less time than this is just noise
 const MOVE_EPS = 0.5; // px; smaller than this is the same place
@@ -91,10 +93,11 @@ export function createFlick({ geo, tuning, onHold, onShot, onCancel }) {
 
   /** Release at the puck position at time tMs. */
   function release(tMs) {
-    const windowMs = num(tu.flickWindowMs, 80);
-    const gain = num(tu.flickGain, 1);
-    const maxSpeed = num(tu.maxSpeed, 6000);
-    const minShot = num(tu.minShotSpeed, 250);
+    const pt = playTuning(tu); // the long table rescales the gain and the speed limits
+    const windowMs = num(pt.flickWindowMs, 80);
+    const gain = num(pt.flickGain, 1);
+    const maxSpeed = num(pt.maxSpeed, 6000);
+    const minShot = num(pt.minShotSpeed, 250);
     let vx = 0;
     let vy = 0;
     const last = samples[samples.length - 1];
@@ -109,7 +112,7 @@ export function createFlick({ geo, tuning, onHold, onShot, onCancel }) {
       const still = tMs - arrive >= STILL_MS;
       if (!still) {
         [vx, vy] = windowVelocity(samples, tMs, windowMs);
-        vx *= gain;
+        vx *= gain * num(pt.flickSide, 1); // the long table does not stretch a flick sideways
         vy *= gain;
         const sp = Math.sqrt(vx * vx + vy * vy);
         if (sp > maxSpeed) {

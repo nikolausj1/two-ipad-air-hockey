@@ -24,6 +24,9 @@
 // grains). setPlace crossfades one ambience into the next.
 
 const FLOOR = 0.0001; // never ramp an exponential to 0
+// The one master level every sound (effects, stings and the ambience under them) passes through, so their balance is
+// unchanged. It was 0.9; the owner asked for about 30 percent less (2026-12-17): 0.9 x 0.7 = 0.63.
+const MASTER = 0.63;
 const BAKE_RATE = 22050; // everything here is dull or sits under 8 kHz, so a low rate is plenty
 const MAX_EVENTS = 14; // short sounds alive at once; past this a new one is dropped
 const MIN_GAP = 0.02; // the same sound is not started twice within 20 ms (ctx seconds)
@@ -600,7 +603,7 @@ export function createCornholeSounds(audio) {
     const ctx = o.ctx;
     // One gentle compressor so a pile-up of bags, a sting and the crickets never clip.
     const input = ctx.createGain();
-    input.gain.value = 0.9;
+    input.gain.value = MASTER;
     let tail = input;
     if (typeof ctx.createDynamicsCompressor === 'function') {
       const comp = ctx.createDynamicsCompressor();

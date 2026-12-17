@@ -27,7 +27,7 @@ export const LIGHT = {
  */
 export const PLACES = [
   { id: 'yard', name: 'Backyard' },
-  { id: 'arcade', name: 'Blacklight' }, // the arcade room with the house lights off (was the warm arcade)
+  { id: 'arcade', name: 'Cosmic' }, // the arcade room with the house lights off (was the warm arcade, then Blacklight)
   { id: 'beach', name: 'Beach' },
 ];
 
@@ -43,7 +43,7 @@ export function placeId(name) {
  */
 export const PLACE_LIGHT = {
   yard: LIGHT,
-  // Blacklight: the Rec Room's arcade with the house lights off, as the cosmic bowling alley is.
+  // Cosmic: the Rec Room's arcade with the house lights off, as the cosmic bowling alley is.
   // The key is a deep violet UV tube straight over the board (dim: it shows the paint's body, the
   // glow comes from the emissive terms), the room is near black, and the machines' neon spills
   // coloured light on the carpet (arcade.js adds those as lights).
@@ -114,7 +114,7 @@ export const SCHEMES = [
   {
     // A UV room: a near-black violet deck, neon bands that fluoresce (the glow map is painted in
     // board.js from `glow`), a glowing ring round the hole, glowing edges.
-    name: 'Blacklight',
+    name: 'Cosmic',
     deck: [0.035, 0.02, 0.08],
     bands: [[1.0, 0.2, 0.78], [0.18, 0.92, 1.0], [0.7, 1.0, 0.16]], // magenta, cyan, lime
     ring: [0.18, 0.92, 1.0],
@@ -125,7 +125,7 @@ export const SCHEMES = [
 ];
 
 /**
- * The blacklight scene's bags: each cloth colour (CLOTH) is mapped in the bag shader to a
+ * The Cosmic scene's bags: each cloth colour (CLOTH) is mapped in the bag shader to a
  * fluorescent one: its hue pushed to full saturation (`sat` above 1 pulls the weaker channels
  * down) and its brightness lifted to `base` + `gain` * brightness^0.7. `k` is how strongly the
  * result glows by itself, over what the violet light shows.
@@ -140,6 +140,14 @@ export const CLOTH = {
   mustard: { base: [0.85, 0.62, 0.13], alt: [0.25, 0.16, 0.08], thread: [0.3, 0.2, 0.1] },
   navy: { base: [0.08, 0.12, 0.28], alt: [0.92, 0.9, 0.84], thread: [0.85, 0.83, 0.76] },
   cream: { base: [0.88, 0.84, 0.72], alt: [0.14, 0.2, 0.36], thread: [0.5, 0.46, 0.38] },
+  // The Cosmic bags (tuning.js COSMIC_STYLES): fluorescent dyes. `alt` is the design's dark or
+  // contrasting colour, `acc` its bright accent. The thread is a pale poly thread that glows.
+  uvOrange: { base: [0.98, 0.42, 0.06], alt: [0.42, 0.04, 0.5], acc: [1.0, 0.92, 0.35], thread: [1.0, 0.85, 0.55] },
+  uvCyan: { base: [0.04, 0.72, 0.95], alt: [0.06, 0.1, 0.55], acc: [0.88, 1.0, 1.0], thread: [0.7, 1.0, 1.0] },
+  uvGreen: { base: [0.12, 0.88, 0.3], alt: [0.02, 0.26, 0.22], acc: [1.0, 1.0, 0.6], thread: [0.85, 1.0, 0.7] },
+  uvViolet: { base: [0.5, 0.12, 0.95], alt: [0.14, 0.02, 0.4], acc: [1.0, 0.7, 1.0], thread: [0.85, 0.7, 1.0] },
+  uvPink: { base: [1.0, 0.16, 0.6], alt: [0.62, 0.55, 0.2], acc: [1.0, 0.96, 0.62], thread: [1.0, 0.75, 0.9] },
+  uvYellow: { base: [0.98, 0.86, 0.08], alt: [0.3, 0.05, 0.45], acc: [1.0, 1.0, 0.85], thread: [1.0, 0.95, 0.6] },
 };
 
 /** The HUD: chalk on a slate board in a dusky yard. */

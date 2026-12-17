@@ -16,7 +16,7 @@
 
 import { createLane } from '../../lane.js';
 import { createMatch, GAMES } from './rules.js';
-import { sanitizeTuning, dartsGeometry, LOOKS } from './tuning.js';
+import { sanitizeTuning, dartsGeometry, LOOKS, STYLES } from './tuning.js';
 import { resolveLanding, missHit } from './board.js';
 import { SPIN_MS, PULL_LEAD_MS, PULL_MS, TURN_LEAD_MS } from './cycle.js';
 
@@ -44,6 +44,7 @@ const okState = (m) =>
  * @param {'solo'|'host'|'guest'} o.mode
  * @param {{W:number,H:number,G:number}} o.cfg the world (a guest passes the host's)
  * @param {object} [o.tuning]
+ * @param {number} [o.style] the view in use (an index into STYLES); a guest takes the host's from its `cfg`
  * @param {{w:number,h:number}} [o.view] this screen, CSS px
  * @param {number} [o.players] 1 or 2 (two iPads: always 2)
  * @param {string} [o.game] 'x01' | 'cricket' | 'clock' | 'countup'
@@ -110,6 +111,8 @@ export function createDartsTable(o) {
   let facing = turns ? match.turn : 0; // the seat the table faces
   lane.setAngle(angleFor(facing));
   let epoch = 0; // counts matches on this table
+  const validStyle = (v) => Number.isInteger(v) && v >= 0 && v < STYLES.length;
+  let style = validStyle(o.style) ? o.style : 0; // the view: only the picture differs, so it never waits for an idle table
   let era = 0; // counts the board / tuning changes, so a throw made on the old board is refused
   let darts = []; // this visit's darts in the board
   let flight = null; // the dart in the air: { x0, y0, x, y, t0, dur, seat, set, seed, n }
@@ -161,7 +164,7 @@ export function createDartsTable(o) {
     emit('cfg');
   }
 
-  const cfgMsg = () => ({ t: 'cfg', game: 'darts', W: cfg.W, H: cfg.H, G: cfg.G, tuning, era });
+  const cfgMsg = () => ({ t: 'cfg', game: 'darts', W: cfg.W, H: cfg.H, G: cfg.G, tuning, era, style });
 
   /**
    * The whole table as the host sees it now. `pull.elapsed` and `flight.elapsed` are ms since they
@@ -472,6 +475,14 @@ export function createDartsTable(o) {
         // (it owns the saved tuning), which then sends the new board to both tables.
         if (Number.isInteger(msg.look) && msg.look >= 0 && msg.look < LOOKS.length) emit('look', { look: msg.look });
         break;
+      case 'bounce':
+        // A guest's choice of bounce-outs: applied by the runner as a tuning change, like the room theme.
+        if (msg.on === 0 || msg.on === 1) emit('bounceOuts', { on: msg.on === 1 });
+        break;
+      case 'style':
+        // A guest's choice of view: validated here, applied by the runner as its own would be.
+        if (validStyle(msg.style)) emit('style', { style: msg.style });
+        break;
       case 'again':
         // A second press, or one that crossed the host's own restart, is stale: the guest is on an
         // old match, so it is shown the present one.
@@ -486,6 +497,11 @@ export function createDartsTable(o) {
     switch (msg.t) {
       case 'cfg':
         if (!finite(msg.W, msg.H, msg.G)) break;
+        // The view is only a picture: taken at once, not held for an idle table.
+        if (validStyle(msg.style) && msg.style !== style) {
+          style = msg.style;
+          emit('style', { style });
+        }
         if (sameCfg(msg, msg.tuning)) {
           if (finite(msg.era)) era = msg.era;
         } else {
@@ -745,6 +761,10 @@ export function createDartsTable(o) {
     get epoch() {
       return epoch;
     },
+    /** The view in use: 0 Classic, 1 First person (an index into STYLES). */
+    get style() {
+      return style;
+    },
     get era() {
       return era;
     },
@@ -840,6 +860,27 @@ export function createDartsTable(o) {
     askLook(look) {
       if (mode !== 'guest' || !Number.isInteger(look) || look < 0 || look >= LOOKS.length) return false;
       return send({ t: 'look', look });
+    },
+
+    /** Guest: ask the host to turn bounce-outs on or off. True when it was sent. */
+    askBounceOuts(on) {
+      if (mode !== 'guest') return false;
+      return send({ t: 'bounce', on: on ? 1 : 0 });
+    },
+
+    /** Guest: ask the host for a view (an index into STYLES). True when it was sent. */
+    askStyle(i) {
+      if (mode !== 'guest' || !validStyle(i)) return false;
+      return send({ t: 'style', style: i });
+    },
+
+    /** Authority: use this view now and tell the other iPad (a `cfg` with the same world and tuning). */
+    setStyle(i) {
+      if (!authority || !validStyle(i)) return false;
+      if (i === style) return true;
+      style = i;
+      if (mode === 'host') send(cfgMsg());
+      return true;
     },
 
     /** Guest: take a `state` message kept from before the table existed. */

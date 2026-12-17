@@ -1848,7 +1848,7 @@ Rulings: (1) the cap of three overtimes and then a draw stands, and the owner is
    layout A's drawing (28%), and the net's bottom at 23% rather than 11%,
    because the true net is longer than the drawing's. D1 may tune.
 
-## 41. Scenes (Classic, Retro, Blacklight)
+## 41. Scenes (Classic, Retro, Cosmic)
 
 See also `CONTRACT-scenes.md` section 2. Three looks for the whole game, picked before the game and
 the same on both iPads. Scoring, physics, camera and layout do not change; sounds stay.
@@ -1888,3 +1888,35 @@ software GL; an iPad is unmeasured) and does not leak GL objects (counts equal a
 **Dev pages.** `dev/hoops.html?look=N`, `dev/hoops-art.html?look=N` (and a Scene select),
 `dev/hoops-duo.html?look=N` with `&askLook=i` / `&hostLook=i` (`&askAt=ms`) and Scene buttons.
 `dev/hoops.html?ff=<s>&ffdraw=<s>` runs the game forward before the first picture (the result front).
+
+Note (2026-12-17): the third scene, called Blacklight in the text above, is called Cosmic wherever a player reads it. Its index (2), its saved value and its look are unchanged.
+
+## 42. Styles on two iPads (Own hoop, Flat, One view)
+
+Built from CONTRACT-scenes.md section 7. On one iPad nothing here exists (`play.styles` is undefined).
+
+### 42.1 The choice
+- `tuning.js` exports `STYLES = ['Own hoop', 'Flat', 'One view']`, `STYLE_LABEL = 'Style'`, `STYLE_DEFAULT = 1` and `styleLine(i, underWay)`.
+- `createPlay` takes `o.style` (an in-range integer wins over the saved one, key `recRoom.hoops.style.v1`). The play has `styles`, `styleLabel`, `style` (what the table says), `styleShown` (what is drawn now) and `setStyle(i)`.
+- The host decides. The `cfg` message carries `style`. A guest asks with `{ t: 'style', style }`; the host answers with a new `cfg`. A bad index is refused on both sides.
+- `table.underWay` is true from the coin until the result. A style set while it is true shows from the next game and `setStyle` returns `Style: <name>, from the next game.`; otherwise it shows at once and returns `Style: <name>`.
+
+### 42.2 Flat
+Exactly as shipped. The `duo*` tuning defaults are unchanged.
+
+### 42.3 Own hoop
+Each iPad shows only its own machine as the one-iPad picture: `soloCamera(w, h, tuning)` (the same as `makeCamera(soloWorld(...), tuning, 'solo')`), the one-iPad touch map and `view.pick`. The replica still runs for the score. The score readout on the wall gets a third unit, THEM, when `view.setOtherUnit(true)` is on (`ledLayout` with `geo.ledOther`); without it the layout is as before. The result glides without the dip. Nothing in the HUD assumes the other machine is visible.
+
+### 42.4 One view
+`oneCamera(S, tuning)` in `camera.js` returns `{ cam, len }`: one pinhole camera for the whole strip (both screens and the gap), used as both the near and the far camera.
+- Closed form from four pins: the rail's foot at row `H+G+duoOneRailFrac*H` filling `duoOneFill` of the strip width; the rim at row `H-duoOneRimFrac*H`; the bridge length `len` solved by bisection (rounded to 1 cm) so the backboard is `duoOneBoardFill` of the strip width; the pitch is `duoOnePitchDeg`.
+- Defaults: pitch 44, rail 0.965, fill 0.95, rim 0.5, board 0.58. The `duoBridge` tuning forces `len` when set.
+- `cam.kind` is `'one'`, `cx` is the strip's centre, `cy` is `L/2`. `cam.aimK` (about 0.91) keeps a flick going the same way as in Flat (`throw.js` multiplies the aim by it when present). `flickScale` is `H/L` so the power feels the same.
+- The bridge length at 820x1180: G0 3.79 m, G40 3.92, G83 4.06, G160 4.30, G312 4.79. A normal shot crosses the seam 0.40 to 0.45 of the way through its flight; the ball is under the bezels about 2 ticks.
+- It is a telephoto camera (the eye is about 7 m up and 4 m behind), so the taper is weak but visible. The backboard is about 0.58 of the strip width, against 0.70 in Flat.
+- `view.setDuo` takes optional `H` and `G` because `H` cannot be read from `far.cy` here.
+
+### 42.5 Dev pages and tests
+- `dev/hoops-duo.html`: `style=0|1|2`, buttons for the style row, `&askStyle=`, `&hostStyle=`, `&askAt=`.
+- `dev/hoops-duo-look.html`: `style=`, `look=`, `flip=1`, `state=tray|seam|seam2|rim`.
+- `tools/recroom-hoops-style-test.mjs` covers the rules above (50 checks).

@@ -19,6 +19,7 @@ import { createDartArt } from './dartart.js';
 import { createScorer as createRealScorer } from './scorer.js';
 import { SETS } from './tuning.js';
 import { INTRO_MS, LABEL_MS } from './cycle.js';
+import { createFirstPerson } from './view-fp.js';
 
 const TAU = Math.PI * 2;
 const SEAM_INK = '#1a0f08'; // the shuffleboard's ink, so every game's seam target matches
@@ -355,6 +356,8 @@ export function createView(opts) {
   let far = null; // the far screen's room, in bands
   let over = null; // the scoreboard's frame, drawn over what the scorer draws
   let near = null; // the thrower's screen, in bands
+  let nearFp = null; // the same screen in first person (style 1), in bands; made only when that style is on
+  let fpOn = false; // style 1: the thrower's screen is a perspective picture (view-fp.js)
   let ghosts = null; // the mat's three markings: { aim, flick }
   let doors = null; // the cabinet's two doors (look 0): { l, r }, baked when the intro first needs them
   let backdrop = null;
@@ -2286,12 +2289,14 @@ export function createView(opts) {
   }
 
   function dropStatics() {
-    for (const L of [far, over, near]) {
+    for (const L of [far, over, near, nearFp]) {
       if (L) for (const b of L.bands) if (b) dropCanvas(b.cv);
     }
     far = null;
     over = null;
     near = null;
+    nearFp = null;
+    if (fp) fp.drop();
     if (ghosts) {
       dropCanvas(ghosts.aim);
       dropCanvas(ghosts.flick);
@@ -2316,6 +2321,7 @@ export function createView(opts) {
       over = { ya: 0, yb: g.scorer.h, painter: paintOver, bands: [] };
       near = { ya: g.H + g.G, yb: g.L, painter: paintNear, bands: [] };
     }
+    if (fpOn && !nearFp) nearFp = { ya: g.H + g.G, yb: g.L, painter: (c) => fp.paintNear(c), bands: [] };
   }
 
   /** One band of a layer, or null when it cannot be baked now (no 2d context): nothing is cached, a later frame tries again. */
@@ -2962,7 +2968,7 @@ export function createView(opts) {
       ctx.fillRect(0, g.H + g.G, W, g.L - g.H - g.G);
       ctx.globalAlpha = introLevel(it);
     }
-    drawLayer(ctx, near);
+    drawLayer(ctx, fpOn ? nearFp : near);
     ctx.globalAlpha = 1;
     if (look === 1 && intro && it < INTRO_MS) {
       const dark = 1 - introLevel(it);
@@ -2974,11 +2980,66 @@ export function createView(opts) {
     drawMat(ctx, m, now);
     drawChips(ctx, m.chips, now);
     drawHolder(ctx, m.holder);
-    drawHandDart(ctx, m.hand);
-    drawFlight(ctx, m.flight);
+    if (fpOn) {
+      fp.drawHand(ctx, m.hand);
+      fp.drawFlight(ctx, m.flight);
+    } else {
+      drawHandDart(ctx, m.hand);
+      drawFlight(ctx, m.flight);
+    }
   }
 
+  // The first-person picture of the thrower's screen (style 1) lives in view-fp.js and borrows what it needs.
+  const fp = createFirstPerson({
+    g: () => g,
+    th: () => th,
+    look: () => look,
+    tiles: () => tiles,
+    bs: () => bs || 1,
+    art,
+    pose,
+    style,
+    setStyle,
+    leanOf,
+    handLen,
+    stuckLen,
+    makeCanvas,
+    dropCanvas,
+    ctx2d,
+    rng,
+    lin,
+    rad,
+    hexa,
+    roundRectPath,
+    fillGrain,
+    fillSpeck,
+    softPatch,
+    neonLine,
+    paintHolder,
+    paintChips,
+  });
+
   const view = {
+    /**
+     * Style 1 (first person) on or off: the thrower's screen is drawn as a perspective picture, and the dart in
+     * the hand and in the air follow it. Only the picture changes. Cheap to call every frame.
+     * @param {boolean} on
+     */
+    setFirstPerson(on) {
+      const v = !!on;
+      if (v === fpOn) return;
+      fpOn = v;
+      // The picture is made at the next draw, at the scale then in use; leaving it frees its bitmaps.
+      if (nearFp) for (const b of nearFp.bands) if (b) dropCanvas(b.cv);
+      nearFp = null;
+      if (!fpOn) fp.drop();
+    },
+
+    /** The vanishing point of the first-person picture, in lane px: `{ x, y }` (for tests and the dev page). */
+    vanishing() {
+      return fp.vanishing();
+    },
+
     /**
      * New geometry or tuning (also when only `tuning.look` changed): drops what is cached when anything
      * that shapes it changed.
@@ -3117,7 +3178,7 @@ export function createView(opts) {
       prepare(ctx);
       drawLayer(ctx, far);
       drawLayer(ctx, over);
-      drawLayer(ctx, near);
+      drawLayer(ctx, fpOn ? nearFp : near);
       // only what this context can show: the far iPad has no use for the mat's markings, the thrower's none for the doors
       if (matVisible(ctx)) {
         ghost('aim');

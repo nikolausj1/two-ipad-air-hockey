@@ -1136,7 +1136,7 @@ section('T11: cfg');
 
 section('T12: scenes');
 {
-  check('LOOKS is Classic, Retro, Blacklight and theme.js has a scene for each', sameJ(LOOKS, ['Classic', 'Retro', 'Blacklight']) && SCENES.length === 3 && SCENES.every((sc, i) => sc.name === LOOKS[i]));
+  check('LOOKS is Classic, Retro, Cosmic and theme.js has a scene for each', sameJ(LOOKS, ['Classic', 'Retro', 'Cosmic']) && SCENES.length === 3 && SCENES.every((sc, i) => sc.name === LOOKS[i]));
   check('pickLook: a scene given wins over the saved one; a bad one falls back to the saved; nothing is Classic', pickLook(2, 1) === 2 && pickLook(0, 2) === 0 && pickLook(undefined, 1) === 1 && pickLook(9, 2) === 2 && pickLook(undefined, 7) === 0 && pickLook(null, null) === 0 && pickLook(1.5, '2') === 2);
 
   // the scene travels host to guest in `cfg`

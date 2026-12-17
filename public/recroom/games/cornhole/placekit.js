@@ -15,6 +15,18 @@
 
 import { mat4, transformGeometry } from '../../gl/kit.js';
 
+/**
+ * Where the breeze is shown in every place: the yard's pennant, the beach flag and the arcade's fan
+ * stand at this ground point (metres: x right, y forward from the foul line). It is behind the
+ * board and to the LEFT of it, in the thrower's view. The scoreboards sit at each player's own
+ * bottom-left corner, which on the far iPad is the picture's top right, so the right side was
+ * taken. In the two-iPad picture the board hides the ground right behind it, so the spot is just
+ * outside its left edge (95 mm clear of it) and 0.15 m behind its back: the pole and pennant are in
+ * view there on one iPad and on two, inside the frame, clear of the board and of the bags.
+ * `tools/recroom-cornhole-wind-test.mjs` projects it through the cameras in use.
+ */
+export const WIND_SPOT = { x: -0.4, y: 1.9 };
+
 /** Tag every vertex of `g` with extra = [mat, mode, a, b]. */
 export function tag(g, mat, mode = 0, a = 0, b = 0) {
   const nv = g.position.length / 3;

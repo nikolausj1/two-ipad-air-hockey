@@ -100,7 +100,7 @@ export function ledLayout(geo) {
     const zc = 0.44;
     const bw = 0.205; // a unit's width
     const m = 0.013; // the housing's margin round the digits
-    return {
+    const lay = {
       z0,
       z1: z0, // no strip above the board: the marquee runs from the board's top edge
       zBulbTop: z0 + CAB.ledH - 0.012, // the chase's top row, where it always was
@@ -115,6 +115,13 @@ export function ledLayout(geo) {
       clock: { x: 0.334 - m - 0.7 * h * 2 - (bw - 2 * m - 0.7 * h * 2) / 2, n: 2, h, zc },
       other: { x: 5, n: 3, h: 0.04, zc }, // the other player's readout: not used on one iPad (far off the units, so it draws nothing)
     };
+    if (geo.ledOther) {
+      // Two iPads, style "Own hoop": the other player's score has a third unit, between the two (the same size)
+      const x0 = -bw / 2;
+      lay.units.push({ name: 'THEM', x0, x1: x0 + bw, z0: zc - h / 2 - m, z1: zc + h / 2 + m });
+      lay.other = { x: x0 + m, n: 3, h, zc };
+    }
+    return lay;
   }
   const h = 0.074; // a digit's height
   const zc = z0 + 0.012 + h / 2; // low on the panel, so the shooter's picture shows it whole

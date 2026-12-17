@@ -21,7 +21,7 @@ const J = (v) => JSON.stringify(v);
 
 const CFG = { W: 820, H: 1180, G: 83 };
 const SOLO_CFG = { W: 820, H: 1180, G: 0 };
-const TUNE = sanitizeTuning(TUNING);
+const TUNE = sanitizeTuning({ ...TUNING, bounceOuts: 1 }); // these tests exercise bounce-outs, which are off by default
 
 function mulberry32(seed) {
   let a = seed >>> 0;

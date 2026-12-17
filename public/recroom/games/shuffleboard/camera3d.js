@@ -16,10 +16,12 @@
 // table top (z = 0) lands on the same px as the 2D view's lane: lane (x, y) is picture (x, y).
 
 import { pictureMatrix, screenMatrix, mul4 } from '../cornhole/camera.js';
+import { LONG, longMap } from '../../tuning.js';
 
 export { screenMatrix, mul4 };
 
 const TAU = Math.PI * 2;
+const LONG_OVER = 0.92; // the long table seen from overhead fills this share of the picture's length
 
 /**
  * The numbers to tune. Each pin is a fraction, so every screen size gets the same picture.
@@ -76,11 +78,38 @@ export function liftOf(angle, v = VIEW3D) {
   return smooth(0, k, q) * smooth(0, k, 1 - q);
 }
 
+/** The picture's length (2H + G): the world's length too, except on the long table. */
+export function pictureLength(geo) {
+  return geo.long ? geo.PL : geo.L;
+}
+
+/**
+ * The long table's pose (view3d 2): pinned by LONG (tuning.js) at the board's near end, its far end, the
+ * near end's width and the taper. The map along the centre line is longMap's, the one laneGeometry placed the
+ * foul lines with. Closed form, the same arithmetic as `fit` with the far end in place of the foul line.
+ */
+function fitLong(geo) {
+  const W = geo.W;
+  const PL = geo.PL;
+  const Wb = geo.x1 - geo.x0;
+  const Lb = geo.y1 - geo.y0;
+  const { D, vN, vF } = longMap(geo, Lb);
+  const m = (LONG.nearWidth * W * D) / Wb;
+  const kappa = ((vN - vF) * D * (D + Lb)) / (m * Lb);
+  let s = (PL / 2 - vN + (m * kappa) / D) / m;
+  s = Math.min(0.985, Math.max(0.2, s));
+  const c = Math.sqrt(1 - s * s);
+  const ez = kappa * c;
+  const ey = geo.y1 + (D - s * kappa); // behind the near end
+  return { s, c, pitch: Math.asin(s), F: m * c, ey, ez };
+}
+
 /**
  * The first-person pose for a geometry: pitch, focal length and eye. Closed form.
  * @returns {{s:number, c:number, pitch:number, F:number, ey:number, ez:number}}
  */
 function fit(geo, v) {
+  if (geo.long) return fitLong(geo);
   const W = geo.W;
   const L = geo.L;
   const H = geo.H;
@@ -112,10 +141,16 @@ function fit(geo, v) {
  */
 export function makeCamera3d(geo, lift = 0, v = VIEW3D, out) {
   const W = geo.W;
-  const L = geo.L;
+  const L = pictureLength(geo);
   const a = fit(geo, v);
   const t = Math.min(1, Math.max(0, lift));
   const F1 = a.F * v.overheadF;
+  // Overhead, the short table's top lands on the 2D lane: one picture px per lane px. The long table does
+  // not fit that picture, so its overhead camera stands higher, over the table's middle, and shows all of
+  // it (LONG_OVER of the picture's length): during the turn it lifts away to see the whole table turn.
+  const Lw = geo.L;
+  const yMid = geo.long ? Lw / 2 : L / 2;
+  const z1 = geo.long ? (F1 * Lw) / (LONG_OVER * L) : F1;
   let pitch;
   let c;
   let s;
@@ -136,8 +171,20 @@ export function makeCamera3d(geo, lift = 0, v = VIEW3D, out) {
   cam.F = a.F + (F1 - a.F) * t;
   cam.pitch = pitch;
   cam.ex = W / 2;
-  cam.ey = a.ey + (L / 2 - a.ey) * t;
-  cam.ez = a.ez + (F1 - a.ez) * t; // overhead, the eye stands F high: one picture px per lane px on the board
+  if (geo.long && t > 0) {
+    // The long table lifts about the point the camera looks at, which slides to the table's middle, so the
+    // table stays in the middle of the picture all the way up (moving the eye in a straight line would
+    // swing the table out of the picture half way).
+    const aim0 = a.ey - (a.ez * a.c) / a.s;
+    const dist0 = a.ez / a.s;
+    const aim = aim0 + (yMid - aim0) * t;
+    const dist = dist0 + (z1 - dist0) * t;
+    cam.ey = aim + dist * c;
+    cam.ez = dist * s;
+  } else {
+    cam.ey = a.ey + (yMid - a.ey) * t;
+    cam.ez = a.ez + (z1 - a.ez) * t; // overhead, the eye stands F high: one picture px per lane px on the board (the long table: higher)
+  }
   cam.f[0] = 0;
   cam.f[1] = -c;
   cam.f[2] = -s;
@@ -145,6 +192,7 @@ export function makeCamera3d(geo, lift = 0, v = VIEW3D, out) {
   cam.u[1] = -s;
   cam.u[2] = c;
   cam.lift = t;
+  cam.long = !!geo.long;
   return cam;
 }
 
@@ -198,5 +246,6 @@ export function alongRay(cam, x, y, z0, z1, out) {
 
 /** World to picture clip, with the depth range in px. Column-major 4x4 (see cornhole/camera.js). */
 export function pictureMatrix3d(cam, out) {
-  return pictureMatrix(cam, 20, 60000, out);
+  // The long table's eye stands thousands of px back: a nearer near plane would waste the depth buffer.
+  return pictureMatrix(cam, cam.long ? 400 : 20, 60000, out);
 }

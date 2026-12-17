@@ -15,7 +15,7 @@
 //   table.onMessage(msg), table.onPeer(ev), table.sync(), table.resync(), table.applyState(msg)
 
 import { createMachine, TPS } from './cab.js';
-import { sanitizeTuning, LOOKS } from './tuning.js';
+import { sanitizeTuning, LOOKS, STYLES, STYLE_DEFAULT } from './tuning.js';
 
 export const BEAT_TICKS = 4; // a beat every 4 ticks (30 a second) from the first coin to the result
 export const BEAT_IDLE_TICKS = 30; // 4 a second otherwise
@@ -38,6 +38,7 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
  * @param {'host'|'guest'} o.mode
  * @param {{W:number,H:number,G:number}} o.cfg the host's world
  * @param {number} [o.look] the scene (tuning.js LOOKS) to start in; the host's `cfg` message carries it to the guest
+ * @param {number} [o.style] the style (tuning.js STYLES) to start in; the same way
  * @param {object} o.tuning a live sanitized object (the host's own; a guest's comes from `cfg`)
  * @param {(msg: object) => *} [o.send] to the other iPad
  * @param {() => number|null} [o.rtt] round trip, ms
@@ -83,6 +84,10 @@ export function createHoopsTable(o) {
   // changing it never touches a clock, a score or a ball: the table only tells the other iPad.
   const isLook = (v) => Number.isInteger(v) && v >= 0 && v < LOOKS.length;
   let look = isLook(o.look) ? o.look : 0;
+  // The style (CONTRACT-scenes.md section 7): how the two screens show the machines. One for both iPads, the
+  // host's choice. Like the scene it is not part of the sim; the runner decides when a change shows.
+  const isStyle = (v) => Number.isInteger(v) && v >= 0 && v < STYLES.length;
+  let style = isStyle(o.style) ? o.style : STYLE_DEFAULT;
 
   // ---- the game ---------------------------------------------------------------------------------
   let epoch = mode === 'host' ? 1 : 0; // a guest takes the host's from its first message
@@ -321,7 +326,7 @@ export function createHoopsTable(o) {
     lost = null;
   }
 
-  const cfgMsg = () => ({ t: 'cfg', game: 'hoops', W: cfg.W, H: cfg.H, G: cfg.G, tuning, e: epoch, look });
+  const cfgMsg = () => ({ t: 'cfg', game: 'hoops', W: cfg.W, H: cfg.H, G: cfg.G, tuning, e: epoch, look, style });
   const stateMsg = (why) => {
     const m = { t: 'state', e: epoch, ph: phase, r: part, res: result, calib: calibOn ? 1 : 0 };
     if (why) m.why = why;
@@ -437,6 +442,10 @@ export function createHoopsTable(o) {
         // a guest's choice of scene: the host takes it as its own and tells both tables
         if (mode === 'host' && isLook(msg.look)) table.setLook(msg.look);
         return;
+      case 'style':
+        // a guest's choice of style: the same
+        if (mode === 'host' && isStyle(msg.style)) table.setStyle(msg.style);
+        return;
       case 'state':
         if (mode === 'guest') recvState(msg);
         return;
@@ -473,6 +482,10 @@ export function createHoopsTable(o) {
     if (isLook(m.look) && m.look !== look) {
       look = m.look;
       emit('look', { look });
+    }
+    if (isStyle(m.style) && m.style !== style) {
+      style = m.style;
+      emit('style', { style });
     }
   }
 
@@ -619,6 +632,29 @@ export function createHoopsTable(o) {
     askLook(v) {
       if (mode !== 'guest' || !isLook(v)) return false;
       return send({ t: 'look', look: v });
+    },
+    /** The style in use, 0..2 (tuning.js STYLES). */
+    get style() {
+      return style;
+    },
+    /** Host: the style. Kept here at once and sent to the guest in a `cfg` message; the runner decides when it shows. */
+    setStyle(v) {
+      if (mode !== 'host' || !isStyle(v)) return false;
+      if (v !== style) {
+        style = v;
+        emit('style', { style });
+      }
+      send(cfgMsg());
+      return true;
+    },
+    /** Guest: ask the host for a style. It comes back in the host's next `cfg`. */
+    askStyle(v) {
+      if (mode !== 'guest' || !isStyle(v)) return false;
+      return send({ t: 'style', style: v });
+    },
+    /** A game is under way (a round, or the countdown to one): a style change waits for the next. */
+    get underWay() {
+      return underWay();
     },
     get linked() {
       return linked;

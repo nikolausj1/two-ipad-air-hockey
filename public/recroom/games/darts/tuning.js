@@ -8,7 +8,12 @@ export const REF_H = 1180;
 export const REF_W = 820;
 
 /** The three looks (chosen 2026-12-09). `tuning.look` is an index into this. */
-export const LOOKS = ['Pub', 'Arcade', 'Blacklight'];
+export const LOOKS = ['Pub', 'Arcade', 'Cosmic'];
+
+/** The two views of the table (round of 2026-12-17). Only the picture differs. The runner's `style` is an index into this. */
+export const STYLES = ['Classic', 'First person'];
+/** What the menu calls the style row. */
+export const STYLE_LABEL = 'View';
 
 /** The two ways to throw. A device keeps its own choice; it is not part of the tuning. */
 export const THROW_MODES = ['aim', 'flick'];
@@ -48,7 +53,8 @@ export const TUNING = {
   ringFat: 2, // treble and double rings: this many times a real board's 8 mm
   bullFat: 1.6, // both bulls: this many times a real board's
   wireK: 0.005, // half the width of a wire / the face's radius (a dart this near a wire has hit it)
-  bounce: 0.15, // chance a dart that hits a wire falls out (the rest are pushed into a bed)
+  bounceOuts: 0, // 1: a dart that hits a wire may fall out (off by default: the owner's wish, 2026-12-17)
+  bounce: 0.15, // chance a dart that hits a wire falls out when bounceOuts is on (the rest are pushed into a bed)
   // --- the flick -----------------------------------------------------------
   flickGain: 1.0, // multiplies finger velocity
   flickWindowMs: 80, // how far back the release velocity looks
@@ -90,6 +96,7 @@ const RANGES = {
   ringFat: [1, 3, 0.05],
   bullFat: [1, 3, 0.05],
   wireK: [0, 0.012, 0.0005],
+  bounceOuts: [0, 1, 1],
   bounce: [0, 1, 0.01],
   flickGain: [0.1, 3, 0.02],
   flickWindowMs: [20, 250, 5],
@@ -118,7 +125,7 @@ const RANGES = {
 };
 
 /** Keys kept whole numbers. */
-const WHOLE = ['look'];
+const WHOLE = ['look', 'bounceOuts'];
 
 const LABELS = {
   flickGain: 'Flick gain',
@@ -142,7 +149,8 @@ const LABELS = {
   flightMs: 'Time in the air (ms)',
   ringFat: 'Treble and double width (1 is a real board)',
   bullFat: 'Bull size (1 is a real board)',
-  bounce: 'Bounce-outs off a wire (0 never)',
+  bounceOuts: 'Bounce-outs (0 off, 1 on)',
+  bounce: 'Bounce-out chance off a wire (when on)',
   wireK: 'Wire width',
   lightSway: 'Light darts: sway (medium is 1)',
   lightSpeed: 'Light darts: flick speed (medium is 1)',
@@ -161,6 +169,17 @@ export const TUNING_META = Object.keys(LABELS).map((key) => ({
   max: RANGES[key][1],
   step: RANGES[key][2],
 }));
+
+/**
+ * The chance a dart on a wire falls out: `bounce` when bounce-outs are on, else 0. Every place that
+ * needs the chance reads it here.
+ * @param {object} [t] a tuning
+ * @returns {number}
+ */
+export function bounceChance(t) {
+  const x = t || TUNING;
+  return x.bounceOuts ? Number(x.bounce) || 0 : 0;
+}
 
 /**
  * Full tuning object from anything: unknown keys dropped, non-numbers replaced

@@ -6,6 +6,10 @@ import { sanitizeTuning } from '../public/recroom/tuning.js';
 import { createSim, DT } from '../public/recroom/games/shuffleboard/sim.js';
 import { puckValue, PUCKS_EACH } from '../public/recroom/games/shuffleboard/rules.js';
 
+// The shot library below was measured on the friction and drag of 2026-12-16; the defaults have moved
+// (1000 and 1.2), so these tables keep the old two. Nothing here is about the numbers themselves.
+const OLD_PHYSICS = { friction: 900, drag: 1.8 };
+
 let failures = 0;
 let checks = 0;
 function check(name, cond, detail) {
@@ -47,7 +51,7 @@ function makeWorld(opt = {}) {
     stalled: { host: false, guest: false },
     ev: { host: [], guest: [] },
     lat: { toGuest: opt.latHG ?? 40, toHost: opt.latGH ?? 40 },
-    tuning: { ...sanitizeTuning(null), spinMs: opt.spinMs ?? 300, summaryMs: opt.summaryMs ?? 1000 },
+    tuning: { ...sanitizeTuning(null), ...OLD_PHYSICS, spinMs: opt.spinMs ?? 300, summaryMs: opt.summaryMs ?? 1000 },
     host: null,
     guest: null,
   };
@@ -118,7 +122,7 @@ function makeWorld(opt = {}) {
 }
 
 // ---- shots: lane coordinates, fired from the table's home spot toward y = 0
-// Speeds found by sweeping a lone puck on CFG with default tuning (see the shot library check).
+// Speeds found by sweeping a lone puck on CFG with the defaults of 2026-12-16 (OLD_PHYSICS; see the shot library check).
 const V = { OFF: 5800, D3: 5060, D2: 4725, D1: 4000, SHORT: 2000 };
 const shotFrom = (tb, dx, v, vx = 0) => ({ x: tb.sim.geo.homeX + dx, y: tb.sim.geo.homeY, vx, vy: -v });
 
@@ -192,7 +196,7 @@ const matchOver = (w) => w.host.match.over && w.host.turns.phase === 'over' && (
 // Scenarios
 
 function shotLibrary() {
-  const tuning = sanitizeTuning(null);
+  const tuning = sanitizeTuning(OLD_PHYSICS);
   const geo = createSim(CFG, tuning).geo;
   const fly = (v) => {
     const sim = createSim(CFG, tuning);

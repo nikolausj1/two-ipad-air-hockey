@@ -4,6 +4,8 @@
 // The board is upright for the thrower: the 20 is toward -y and the 1 is to its right (+x).
 // Angles here run clockwise from the top as the thrower sees it: a = atan2(dx, -dy).
 
+import { bounceChance } from './tuning.js';
+
 /** The numbers clockwise from the top. */
 export const NUMBERS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 
@@ -116,7 +118,7 @@ export function resolveLanding(geo, tuning, x, y, seed) {
   const ww = geo.wireW;
   if (ww > 0 && wireDist(geo, px, py) < ww) {
     const rnd = seeded(seed);
-    if (rnd() < (Number(tuning && tuning.bounce) || 0)) {
+    if (rnd() < bounceChance(tuning || {})) {
       return { x: px, y: py, hit: bounceHit(), bounce: true, off: false };
     }
     // Pushed off the wire: first off the nearest circle along the radius, then off the nearest

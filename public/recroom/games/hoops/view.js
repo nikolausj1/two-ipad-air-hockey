@@ -1037,7 +1037,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
       if (r[key]) { r[key].dispose(); r[key] = null; }
     }
     // one iPad: the score and the clock in two units under the board (machine.js ledLayout), as the camera leaves no room above it
-    const mg = geo.bridge ? geo : { ...geo, ledAside: true };
+    const mg = geo.bridge ? geo : { ...geo, ledAside: true, ledOther: otherUnit };
     const m = buildMachine(mg);
     const mk = (g) => kit.mesh({ position: g.position, normal: g.normal, uv: g.uv, extra: g.extra, extraSize: g.extraSize, index: g.index });
     r.cabinet = mk(m.cabinet);
@@ -1514,6 +1514,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
   // metres and drawn moved. Everything below is separate from the one-iPad path above.
 
   let duo = null; // { tgeo, vgeo, len, near, far, box: [near, far] }
+  let otherUnit = false; // one-iPad scene: a third score unit for the other player (two iPads, style Own hoop)
   let duoOn = false;
   let lastDuoDraw = -1e9;
   const mkPart = () => {
@@ -1908,8 +1909,8 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
       if (duo && res && res.d && duoOn && o.len === duo.len && o.geo === duo.tgeo) {
         // only the cameras moved: the cabinet is the same
         duo.near = o.near; duo.far = o.far;
-        const H = o.far.cy * 2;
-        duo.nearTopV = H + (o.far.L - 2 * H);
+        const H = Number.isFinite(o.H) ? o.H : o.far.cy * 2;
+        duo.nearTopV = H + (Number.isFinite(o.G) ? o.G : o.far.L - 2 * H);
         duo.farBotV = H;
         fitDuo();
         dirty = true;
@@ -1926,8 +1927,8 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
         box: null,
       };
       // the strip's picture: near screen is v in [H + G, L], far is [0, H]; the cameras' centres sit mid-screen
-      const H = o.far.cy * 2;
-      const G = o.far.L - 2 * H;
+      const H = Number.isFinite(o.H) ? o.H : o.far.cy * 2; // (the one-view camera's centre is the strip's: it says H and G itself)
+      const G = Number.isFinite(o.G) ? o.G : o.far.L - 2 * H;
       duo.nearTopV = H + G;
       duo.farBotV = H;
       duoOn = true;
@@ -1941,6 +1942,17 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     pickDuo,
     /** Back to the scene given to setScene. */
     setSolo() { duoOn = false; dirty = true; },
+    /**
+     * The one-iPad scene with a third score unit for the other player (two iPads, style "Own hoop"). Off
+     * (the default) the scene is exactly the one-iPad one. Rebuilds the scene when it changes.
+     */
+    setOtherUnit(on) {
+      const v = !!on;
+      if (v === otherUnit) return;
+      otherUnit = v;
+      if (res && geo && res.cabinet) buildScene();
+      dirty = true;
+    },
     get duo() { return duoOn; },
     /**
      * The scene (0 Classic, 1 Retro, 2 Blacklight): the shaders, palettes, board print and signs are

@@ -10,9 +10,9 @@ three, and the game's `tuning.js` exports their names, in order, as `LOOKS`.
 | Game | `LOOKS` | Row label (`lookLabel`) |
 | --- | --- | --- |
 | Bowling | Fifties, Seventies, Cosmic | Lane theme |
-| Darts | Pub, Arcade, Blacklight | Room |
-| Cornhole | Backyard, Beach, Blacklight | Scene |
-| Pop-A-Shot (hoops) | Classic, Retro, Blacklight | Scene |
+| Darts | Pub, Arcade, Cosmic | Room |
+| Cornhole | Backyard, Beach, Cosmic | Scene |
+| Pop-A-Shot (hoops) | Classic, Retro, Cosmic | Scene |
 
 Shuffleboard and Skee Ball have no scenes. (Shuffleboard has a view switch instead: section 4.)
 
@@ -78,3 +78,65 @@ tuning, `view3d: 0 | 1`). The first-person view is `games/shuffleboard/view3d.js
   host's `cfg`, as before.
 - A view changed in the in-game menu (or by the host's `cfg` on a guest) is written back to
   `settings.looks.shuffleboard` by `rememberLook()`, so the set-up row shows it next time.
+
+## 7. Styles: a second choice beside the scene (round of 2026-12-17)
+
+The owner, 2026-12-17: every new way of playing a game is an option beside the one that exists, never a
+replacement, and it is chosen on the set-up screen before the game as well as in the in-game menu.
+A "style" is that choice: a different machine, camera or physics for the same game. It is separate from
+the scene, and every style of a game must work in all of that game's scenes.
+
+| Game | `STYLES` (in order) | Row label (`styleLabel`) | Default | Where |
+| --- | --- | --- | --- | --- |
+| Pop-A-Shot (hoops) | Own hoop, Flat, One view | Style | 1 (Flat) | two iPads only |
+| Bowling | Classic, 3D | Lane | 0 | one iPad and two |
+| Darts | Classic, First person | View | 0 | one iPad and two |
+| Skee Ball (alley) | Classic, 3D | Machine | 0 | two iPads (one iPad keeps its menu row and `recRoom.alley.machine`) |
+
+Shuffleboard has no style row: its view is the scene row, now three names, `Overhead`, `First person`,
+`Long table` (tuning `view3d`: 0, 1, 2; CONTRACT-shuffle3d.md).
+
+### 7.1 The runner's side
+
+`createPlay(o)`:
+
+- `o.style` (integer, optional): the style to start in. When it is an integer in range it wins over
+  anything saved. The shell passes the lobby's choice on the host and on one device, and the host's
+  `cfg.style` on a guest. Out of range or absent: the default of the table above.
+- `play.styles` the names (exactly the table's), `play.styleLabel` the row's label, `play.style` the
+  index in use. A runner with one way of playing on this device and mode leaves `play.styles`
+  undefined (Pop-A-Shot on one iPad), and the shell shows no row.
+- `play.setStyle(i)` returns a short line for the person (shown as a toast), or `''` when `i` is no
+  style. It may be called at any time. If the change can be made at once it is (Darts: it is only the
+  picture). If it cannot (Bowling: other physics; Pop-A-Shot: other cameras), the runner either starts
+  a fresh game in the new style or applies it from the next game, and the returned line says which,
+  for example `Lane: 3D. A new game starts.` or `Style: One view, from the next game.`
+- Two iPads: the style is one for both. The host decides; a guest's `setStyle` asks the host
+  (`{ t: 'style', style }`), the host applies it and tells both tables. The `cfg` message carries
+  `style`, and a guest builds from it.
+- A style that cannot run on this device (no WebGL2, a module that will not load) falls back to style
+  0 or the default, says so through `o.onNotice(text)`, and `play.style` tells the truth afterwards.
+
+### 7.2 The shell's side (the lead's: lobby.js, index.html, main.js)
+
+- The set-up screen has a second row, `#setup-style-row`, built like the scene row, shown for the games
+  and modes of the table. The choice is kept per game in the lobby's settings (`styles[game]`) and
+  travels as `session.style` / `choice.style`.
+- The in-game menu shows the row from `play.styles` / `play.styleLabel` / `play.style` and calls
+  `play.setStyle(i)`; the line it returns is shown. Pop-A-Shot's host-only "Camera" row and its
+  `HOOPS_CAMS` are gone: Angled and Deep did not work and are removed.
+- A style changed from the in-game menu is written back to the lobby's settings.
+- **Skee Ball is the exception: its two machines are two runners** (`games/alley/play.js` and
+  `games/skee3d/play.js`), so the shell changes them and neither runner has `styles`. On one device
+  the menu's Machine row and `recRoom.alley.machine` are as before. On two iPads the room's set-up
+  screen has the Machine row (so Skee Ball no longer starts straight from the games list there), the
+  host builds the 3D runner when `session.style` is 1, and the 3D runner's `cfg` carries `style: 1` so
+  the guest's shell builds the same one. The menu's Machine row shows on both iPads: the host starts
+  a fresh game on the other machine for both (`hostStartGame`, a new game number); a guest sends
+  `{ t: 'style', style }`, which the shell answers on the host before any runner sees it. An iPad that
+  cannot run the 3D machine says so, and both fall back to the classic one.
+- Cornhole's breeze is now two saved settings, outdoors (`windOut`, on until switched off) and
+  indoors (`windIn`, the Cosmic scene, off until switched on). The Breeze row shows the one for the
+  scene chosen above it.
+- Darts' bounce-outs are a button in the in-game menu (`#m-bounce`), from `play.bounceOuts` and
+  `play.setBounceOuts(on)`. Off by default; not on the set-up screen.

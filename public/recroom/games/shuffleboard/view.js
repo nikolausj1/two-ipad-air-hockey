@@ -498,12 +498,20 @@ export function bakeTable(g, want, opts) {
   const margin = rw * 1.6;
   const wl = g.W + margin * 2;
   const hl = g.L + margin * 2;
-  const s = Math.min(want, Math.sqrt(MAX_PIXELS / (wl * hl)));
-  const canvas = makeCanvas(wl * s, hl * s);
+  let s = Math.min(want, Math.sqrt(MAX_PIXELS / (wl * hl)));
+  // opts.wantY (the 3D long table): a different scale along the table, so a long table keeps its width's detail
+  let sy = s;
+  if (opts && typeof opts.wantY === 'number') {
+    sy = opts.wantY;
+    const over = Math.sqrt((wl * want * hl * sy) / MAX_PIXELS);
+    s = over > 1 ? want / over : want;
+    if (over > 1) sy /= over;
+  }
+  const canvas = makeCanvas(wl * s, hl * sy);
   const c = canvas.getContext('2d');
   c.scale(canvas.width / wl, canvas.height / hl);
   c.translate(margin, margin);
-  const px = s;
+  const px = Math.min(s, sy);
 
   // ---- rail
   paintRail(c, makeRng(101), g, rw, px);

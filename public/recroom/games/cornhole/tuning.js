@@ -195,11 +195,34 @@ export const BAG_STYLES = [
 export const DEFAULT_STYLES = [0, 1]; // seat 0, seat 1 (indexes into BAG_STYLES)
 
 /**
+ * The bag choices in the Cosmic scene: the same six slots as BAG_STYLES (a player's chosen slot
+ * still means a bag of their own, and the saved index is the same), with cosmic names and cloth.
+ * `colour` is a theme.js CLOTH key, `pattern` one of the cosmic designs in bagmesh.js paintCloth.
+ * Slots 0 and 1 are the two seats' defaults: orange and cyan, far apart.
+ */
+export const COSMIC_STYLES = [
+  { id: 'cosmic-planet', name: 'Ringed planet', colour: 'uvOrange', pattern: 'planet', cosmic: true },
+  { id: 'cosmic-galaxy', name: 'Spiral galaxy', colour: 'uvCyan', pattern: 'galaxy', cosmic: true },
+  { id: 'cosmic-comet', name: 'Comet', colour: 'uvGreen', pattern: 'comet', cosmic: true },
+  { id: 'cosmic-stars', name: 'Star field', colour: 'uvViolet', pattern: 'stars', cosmic: true },
+  { id: 'cosmic-moon', name: 'Moon', colour: 'uvPink', pattern: 'moon', cosmic: true },
+  { id: 'cosmic-grid', name: 'Neon grid', colour: 'uvYellow', pattern: 'grid', cosmic: true },
+];
+
+/** The scene whose bags are the cosmic set (LOOKS index). */
+export const COSMIC_LOOK = 2;
+
+/** The bag styles of scene `look`: the cosmic set in Cosmic, BAG_STYLES everywhere else. */
+export function bagStyles(look) {
+  return look === COSMIC_LOOK ? COSMIC_STYLES : BAG_STYLES;
+}
+
+/**
  * The scenes (CONTRACT-scenes.md): each is a place, the board's paint, the light and the ambience
  * together. The index is the scene; theme.js SCHEMES[i] is its paint and LOOK_PLACE[i] its place.
  */
-export const LOOKS = ['Backyard', 'Beach', 'Blacklight'];
-/** The place (theme.js PLACES id) each scene is played in. 'arcade' is the arcade room, now lit by blacklight. */
+export const LOOKS = ['Backyard', 'Beach', 'Cosmic'];
+/** The place (theme.js PLACES id) each scene is played in. 'arcade' is the arcade room, lit by blacklight: the Cosmic scene. */
 export const LOOK_PLACE = ['yard', 'beach', 'arcade'];
 
 /** The scene a place used to mean (the shell passes `place` until it passes `look`): yard 0, beach 1, arcade 2. */

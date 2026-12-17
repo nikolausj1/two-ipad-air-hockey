@@ -99,6 +99,14 @@ export const TUNING = {
   duoFarDist: 4.5, // its depth to the rim, metres
   duoFarRimFrac: 0.3, // the rim's centre, this far from the seam edge of the far screen
   duoFarBoardFill: 0.7, // the backboard's width as a share of the half width
+
+  // Two iPads, style "One view" (camera.js oneCamera; CONTRACT-hoops.md section 42): one pinhole camera for the whole strip.
+  // The bridge's length is solved so the backboard is `duoOneBoardFill` of the strip's width.
+  duoOnePitchDeg: 44, // the camera looks down this steeply along the machine
+  duoOneRailFrac: 0.965, // the front rail's foot, as a fraction of the owner's screen from its top
+  duoOneFill: 0.95, // the cabinet's width at the rail, as a share of the strip
+  duoOneRimFrac: 0.5, // the rim's centre, this far from the seam edge of the far screen
+  duoOneBoardFill: 0.58, // the backboard's width as a share of the strip (the bridge's length is solved for it)
 };
 
 const LABELS = {
@@ -132,6 +140,11 @@ const LABELS = {
   duoFarDist: ['Two iPads: far camera distance', 2, 9, 0.1],
   duoFarRimFrac: ['Two iPads: rim past the seam', 0.1, 0.5, 0.01],
   duoFarBoardFill: ['Two iPads: backboard width', 0.4, 0.95, 0.01],
+  duoOnePitchDeg: ['One view: camera pitch', 30, 62, 1],
+  duoOneRailFrac: ['One view: rail height on the near screen', 0.8, 1, 0.005],
+  duoOneFill: ['One view: cabinet width at the rail', 0.6, 1.1, 0.01],
+  duoOneRimFrac: ['One view: rim past the seam', 0.1, 0.6, 0.01],
+  duoOneBoardFill: ['One view: backboard width', 0.45, 0.72, 0.01],
 };
 
 /** One slider per key worth one: `{ key, label, min, max, step }`. */
@@ -184,7 +197,25 @@ export const SIDES = ['red', 'blue'];
  * The scenes (CONTRACT-scenes.md): the machine's whole look, in the order the menus list them. The
  * palettes, lights and paints of each are in theme.js (`SCENES`), in this order.
  */
-export const LOOKS = ['Classic', 'Retro', 'Blacklight'];
+export const LOOKS = ['Classic', 'Retro', 'Cosmic'];
+
+/**
+ * The styles (CONTRACT-scenes.md section 7), two iPads only: how the two screens show the machines.
+ * Own hoop: each iPad shows its own whole machine (the one-iPad picture), back to back. Flat: today's
+ * picture, two cameras cut at the seam. One view: one camera for the whole strip, one vanishing point.
+ */
+export const STYLES = ['Own hoop', 'Flat', 'One view'];
+export const STYLE_LABEL = 'Style';
+export const STYLE_DEFAULT = 1;
+
+/**
+ * The line `play.setStyle` returns (a toast): a style chosen during a game shows from the next one, one chosen
+ * between games (before the coin, on the result) at once.
+ */
+export function styleLine(i, underWay) {
+  if (!Number.isInteger(i) || i < 0 || i >= STYLES.length) return '';
+  return underWay ? `Style: ${STYLES[i]}, from the next game.` : `Style: ${STYLES[i]}`;
+}
 
 /** How the computer shoots at each level: seconds between shots and the chance a shot is a good one. */
 export const LEVELS = ['easy', 'medium', 'hard'];

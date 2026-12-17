@@ -17,7 +17,7 @@
 
 import { createLane } from './lane.js';
 import { createTurns, PHASE } from './turns.js';
-import { sanitizeTuning } from './tuning.js';
+import { sanitizeTuning, playTuning } from './tuning.js';
 import { createSim, DT } from './games/shuffleboard/sim.js';
 import { createMatch, scoreRound, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
 
@@ -27,8 +27,11 @@ const RESYNC_MS = 3000; // guest: no `settled` this long after its sim stopped -
 const MAX_CATCHUP_S = 3; // longest stretch of sim time made up in one tick (tab was hidden)
 const SPIN_DELAY_MAX_MS = 150;
 const STILL_BEAT_MS = 400; // a table that does not turn: the pause between one turn and the next
+const LENGTH_NOTE = 'The table changed length, so this round starts again.';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+/** A view number (tuning `view3d`) from anything: 0, 1 or 2. */
+const viewOf = (v) => (v === 2 ? 2 : v ? 1 : 0);
 const defaultNow = () => performance.now();
 
 /**
@@ -122,15 +125,47 @@ export function createTable(o) {
   // -------------------------------------------------------------------------
   // Geometry and tuning
 
-  /** New geometry or tuning on a running game. Pucks keep their lane positions. */
+  /**
+   * New geometry or tuning on a running game. Pucks keep their lane positions, unless the table changed
+   * length (the long table, view3d 2, against either other view): then the pucks lie on a table that is
+   * not there, so they are taken off here and the host starts the round again (replayRound). Returns
+   * true when the length changed.
+   */
   function applyCfg(newCfg, newTuning) {
+    const wasLong = tuning.view3d === 2;
     cfg = newCfg;
     tuning = sanitizeTuning(newTuning);
+    const lengthChanged = wasLong !== (tuning.view3d === 2);
     lane.setConfig(cfg);
     lane.setView(mode, vw, vh);
     sim.setConfig(cfg, tuning);
+    if (lengthChanged) {
+      sim.clear();
+      ghosts = [];
+      emit('cancelInput');
+    }
     if (hand && !hand.held) homeHand();
     emit('cfg');
+    if (lengthChanged) emit('notice', { text: LENGTH_NOTE, length: true });
+    return lengthChanged;
+  }
+
+  /**
+   * Authority: the table changed length, so the round starts again on the new one: no pucks on it, every
+   * puck back in hand, scores, the round and who shoots first kept. The table turns to that player if it
+   * does not face them already. At match over only the pucks go.
+   */
+  function replayRound(now) {
+    summary = null;
+    early = null;
+    acc = 0;
+    if (turns.phase === PHASE.OVER) return;
+    spin = null;
+    lane.setAngle(faceAngle(turns.turn));
+    match.replayRound();
+    turns.restart({ nextSeat: match.first });
+    if (turns.phase === PHASE.SPIN) beginSpin(now + spinDelay());
+    homeHand();
   }
 
   const cfgMsg = () => ({ t: 'cfg', W: cfg.W, H: cfg.H, G: cfg.G, tuning });
@@ -187,7 +222,7 @@ export function createTable(o) {
         break;
       case 'view':
         // The guest asks for the other view (tuning `view3d`): the shell decides and sends a `cfg`.
-        emit('viewAsk', { v: msg.v ? 1 : 0 });
+        emit('viewAsk', { v: viewOf(msg.v) });
         break;
       default:
     }
@@ -409,8 +444,12 @@ export function createTable(o) {
     if (wantCfg && turns.phase !== PHASE.MOVING && turns.phase !== PHASE.PAUSE) {
       const w = wantCfg;
       wantCfg = null;
-      applyCfg(w.cfg, w.tuning);
+      const relaid = applyCfg(w.cfg, w.tuning);
       send(cfgMsg());
+      if (relaid) {
+        replayRound(now);
+        send(stateMsg()); // the guest takes the restarted round from here
+      }
     }
     if (turns.phase === PHASE.MOVING && !sim.moving) {
       const before = sim.pucks.map((p) => ({ id: p.id, owner: p.owner, x: p.x, y: p.y }));
@@ -565,6 +604,10 @@ export function createTable(o) {
     get tuning() {
       return tuning;
     },
+    /** The tuning the physics plays with (tuning.js playTuning: the long table's speeds). */
+    get playTuning() {
+      return playTuning(tuning);
+    },
     get epoch() {
       return epoch;
     },
@@ -617,9 +660,9 @@ export function createTable(o) {
     requestCfg(newCfg, newTuning) {
       if (authority) wantCfg = { cfg: newCfg, tuning: newTuning };
     },
-    /** Guest: ask the host for the overhead (0) or first-person (1) view; the answer is a `cfg`. */
+    /** Guest: ask the host for a view (tuning `view3d`: 0 Overhead, 1 First person, 2 Long table); the answer is a `cfg`. */
     askView(v) {
-      if (mode === 'guest') send({ t: 'view', v: v ? 1 : 0 });
+      if (mode === 'guest') send({ t: 'view', v: viewOf(v) });
     },
     /** This screen changed size. */
     setView(w, h) {

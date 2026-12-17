@@ -46,6 +46,15 @@ export function soloWorld(h, w) {
   return { W, H: h / 2, G: 0 };
 }
 
+/**
+ * Two iPads, style "Own hoop": the picture is the one-iPad one, built from the screen alone (never the seam's gap, never the seat).
+ * @returns {{ cfg: object, cam: object }}
+ */
+export function soloCamera(w, h, tuning) {
+  const cfg = soloWorld(h, w);
+  return { cfg, cam: makeCamera(cfg, tuning, 'solo') };
+}
+
 /** 0 for a picture 820 : 1180 or wider, rising to 1 at TALL_ASPECT (and held there beyond). */
 export function tallness(cfg) {
   const L = 2 * cfg.H + cfg.G;
@@ -251,4 +260,95 @@ function crossGap(geo, shot, len, near, far, H, G, p) {
   if (c.out < 0 || c.in < 0) return -1e9; // still on the near screen when it arrives (or never arrives): too short
 
   return c.in - c.out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Two iPads, style "One view" (CONTRACT-hoops.md section 42): ONE pinhole camera for the whole strip
+
+/**
+ * The one camera of a machine's strip: both screens and the gap are windows on one picture, so there is
+ * one vanishing point and no cut. It stands behind and above the owner's iPad and looks up the long machine.
+ * Fitted in closed form (as `duoCameras`), from a pitch and three pinned picture points:
+ *   the front rail's foot at `duoOneRailFrac` of the owner's screen, filling `duoOneFill` of the strip's width;
+ *   the rim's centre at `duoOneRimFrac` of the far screen past the seam.
+ * The bridge's length is then the one for which the backboard is `duoOneBoardFill` of the strip's width
+ * (`duoBridge` > 0 forces it). The picture is the strip's: `cam.W` by `cam.L`, principal point at its middle.
+ * @param {{W:number,H:number,G:number}} S the STRIP's world
+ * @returns {{ cam: object, len: number }}
+ */
+export function oneCamera(S, tuning) {
+  const t = tuning || TUNING;
+  const k = (key) => num(t[key], TUNING[key]);
+  const SW = S.W;
+  const H = S.H;
+  const L = 2 * H + S.G;
+  const cy = L / 2;
+  const th = (k('duoOnePitchDeg') * Math.PI) / 180;
+  const c = Math.cos(th);
+  const s = Math.sin(th);
+  const k1 = (k('duoOneFill') * SW) / (2 * (MACHINE.halfW + 0.03)); // px per metre at the rail
+  const vR = S.H + S.G + k('duoOneRailFrac') * H;
+  const vM = H - k('duoOneRimFrac') * H;
+  const bR = (cy - vR) / k1; // the rail's height over the optical axis
+  const rimMid = (cy - vM) / k1;
+  // F, the rail's depth and the eye for a bridge of length `len`: null when the pins cannot be met
+  const fit = (len) => {
+    const dy = MACHINE.rimY + len;
+    const da = dy * c - MACHINE.rimZ * s;
+    const bM = bR + dy * s + MACHINE.rimZ * c;
+    const den = bM - rimMid;
+    if (!(den > 1e-9) || !(da > 0)) return null;
+    const F = ((cy - vM) * da) / den;
+    const D = F / k1;
+    if (!(F > 0) || !(D > 0)) return null;
+    return { F, D, ey: -(D * c + bR * s), ez: D * s - bR * c };
+  };
+  const boardFrac = (len, f) => {
+    const dy = MACHINE.backY + len;
+    const dz = (MACHINE.boardZ0 + MACHINE.boardZ1) / 2;
+    return (f.F * 2 * MACHINE.boardHalfW) / (f.D + dy * c - dz * s) / SW;
+  };
+  const forced = k('duoBridge');
+  let len = forced;
+  if (!(forced > 0)) {
+    const target = k('duoOneBoardFill');
+    // the pins are singular where the eye would be at infinity: the smallest bridge is just past that
+    const lo0 = (rimMid - bR - MACHINE.rimY * s - MACHINE.rimZ * c) / s + 1e-3;
+    let lo = Math.max(0.5, lo0);
+    let hi = 14;
+    const at = (l) => { const f = fit(l); return f ? boardFrac(l, f) : 9; };
+    if (at(lo) <= target) hi = lo;
+    else {
+      for (let i = 0; i < 60; i++) {
+        const mid = (lo + hi) / 2;
+        if (at(mid) > target) lo = mid; else hi = mid;
+      }
+    }
+    len = Math.round(hi * 100) / 100;
+  }
+  let f = fit(len);
+  if (!f) { // a forced bridge the pins cannot take: the nearest one that they can
+    len = Math.max(len, Math.ceil(((rimMid - bR - MACHINE.rimY * s - MACHINE.rimZ * c) / s + 0.05) * 100) / 100);
+    f = fit(len);
+  }
+  const cam = {
+    kind: 'one', W: SW, L, F: f.F, cx: SW / 2, cy, pitch: th,
+    ex: 0, ey: f.ey, ez: f.ez,
+    f: [0, c, -s], u: [0, s, c],
+    tall: 0,
+    flickScale: H / L,
+    aimK: 1,
+  };
+  // The aim: throw.js reads the flick's slope in picture px. A world slope per picture slope at the hand,
+  // compared with the flat view's near camera, keeps the same flick going the same way.
+  cam.aimK = footScale(cam) / footScale(duoCameras(S, t).near);
+  return { cam, len };
+}
+
+/** World slope per picture slope for a small step at the hand's place on the tray (ky / kx). */
+function footScale(cam) {
+  const a = project(cam, 0, 0.1, MACHINE.handZ, { u: 0, v: 0, d: 0 });
+  const bx = project(cam, 0.01, 0.1, MACHINE.handZ, { u: 0, v: 0, d: 0 });
+  const by = project(cam, 0, 0.11, MACHINE.handZ, { u: 0, v: 0, d: 0 });
+  return Math.abs(by.v - a.v) / Math.abs(bx.u - a.u);
 }

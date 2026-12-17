@@ -27,7 +27,7 @@ in your report; do not quietly change a shared name.
    0 "Pub" (1960s-70s: bristle board with a wire spider in an oak cabinet, chalk
    on slate, brass darts with feather flights), 1 "Arcade" (1980s-90s coin-op
    soft-tip machine: plastic segments with holes, red LED digits, lamps),
-   2 "Blacklight" (glowing board and neon wire, like Bowling's Cosmic).
+   2 "Cosmic" (glowing board and neon wire; named "Blacklight" until 2026-12-17).
 8. **Seven retro touches:** the score chalked by hand (Pub) or LED digits
    ticking down (Arcade); a caller's voice for the visit total (the iPad's
    built-in speech); rare bounce-outs off the wire; darts pulled while the table
@@ -124,7 +124,7 @@ per mat px), `holder: {x, y, step}` (the visit's darts stand at
 `hudNear: {x, y}`; and for `flick.js`: `nearFoulY` (= `ocheY`) `holdMinX
 holdMaxX holdMaxY homeX homeY`.
 
-`LOOKS = ['Pub', 'Arcade', 'Blacklight']`; `tuning.look` is an index.
+`LOOKS = ['Pub', 'Arcade', 'Cosmic']`; `tuning.look` is an index.
 `SETS` are the three house sets, index 0 light, 1 medium, 2 heavy.
 `THROW_MODES = ['aim', 'flick']`.
 
@@ -786,3 +786,79 @@ as the owner would: does it look like the real thing, does it have depth, can
 it be read at half size. Stop your server (`pkill -f "http.server <your port>"`)
 before you report. Write screenshots under the scratch directory your brief
 names, never in the repo.
+
+## 14. As built: bounce-outs, Cosmic and the first-person view (2026-12-17)
+
+### Bounce-outs are a setting, off by default
+
+- `tuning.bounceOuts` (0 or 1, default 0, slider-style label "Bounce-outs (0 off, 1 on)") sits beside `tuning.bounce`
+  (the chance, default 0.15, now "when on"). `bounceChance(tuning)` in `tuning.js` is `bounceOuts ? bounce : 0` and
+  is the one place the chance is read: `resolveLanding` (board.js) calls it, so a dart can only bounce out when the
+  switch is on. A tuning saved before this has no `bounceOuts` and comes out 0. With it off, nothing in the game
+  says "BOUNCE OUT": no dart gets the `bounce` hit, so the rules never make that call.
+- Runner: `play.bounceOuts` (boolean: what the host has chosen; the table takes it between darts, like the room
+  theme) and `play.setBounceOuts(on)` returning `Bounce-outs: on` or `Bounce-outs: off` (a guest that cannot ask
+  returns `''`). It is a tuning change, so it is saved with the tuning, applied through `table.requestCfg`, and
+  carried to the guest in the `cfg` message's tuning. A guest asks with `{ t: 'bounce', on: 0 | 1 }`
+  (`table.askBounceOuts`); the host table raises `bounceOuts { on }` and the runner applies it. `resetTuning`
+  keeps the switch.
+
+### The third scene is Cosmic
+
+`LOOKS[2]` and the theme's name are `Cosmic`. The index, the saved value and the look are unchanged.
+
+### Views (CONTRACT-scenes section 7)
+
+- `STYLES = ['Classic', 'First person']`, `STYLE_LABEL = 'View'` (`tuning.js`); default 0.
+- Runner: `o.style` (wins over the saved one; a guest gets the host's `cfg.style`), `play.styles`, `play.styleLabel`,
+  `play.style`, `play.setStyle(i)` returning `View: First person` / `View: Classic`, or `''` when `i` is no style.
+  The view is applied at once (it is only the picture) and kept on the iPad that decides (`recRoom.darts.style.v1`).
+- Two iPads: one view for both, the host decides. The table holds `style`; the `cfg` message carries `style`; the host's
+  `table.setStyle(i)` sends a `cfg` with the same world, tuning and era plus the new style; a guest takes the style
+  from any `cfg` at once (event `style`), never held for an idle table and never a new era. A guest's `setStyle` sends
+  `{ t: 'style', style }` (`table.askStyle`); the host table raises `style { style }` and the runner applies it.
+- The view: `view.setFirstPerson(bool)` (the runner calls it every frame from `table.style`), `view.vanishing()`.
+  The picture is `view-fp.js`. Classic is untouched: `tools/recroom-darts-style-test.mjs` holds a hash of every drawing
+  call of the classic view (baked layers included) taken from the code before this change.
+
+### The first-person picture (view-fp.js)
+
+- One vanishing point: the board's centre on the wall (`geo.bx, geo.by`), at eye height. The far iPad is drawn as in
+  Classic. Only the thrower's iPad (the lower part of one iPad) changes, and only the picture: the board, the touch
+  mapping (`throw.js`), the landing and the scoring are untouched.
+- The wall: seen straight on, under the cabinet and up to the seam. Pub: plaster in the cabinet's shade, the cabinet's own
+  oak boards as a dado with a rail, an oak skirting, the lamp's light spilling past the cabinet. Arcade: the machine stands
+  on the carpet, so the wall is only its foot (dark face, chrome kick plate, the side stripes carried down, its glow on the
+  carpet). Cosmic: black wall, the same thin tubes as the far wall's edges, a violet tube along the foot. The foot of the
+  wall is `FOOT[look]` of H below the seam (0.2, 0.06, 0.14).
+- The floor: one flat texture (boards / carpet / glowing tape with confetti), laid in perspective a row at a time:
+  row `y` is at depth `d = (L - vy) / (y - vy)` (1 at the bottom edge), so every line of the floor runs to the vanishing
+  point (Cosmic's tape lines show it best). The texture is baked once per size and scene, with the wall and the rest, into
+  the thrower's layer (bands as before); the floor's source is cached and freed with it.
+- The throw line is drawn into the floor texture (brass strip, white paint or a strip of light), 0.075 H above the bottom
+  edge, so its ends lie on the floor's own lines.
+- The aim mat is a touch surface and stays a flat square (a glass plate with the look's piping, the same ghost of the
+  board on it): the finger maps to the board exactly as in Classic. The dart stand and the three chips are drawn as before.
+- The dart in the hand is seen from behind and a little above (pitch 1.1, 1.18 times the classic length): tail toward the
+  eye, tip toward the vanishing point. It follows the finger exactly (the tip stands up the picture on the line from the
+  finger to the vanishing point).
+- The flight is real perspective: the dart goes in a straight line in space from the hand (at 0.6 of the wall's distance) to
+  the landing point on the wall, plus a slight arc (80 px at the wall's scale), and the picture is the eye's, so it
+  shrinks and climbs toward the vanishing point, slowing as it nears the wall. It lands at the same moment as the classic
+  flight, the size and pose of a dart in the board (the same `seed` lean and roll).
+- Darts in the board, the label, the ring, the pull and the intro are drawn as in Classic. A bounced dart still lies on the
+  cabinet's shelf at `floorY` (bounce-outs are off by default; the shelf is above the wall's foot in this picture).
+
+### Dev page
+
+`dev/darts-art.html` takes `style=0|1` (also a View select). `scene=empty` is a held dart with the ring, `scene=full` a held
+dart with three in the board, `scene=flight&t=0..520` a dart in the air (use `half=1` to see the whole flight on one iPad;
+on two iPads the flight is mostly on the far iPad). `look=0|1|2`, `screen=near|far|both`, `dpr`, `w` as before.
+
+### Tests
+
+`tools/recroom-darts-style-test.mjs`: bounce-outs off by default and the switch (tuning, board, runner, two iPads), the
+names, the style on the table and the runner (default, range, saved, `cfg` carrying it, a guest asking the host, a bad
+value ignored), the same throws landing in the same bed in both views, classic unchanged call for call, first person
+without NaN in every look and geometry, one vanishing point (floor rows, held dart's axis, flight path and size).
+`recroom-darts-view-check.mjs` also draws first person in every look, geometry and scale.

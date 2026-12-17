@@ -2,7 +2,7 @@
 // Pure and deterministic for a given `random`: no DOM, no clock, no Math.random
 // unless `random` is missing. Every distance and speed comes from running the real sim
 // on a scratch copy, so retuning friction, drag, puck size or zone depth cannot break it.
-import { laneGeometry, sanitizeTuning } from '../../tuning.js';
+import { laneGeometry, sanitizeTuning, playTuning, LONG } from '../../tuning.js';
 import { createSim, ST } from './sim.js';
 import { puckValue, scoreRound } from './rules.js';
 
@@ -55,6 +55,7 @@ const tableCache = new Map();
 
 function distTable(cfg, tun) {
   const key = JSON.stringify([cfg.W, cfg.H, cfg.G, tun]);
+  const play = playTuning(tun); // the sim plays with it too
   let t = tableCache.get(key);
   if (t) return t;
   // A scratch lane many times longer, so nothing ever reaches an edge.
@@ -65,7 +66,7 @@ function distTable(cfg, tun) {
   const speeds = [];
   const dists = [];
   for (let i = 0; i <= N; i++) {
-    const v = (tun.maxSpeed * i) / N;
+    const v = (play.maxSpeed * i) / N;
     sim.clear();
     const p = sim.shoot({ owner: 0, x: g.homeX, y: g.homeY, vx: 0, vy: -v });
     let n = 0;
@@ -129,7 +130,9 @@ function legalize(geo, tun, x, vx, vy) {
 /** Intended release with an error applied: speed scaled by (1 + ds), direction turned by da radians. */
 function perturb(geo, tun, s, ds, da) {
   const v = Math.sqrt(s.vx * s.vx + s.vy * s.vy) * (1 + ds);
-  const ang = Math.atan2(s.vx, -s.vy) + da;
+  // The long table is LONG.k times as long and no wider: a hand's direction error there is that much
+  // smaller, as the flick's sideways part is (tuning.js playTuning).
+  const ang = Math.atan2(s.vx, -s.vy) + (geo.long ? da / LONG.k : da);
   return legalize(geo, tun, s.x, v * Math.sin(ang), -v * Math.cos(ang));
 }
 
@@ -175,10 +178,12 @@ function lineBlocked(ctx, xs, target, pucks) {
 // Context: geometry, tuning, speed table, scratch sim
 
 function makeCtx(cfg, tuning) {
-  const tun = sanitizeTuning(tuning);
-  const sim = createSim(cfg, tun);
-  const geo = laneGeometry(cfg, tun);
-  const table = distTable(cfg, tun);
+  const raw = sanitizeTuning(tuning);
+  const sim = createSim(cfg, raw);
+  const geo = laneGeometry(cfg, raw);
+  const table = distTable(cfg, raw);
+  // The speed limits the shots are made legal against: the ones the sim and the flick play with.
+  const tun = playTuning(raw);
   const ctx = { cfg, tun, geo, table, sim, sims: 0, hit: false };
   /** Fire `shot` for `owner` on a table of resting `pucks`; returns the settled pucks. */
   ctx.run = (pucks, shot, owner) => {

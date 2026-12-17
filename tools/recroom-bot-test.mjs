@@ -3,7 +3,7 @@
 import { chooseShot, LEVELS } from '../public/recroom/games/shuffleboard/bot.js';
 import { createSim, ST } from '../public/recroom/games/shuffleboard/sim.js';
 import { createMatch, scoreRound, puckValue, PUCKS_EACH } from '../public/recroom/games/shuffleboard/rules.js';
-import { TUNING, sanitizeTuning, laneGeometry } from '../public/recroom/tuning.js';
+import { TUNING, sanitizeTuning, laneGeometry, playTuning } from '../public/recroom/tuning.js';
 
 let failures = 0;
 let checks = 0;
@@ -31,7 +31,9 @@ const TUNINGS = {
   'high friction': sanitizeTuning({ ...TUNING, friction: 1600 }),
   'low friction, more drag': sanitizeTuning({ ...TUNING, friction: 450, drag: 3.2 }),
   'big pucks, deep zones': sanitizeTuning({ ...TUNING, puckRFrac: 0.09, zone3Frac: 0.26, zone2Frac: 0.26 }),
+  'long table': sanitizeTuning({ ...TUNING, view3d: 2 }),
 };
+const LONG_T = TUNINGS['long table'];
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -59,7 +61,8 @@ function randomMatch(rnd, target = 15) {
   return { ms: m.getState(), seat: m.nextSeat() };
 }
 
-function legal(shot, geo, tun) {
+function legal(shot, geo, raw) {
+  const tun = playTuning(raw); // the limits the flick and the sim play with (the long table's are larger)
   const sp = Math.sqrt(shot.vx * shot.vx + shot.vy * shot.vy);
   return (
     [shot.x, shot.y, shot.vx, shot.vy].every(Number.isFinite) &&
@@ -229,13 +232,13 @@ function playMatch(levels, seed, firstSeat, target = 15, tun = BASE) {
 }
 
 /** n matches of a (seat 0 in even matches) against b, alternating who starts. Returns A's win rate. */
-function versus(a, b, n, seed0) {
+function versus(a, b, n, seed0, tun = BASE) {
   let aWins = 0;
   let decided = 0;
   for (let i = 0; i < n; i++) {
     const aSeat = i % 2; // a plays seat 0 in even matches, seat 1 in odd ones
     const levels = aSeat === 0 ? [a, b] : [b, a];
-    const r = playMatch(levels, seed0 + i * 7919, (i >> 1) % 2 === 0 ? 0 : 1);
+    const r = playMatch(levels, seed0 + i * 7919, (i >> 1) % 2 === 0 ? 0 : 1, 15, tun);
     if (r.over && r.winner !== null) {
       decided++;
       if (r.winner === aSeat) aWins++;
@@ -273,6 +276,48 @@ check('hard beats medium in at least 60% of 40 matches', hardMed.rate >= 0.6, ha
   console.log(`easy vs easy over ${M} matches: ${perRound.toFixed(2)} points per round, ${(frac * 100).toFixed(0)}% of rounds score, ${(rounds / M).toFixed(1)} rounds per match`);
   check('easy against itself scores in most rounds', frac >= 0.6, frac);
   check('...but modestly (about 1 to 3.2 points a round)', perRound >= 1 && perRound <= 3.2, perRound);
+}
+
+// ---------------------------------------------------------------------------
+// The long table (view3d 2): the computer aims as well as on the short one
+
+{
+  // The same plan on both tables: medium's draws over an empty table, with its real release error.
+  const zoneRate = (tun) => {
+    const geo = laneGeometry(CFG, tun);
+    const rnd = mulberry32(77);
+    let good = 0;
+    const n = 300;
+    for (let i = 0; i < n; i++) {
+      const s = chooseShot({ cfg: CFG, tuning: tun, pucks: [], seat: 0, match: createMatch().getState(), level: 'medium', random: rnd });
+      const sim = fire(tun, [], s, 0);
+      if (sim.pucks.length && puckValue(geo, sim.pucks[0]) >= 2) good++;
+    }
+    return good / n;
+  };
+  const short = zoneRate(BASE);
+  const long = zoneRate(LONG_T);
+  console.log(`medium's draws on an empty table that rest in the 2 zone or deeper: short ${(short * 100).toFixed(0)}%, long ${(long * 100).toFixed(0)}%`);
+  check('long table: medium draws as well as on the short table (within 10 points)', Math.abs(long - short) <= 0.1, `${short} ${long}`);
+
+  const geo = laneGeometry(CFG, LONG_T);
+  const m = createMatch({ target: 15, firstSeat: 1 });
+  for (let i = 0; i < 7; i++) m.onShot(m.nextSeat());
+  const lone = [[1, 1, geo.homeX + 40, geo.y0 + 0.4 * geo.r, 0, 0, ST.REST, 0]];
+  const s1 = chooseShot({ cfg: CFG, tuning: LONG_T, pucks: lone, seat: 0, match: m.getState(), level: 'hard', random: mulberry32(1), noError: true });
+  const sim1 = fire(LONG_T, lone, s1, 0);
+  check('long table: hard with the hammer knocks a lone puck off the far end', s1.plan === 'knock' && !sim1.pucks.some((p) => p.id === 1), s1.plan);
+  const s2 = chooseShot({ cfg: CFG, tuning: LONG_T, pucks: [], seat: 0, match: createMatch().getState(), level: 'hard', random: mulberry32(1), noError: true });
+  const sim2 = fire(LONG_T, [], s2, 0);
+  const v2 = sim2.pucks.length ? puckValue(sim2.geo, sim2.pucks[0]) : 0;
+  check('long table: hard\'s errorless draw on an empty table stops in the 3 zone or deeper', s2.plan === 'draw' && v2 >= 3, `${s2.plan} value ${v2}`);
+
+  const NL = 20;
+  const he = versus('hard', 'easy', NL, 6000, LONG_T);
+  const me = versus('medium', 'easy', NL, 7000, LONG_T);
+  console.log(`long table: hard vs easy ${he.aWins}/${NL}, medium vs easy ${me.aWins}/${NL}`);
+  check('long table: hard beats easy in at least 85% of 20 matches', he.rate >= 0.85, he.rate);
+  check('long table: medium beats easy in at least 65% of 20 matches', me.rate >= 0.65, me.rate);
 }
 
 // ---------------------------------------------------------------------------

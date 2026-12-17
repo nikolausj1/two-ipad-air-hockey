@@ -82,7 +82,7 @@ $('vol').addEventListener('input', () => {
 
 // ---- the dart and the board -------------------------------------------------------------------
 const head = document.createElement('tr');
-for (const t of ['', 'Pub (look 0)', 'Arcade (look 1)', 'Blacklight (look 2)']) {
+for (const t of ['', 'Pub (look 0)', 'Arcade (look 1)', 'Cosmic (look 2)']) {
   const th = document.createElement('th');
   th.textContent = t;
   head.append(th);
@@ -129,7 +129,7 @@ const CALLS = {
   bounce: ['A bounce-out off the wire', ['A dull knock and a short groan', 'Two falling blips and a low one', 'A falling sweep and a low gated chord']],
 };
 const ch = document.createElement('tr');
-for (const t of ['kind', 'Pub (look 0)', 'Arcade (look 1)', 'Blacklight (look 2)']) {
+for (const t of ['kind', 'Pub (look 0)', 'Arcade (look 1)', 'Cosmic (look 2)']) {
   const th = document.createElement('th');
   th.textContent = t;
   ch.append(th);

@@ -16,19 +16,22 @@ import {
   roundedBoxGeometry, boxGeometry, latheGeometry, cylinderGeometry, tubeGeometry, mergeGeometry,
   rng, canvas2d,
 } from '../../gl/kit.js';
-import { tag, at, place, along, sheet, quad, indexCount, throttle, chain, rotX, scaleXYZ, ident } from './placekit.js';
+import { tag, at, place, along, sheet, quad, indexCount, throttle, chain, rotX, scaleXYZ, ident, WIND_SPOT } from './placekit.js';
 
 // ---- where things stand (metres: x right, y forward from the foul line, z up) ----------------
 // Board: x -0.305..0.305, y 0.55..1.75.
 const ROW_Y = 2.4; // the cabinets' fronts (their kick plates)
 const ROW_X0 = -4.0, ROW_N = 11, ROW_STEP = 0.8; // centres -4.0 .. 4.0
 const WALL_Y = 3.3;
-const FAN = { x: 0.52, y: 2.0, z: 0.3 }; // the fan head's pivot
+// The fan is a small one (FAN_S of a desk fan's size) so its head and streamers fit inside the two-iPad picture,
+// which shows only about 0.6 m of floor behind the board; it stands at the breeze spot (placekit.js WIND_SPOT).
+const FAN_S = 0.62;
+const FAN = { x: WIND_SPOT.x, y: WIND_SPOT.y, z: 0.3 * FAN_S }; // the fan head's pivot
 const COUNTER = { x: -1.62, y0: -1.6, y1: 1.85, d: 0.52, h: 0.96 }; // x: its front face
 const CHANGE = { x: 1.55, y: 2.0 };
 const CUP = { x: -0.7, y: 2.06 };
 const TILE = 1.2; // metres per repeat of the carpet
-const UV_FLOOR = 0.42; // how brightly the carpet's confetti glows (the colour added, times its own)
+const UV_FLOOR = 0.3; // how brightly the carpet's confetti glows (the colour added, times its own)
 const UV_ROOM = 0.35; // how brightly the cabinets' laminate, the plush and the rest glow by themselves
 
 const NAMES = ['STAR HOPPER', 'TURBO SNAIL', 'MOON MUNCH', 'ROBO RODEO', 'COMET CATCH', 'PIXEL PANIC', 'DINO DASH', 'SPACE BOWL', 'GALAXY GOLF', 'ZAP ZONE', 'BLOCK BOP'];
@@ -372,8 +375,8 @@ function fanParts() {
   const blades = [];
   const streams = [];
   // the stand: a round foot and a post up to the pivot (in world)
-  stand.push(place(tag(latheGeometry([[0, 0], [0.13, 0], [0.13, 0.015], [0.11, 0.03], [0.03, 0.035], [0, 0.035]], 20), M.FAN), at(FAN.x, FAN.y, 0)));
-  stand.push(place(tag(cylinderGeometry(0.014, FAN.z - 0.06, 10), M.CHROME), at(FAN.x, FAN.y, 0.03)));
+  stand.push(place(tag(latheGeometry([[0, 0], [0.13, 0], [0.13, 0.015], [0.11, 0.03], [0.03, 0.035], [0, 0.035]].map((q) => [q[0] * FAN_S, q[1] * FAN_S]), 20), M.FAN), at(FAN.x, FAN.y, 0)));
+  stand.push(place(tag(cylinderGeometry(0.014 * FAN_S, FAN.z - 0.06 * FAN_S, 10), M.CHROME), at(FAN.x, FAN.y, 0.03 * FAN_S)));
   // the head: a motor pod behind, two grille rings, spokes, a badge
   const R0 = 0.15;
   head.push(place(tag(latheGeometry([[0, -0.12], [0.05, -0.115], [0.07, -0.08], [0.07, -0.05], [0.05, -0.04], [0, -0.04]], 16), M.FAN), along([0, 0, 0], [1, 0, 0])));
@@ -418,7 +421,9 @@ function fanParts() {
     }
     streams.push(g);
   }
-  return { stand, head, blades, streams };
+  // everything on the head is drawn at the fan's own scale (the streamers' length is scaled in streamPos)
+  const sc = scaleXYZ(FAN_S, FAN_S, FAN_S);
+  return { stand, head: head.map((g) => place(g, sc)), blades: blades.map((g) => place(g, sc)), streams: streams.map((g) => place(g, sc)) };
 }
 
 /** The effects: dark patches under things, and coloured spill glowing on the carpet (added). */
@@ -426,7 +431,7 @@ function fxGeometry(spill) {
   const quads = [];
   const patch = (x, y, rx, ry, yaw, a) => quads.push({ x, y, z: 0.002, e: [rx, ry, yaw, a], c: [0, 0, 0] });
   for (let i = 0; i < ROW_N; i++) patch(ROW_X0 + i * ROW_STEP, ROW_Y + 0.02, 0.4, 0.07, 0, 0.6);
-  patch(FAN.x, FAN.y, 0.16, 0.16, 0, 0.5);
+  patch(FAN.x, FAN.y, 0.16 * FAN_S, 0.16 * FAN_S, 0, 0.5);
   patch(COUNTER.x + 0.01, (COUNTER.y0 + COUNTER.y1) / 2, 0.07, (COUNTER.y1 - COUNTER.y0) / 2 + 0.05, 0, 0.6);
   patch(CHANGE.x + 0.02, CHANGE.y, 0.08, 0.28, 0, 0.6);
   for (const s of STOOLS) patch(s[0], s[1], 0.24, 0.24, 0, 0.45);
@@ -466,7 +471,7 @@ const vec3 FANP = vec3(${FAN.x}, ${FAN.y}, ${FAN.z});
 vec3 yawed(vec3 q) { float c = cos(uYaw), s = sin(uYaw); return vec3(c * q.x - s * q.y, s * q.x + c * q.y, q.z); }
 // a streamer: s from the ring (0) to its free end (1), t across it; k its number
 vec3 streamPos(vec3 root, float s, float t, float k) {
-  float L = 0.3;
+  float L = ${(0.3 * FAN_S).toFixed(4)};
   float phi = mix(1.5, 0.06, uK);  // hangs straight down off, flies nearly level at full strength
   float fl = 1.0 - 0.25 * (1.0 - uK);
   vec3 c = vec3(L * fl * s * cos(phi), 0.0, -L * fl * s * sin(phi));
@@ -475,7 +480,7 @@ vec3 streamPos(vec3 root, float s, float t, float k) {
   c.y += (w1 * 0.05 * uK + 0.012 * sin(k * 2.0 + s * 4.0)) * s * L;
   c.z += w2 * 0.035 * uK * s * L;
   float tw = w2 * 0.9 * uK + 0.4 * sin(k + s * 3.0);
-  float wd = 0.026;
+  float wd = ${(0.026 * FAN_S).toFixed(4)};
   vec3 across = vec3(0.0, cos(tw), sin(tw));
   if (uK < 0.02) across = vec3(sin(k), cos(k), 0.0);
   return root + c + across * t * wd;
@@ -689,9 +694,10 @@ void main() {
   alb *= 1.0 - 0.25 * low * float(m != ${M.NEON} && m != ${M.TOKEN} && m != ${M.TICKET});
   // the blacklight: pale and bright colours glow by themselves
   float uvk = (m == ${M.BODY} || m == ${M.PANEL} || m == ${M.PLUSH} || m == ${M.STREAM} || m == ${M.TICKET} || m == ${M.TOKEN} || m == ${M.FAN} || m == ${M.CUP} || m == ${M.VINYL} || m == ${M.WALL}) ? 1.0 : 0.0;
-  emis += alb * uvk * uUV;
   float sh = keyShadow(vPos, N);
   float ao = contact(vPos, N) * (0.7 + 0.3 * smoothstep(0.0, 0.2, vPos.z));
+  // dyes glow only where the UV tubes reach: the far room and anything in shadow glows less
+  emis += alb * uvk * uUV * (0.35 + 0.65 * clamp(sh, 0.0, 1.0));
   vec3 col = shade(vPos, N, alb, gloss, spec, ao, sh) + emis;
   o = finish(col);
 }`;
@@ -714,6 +720,141 @@ uniform sampler2D uCarpet;
 uniform float uUV;       // how much the confetti glows under the blacklights
 in vec3 vPos;
 out vec4 o;
+
+// ---- the foul line: a used strip of gaffer tape, 4.9 cm wide, down on the carpet for months ----
+// It runs a little crooked, its edges are nibbled and worn, shoes have crossed it, grime has got
+// into the weave, the right-hand end has lifted and curled, a wrinkle or two cross it, and a
+// shorter piece is laid over a tear on the left. Its height field is tapeH (for the light), its
+// colour and how much of it still glows are tape(). Everything is metres on the floor.
+const float TAPE_HW = 0.0245;
+float tapeYc(float x) { return 0.0055 * sin(x * 2.1 + 0.5) + 0.0155 * x + 0.0022 * sin(x * 8.0 + 1.0); }
+float tapeEndR(float y) { return 0.79 + 0.012 * vnoise(vec2(y * 170.0, 2.0)) + 0.016 * clamp(y / TAPE_HW, -1.0, 1.0); }
+float tapeEndL(float y) { return -0.805 - 0.01 * vnoise(vec2(y * 150.0, 9.0)) + 0.012 * clamp(y / TAPE_HW, -1.0, 1.0); }
+float tapeSeg(vec2 p, vec2 a, vec2 b, float w) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) / w;
+}
+// a crease across the tape: x0 where it crosses the middle, tilt (dx per dy), how far it runs
+float tapeCrease(vec2 q, float x0, float tilt, float len) {
+  float d = (q.x - x0 - tilt * q.y);
+  float ridge = exp(-pow(d / 0.0021, 2.0)) - 0.55 * exp(-pow((d - 0.0036) / 0.0026, 2.0));
+  return ridge * (1.0 - smoothstep(len * 0.55, len, abs(q.y + 0.004)));
+}
+// the patch: a second short piece over a tear, a hair crooked against the main strip
+vec3 tapePatchBox(vec2 q) {
+  float cx = -0.325, hl = 0.078, hw = 0.0262;
+  float yp = q.y - 0.0026 - (q.x - cx) * 0.045;
+  float ex = hl + 0.007 * vnoise(vec2(yp * 130.0, 4.0)) - 0.004 * clamp(yp / hw, -1.0, 1.0);
+  float inx = 1.0 - smoothstep(ex - 0.0007, ex, abs(q.x - cx));
+  float iny = 1.0 - smoothstep(hw - 0.0007, hw, abs(yp));
+  return vec3(inx * iny, yp, q.x - cx);
+}
+float tapeH(vec2 q) {
+  float h = 0.0;
+  h += 0.0014 * tapeCrease(q, -0.585, 0.55, 0.026);
+  h += 0.0012 * tapeCrease(q, 0.135, -0.4, 0.02);
+  h += 0.0016 * tapeCrease(q, 0.43, 0.9, 0.024);
+  h += 0.0009 * tapeCrease(q, 0.265, 1.4, 0.014);
+  h += 0.0006 * tapePatchBox(q).x; // the patch stands a little proud of the strip
+  // the lifted end: the strip rises and curls
+  float xr = tapeEndR(q.y);
+  float t = (q.x - 0.655) / (xr - 0.655);
+  h += 0.006 * smoothstep(0.0, 0.22, t) * (1.0 - smoothstep(0.9, 1.0, t)) - 0.0 * t;
+  return h;
+}
+// out: cover (0..1, how much of the pixel is tape), col (linear), glow (0..1 how much it fluoresces),
+// lift (0..1 curled underside), rough (0 shiny .. 1 matte), halo (the dark adhesive ring round it)
+void tapeLine(vec2 p, float soda, float fwp, out float cover, out vec3 col, out float glow, out float under, out float shade2, out float patchK) {
+  vec2 q = vec2(p.x, p.y - tapeYc(p.x));
+  // the edges: nibbled and worn, a nick here and there, each side its own
+  float nA = 0.0018 * vnoise(vec2(p.x * 110.0, 1.0)) + 0.0036 * smoothstep(0.66, 0.84, vnoise(vec2(p.x * 38.0, 5.0))) * (0.4 + vnoise(vec2(p.x * 520.0, 3.0)));
+  float nB = 0.0018 * vnoise(vec2(p.x * 100.0, 11.0)) + 0.0042 * smoothstep(0.64, 0.84, vnoise(vec2(p.x * 31.0, 17.0))) * (0.4 + vnoise(vec2(p.x * 470.0, 7.0)));
+  float hwTop = TAPE_HW - nA, hwBot = TAPE_HW - nB;
+  float aa = 0.00035;
+  float across = q.y > 0.0 ? (hwTop - q.y) : (hwBot + q.y);
+  float body = smoothstep(-aa, aa, across);
+  float xr = tapeEndR(q.y), xl = tapeEndL(q.y);
+  float ends = smoothstep(-aa * 2.0, aa * 2.0, xr - p.x) * smoothstep(-aa * 2.0, aa * 2.0, p.x - xl);
+  // a worn bite out of the strip next to the patch (the tear it covers)
+  float bite = 1.0 - smoothstep(0.0, 0.0013, tapeSeg(q, vec2(-0.405, 0.0236), vec2(-0.397, 0.0176), 0.0042) * 0.0042 - 0.0004);
+  cover = body * ends * (1.0 - bite);
+  vec3 pb = tapePatchBox(q);
+  patchK = pb.x;
+  cover = max(cover, pb.x);
+  // ---- dirt, from the whole strip to the weave
+  float wear = exp(-pow(p.x / 0.55, 2.0));
+  float g0 = fbm(vec2(p.x * 11.0, p.y * 38.0) + 3.0);
+  float g1 = fbm(vec2(p.x * 40.0, p.y * 120.0) + 8.0);
+  float dirt = 0.06 + 0.8 * smoothstep(0.4, 0.68, g0) + 0.2 * g1 + 0.12 * wear;
+  float edgeD = 1.0 - smoothstep(0.0, 0.004, across);          // the rim catches dust
+  dirt += 0.22 * edgeD * (0.4 + g1);
+  // the right end sits on the carpet and is much dirtier; the left end is frayed
+  dirt += 0.3 * smoothstep(0.62, 0.78, p.x);
+  dirt += 0.16 * smoothstep(-0.7, -0.8, p.x);
+  dirt = clamp(dirt, 0.0, 1.0);
+  // shoe marks: a heel or a sole dragged across, dark rubber, sharp on one edge
+  float shoe = 0.0;
+  shoe = max(shoe, (1.0 - smoothstep(0.55, 1.0, tapeSeg(q, vec2(-0.52, -0.03), vec2(-0.455, 0.032), 0.0125))) * (0.55 + 0.45 * vnoise(p * vec2(260.0, 90.0))));
+  shoe = max(shoe, 0.8 * (1.0 - smoothstep(0.5, 1.0, tapeSeg(q, vec2(-0.045, 0.03), vec2(0.07, -0.024), 0.009))) * (0.5 + 0.5 * vnoise(p * vec2(180.0, 120.0))));
+  shoe = max(shoe, 0.65 * (1.0 - smoothstep(0.5, 1.0, tapeSeg(q, vec2(0.30, -0.026), vec2(0.372, 0.02), 0.0165))) * (0.5 + 0.5 * vnoise(p * vec2(140.0, 70.0))));
+  shoe = max(shoe, 0.6 * (1.0 - smoothstep(0.5, 1.0, tapeSeg(q, vec2(0.545, 0.03), vec2(0.58, -0.018), 0.011))));
+  // scuffs: fine scratches that took the top layer off
+  float sc = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    vec2 d = normalize(vec2(1.0, 0.35 + fi * 0.55 - 0.9));
+    float line = abs(fract(dot(q, vec2(-d.y, d.x)) * (140.0 + fi * 37.0) + fi * 0.31) - 0.5);
+    float msk = smoothstep(0.62, 0.85, vnoise(p * vec2(14.0 + fi * 5.0, 40.0) + fi * 13.0));
+    sc = max(sc, (1.0 - smoothstep(0.0, 0.035, line)) * msk * (0.4 + 0.6 * vnoise(p * vec2(300.0, 300.0))));
+  }
+  // soda and a sticky spill: the strip is brown there
+  float stain = smoothstep(0.0, 1.0, soda) * 0.9;
+  // ---- colour: new gaffer cloth, yellowed and greyed by dirt, black where a heel went over
+  vec3 clean = pow(vec3(0.9, 0.9, 0.85), vec3(2.2));
+  vec3 aged = pow(vec3(0.36, 0.32, 0.23), vec3(2.2));
+  vec3 black = pow(vec3(0.1, 0.095, 0.09), vec3(2.2));
+  vec3 brown = pow(vec3(0.34, 0.24, 0.13), vec3(2.2));
+  col = mix(clean, aged, dirt * 0.85);
+  col = mix(col, brown, stain * 0.55);
+  col = mix(col, black, clamp(shoe * 0.85 + sc * 0.2, 0.0, 0.95));
+  // the weave, with the grime settled in its low threads (fades before it can shimmer)
+  float wvA = 1.0 - smoothstep(0.35, 1.1, fwp * 1400.0); // fwp: the pixel's size on the floor, from main
+  float wv = sin(p.x * 6800.0) * sin(p.y * 6300.0);
+  col *= 1.0 - wvA * (0.1 + 0.3 * dirt) * (0.5 - 0.5 * wv);
+  col *= 0.94 + 0.12 * vnoise(p * vec2(900.0, 700.0)) * wvA + 0.06 * (1.0 - wvA);
+  // grit: dark flecks of dirt and rubber pressed into the cloth, and a thin dark rim where the edge picked up dust
+  float fleck = smoothstep(0.3, 0.5, vnoise(p * 330.0 + 7.0) * vnoise(mat2(0.8, 0.6, -0.6, 0.8) * p * 470.0)) * (0.25 + 0.75 * dirt);
+  col *= 1.0 - 0.5 * fleck;
+  col *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.0017, across));
+  // a crease takes the dirt: dark in the fold
+  float cr = tapeH(q);
+  col *= 1.0 - clamp(abs(cr) * 90.0, 0.0, 0.3);
+  // the patch: whiter and cleaner, with its own faint dirt; a thin dark line at its edge
+  vec3 pcol = mix(clean, aged, 0.2 + 0.5 * g1 * g1 + 0.25 * smoothstep(0.55, 0.8, g0)) * (1.0 - 0.28 * (1.0 - smoothstep(0.0, 0.0018, 0.0262 - abs(pb.y))));
+  pcol = mix(pcol, black, 0.55 * max(shoe, 0.0) * 0.3);
+  col = mix(col, pcol, pb.x);
+  // ---- the lifted end: the strip rises from x = 0.655 and curls over; the glue side shows
+  float t = clamp((p.x - 0.655) / max(xr - 0.655, 0.01), 0.0, 1.0);
+  float rise = smoothstep(0.0, 0.2, t);
+  under = smoothstep(0.24, 0.285, t) * ends * body;
+  vec3 glue = pow(vec3(0.66, 0.58, 0.4), vec3(2.2));
+  float fib = smoothstep(0.2, 0.42, vnoise(p * 600.0 + 3.0) * vnoise(mat2(0.6, -0.8, 0.8, 0.6) * p * 380.0));
+  glue = mix(glue, pow(vec3(0.17, 0.14, 0.2), vec3(2.2)), fib * 0.8); // carpet fibres stuck to it
+  glue *= (0.62 + 0.5 * vnoise(p * vec2(160.0, 140.0))) * (1.3 - 0.75 * smoothstep(0.24, 1.0, t)); // it curls away from the light
+  col = mix(col, col * 1.25, rise * (1.0 - under));  // the rising cloth catches more light
+  col = mix(col, glue, under);
+  // the rolled edge where it turns over is a bright thin line
+  float ridge = exp(-pow((t - 0.22) / 0.028, 2.0)) * ends * body * step(0.0001, t);
+  col += ridge * 0.4;
+  // how much of it glows: the clean cloth does, the dirty bits and the rubber do not, the glue little
+  float cleanK = (1.0 - dirt) * (1.0 - shoe) * (1.0 - 0.8 * sc) * (1.0 - stain) * (1.0 - 0.7 * fleck);
+  glow = clamp(0.08 + 1.0 * pow(cleanK, 1.5), 0.0, 1.0) * (1.0 - 0.88 * under);
+  glow = mix(glow, 0.75 * (1.0 - 0.6 * g1), pb.x);
+  // shade2 is a multiplier on the carpet around it: the lifted end throws a shadow, the ring of glue
+  float ring = smoothstep(-0.0035, 0.0, across) * (1.0 - body) * (0.5 + 0.5 * g1); // adhesive and dust round the rim
+  shade2 = (1.0 - 0.5 * rise * (1.0 - body) * smoothstep(0.0, 0.007, hwTop + 0.004 - abs(q.y)) * ends) * (1.0 - 0.4 * ring);
+}
 void main() {
   vec2 p = vPos.xy;
   vec3 c = texture(uCarpet, p / ${TILE.toFixed(2)}).rgb;
@@ -729,24 +870,39 @@ void main() {
   float wear = clamp(wearT * 0.8 + wearR * 0.6, 0.0, 1.0) * (0.6 + 0.4 * fbm(p * 5.0));
   alb = mix(alb, vec3(dot(alb, vec3(0.3, 0.5, 0.2))) * 1.05 + 0.004, wear * 0.4);
   conf *= 1.0 - 0.45 * wear;
+  conf *= 0.55 + 0.65 * fbm(p * 2.3 + 5.0); // years of sun, dust and spills: the dye has faded unevenly
   // old soda stains
   float st = smoothstep(0.62, 0.72, fbm(p * 1.7 + 11.0));
   alb *= 1.0 - 0.3 * st;
-  // the foul line: white gaffer tape, its ends torn, a little sheen
-  float ends = smoothstep(0.8, 0.76, abs(p.x) + 0.01 * vnoise(vec2(p.y * 300.0, 2.0)));
-  float ld = abs(p.y - 0.002 * sin(p.x * 3.0));
-  float tape = (1.0 - smoothstep(0.023, 0.0245, ld)) * ends;
-  vec3 tapeC = pow(vec3(0.88, 0.88, 0.84), vec3(2.2)) * (0.93 + 0.1 * vnoise(p * vec2(60.0, 400.0)));
-  alb = mix(alb, tapeC, tape);
-  float under = underBoard(vPos);
+  // the foul line: a used strip of gaffer tape (tapeLine, above)
+  float tape = 0.0, tGlow = 0.0, tUnder = 0.0, tShade = 1.0, tPatch = 0.0;
+  vec3 tapeC = vec3(0.0);
   vec3 N = vec3(0.0, 0.0, 1.0);
-  float sh = keyShadow(vPos, N);
+  if (abs(p.y) < 0.06 && abs(p.x) < 0.95) {
+    tapeLine(p, st, fw / 500.0, tape, tapeC, tGlow, tUnder, tShade, tPatch);
+    alb *= mix(1.0, tShade, 1.0 - tape);
+    alb = mix(alb, tapeC, tape);
+    // the height of the creases, the patch's edge and the curl, as a slope for the light
+    vec2 qq = vec2(p.x, p.y - tapeYc(p.x));
+    float e = 0.0006, h0 = tapeH(qq);
+    float hx = tapeH(qq + vec2(e, 0.0)), hy = tapeH(qq + vec2(0.0, e));
+    N = normalize(vec3(-(hx - h0) / e * 0.9, -(hy - h0) / e * 0.9, 1.0));
+  }
+  float under = underBoard(vPos);
+  float sh = keyShadow(vPos, vec3(0.0, 0.0, 1.0));
   float ao = contact(vPos, N) * mix(1.0, 0.08, under);
-  vec3 col = shade(vPos, N, alb, 0.04 + 0.45 * tape, 0.05 + 0.4 * tape, ao, sh * mix(1.0, 0.1, under));
-  // the blacklight: the confetti fluoresces, and the white tape on the floor glows (the line a thrower must see)
-  col += c * conf * uUV * (1.0 - under);
-  col += vec3(0.05, 0.62, 1.0) * tape * 0.75 * (0.75 + 0.5 * vnoise(p * vec2(50.0, 380.0))) * (1.0 - under);
-  col += vec3(1.6, 0.12, 0.06) * uFoul * tape * 0.9;
+  float tShiny = tape * (1.0 - tUnder) * (0.25 + 0.75 * tGlow);
+  vec3 col = shade(vPos, N, alb, 0.04 + 0.3 * tShiny, 0.05 + 0.3 * tShiny, ao, sh * mix(1.0, 0.1, under));
+  // the blacklight: the confetti fluoresces, and the clean parts of the tape glow (the line a
+  // thrower must see); the grimy bits, the shoe marks and the glue side do not
+  float flick = 0.75 + 0.5 * vnoise(p * vec2(50.0, 380.0));
+  vec3 tapeUV = mix(vec3(0.05, 0.62, 1.0), vec3(0.1, 0.85, 0.8), tPatch);
+  // the confetti dye glows where the UV tube reaches it: a bag's or the board's shadow, and the dim far edge of the room, are darker
+  float uvX = 0.2 + 0.8 * clamp(sh, 0.0, 1.0);
+  vec3 cDye = mix(vec3(dot(c, vec3(0.3, 0.5, 0.2))), c, 0.85);
+  col += cDye * conf * uUV * uvX * (1.0 - under) * (1.0 - tape);
+  col += tapeUV * tape * tGlow * 0.85 * flick * (1.0 - under) * (0.4 + 0.6 * uvX);
+  col += vec3(1.6, 0.12, 0.06) * uFoul * tape * (1.0 - 0.7 * tUnder) * 0.9;
   col += holeGlowAt(p);
   o = finish(col);
 }`;

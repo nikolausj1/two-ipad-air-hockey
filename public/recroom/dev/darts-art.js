@@ -1,7 +1,9 @@
 // Dev page for the darts view: the three looks on hand-made fake states.
 // Options (URL): look=0|1|2|all, scene=<name>, t=<ms>, screen=far|near|both, half=1 (one iPad: the whole
 // table at half size) or mode=two|solo, dpr=1|2, shot=1 (no controls), play=1, w=<css width of a canvas>,
-// zoom=board|mat|holder|lamp|shelf (a 2.2x close view), set=0|1|2 (the thrower's house darts), now=<ms> (freeze the clock).
+// zoom=board|mat|holder|lamp|shelf (a 2.2x close view), set=0|1|2 (the thrower's house darts), now=<ms> (freeze the clock),
+// style=0|1 (0 the classic top-down view, 1 first person: the thrower's iPad in perspective; scene=empty shows a held dart,
+// scene=flight with t=0..520 a dart in the air, scene=full a held dart with three in the board).
 import { dartsGeometry, TUNING } from '../games/darts/tuning.js';
 import { targetPoint } from '../games/darts/board.js';
 import { INTRO_MS, PULL_MS, LABEL_MS } from '../games/darts/cycle.js';
@@ -22,6 +24,7 @@ const state = {
   play: qs.get('play') === '1',
   w: Number(qs.get('w') || 0),
   set: Number(qs.get('set') || 1),
+  style: qs.get('style') === '1' ? 1 : 0,
 };
 if (qs.get('shot') === '1') document.body.classList.add('shot');
 
@@ -31,6 +34,7 @@ for (const s of SCENES) sel.add(new Option(s, s));
 sel.value = state.scene;
 $('look').value = state.look;
 $('mode').value = state.mode;
+$('style').value = String(state.style);
 $('screen').value = state.screen;
 $('dpr').value = String(state.dpr);
 $('t').value = state.t;
@@ -51,6 +55,7 @@ function build() {
     for (const key of Object.keys(TUNING)) if (key !== 'look' && qs.has(key) && Number.isFinite(Number(qs.get(key)))) tuning[key] = Number(qs.get(key));
     const geo = dartsGeometry(cfg, tuning);
     const view = createView({ geo, tuning });
+    view.setFirstPerson(state.style === 1);
     for (const screen of screens) {
       const cv = document.createElement('canvas');
       cv.width = Math.round(820 * state.dpr);
@@ -177,6 +182,7 @@ function frame(now) {
     const dpr = state.dpr;
     const g = rig.geo;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    rig.view.setFirstPerson(state.style === 1);
     rig.view.drawBackdrop(ctx, rig.cv.width, rig.cv.height);
     const model = makeModel(rig, now);
     if (rig.screen === 'solo') {
@@ -195,9 +201,9 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-for (const id of ['scene', 'look', 'mode', 'screen', 'dpr']) {
+for (const id of ['scene', 'look', 'mode', 'screen', 'dpr', 'style']) {
   $(id).addEventListener('change', () => {
-    state[id] = id === 'dpr' ? Number($(id).value) : $(id).value;
+    state[id] = id === 'dpr' || id === 'style' ? Number($(id).value) : $(id).value;
     if (id === 'look') {
       looks.length = 0;
       (state.look === 'all' ? [0, 1, 2] : [Number(state.look)]).forEach((v) => looks.push(v));
@@ -224,6 +230,7 @@ window.art = {
     const ctx = rig.cv.getContext('2d');
     const k = state.dpr;
     ctx.setTransform(k, 0, 0, k, 0, rig.screen === 'near' ? -(rig.geo.H + rig.geo.G) * k : 0);
+    rig.view.setFirstPerson(state.style === 1);
     const model = makeModel(rig, 0);
     const tf = performance.now();
     rig.view.draw(ctx, model);

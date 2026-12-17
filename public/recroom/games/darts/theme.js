@@ -73,7 +73,7 @@ export const LOOK = [
     shadowRgb: '0,0,6',
   },
   {
-    name: 'Blacklight',
+    name: 'Cosmic',
     font: FONT.black,
     dark: true,
     wall: { base: '#05040b', hi: '#120a26', lo: '#010103' },

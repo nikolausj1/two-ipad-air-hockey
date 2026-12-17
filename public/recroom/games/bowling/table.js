@@ -16,6 +16,7 @@
 
 import { createLane } from '../../lane.js';
 import { createSim, DT } from './sim.js';
+import { createSim as createSim3d } from './sim3d.js';
 import { createMatch, DEFAULT_FRAMES } from './rules.js';
 import { sanitizeTuning, BALL_COLORS, LOOKS } from './tuning.js';
 import { cyclePlan, SPIN_MS } from './cycle.js';
@@ -89,7 +90,11 @@ export function createBowlingTable(o) {
 
   const lane = createLane(cfg);
   lane.setView(mode, vw, vh);
-  const sim = createSim(cfg, tuning);
+  // The lane's style (CONTRACT-scenes section 7): 0 the classic sim, 1 the 3D one (sim3d.js, real
+  // pins). The host's choice on two iPads; changing it starts a fresh game (setStyle).
+  let style = o.style === 1 ? 1 : 0;
+  const makeSim = () => (style === 1 ? createSim3d : createSim)(cfg, tuning);
+  let sim = makeSim();
   // The host's first bowler is drawn at random; a guest's copy is replaced by the host's state.
   const match = createMatch({
     players,
@@ -128,20 +133,29 @@ export function createBowlingTable(o) {
   // -------------------------------------------------------------------------
   // Geometry and tuning
 
+  /** A message's lane style: 1 for the 3D lane, anything else the classic one. */
+  const styleOf = (m) => (m && m.style === 1 ? 1 : 0);
+
   const sameCfg = (c, t) =>
     c.W === cfg.W && c.H === cfg.H && c.G === cfg.G && JSON.stringify(sanitizeTuning(t)) === JSON.stringify(tuning);
 
-  function applyCfg(newCfg, newTuning, newEra) {
+  function applyCfg(newCfg, newTuning, newEra, newStyle) {
     cfg = { W: newCfg.W, H: newCfg.H, G: newCfg.G };
     tuning = sanitizeTuning(newTuning);
     lane.setConfig(cfg);
     lane.setView(mode, vw, vh);
-    sim.setConfig(cfg, tuning);
+    if (newStyle !== undefined && newStyle !== style) {
+      // Other physics: a new sim (racked), on the new lane. The host's state follows at once.
+      style = newStyle;
+      sim = makeSim();
+    } else {
+      sim.setConfig(cfg, tuning);
+    }
     era = finite(newEra) ? newEra : era + 1;
     emit('cfg');
   }
 
-  const cfgMsg = () => ({ t: 'cfg', game: 'bowling', W: cfg.W, H: cfg.H, G: cfg.G, tuning, era });
+  const cfgMsg = () => ({ t: 'cfg', game: 'bowling', W: cfg.W, H: cfg.H, G: cfg.G, tuning, era, style });
 
   /**
    * The whole table as the host sees it now. `cycle` carries which of the pinsetter's two calls the
@@ -153,6 +167,7 @@ export function createBowlingTable(o) {
       t: 'state',
       epoch,
       era,
+      style,
       phase,
       facing,
       match: match.getState(),
@@ -450,6 +465,11 @@ export function createBowlingTable(o) {
         // (it owns the saved tuning), which then sends the new lane to both tables.
         if (Number.isInteger(msg.look) && msg.look >= 0 && msg.look < LOOKS.length) emit('look', { look: msg.look });
         break;
+      case 'style':
+        // A guest asks for the other lane (CONTRACT-scenes 7.1): the runner applies it as its own
+        // choice, which starts a fresh game on both tables.
+        if (msg.style === 0 || msg.style === 1) emit('style', { style: msg.style });
+        break;
       case 'again':
         // A second press, or one that crossed the host's own restart, is stale.
         if (msg.e === epoch) again({ frames: msg.frames });
@@ -461,7 +481,7 @@ export function createBowlingTable(o) {
   function guestMessage(msg) {
     switch (msg.t) {
       case 'cfg':
-        if (sameCfg(msg, msg.tuning)) {
+        if (sameCfg(msg, msg.tuning) && styleOf(msg) === style) {
           if (finite(msg.era)) era = msg.era;
         } else {
           cfgHeld.push(msg);
@@ -508,7 +528,7 @@ export function createBowlingTable(o) {
       if (!all && (sim.moving || (phase !== 'roll' && phase !== 'over'))) return;
       const m = cfgHeld.shift();
       if (all && cfgHeld.length) continue; // only the newest matters once the state replaces everything
-      if (!sameCfg(m, m.tuning)) applyCfg({ W: m.W, H: m.H, G: m.G }, m.tuning, m.era);
+      if (!sameCfg(m, m.tuning) || styleOf(m) !== style) applyCfg({ W: m.W, H: m.H, G: m.G }, m.tuning, m.era, styleOf(m));
       else if (finite(m.era)) era = m.era;
     }
   }
@@ -539,6 +559,8 @@ export function createBowlingTable(o) {
     pendingState = null;
     waitFrom = 0;
     applyHeldCfg(true);
+    // A state from the other lane (its `cfg` was lost): the host's style wins, so its state fits.
+    if (msg.style !== undefined && styleOf(msg) !== style) applyCfg(cfg, tuning, msg.era, styleOf(msg));
     sim.setState(msg.sim);
     match.setState(msg.match);
     // A colour chosen here may still be on its way to the host.
@@ -652,7 +674,14 @@ export function createBowlingTable(o) {
 
   return {
     mode,
-    sim,
+    /** The sim in use: sim.js, or sim3d.js on the 3D lane. A new object when the style changes. */
+    get sim() {
+      return sim;
+    },
+    /** The lane style in use: 0 classic, 1 3D. */
+    get style() {
+      return style;
+    },
     match,
     lane,
     players,
@@ -725,6 +754,20 @@ export function createBowlingTable(o) {
       if (!authority) ownColor = c;
       emit('ball', { seat, c });
       send({ t: 'ball', e: epoch, seat, c });
+      return true;
+    },
+
+    /**
+     * The lane style (0 classic, 1 3D). The authority changes it at once and starts a fresh game on
+     * both tables; a guest asks the host. True when it was done or asked.
+     */
+    setStyle(v) {
+      const s = v === 1 ? 1 : 0;
+      if (!authority) return send({ t: 'style', style: s });
+      if (s === style) return true;
+      applyCfg(cfg, tuning, undefined, s);
+      send(cfgMsg());
+      again();
       return true;
     },
 

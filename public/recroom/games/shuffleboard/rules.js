@@ -132,6 +132,11 @@ export function createMatch({ target = DEFAULT_TARGET, firstSeat = 0 } = {}) {
       match.first = nextFirst;
       match.left = [PUCKS_EACH, PUCKS_EACH];
     },
+    /** The round starts again: every puck back in hand; scores, round and who shoots first are kept. No effect when over. */
+    replayRound() {
+      if (match.over) return;
+      match.left = [PUCKS_EACH, PUCKS_EACH];
+    },
     /** A new match; omitted fields keep their current values. */
     reset({ firstSeat: seat, target: t } = {}) {
       if (seat !== undefined) match.first = seat;

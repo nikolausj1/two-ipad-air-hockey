@@ -35,6 +35,12 @@ const SOFT = 0.15; // penumbra slope of the shadows
 // then falls toward the shooter, in front of the puck, where it can be seen. (A lamp straight over
 // the scoring zone hides each shadow under its own puck.) Their reflections land clear of the numerals.
 const LAMP_Y = [-0.04, 0.62];
+// The long table (view3d 2): one bar just past the far end, one past the far foul line (beyond the waiting
+// puck as the shooter sees it). Their images in the lacquer land in the 1 zone (about 0.35 H in from the far iPad's outer edge)
+// and between the seam and the near foul line, clear of the numerals and lines (CONTRACT-shuffle3d.md section 7). The lamps' reach grows
+// with the table, so its middle is not left in the dark.
+const LAMP_Y_LONG = [0, 0.6];
+const LAMP_R_LONG = 1.9; // the lamps' reach, times the short table's
 
 // ------------------------------------------------------------------ shaders
 
@@ -525,8 +531,11 @@ export function createView3d({ canvas, geo, tuning }) {
     res.full = kit.program(VS_FULL, FS_DECAL);
 
     // the table, baked by the 2D view (without its painted lamps) and used as the colour of every surface
+    // At most 4000 px along the table; the long table keeps its width's detail (a finer scale across).
     const want = Math.min(1.5, 4000 / (L + rw * 3.2));
-    const tb = bakeTable(g, want, { flat: true });
+    const tb = g.long
+      ? bakeTable(g, Math.min(1.5, 4000 / (W + rw * 3.2)), { flat: true, wantY: want })
+      : bakeTable(g, want, { flat: true });
     res.tab = kit.texture(tb.canvas, { mipmap: true, srgb: true, aniso: 8 });
     const wl = W + tb.margin * 2;
     const hl = L + tb.margin * 2;
@@ -762,10 +771,11 @@ export function createView3d({ canvas, geo, tuning }) {
     const u = p.u;
     gl.uniformMatrix4fv(u.uVP, false, VP);
     gl.uniform3f(u.uEye, cam.ex, cam.ey, cam.ez);
-    gl.uniform3f(u.uL0, g.W / 2, g.L * LAMP_Y[0], sz.lampH);
-    gl.uniform3f(u.uL1, g.W / 2, g.L * LAMP_Y[1], sz.lampH);
+    const ly = g.long ? LAMP_Y_LONG : LAMP_Y;
+    gl.uniform3f(u.uL0, g.W / 2, g.L * ly[0], sz.lampH);
+    gl.uniform3f(u.uL1, g.W / 2, g.L * ly[1], sz.lampH);
     gl.uniform2f(u.uBarX, g.W * 0.2, g.W * 0.8);
-    gl.uniform1f(u.uLampR, g.W * 1.3);
+    gl.uniform1f(u.uLampR, g.W * 1.3 * (g.long ? LAMP_R_LONG : 1));
     gl.uniform1f(u.uExp, 1.25);
     gl.uniform1f(u.uSoft, SOFT);
     gl.uniform1f(u.uBarT, g.W * 0.012);
