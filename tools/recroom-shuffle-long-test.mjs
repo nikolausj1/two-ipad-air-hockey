@@ -57,13 +57,14 @@ const BASE = {"0 820x1180g0":{"geo":{"W":820,"H":1180,"G":0,"L":2360,"r":45.1,"x
 {
   check('defaults: friction 1000 and drag 1.2', TUNING.friction === 1000 && TUNING.drag === 1.2);
   const old = migrateTuning({ friction: 900, drag: 1.8, view3d: 1, puckRFrac: 0.06 });
-  check('a saved tuning on the old defaults takes the new ones and keeps the rest', old.friction === 1000 && old.drag === 1.2 && old.view3d === 1 && old.puckRFrac === 0.06);
+  check('a saved tuning on the old defaults takes the new ones and keeps the rest', old.friction === 1000 && old.drag === 1.2 && old.view3d === 2 && old.puckRFrac === 0.06);
   const own = migrateTuning({ friction: 900, drag: 2 });
   check('a saved tuning of the person\'s own is kept', own.friction === 900 && own.drag === 2);
   check('only friction 900 alone is the person\'s own too', migrateTuning({ friction: 900, drag: 1.2 }).friction === 900);
   check('migrateTuning survives null and junk', migrateTuning(null) === null && migrateTuning(5) === 5);
   check('view3d ranges 0 to 2', sanitizeTuning({ view3d: 2 }).view3d === 2 && sanitizeTuning({ view3d: 3 }).view3d === 2);
-  check('the views are named Overhead, First person, Long table', VIEWS.join('|') === 'Overhead|First person|Long table');
+  check('the views are named Overhead, First person (the long table)', VIEWS.join('|') === 'Overhead|First person');
+  check('a stored or received view 1 is the long table (2); 0 and 2 stay', migrateTuning({ view3d: 1 }).view3d === 2 && migrateTuning({ view3d: 0 }).view3d === 0 && migrateTuning({ view3d: 2 }).view3d === 2);
   const p = playTuning(long());
   check('long table play tuning: speeds k / b, friction k / b^2, drag / b',
     Math.abs(p.maxSpeed - (TUNING.maxSpeed * LONG.k) / LONG.b) < 1e-9 && Math.abs(p.friction - (TUNING.friction * LONG.k) / LONG.b ** 2) < 1e-9 && Math.abs(p.drag - TUNING.drag / LONG.b) < 1e-12);
@@ -279,7 +280,7 @@ check('the turn: lift 0 at rest, 1 half way', liftOf(0) === 0 && liftOf(Math.PI)
     send: (msg) => { w.q.push({ to: role === 'host' ? 'guest' : 'host', msg: JSON.parse(JSON.stringify(msg)), at: w.t + 30 }); return true; },
     rtt: () => 60, peerPresent: () => true,
   });
-  const base = sanitizeTuning({ ...TUNING, view3d: 1, spinMs: 300, summaryMs: 1000 });
+  const base = sanitizeTuning({ ...TUNING, view3d: 0, spinMs: 300, summaryMs: 1000 });
   w.host = make('host', base);
   w.guest = make('guest', base);
   w.host.onPeer('joined');
@@ -307,10 +308,11 @@ check('the turn: lift 0 at rest, 1 half way', liftOf(0) === 0 && liftOf(Math.PI)
   }
   const before = { scores: [...w.host.match.scores], first: w.host.match.first, round: w.host.match.round, left: [...w.host.match.left], pucks: w.host.sim.pucks.length };
   check('round under way before the change (a shot each, pucks on the table)', before.left[0] + before.left[1] === 2 * PUCKS_EACH - 2 && before.pucks > 0, JSON.stringify(before));
-  // first person to overhead: nothing moves
-  w.host.requestCfg({ ...CFG }, { ...base, view3d: 0 });
-  step(800);
-  check('first person to overhead keeps every puck and the round', w.host.sim.pucks.length === before.pucks && w.host.match.left.join() === before.left.join() && !w.ev.host.some((e) => e[0] === 'notice'));
+  // a table given the old short first-person view (1) plays the long table (2)
+  {
+    const t1 = make('host', { ...base, view3d: 1 });
+    check('a table built with the old view 1 is the long table', t1.tuning.view3d === 2 && t1.sim.geo.long === true);
+  }
   // overhead to the long table: the round starts again, on both
   w.ev.host.length = 0;
   w.ev.guest.length = 0;

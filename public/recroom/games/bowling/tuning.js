@@ -310,6 +310,125 @@ export function bowlingGeometry(cfg, tuning) {
   };
 }
 
+/**
+ * The 3D lane's length (bowling's style 1). The classic lane is drawn from above and is only about
+ * four lane widths from the foul line to the head pin; seen from behind the ball that reads as a
+ * stub. The 3D lane puts `k` times that run between the foul line and the head pin (a real lane is
+ * about seventeen widths). The pin deck, the pit and the approach keep their classic sizes.
+ * `k`: how many times as long (2.5 to 3.5; 3.5 gives a medium flick about 2.2 s to the head pin).
+ * `aimDamp`: 1 makes a turn of the finger land the ball at the same place across the lane at the pins
+ * as on the classic lane (play.js `flickSide`); 0 leaves it to the picture's perspective.
+ */
+export const LANE3D = {
+  k: 3.5,
+  aimDamp: 1,
+  // The approach, in lane widths (the classic's is 1.7; a real one is about 4). The 3D camera looks down
+  // the lane from far behind, so the approach is short on the glass and a ball in the hand needs room.
+  approach: 2.6, // the foul line to the end of the approach
+  home: 1.6, // the foul line to where a ball in the hand starts
+  calib: 0.8, // where the flick's gain is measured: this far (0 to 1) from the foul line to the home
+  // The ball return's rack, in lane widths: how far the balls stand in from the right gutter's outer edge
+  // (the classic's stands about 0.05 out) and where the one nearest the bowler stands, down from the foul line.
+  rackIn: 0.15,
+  rackTop: 3.4, // the far ball's centre, down from the foul line in ball radii
+  rackMouth: 1.0, // the far ball to the hood's mouth (the classic's is 2.1); the hood stands 2.1 further
+  // Between the first two balls, in ball radii (the classic's step is 2.1), and how much each gap past that
+  // grows. The rack is seen from far behind and low, so its far end is squeezed on the glass; the growing
+  // gaps keep the balls' touch targets as tall far up the rack as near the bowler.
+  rackStep: 2.1,
+  rackGrow: 1.0,
+  solo: { rackTop: 3.2, rackMouth: 0.9, rackStep: 2.3, rackGrow: 1.12, rackIn: 0.2, home: 1.8, calib: 0.7 }, // one iPad (G 0): the glass is smaller there
+};
+
+/**
+ * The ball's tuning on the long lane. A throw is the same throw on a lane `k` times as long that takes
+ * `k` times as long: the run is stretched `k` times, the speeds stay, so time goes `k` times. Lateral
+ * pull then needs `1/k^2` (it acts over `k` times the time and `k` times the distance), friction and
+ * the spin's fading `1/k`. The ball then crosses the pins at the same place across the lane and at
+ * the same speed as on the classic lane, for a throw whose sideways speed is `1/k` of the classic
+ * one (the same finger on the glass: `flickSide` in play.js). Used by sim3d.js and the computer.
+ * @param {typeof TUNING} t a sanitized tuning
+ * @param {number} k geo.k
+ */
+export function laneTuning3d(t, k) {
+  const kk = k > 1 ? k : 1;
+  return {
+    ...t,
+    laneFriction: t.laneFriction / kk,
+    hookAccel: t.hookAccel / (kk * kk),
+    hookDecay: t.hookDecay / kk,
+    gutterDrag: t.gutterDrag / kk,
+  };
+}
+
+/**
+ * bowlingGeometry for the 3D lane: the same fields in the same frame (x across, y from the pins
+ * toward the bowler), with the run from the foul line to the head pin `k` times as long.
+ * Everything up to the sweep line (the pins, the deck, the pit, the masking unit) is where the
+ * classic geometry has it; the foul line, the approach, the rack and the hand are `extra` further
+ * down the lane. `L` is the lane's own length (it is no longer two screens and a gap, so only the
+ * 3D camera can draw it); `classicL` is the classic one. `W`, `H`, `G` and `s` are still the
+ * screen's.
+ */
+/**
+ * One iPad? The sim, the pick-up code and the view all build their geometry from the same cfg
+ * `{W, H, G}` and nothing else (the table copies only those three), so the one-iPad world is told by
+ * its shape: no gap, and the width of the reference shape for its height (play.js `worldFor`). A
+ * two-iPad table whose gap is 0 mm on an iPad of exactly that shape (820 x 1180) is told as one iPad too,
+ * and gets the one-iPad rack, which only costs it some room.
+ */
+export function isOneIpad(cfg) {
+  return cfg.G === 0 && Math.abs(cfg.W * REF_H - cfg.H * REF_W) <= 1e-6 * cfg.H * REF_W;
+}
+
+export function bowlingGeometry3d(cfg, tuning, k = LANE3D.k) {
+  const g = bowlingGeometry(cfg, tuning);
+  const kk = k > 1 ? k : 1;
+  const extra = (kk - 1) * (g.foulY - g.headY);
+  const foulY = g.foulY + extra;
+  const run = foulY - g.headY;
+  // The approach is longer than the classic's (the camera sees little of it) and the rack and the hand
+  // are set from the foul line, in lane widths (LANE3D).
+  const approach = LANE3D.approach * g.lw;
+  // The rack stands on the approach, none of it past the foul line: the far end of the hood is
+  // `rackTop` ball radii less 4.2 (the hood stands 2.1 radii beyond the first ball, and is 2.1 long) down
+  // from the foul line. A one iPad table (G 0) has its own numbers (LANE3D.solo): the balls are smaller
+  // on the glass there. A two-iPad table with no gap at all gets them too, which only costs room.
+  const rn = isOneIpad(cfg) ? { ...LANE3D, ...LANE3D.solo } : LANE3D;
+  const rackX = g.gx1 - rn.rackIn * g.lw;
+  const n = g.rackSlots.length;
+  const rackSlots = new Array(n);
+  let rackY = foulY + rn.rackTop * g.r; // the far slot, the last in the list
+  rackSlots[n - 1] = { x: rackX, y: rackY };
+  const gaps = [];
+  for (let i = 0; i < n - 1; i++) gaps.push(rn.rackStep * Math.pow(rn.rackGrow, i) * g.r);
+  for (let i = n - 2; i >= 0; i--) {
+    rackY += gaps[i];
+    rackSlots[i] = { x: rackX, y: rackY };
+  }
+  const rackY1 = rackSlots[0].y;
+  const step = (rackY1 - rackSlots[n - 1].y) / (n - 1); // the mean gap
+  const rackY0 = rackSlots[n - 1].y - rn.rackMouth * g.r;
+  return {
+    ...g,
+    approach,
+    L: foulY + approach,
+    classicL: g.L,
+    long: true,
+    k: kk,
+    extra,
+    foulY,
+    nearFoulY: foulY,
+    // A real lane has its arrows a quarter of the way down and its dots at about a ninth.
+    arrowsY: foulY - 0.25 * run,
+    dotsY: foulY - 0.11 * run,
+    ret: { ...g.ret, x: rackX, step, y0: rackY0, y1: rackY1 },
+    rackSlots,
+    holdMaxY: foulY + approach - 0.6 * g.r,
+    homeY: foulY + rn.home * g.lw,
+  };
+}
+
 /** Is the far screen drawn in perspective? At a taper of 1 the lane is the flat one. */
 export function perspOn(tuning) {
   return Number(tuning && tuning.perspTaper) < 0.995;

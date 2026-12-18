@@ -191,7 +191,7 @@ function everything(s) {
   check(!threw, 'every sound plays against a fake context, with junk arguments' + (threw ? ' (' + threw.message + ')' : ''));
   check(problems.length === 0, 'no NaN, past time or bad ramp given to any AudioParam' + (problems.length ? ': ' + problems.slice(0, 5).join('; ') : ''));
   check(ctx.sources.length > 30, 'sounds made sources (' + ctx.sources.length + ')');
-  check(ctx.sources.filter((x) => x.kind === 'osc' && x.stopT === null).length <= 1, 'every electronic tone has a stop time (only the arcade hum has none)');
+  check(ctx.sources.filter((x) => x.kind === 'osc' && x.stopT === null).length === 0, 'every electronic tone has a stop time (there is no room hum)');
   s.arcade(false);
   s.dispose();
 }
@@ -262,7 +262,7 @@ function tonesOf(fn) {
     s.horn();
     peak = Math.max(peak, ctx.alive());
   }
-  check(peak <= 26, 'rapid fire of every sound keeps at most ' + peak + ' sources alive (cap 24 plus the roll/bed)');
+  check(peak <= 26, 'rapid fire of every sound keeps at most ' + peak + ' sources alive (cap 24 plus the roll)');
   check(problems.length === 0, 'rapid fire gives no bad values' + (problems.length ? ': ' + problems.slice(0, 5).join('; ') : ''));
   s.dispose();
 }
@@ -286,45 +286,73 @@ function tonesOf(fn) {
   s.dispose();
 }
 
-// ---- arcade(false) fades, it does not cut ---------------------------------------------------------
+// ---- no room hush: arcade() is a no-op, in every scene; the roll is silent at 0 and follows the count --------
 {
   const ctx = makeCtx();
   ctxRef = ctx;
-  const calls = [];
+  const s = createHoopsSounds(makeAudio(ctx));
+  s.arcade(true);
+  s.arcade(1);
+  check(ctx.sources.length === 0, 'arcade(true) plays nothing: the room hush is gone (' + ctx.sources.length + ' sources)');
+  s.roll(0);
+  s.roll(0, 0);
+  check(ctx.sources.length === 0, 'roll(0) with no ball rolling makes no sound at all');
+  const gains = [];
   const orig = ctx.createGain;
   ctx.createGain = () => {
     const g = orig();
     const st = g.gain.setTargetAtTime;
     g.gain.setTargetAtTime = (...a) => {
-      calls.push(a);
+      gains.push(a[0]);
       return st(...a);
     };
     return g;
   };
-  const s = createHoopsSounds(makeAudio(ctx));
-  s.arcade(true);
-  check(ctx.sources.filter((x) => x.loop && x.startT !== null).length === 1, 'arcade(true) starts one looping bed');
-  const before = calls.length;
-  s.arcade(false);
-  const fade = calls.slice(before).find((a) => a[0] === 0 && a[2] >= 0.2);
-  check(!!fade, 'arcade(false) schedules a fade (setTargetAtTime to 0 with a time constant of ' + (fade ? fade[2] : '?') + ' s), not a hard stop');
-  await sleep(2800);
-  check(ctx.sources.filter((x) => x.startT !== null && x.stopT === null && (x.loop || x.kind === 'osc')).length === 0, 'the bed is torn down after the fade');
+  s.roll(0.3, 0.5);
+  const one = gains[gains.length - 1];
+  s.roll(0.6, 0.5);
+  const two = gains[gains.length - 1];
+  check(two > one * 1.5, 'roll: two balls rolling (level 0.6) are louder than one (0.3): ' + one.toFixed(3) + ' to ' + two.toFixed(3));
+  const loop = ctx.sources.find((x) => x.loop);
+  const lastRate = () => {
+    const l = loop ? loop.playbackRate.log.filter((e) => e[0] === 'setTargetAtTime') : [];
+    return l.length ? l[l.length - 1][1] : 0;
+  };
+  const r1 = lastRate();
+  s.roll(0.6, 1);
+  const r2 = lastRate();
+  check(r1 > 0 && r2 > r1, 'roll: faster balls knock faster (rate ' + r1.toFixed(2) + ' to ' + r2.toFixed(2) + ')');
+  check(two < 0.25, 'roll stays quiet under the rim and the score (gain ' + two.toFixed(3) + ')');
   s.dispose();
 }
-
-// ---- a locked context starts the bed once it opens ----------------------------------------------------
+// a hard rim hit is louder and brighter than a soft one
 {
   const ctx = makeCtx();
   ctxRef = ctx;
-  let open = false;
-  const audio = { get output() { return open ? { ctx, out: { connect: (n) => n, disconnect() {} } } : null; } };
-  const s = createHoopsSounds(audio);
-  s.arcade(true);
-  const n0 = ctx.sources.length;
-  open = true;
-  await sleep(700);
-  check(n0 === 0 && ctx.sources.length >= 1, 'arcade asked for while locked starts once sound opens (' + ctx.sources.length + ' sources)');
+  const s = createHoopsSounds(makeAudio(ctx));
+  const lps = [];
+  const gs = [];
+  const oc = ctx.createBiquadFilter;
+  ctx.createBiquadFilter = () => {
+    const f = oc();
+    lps.push(f);
+    return f;
+  };
+  const og = ctx.createGain;
+  ctx.createGain = () => {
+    const g = og();
+    gs.push(g);
+    return g;
+  };
+  s.rim(0.1);
+  const softLp = lps[lps.length - 1].frequency.value;
+  const softG = gs[gs.length - 1].gain.value;
+  ctx.advance(1);
+  s.rim(1);
+  const hardLp = lps[lps.length - 1].frequency.value;
+  const hardG = gs[gs.length - 1].gain.value;
+  check(hardG > softG * 2 && hardLp > softLp * 2, 'rim: a hard hit is louder (gain ' + softG.toFixed(2) + ' to ' + hardG.toFixed(2) + ') and brighter (lowpass ' + softLp.toFixed(0) + ' to ' + hardLp.toFixed(0) + ' Hz)');
+  check(hardLp <= 4500, 'rim: even the hardest hit is kept dull, lowpass at most 4.5 kHz (' + hardLp.toFixed(0) + ' Hz)');
   s.dispose();
 }
 check(problems.length === 0, 'no bad values anywhere in the run' + (problems.length ? ': ' + problems.slice(0, 5).join('; ') : ''));
@@ -378,50 +406,76 @@ const baked = {
   grab: _bake.grab(0),
   coin: _bake.coin(),
   clack: _bake.clack(),
-  ballsDown: _bake.ballsDown(),
-  roll: _bake.noiseRoll(),
-  bed: _bake.noiseBed(),
+  roll: _bake.roll(),
 };
+check(_bake.noiseBed === undefined && _bake.ballsDown === undefined, 'the room hush and the canned balls-down sound are gone from the bakes');
 for (const [name, d] of Object.entries(baked)) {
   const st = stats(d);
   check(st.bad === 0 && st.peak > 0.2 && st.peak <= 1, name + ': finite, peak ' + st.peak.toFixed(2) + ', rms ' + st.rms.toFixed(3) + ', ' + (d.length / R).toFixed(2) + ' s');
 }
 
-// the rim rings between 500 and 2500 Hz, with little below 300 and quick decay
+// ---- the rim: a short dull clank, low-mid heavy, no bell (limits from the 2026-12-17 analysis) -----------
+// old (a ringing bell): centroid 700 to 850 Hz, 7 to 30 % of its energy at 1 to 4 kHz, -40 dB after 320 ms
+// new: centroid 350 to 390 Hz, about 87 % at 250 Hz to 1 kHz, 4 to 6 % at 1 to 4 kHz, -40 dB after 120 ms
+function spectrum(d, n = d.length) {
+  const bands = [0, 0, 0, 0];
+  let num = 0;
+  let den = 0;
+  for (let f = 20; f <= 8000; f += 20) {
+    const p = band(d, f, 0, n);
+    num += f * p;
+    den += p;
+    bands[f < 250 ? 0 : f < 1000 ? 1 : f < 4000 ? 2 : 3] += p;
+  }
+  return { centroid: num / den, share: bands.map((x) => x / den) };
+}
+function decay40(d) {
+  const w = sec(0.005);
+  const env = [];
+  for (let i = 0; i + w <= d.length; i += w) env.push(stats(d.subarray(i, i + w)).rms);
+  let bi = 0;
+  for (let i = 0; i < env.length; i++) if (env[i] > env[bi]) bi = i;
+  let last = bi;
+  for (let i = bi; i < env.length; i++) if (env[i] > env[bi] * 0.01) last = i;
+  return (last - bi) * 0.005;
+}
+function dc(d) {
+  let m = 0;
+  for (const x of d) m += x;
+  return m / d.length;
+}
 for (const k of ['rim0', 'rim1', 'rim2']) {
   const d = baked[k];
-  const n = sec(0.12);
-  const mid = bandSum(d, 500, 2500, 40, 0, n);
-  const low = bandSum(d, 60, 300, 20, 0, n);
-  check(mid > low * 6, k + ': ring energy at 500 to 2500 Hz well above 60 to 300 Hz (' + (mid / low).toFixed(0) + 'x)');
-  const a = stats(d.subarray(0, sec(0.06))).rms;
-  const z = stats(d.subarray(sec(0.4))).rms;
-  check(z < a * 0.1, k + ': decays quickly (tail rms ' + (z / a).toFixed(3) + ' of the first 60 ms)');
+  const sp = spectrum(d, sec(0.25));
+  check(sp.centroid > 220 && sp.centroid < 520, k + ': dull, spectral centroid ' + sp.centroid.toFixed(0) + ' Hz (the old bell was 700 to 850)');
+  check(sp.share[0] + sp.share[1] > 0.85, k + ': low-mid heavy, ' + ((sp.share[0] + sp.share[1]) * 100).toFixed(0) + ' % of the energy under 1 kHz');
+  check(sp.share[2] > 0.01 && sp.share[2] < 0.12 && sp.share[3] < 0.01, k + ': a little steel on top, ' + (sp.share[2] * 100).toFixed(1) + ' % at 1 to 4 kHz, ' + (sp.share[3] * 100).toFixed(2) + ' % above');
+  const dk = decay40(d);
+  check(dk < 0.18, k + ': quick to die, -40 dB in ' + (dk * 1000).toFixed(0) + ' ms (the old ring took 320)');
+  check(d.length / R < 0.35, k + ': short, ' + (d.length / R).toFixed(2) + ' s');
+  check(Math.abs(dc(d)) < 1e-3, k + ': no DC (' + dc(d).toExponential(1) + ')');
+  check(stats(d).peak < 0.95, k + ': no clipping (peak ' + stats(d).peak.toFixed(2) + ')');
+  const a = stats(d.subarray(0, sec(0.03))).rms;
+  const z = stats(d.subarray(sec(0.15))).rms;
+  check(z < a * 0.03, k + ': no ring after 150 ms (tail rms ' + (z / a).toFixed(3) + ' of the first 30 ms)');
 }
-// inharmonic: the rim's strongest partials are not whole multiples of one another
 {
-  const d = baked.rim0;
-  const n = sec(0.25);
-  const peaks = [];
-  for (let f = 450; f <= 2600; f += 10) peaks.push([f, band(d, f, 0, n)]);
-  const top = [];
-  const sorted = peaks.slice().sort((a, b) => b[1] - a[1]);
-  for (const p of sorted) if (top.every((q) => Math.abs(q - p[0]) > 120)) top.push(p[0]);
-  const t3 = top.slice(0, 3).sort((a, b) => a - b);
-  const harmonic = t3.every((f) => Math.abs(f / t3[0] - Math.round(f / t3[0])) < 0.06);
-  check(!harmonic, 'rim: strongest partials ' + t3.join(', ') + ' Hz are not whole multiples of each other');
+  const sp = spectrum(baked.rattle, sec(0.3));
+  check(sp.centroid < 520 && sp.share[2] < 0.12, 'rattle: dull clanks too, centroid ' + sp.centroid.toFixed(0) + ' Hz, ' + (sp.share[2] * 100).toFixed(1) + ' % at 1 to 4 kHz');
+  check(decay40(baked.rattle) < 0.36, 'rattle: dies within 0.36 s (' + (decay40(baked.rattle) * 1000).toFixed(0) + ' ms)');
 }
 // the rattle is a train: several separate onsets, more bright energy than the single clank's tail
 {
   const d = baked.rattle;
-  const win = sec(0.01);
+  // 5 ms windows: a knock is a window at least 1.5x the one before it, after the level had been falling
+  const win = sec(0.005);
   let onsets = 0;
   let prev = 0;
   let quiet = true;
   for (let i = 0; i + win < d.length; i += win) {
     const e = stats(d.subarray(i, i + win)).rms;
-    if (e > prev * 1.6 && e > 0.04 && quiet) onsets++;
-    quiet = e < prev * 1.2 || e < 0.04;
+    if (e > prev * 1.5 && e > 0.02 && quiet) onsets++;
+    quiet = e < prev * 1.05 || e < 0.02;
     prev = e;
   }
   check(onsets >= 3, 'rattle: at least three separate clanks (' + onsets + ')');
@@ -437,10 +491,10 @@ for (const k of ['board0', 'board1']) {
   const z = stats(d.subarray(sec(0.18))).rms;
   check(z < a * 0.08, k + ': dead, tail rms ' + (z / a).toFixed(3) + ' of the first 50 ms');
 }
-// the rim is brighter and rings longer than the board
+// the rim is metal, the board is wood: the rim has more above 1 kHz than the board's dead thunk
 {
   const hi = (d) => bandSum(d, 1000, 4000, 150, 0, sec(0.1));
-  check(hi(baked.rim0) > hi(baked.board0) * 50, 'rim is far brighter than the board');
+  check(hi(baked.rim0) > hi(baked.board0) * 3, 'rim has more metal edge than the board (' + (hi(baked.rim0) / hi(baked.board0)).toFixed(1) + 'x at 1 to 4 kHz)');
 }
 // the swish: noise, swept downward (more high content in the first part than in the last), brief
 {
@@ -475,21 +529,31 @@ for (const k of ['board0', 'board1']) {
   check(bright(baked.tink) > bright(baked.ramp) * 5, 'rail tink is much brighter than the ramp thump');
   check(stats(baked.slap).rms < stats(baked.ramp).rms * 0.7, 'wall slap is quieter than the ramp thump (almost nothing)');
 }
-// the roll is a low rumble: almost nothing above 1 kHz; the beds likewise
-for (const k of ['roll', 'bed']) {
-  const d = baked[k];
+// the roll: rubber on wood, knocks not wash. Low (centroid near 200 Hz, nothing above 2 kHz), made of
+// separate knocks (a good share of quiet gaps between them, where the old noise loop had few), no DC,
+// and a seamless loop.
+{
+  const d = baked.roll;
+  const sp = spectrum(d, d.length);
+  check(sp.centroid < 320 && sp.share[2] < 0.03 && sp.share[3] < 0.002, 'roll: low knocking, centroid ' + sp.centroid.toFixed(0) + ' Hz, ' + (sp.share[2] * 100).toFixed(1) + ' % at 1 to 4 kHz');
   const low = bandSum(d, 40, 500, 40);
   const high = bandSum(d, 2000, 6000, 400);
-  check(low > high * (k === 'roll' ? 100 : 30), k + ': low rumble (' + (low / high).toFixed(0) + 'x more under 500 Hz than 2 to 6 kHz)');
-}
-// the noise loops seam is smooth
-for (const k of ['roll', 'bed']) {
-  const d = baked[k];
+  check(low > high * 100, 'roll: no hiss (' + (low / high).toFixed(0) + 'x more under 500 Hz than 2 to 6 kHz)');
+  const w = sec(0.005);
+  const rms = stats(d).rms;
+  let q = 0;
+  let n = 0;
+  for (let i = 0; i + w <= d.length; i += w) {
+    n++;
+    if (stats(d.subarray(i, i + w)).rms < rms * 0.5) q++;
+  }
+  check(q / n > 0.35, 'roll: separate knocks, not a wash: ' + ((q / n) * 100).toFixed(0) + ' % of 5 ms windows under half the rms (the old noise loop: 27 %)');
+  check(Math.abs(dc(d)) < 1e-4, 'roll: no DC (' + dc(d).toExponential(1) + ')');
   let step = 0;
   for (let i = 1; i < d.length; i++) step += Math.abs(d[i] - d[i - 1]);
   step /= d.length;
   const jump = Math.abs(d[0] - d[d.length - 1]);
-  check(jump < step * 8 + 0.02, 'noise loop ' + k + ': seam jump ' + jump.toFixed(3) + ' against a mean step ' + step.toFixed(3));
+  check(jump < step * 8 + 0.02, 'roll loop: seam jump ' + jump.toFixed(3) + ' against a mean step ' + step.toFixed(3));
 }
 // the coin: bright metal first, a low clunk after
 {
@@ -501,13 +565,8 @@ for (const k of ['roll', 'bed']) {
   check(metal > metalAfter * 20, 'coin: the bright metal comes first');
   check(clunk > clunkBefore * 5, 'coin: a low clunk follows');
 }
-// the gate: a clack, then balls: the rumble is later than the clack, and four rolls are heard
+// the gate: a clack (the balls after it are the live roll)
 {
-  const d = baked.ballsDown;
-  const lowEarly = bandSum(d, 60, 400, 20, 0, sec(0.1));
-  const lowLate = bandSum(d, 60, 400, 20, sec(0.5), sec(0.9));
-  check(lowLate > lowEarly * 0.5, 'gate balls: the rumble carries on past the first 0.5 s');
-  check(d.length / R > 1 && d.length / R < 1.4, 'gate balls: about 1.1 s long');
   const c = baked.clack;
   check(bandSum(c, 300, 1800, 60, 0, sec(0.05)) > bandSum(c, 60, 250, 20, 0, sec(0.05)) * 2, 'gate clack: a wooden knock, mid and above');
 }

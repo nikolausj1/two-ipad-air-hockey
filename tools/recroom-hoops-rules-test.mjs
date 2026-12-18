@@ -270,7 +270,7 @@ const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
   const left = shotOf(flick(p.u, p.v, -speed * 0.2, -speed).ev);
   // the finger carries the ball sideways too, so read the aim as the slope beyond the line to the rim
   const aimOf = (sh) => sh.vx / sh.vy + sh.x / (geo.rimY - sh.y);
-  check(near(aimOf(right), 0.2, 0.01) && near(aimOf(left), -0.2, 0.01) && near(aimOf(shot), 0, 0.01), 'a sideways flick aims that way');
+  check(near(aimOf(right), 0.2 * T.aimGain, 0.01) && near(aimOf(left), -0.2 * T.aimGain, 0.01) && near(aimOf(shot), 0, 0.01), `a sideways flick aims that way (aim gain ${T.aimGain})`);
   const wild = shotOf(flick(p.u, p.v, speed * 5, -speed).ev);
   check(near(aimOf(wild), 0.6, 0.01), 'aim is clamped to 0.6');
   const huge = shotOf(flick(p.u, p.v, 0, -speed * 10).ev);

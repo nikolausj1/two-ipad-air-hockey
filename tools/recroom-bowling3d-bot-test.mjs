@@ -7,11 +7,11 @@ import { createMatch } from '../public/recroom/games/bowling/rules.js';
 import { chooseShot, LEVELS } from '../public/recroom/games/bowling/bot.js';
 
 const gi = process.argv.indexOf('--games');
-const GAMES = gi > 0 ? Number(process.argv[gi + 1]) : 40;
+const GAMES = gi > 0 ? Number(process.argv[gi + 1]) : 60;
 const tune = sanitizeTuning(TUNING);
 const CFG = { W: 820, H: 1180, G: 0 };
-// The classic lane's bands (recroom-bowling-bot-test.mjs), a little wider: fewer games here, and real pins.
-const BANDS = { easy: [80, 120], medium: [130, 170], hard: [180, 220] };
+// The classic lane's bands (recroom-bowling-bot-test.mjs): the long 3D lane, real pins, the same averages.
+const BANDS = { easy: [85, 115], medium: [135, 165], hard: [185, 215] };
 
 let failures = 0;
 function check(cond, msg) {

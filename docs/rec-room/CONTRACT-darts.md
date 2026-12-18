@@ -692,13 +692,13 @@ shared room, never throws) and follow them.
 |---|---|
 | `take()` | a dart lifted from the holder: a small metal tick |
 | `whoosh(level)` | the dart leaving the hand: a short soft whip of air |
-| `thud(level, look)` | the dart into the board. Looks 0 and 2: a steel point into sisal, a tight dry thump with the faintest ring of the barrel. Look 1: a soft tip into plastic, a hollow tock |
+| `thud(level, look)` | the dart into the board. Looks 0 and 2: a steel point into sisal, a tight dry thump with the faintest ring of the barrel. Look 1: a hard plastic tip into a hard plastic board, a dry "tk": a sharp click, a short hollow body (about 70 ms) and often a tiny second tick; louder and brighter for a harder throw (see section 15) |
 | `wall(level)` | a dart into the surround: a duller knock |
 | `wire()` | a dart striking a wire and bouncing out: a bright tink |
 | `floor()` | a dart clattering on the floor, a beat after `wire()` |
-| `blip(score, look)` | look 1 only: the machine counting the dart, a short chirp whose pitch follows the score. Silent in the other looks |
+| `blip(score, look)` | no sound in any look (the Arcade digits count in silence since 2026-12-17); kept so callers need no change |
 | `chalk(ms)` | look 0: chalk on slate for `ms` |
-| `tick(ms)` | look 1: digits counting down for `ms` |
+| `tick(ms)` | no sound in any look (as `blip`) |
 | `pull(n)` | `n` darts pulled out one after another over `PULL_MS` |
 | `doors()` | look 0: the cabinet doors opening |
 | `coin()` | look 1: a coin dropping and the machine starting up |
@@ -862,3 +862,64 @@ names, the style on the table and the runner (default, range, saved, `cfg` carry
 value ignored), the same throws landing in the same bed in both views, classic unchanged call for call, first person
 without NaN in every look and geometry, one vanishing point (floor rows, held dart's axis, flight path and size).
 `recroom-darts-view-check.mjs` also draws first person in every look, geometry and scale.
+
+### Round two: the dart in your hand, in real 3D (2026-12-17)
+
+The near iPad is now the thrower's own view from the throw line. With WebGL2 the darts and the hand are real 3D; without
+it the runner shows Classic and says so (below). Everything in the list above about the wall, floor, throw line and
+vanishing point still holds; what changed:
+
+- No aim mat is drawn. The finger still maps to the board exactly as the mat did (`throw.js` untouched: finger at the
+  pad's centre is the bull, `aimGain`), so the dart lands where the ring is, as in Classic.
+- `fpscene.js` (pure, tested in node): the camera and every pose. The wall is the plane z = 0 in lane units; the eye is at
+  (`geo.cx`, `geo.by`, `D = FP.EYE * Rd`); the picture is a shift lens on the wall, so a point on the wall is drawn exactly
+  where the lane puts it and the 3D picture sits on the 2D one. `clipMatrix(cam, ctx.getTransform(), cw, ch)` folds in
+  the canvas transform (turned table, guest offset, one iPad's half scale). Poses: `handPose` (grip drawn
+  `FP.GRIP_UP * Rd` above the finger at depth `FP.HAND_Z * D`, the dart pointing at the aim), `stuckPose` (point in the
+  board, tail toward the eye and a little up, from the same `seed` lean), `flightPose` (from the hand's pose to the
+  stuck pose on a small arc; it only gets smaller), `pullPose` (out of the board, carried down across the seam to the
+  thrower's hand, then gone), `shelfPose` (a bounce-out lying on the shelf).
+- `view-fp3d.js`: one shared offscreen WebGL2 canvas (`gl/kit.js`, no stencil) for every view. Each dart is lathed from
+  `dartart.js`'s own profiles and colours (barrel kind and knurl, shaft, point, the set's flight shape painted onto
+  four vanes), so the 22 g brass Pub dart is the same dart as the classic drawing. The hand is tapered capsules
+  (`HAND_BONES`, cm) reaching up from below the dart, lit from behind by the scene's lamp. Shadows fall on the board
+  (three soft passes). The picture is drawn into a scissored box and copied into the 2D canvas at two points of the
+  draw order: darts in the board after the far layer (before label and ring), the hand, the flight and pulled darts
+  after the near layer, chips and stand.
+- The hand rests at the pad's centre holding the next dart when you may throw; a finger moves it and the dart turns to
+  point at the ring; a flick lets the dart go and the empty hand follows through and drops away; it comes back up with
+  the next dart. When this iPad may not throw (`canThrow` false and no finger down) the hand stays down out of the picture.
+- The far iPad: the board as Classic plus the 3D darts standing out of it with their shadows. The dart stand (darts
+  left), the three weight chips, the label, the calls and the ring are the classic 2D pieces in their usual places.
+- `dartart.js` exports `FLIGHT_SHAPES`, `FLIGHT_EXTRA`, `dartProfile`, `TIP_LEN`, `FLIGHT_FROM`, `SHAFT_END` (append only).
+- No WebGL2: `play.js` checks `canWebGL2()` (a throwaway context). The style stays 1 on the table, but the picture is
+  Classic, `play.style` reads 0, `play.setStyle(1)` returns the notice and changes nothing, and the notice is shown once:
+  `First person needs WebGL2, which this iPad does not have: the Classic view is shown.` Under node (tests) `has3d()` is
+  false and the 2D first-person drawing above is used.
+- Help line in first person: `Rest a finger on the dart in your hand and move it to aim: the ring on the board follows.
+  Then flick toward the board.`
+- Dev page: `scene=rest` (the hand holding the next dart), `scene=pull&t=0..2400`, `hx=`, `hy=` (the finger, lane px) in
+  `scene=empty` and `scene=full`.
+- Test: `tools/recroom-darts-fp3d-test.mjs` (the clip matrix matches the 2D picture in every transform, wall points
+  exactly on the lane, hand points at the aim, flight starts in the hand and ends in the stuck pose and only shrinks,
+  pull comes to the thrower, bounce on the shelf, hand bones sane).
+
+## 15. As built: the Arcade landing and silent counting (2026-12-17)
+
+The owner, after playing on iPads: the counting-up sound and the dart landing in the Arcade were
+not liked; the landing should be "like hard plastic going into hard plastic".
+
+- `thud(level, look 1)` plays two baked layers: `clack` (4 variants) and `clackEdge` (4 variants,
+  a brighter click that grows with `level^1.6`). The old soft `tock` is gone. Looks 0 and 2 are
+  untouched (`thudBody` and `thudBright` are byte for byte the same; the sound check holds their
+  checksums).
+- `clack` limits (held by `tools/recroom-darts-sound-check.mjs`): 45 to 95 ms long; under 200 Hz
+  less than 5%; 200 Hz to 1.5 kHz 50 to 90%; 1.5 to 6 kHz 10 to 40%; over 6 kHz under 12%;
+  centroid 1.0 to 2.2 kHz; 30 dB down within 60 ms; no DC; three of the four variants carry a
+  second tick 15 to 30 ms after the first.
+- `blip` and `tick` are no-ops in every look; `play.js` still calls them. The kits `tick` and
+  `assembleTicks` are removed.
+- The Arcade bounce-out still uses `wire()` (metal on wire) and `floor()`: `play.js` calls them
+  with no look, so a plastic version needs a one-line change there. Left as is.
+- The new kits use their own noise stream, so the noise grain of the other baked sounds (wall,
+  wire, floor and so on) differs slightly from before; the sounds are the same.

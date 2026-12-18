@@ -12,9 +12,17 @@
 // the replay of a 100 (the picture is one across two screens and a camera that leaves it would tear it),
 // and the tuning panel (the host's tuning only decides the ball's physics, and each roller runs its own
 // ball, so both iPads carry the same shipped tuning).
+//
+// Since section 11 the machine is the classic's: its proportions (tuning.js DUO_SHAPE), its painting as
+// the textures (duoart.js), the 'classic' view that fills the two screens as the classic does, and the
+// start of every run: the dime in the slot, the lever, nine balls rolling down the chute, the ball in the
+// hand rolling under the finger (the classic's own games/alley/arcade.js under the finger).
 
-import { TUNING_META, sanitizeTuning, geometry } from './tuning.js';
-import { project, soloWorld } from './camera.js';
+import { TUNING_META, sanitizeTuning, geometry, DUO_SHAPE } from './tuning.js';
+import { project, soloWorld, unprojectToPlane } from './camera.js';
+import { duoControls, duoRack } from './duoart.js';
+import { createArcade } from '../alley/arcade.js';
+import { loadPlan } from '../alley/load.js';
 import { duoWorld, duoCamera, deviceCamera, blendDuo, copyDuo, DUO_VIEWS } from './duocam.js';
 import { createThrow } from './throw.js';
 import { createView } from './view.js';
@@ -35,6 +43,8 @@ const COUNT_STEP_S = 0.05;
 const DIP_MS = 220; // the picture dips to black at the game's end, and back up on the front
 const MAX_FRAME_S = 0.1;
 const PRINT_DELAY_MS = 650;
+const KNOB_BACK = 1.6; // lever knob radii: the knob's centre is about this high, seen from about 42 degrees
+const READOUT_ROW = 1700; // the classic's row (820 x 1180, its lane px) where its readout is printed on the left rail
 
 function loadJson(key) {
   try {
@@ -59,7 +69,7 @@ export function createDuoPlay(o) {
   let pixelRatio = o.dpr;
   let disposed = false;
   const saved = sanitizeTuning(loadJson(DUO_TUNING_KEY));
-  const tune = { ...saved, floorDrop: -FRONT.z0 };
+  const tune = { ...saved, ...DUO_SHAPE, floorDrop: -FRONT.z0 };
   const geo = geometry(tune);
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sfx = createAlleySounds(o.audio || { output: null });
@@ -81,7 +91,7 @@ export function createDuoPlay(o) {
   let view;
   try {
     // no vignette: it would darken the two screens' edges at the seam and break the one picture
-    view = createView({ canvas: glCanvas, geo, tuning: tune, look: { vignette: 0 } });
+    view = createView({ canvas: glCanvas, geo, tuning: tune, look: { vignette: 0, duo: true } });
   } catch (err) {
     glCanvas.remove();
     throw err;
@@ -106,17 +116,19 @@ export function createDuoPlay(o) {
     rtt: o.rtt,
     peerPresent: o.peerPresent,
     on: onEvent,
+    ritual: true,
+    view: 'classic',
   });
   table = table0;
   const match = table.match;
 
   // --- cameras -------------------------------------------------------------------------------------
   let world = duoWorld(table.cfg);
-  let bases = null; // { stand, top }
+  let bases = null; // { classic, stand, top }
   let viewKind = table.view;
   let blend = null; // { from, t } a change of view
-  const baseNow = duoCamera(world, geo, 'stand');
-  const baseFrom = duoCamera(world, geo, 'stand');
+  const baseNow = duoCamera(world, geo, 'classic');
+  const baseFrom = duoCamera(world, geo, 'classic');
   const drawn = deviceCamera(baseNow, world, viewW, viewH, 0, null);
   const restCam = deviceCamera(baseNow, world, viewW, viewH, 0, null); // the roller's camera at rest (no turn)
   const pictureScale = () => viewW / world.W;
@@ -143,7 +155,8 @@ export function createDuoPlay(o) {
 
   function refit() {
     world = duoWorld(table.cfg);
-    bases = { stand: duoCamera(world, geo, 'stand'), top: duoCamera(world, geo, 'top') };
+    bases = {};
+    for (const v of DUO_VIEWS) bases[v] = duoCamera(world, geo, v);
     viewKind = table.view;
     blend = null;
     copyDuo(bases[viewKind], baseNow);
@@ -168,13 +181,13 @@ export function createDuoPlay(o) {
   board.style.cssText =
     'position:fixed;z-index:4;pointer-events:none;box-sizing:border-box;padding:6px 10px;border-radius:8px;' +
     'background:var(--slate,#1b1712);border:1px solid var(--brass-dark,#7a5f2c);color:var(--chalk,#f4efe6);font-family:var(--serif,Georgia,serif);' +
-    'text-align:center;line-height:1.1;display:none;gap:14px;align-items:baseline;justify-content:center;white-space:nowrap;';
+    'text-align:center;line-height:1.1;display:none;gap:6px;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap;';
   const cells = {};
   for (const key of ['you', 'them', 'ball']) {
     const label = document.createElement('div');
-    label.style.cssText = 'letter-spacing:0.08em;text-transform:uppercase;color:var(--dim,#bba98a);font-size:11px;';
+    label.style.cssText = 'letter-spacing:0.08em;text-transform:uppercase;color:var(--dim,#bba98a);font-size:10px;';
     const value = document.createElement('div');
-    value.style.cssText = 'font-variant-numeric:tabular-nums;font-size:22px;';
+    value.style.cssText = 'font-variant-numeric:tabular-nums;font-size:17px;';
     const cell = document.createElement('div');
     cell.append(label, value);
     board.append(cell);
@@ -199,7 +212,7 @@ export function createDuoPlay(o) {
     hint.textContent = text || '';
     hint.style.display = text ? 'block' : 'none';
     if (text) {
-      const p = toScreen(0, 1.15, 0, tmpA);
+      const p = toScreen(0, (geo.foulY + geo.hop.y0) / 2, 0, tmpA);
       hint.style.top = `${Math.round(Math.max(60, Math.min(viewH - 110, p.y)))}px`;
       if (ms > 0) hintTimer = setTimeout(() => setHint(''), ms);
     }
@@ -444,7 +457,7 @@ export function createDuoPlay(o) {
         refit();
         break;
       case 'view': {
-        if (data && (data.view === 'stand' || data.view === 'top') && bases && data.view !== viewKind) {
+        if (data && DUO_VIEWS.includes(data.view) && bases && data.view !== viewKind) {
           if (!reducedMotion) {
             copyDuo(baseNow, baseFrom);
             blend = { t: 0 };
@@ -459,6 +472,15 @@ export function createDuoPlay(o) {
       }
       case 'cancelInput':
         cancelHold();
+        arcade.cancel();
+        break;
+      // what the roller did with the coin and the lever, here or on the other iPad
+      case 'coin':
+        if (data.local) sfx.coin();
+        break;
+      case 'rack':
+        startLoad(data.n);
+        if (data.local) sfx.ballsLoad(Math.max(0, data.n - loadFrom));
         break;
       case 'notice':
         if (o.onNotice) o.onNotice(data.text);
@@ -480,6 +502,8 @@ export function createDuoPlay(o) {
         lights.dimRoom(false);
         hud.clear();
         sfx.quiet();
+        load = null;
+        helpKey = '';
         if (overShown) {
           // the new game: down from the front, back to the picture across both iPads
           dip.style.opacity = '1';
@@ -544,7 +568,7 @@ export function createDuoPlay(o) {
   }
 
   function say(text, warn = false) {
-    const p = toScreen(0, 1.15, 0, tmpA);
+    const p = toScreen(0, (geo.foulY + geo.hop.y0) / 2, 0, tmpA);
     hud.notice(text, Math.max(60, Math.min(viewH - 110, p.y)), warn);
   }
 
@@ -578,9 +602,47 @@ export function createDuoPlay(o) {
     hud.foul(false);
   }
 
+  // --- the coin and the lever (the classic's arcade.js, fed the classic's own px through duoart.js's map) ---
+  const ctl = duoControls(geo);
+  const rackAt = duoRack(geo);
+  const arcade = createArcade({
+    geo: ctl.arcadeGeo,
+    on: (type, data) => {
+      if (type === 'coin') table.coin();
+      else if (type === 'rack') table.rack(data.n);
+      else if (type === 'coinPick') sfx.coinPick();
+      else if (type === 'ratchet') sfx.ratchet();
+      else if (type === 'leverBack') sfx.leverBack();
+    },
+  });
+  let arcadeId = null;
+  const plane = { x: 0, y: 0, z: 0, ok: false };
+  /** A finger's place on the rails' top, in the classic's px (the arcade's frame), into `pic`. False off the machine. */
+  function toArcade(e) {
+    toPicture(e, pic);
+    unprojectToPlane(drawn, pic.x, pic.y, geo.rails.top, plane);
+    if (!plane.ok) return false;
+    pic.x = ctl.ax(plane.x);
+    pic.y = ctl.ay(plane.y);
+    return true;
+  }
+  const canPrepHere = () => table.canPrep() && !blockedNow && !overShown && !table.spinning && !disposed;
+
   const onDown = (e) => {
     e.preventDefault();
-    if (pointerId != null || !canPick()) return;
+    if (pointerId != null || arcadeId != null) return;
+    if (canPrepHere()) {
+      if (toArcade(e) && arcade.down(pic.x, pic.y, e.timeStamp)) {
+        arcadeId = e.pointerId;
+        try {
+          glCanvas.setPointerCapture(e.pointerId);
+        } catch {
+          /* synthetic */
+        }
+      }
+      return;
+    }
+    if (!canPick()) return;
     toPicture(e, pic);
     if (!th.down(pic.x, pic.y, e.timeStamp)) return;
     pointerId = e.pointerId;
@@ -591,6 +653,11 @@ export function createDuoPlay(o) {
     }
   };
   const onMove = (e) => {
+    if (e.pointerId === arcadeId) {
+      e.preventDefault();
+      if (toArcade(e)) arcade.move(pic.x, pic.y, e.timeStamp);
+      return;
+    }
     if (e.pointerId !== pointerId) return;
     e.preventDefault();
     const co = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
@@ -601,6 +668,13 @@ export function createDuoPlay(o) {
     }
   };
   const onUp = (e) => {
+    if (e.pointerId === arcadeId) {
+      e.preventDefault();
+      arcadeId = null;
+      if (toArcade(e)) arcade.move(pic.x, pic.y, e.timeStamp);
+      arcade.up(e.timeStamp);
+      return;
+    }
     if (e.pointerId !== pointerId) return;
     e.preventDefault();
     pointerId = null;
@@ -624,6 +698,11 @@ export function createDuoPlay(o) {
     else if (why === 'slow') say('Flick it up the lane.');
   };
   const onCancel = (e) => {
+    if (e.pointerId === arcadeId) {
+      arcadeId = null;
+      arcade.cancel();
+      return;
+    }
     if (e.pointerId !== pointerId) return;
     cancelHold();
   };
@@ -636,10 +715,131 @@ export function createDuoPlay(o) {
   glCanvas.addEventListener('contextmenu', noMenu);
 
   // --- drawing -------------------------------------------------------------------------------------
-  const handQ = [0.13, 0.52, -0.2, 0.82];
+  const handQ = [0.13, 0.52, -0.2, 0.82]; // the ball in the hand's turn: it rolls as it moves
   const sceneBalls = [];
   const ball3 = [{ p: [0, 0, 0], q: [0, 0, 0, 1], wood: 0 }, { p: [0, 0, 0], q: [0, 0, 0, 1], wood: 0 }];
-  const scene = { balls: sceneBalls, waiting: 8, score: 0, ballsLeft: 9, time: 0, front: 0, locked: false, dispK: 0.55, btnGlow: 0.3 };
+  // the balls in the chute: each its own turn, rolled as it comes down
+  const rackBalls = [];
+  for (let k = 0; k < 9; k++) {
+    const a = 0.7 * k + 0.3;
+    rackBalls.push({ p: [0, 0, 0], q: [Math.sin(a) * 0.5, Math.cos(a * 1.7) * 0.5, 0.3, 0.6], q0: [0, 0, 0, 1], wood: 0 });
+    normQ(rackBalls[k].q);
+    for (let i = 0; i < 4; i++) rackBalls[k].q0[i] = rackBalls[k].q[i];
+  }
+  const props = { knob: [0, 0, 0], dime: [0, 0, 0] };
+  const sceneProps = { knob: props.knob, dime: null };
+  const scene = { balls: sceneBalls, waiting: 0, rack: rackBalls, rackN: 0, props: sceneProps, score: 0, ballsLeft: 9, time: 0, front: 0, locked: false, dispK: 0.55, btnGlow: 0.3 };
+  let load = null; // the lever's balls coming down: { t0, from, n, plan } (games/alley/load.js)
+  let loadFrom = 0;
+  let shift = null; // the chute's balls stepping down one place after one went to the hand: { t0 }
+  let chuteWas = 0;
+  let rackedSeen = 0; // the balls let down that the picture has shown coming
+  const lastHand = [NaN, NaN];
+  const SHIFT_MS = 220;
+
+  function startLoad(n) {
+    const now = frameNow || performance.now();
+    const from = Math.min(rackedSeen, n);
+    loadFrom = from;
+    if (n <= from) return;
+    load = { t0: now, from, n, plan: loadPlan(n - from) };
+  }
+
+  /** Turn `q` as a ball of radius r rolled by (dx, dy) on the flat: about the axis z x d, by |d| / r. */
+  function rollQ(q, dx, dy) {
+    const d = Math.hypot(dx, dy);
+    if (!(d > 1e-7)) return;
+    const a = d / r / 2;
+    const sn = Math.sin(a) / d;
+    const ax = -dy * sn, ay = dx * sn, aw = Math.cos(a);
+    const x = q[0], y = q[1], z = q[2], w = q[3];
+    q[0] = aw * x + ax * w + ay * z;
+    q[1] = aw * y + ay * w - ax * z;
+    q[2] = aw * z + ax * y - ay * x;
+    q[3] = aw * w - ax * x - ay * y;
+    normQ(q);
+  }
+
+  /** The chute: how many balls lie in it, where, each turned by how far it has rolled. */
+  function buildRack(now, handBall) {
+    const g = match.game;
+    const racked = Math.min(match.prep.racked, g.balls);
+    const n = Math.max(0, Math.min(9, racked - g.played - (handBall ? 1 : 0)));
+    if (n < chuteWas && !load && !reducedMotion) shift = { t0: now };
+    chuteWas = n;
+    if (load && now - load.t0 >= load.plan.total) load = null;
+    if (shift && now - shift.t0 >= SHIFT_MS) shift = null;
+    const sl = rackAt.slots;
+    const run = rackAt.top[1] - sl[0][1];
+    let m = 0;
+    for (let k = 0; k < n; k++) {
+      const b = rackBalls[m];
+      const home = sl[k];
+      let y = home[1];
+      const idx = k + g.played + (handBall ? 1 : 0); // the ball's place in the run
+      if (load && !reducedMotion && idx >= load.from && idx < load.n) {
+        const dt = now - load.t0 - load.plan.arrive[idx - load.from];
+        if (dt < 0) {
+          y = home[1] + (-dt / load.plan.roll) * run;
+          if (y > rackAt.top[1]) continue; // not in sight yet
+        } else if (dt < 90) y -= 0.14 * r * Math.sin((dt / 90) * Math.PI);
+      } else if (shift && k + 1 < sl.length) {
+        const e = ease(Math.min(1, (now - shift.t0) / SHIFT_MS));
+        y = home[1] + (1 - e) * (sl[k + 1][1] - home[1]);
+      }
+      b.p[0] = home[0];
+      b.p[1] = y;
+      b.p[2] = home[2];
+      // a ball's turn is its home turn, rolled by how far it is from home
+      for (let i = 0; i < 4; i++) b.q[i] = b.q0[i];
+      rollQ(b.q, 0, y - home[1]);
+      b.wood = idx % 9;
+      m++;
+    }
+    scene.rackN = m;
+    rackedSeen = racked;
+  }
+
+  function normQ(q) {
+    const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
+    for (let i = 0; i < 4; i++) q[i] /= l;
+  }
+
+  /** The lever's knob and the dime, where the arcade has them. */
+  function buildProps() {
+    const lev = arcade.lever;
+    props.knob[0] = ctl.lever.x;
+    // the knob stands above the rail: set back by its height so it is drawn where the classic draws it
+    props.knob[1] = ctl.lever.y0 + lev * (ctl.lever.y1 - ctl.lever.y0) - KNOB_BACK * ctl.lever.r;
+    props.knob[2] = geo.rails.top;
+    const c = arcade.coin;
+    if (c && c.drop < 1) {
+      props.dime[0] = ctl.xm(c.x);
+      props.dime[1] = ctl.ym(c.y);
+      props.dime[2] = geo.rails.top + 0.0012 - c.drop * 0.03;
+      sceneProps.dime = props.dime;
+    } else sceneProps.dime = null;
+  }
+
+  // the line of help: the coin, the lever, then the first roll (the classic's words)
+  let helpKey = '';
+  const HELP = {
+    coin: 'Drop the dime in the slot.',
+    lever: 'Pull the lever. Nine balls come down.',
+    tie: 'A tie. One ball each.',
+    roll: 'Your nine balls. Touch the lane and flick.',
+  };
+  function updateHelp() {
+    let k = '';
+    if (!overShown && !table.calibOn) {
+      if (table.canPrep()) k = match.prep.coin ? 'lever' : 'coin';
+      else if (table.canRoll() && match.game.played === 0 && match.stage === 'tie') k = 'tie';
+      else if (table.canRoll() && match.game.played === 0 && handShown && !th.holding) k = 'roll';
+    }
+    if (k === helpKey) return;
+    helpKey = k;
+    setHint(k ? HELP[k] : '', k === 'roll' ? 6400 : 0); // the classic keeps the first roll's line up for 2 x 3.2 s
+  }
   let overSince = 0;
   let rollLevel = 0;
 
@@ -660,7 +860,11 @@ export function createDuoPlay(o) {
     if (ballWas && !out) handAnim = reducedMotion ? 1 : 0;
     ballWas = out;
     const g = match.game;
-    handShown = table.phase === 'roll' && !out && g.canRoll && match.stage !== 'over' && !table.waiting;
+    const handWas = handShown;
+    handShown = table.phase === 'roll' && !out && match.canRoll && match.stage !== 'over' && !table.waiting;
+    // the lever's first ball reaches the stop before one comes out to the hand
+    if (handShown && load && !reducedMotion && now - load.t0 < load.plan.arrive[0] + 120) handShown = false;
+    if (handShown && !handWas && !out) handAnim = reducedMotion ? 1 : 0;
     if (handShown) {
       const b = ball3[Math.min(k, ball3.length - 1)];
       if (th.held) {
@@ -668,23 +872,30 @@ export function createDuoPlay(o) {
         b.p[1] = th.held[1];
         b.p[2] = th.held[2];
       } else if (handAnim < 1) {
+        // out of the chute and across to the hand, rolling
         const e = ease(handAnim);
-        const rk = geo.rack[0];
+        const rk = rackAt.slots[0];
         b.p[0] = rk[0] + (geo.hand[0] - rk[0]) * e;
         b.p[1] = rk[1] + (geo.hand[1] - rk[1]) * e;
-        b.p[2] = rk[2] + (geo.hand[2] - rk[2]) * e + 0.16 * Math.sin(Math.PI * e);
+        b.p[2] = rk[2] + (geo.hand[2] - rk[2]) * e + 0.06 * Math.sin(Math.PI * e);
       } else {
         b.p[0] = geo.hand[0];
         b.p[1] = geo.hand[1];
         b.p[2] = geo.hand[2];
       }
+      // the ball turns as it goes: under the finger, or on its way from the chute
+      if (lastHand[0] === lastHand[0]) rollQ(handQ, b.p[0] - lastHand[0], b.p[1] - lastHand[1]);
+      lastHand[0] = b.p[0];
+      lastHand[1] = b.p[1];
       for (let i = 0; i < 4; i++) b.q[i] = handQ[i];
       b.wood = g.played % 9;
       sceneBalls.push(b);
-    }
-    scene.waiting = Math.max(0, Math.min(geo.rack.length, g.left - (handShown ? 1 : 0)));
+    } else lastHand[0] = NaN;
+    scene.waiting = 0;
+    buildRack(now, handShown);
+    buildProps();
     scene.score = shownScore;
-    scene.ballsLeft = g.left;
+    scene.ballsLeft = g.played; // the classic glass's window is BALLS PLAYED
     scene.time = now / 1000;
     scene.front = frontUp ? 1 : 0;
     scene.locked = locked && overShown;
@@ -697,21 +908,40 @@ export function createDuoPlay(o) {
     if (overShown) return;
     const g = match.game;
     const side = table.facing === me; // this iPad has the lane half
-    const ballText = match.stage === 'over' ? '-' : String(Math.min(g.balls, g.played + (g.canRoll ? 1 : 0)));
-    const key = [side, viewW, viewH, match.scores[0], match.scores[1], match.turn, match.stage, ballText].join('|');
+    const ballText = match.stage === 'over' ? '-' : String(Math.min(g.balls, g.played + (match.canRoll ? 1 : 0)));
+    const key = [side, viewW, viewH, viewKind, match.scores[0], match.scores[1], match.turn, match.stage, ballText].join('|');
     if (key === boardKey) return;
     boardKey = key;
     cells.you.value.textContent = String(match.scores[me]);
     cells.them.value.textContent = String(match.scores[1 - me]);
     cells.ball.value.textContent = ballText;
     board.style.display = 'flex';
-    board.style.left = '10px';
+    board.style.bottom = '';
+    // the view button: on the lane's iPad in the top left corner (the classic's lever plate is at the bottom left, the
+    // menu at the top right); on the board's iPad in the corner that is the far top left of the picture, clear of the
+    // readout and of every ring's number
+    hud.placeView(side ? { left: 8, top: 8 } : { right: 8, bottom: 10 });
     if (side) {
-      board.style.top = '';
-      board.style.bottom = `${Math.round(70)}px`;
+      // the lane's iPad: printed on the left rail between the NINE BALLS plate and the coin plate, as the classic's
+      const p = toScreen(-(geo.rails.innerX + geo.rails.outerX) / 2, ctl.ym(READOUT_ROW), geo.rails.top, tmpA);
+      board.style.left = `${Math.round(p.x)}px`;
+      board.style.top = `${Math.round(p.y)}px`;
+      board.style.transform = 'translate(-50%, 0)';
+      board.style.background = 'none';
+      board.style.border = '0';
+      board.style.padding = '0';
+      board.style.color = '#2a1c0c';
+      for (const key in cells) cells[key].label.style.color = '#4a3518';
     } else {
-      board.style.bottom = '';
-      board.style.top = '10px';
+      // the board's iPad: in a corner by the board's near edge
+      board.style.left = '8px';
+      board.style.top = '8px';
+      board.style.transform = '';
+      board.style.background = 'var(--slate,#1b1712)';
+      board.style.border = '1px solid var(--brass-dark,#7a5f2c)';
+      board.style.padding = '6px 10px';
+      board.style.color = 'var(--chalk,#f4efe6)';
+      for (const key in cells) cells[key].label.style.color = 'var(--dim,#bba98a)';
     }
   }
 
@@ -879,6 +1109,9 @@ export function createDuoPlay(o) {
         overSince = 0;
         hud.foul(false);
       }
+      arcade.sync({ active: canPrepHere(), coin: match.prep.coin, racked: match.prep.racked, balls: match.game.balls });
+      arcade.tick(now);
+      updateHelp();
       const sc = buildScene(now);
       updateBoard();
       view.draw(drawn, sc);
@@ -976,6 +1209,11 @@ export function createDuoPlay(o) {
     toScreen: (x, y, z) => toScreen(x, y, z),
     /** For tests: roll a ball without a finger. */
     testRoll({ speed = 3.3, aimDeg = 0, spin = 0, x = 0, y = 0.45 } = {}) {
+      // the coin and the lever first, if the run has not had them
+      if (table.canPrep()) {
+        table.coin();
+        table.rack(match.game.balls);
+      }
       const a = (aimDeg * Math.PI) / 180;
       return table.roll({ pos: [x, y, r], vel: [Math.sin(a) * speed, Math.cos(a) * speed, 0], spin: [0, 0, spin] });
     },
@@ -983,6 +1221,11 @@ export function createDuoPlay(o) {
       return hotCalled;
     },
     streaks,
+    arcade,
+    controls: ctl,
+    rackAt,
+    /** For tests and the dev page: a machine point on the rails' top as this screen's CSS px. */
+    railScreen: (x, y) => toScreen(x, y, geo.rails.top, { x: 0, y: 0, d: 0 }),
     handScreen: () => toScreen(geo.hand[0], geo.hand[1], geo.hand[2], { x: 0, y: 0, d: 0 }),
     get comfy() {
       return th.comfy;

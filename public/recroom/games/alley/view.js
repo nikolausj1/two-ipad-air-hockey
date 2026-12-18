@@ -488,7 +488,7 @@ function rasterBall(sph, tex, m, out) {
 
 // ---------------------------------------------------------------- the machine: layout
 
-function layoutOf(g) {
+export function layoutOf(g) {
   const r = g.r;
   const W = g.W;
   const nbS = Math.max(0, Math.min(0.55 * r, g.bx0 * 0.8)); // side net depth
@@ -2011,7 +2011,7 @@ function paintBackRail(c, g, Lo) {
   c.fillRect(x0, y + h - 1, x1 - x0, 1);
 }
 
-function paintBoard(c, g, Lo, rng, sc) {
+export function paintBoard(c, g, Lo, rng, sc) {
   const r = g.r;
   const x0 = g.bx0;
   const x1 = g.bx1;
@@ -2319,7 +2319,7 @@ function paintWall(c, g, ring, part) {
 }
 
 /** A number lettered on a wall: upright, dark ink on the cream with a faint light edge below. Fitted to `maxW`. */
-function paintNumeral(c, g, text, x, y, size, maxW) {
+export function paintNumeral(c, g, text, x, y, size, maxW) {
   c.save();
   c.font = `bold ${size}px ${FONT.numeral}`;
   c.textAlign = 'center';
@@ -2977,7 +2977,7 @@ function bakeGlassSprites(g, Lo, sc) {
 // ---------------------------------------------------------------- the machine: all of it
 
 /** Paint the whole machine onto a context whose transform maps lane units to its pixels. */
-function paintMachine(c, g, Lo, sc) {
+export function paintMachine(c, g, Lo, sc) {
   const rng = makeRng(2468);
   paintCabinet(c, g, Lo);
   paintBoard(c, g, Lo, rng, sc);

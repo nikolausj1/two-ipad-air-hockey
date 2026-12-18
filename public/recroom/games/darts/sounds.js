@@ -13,7 +13,7 @@
 // machine) are small modal syntheses: damped sine partials at the frequencies of the real object
 // plus a snap of band-limited noise, computed ONCE in plain code into short buffers (a few variants
 // each, "baked" lazily at first use), and played with a random pitch, level and pan. The strokes
-// of chalk and the ticks of the counter are baked too and laid end to end for the length asked.
+// of chalk and the strokes are baked too and laid end to end for the length asked.
 // The crowd of the pub is formant-filtered noise (never a synth choir). The fanfares and the
 // sweeps are live oscillator graphs. Everything goes through one game bus (a soft limiter) and one
 // shared generated room. Pure ES module; one import (the timings), no DOM access.
@@ -212,13 +212,29 @@ function bakeThudBright(rate, r, v) {
   addModes(d, rate, 0, [[3300 + 260 * v + r() * 80, 0.5, 0.01], [4750 + 200 * v, 0.2, 0.007], [1450, 0.25, 0.003]], 1);
   return fin([d], rate);
 }
-// Look 1: a soft plastic tip into a moulded segment over a hollow cabinet: higher, hollow, with a
-// short boxy resonance underneath.
-function bakeTock(rate, r, v) {
-  const d = buf1(rate, 0.14);
-  const f = 610 + 45 * v + r() * 30;
-  addModes(d, rate, 0, [[f, 1, 0.012, f * 0.92, 0.02], [f * 1.9, 0.42, 0.008], [f * 3.1, 0.2, 0.005], [345 + 10 * v, 0.55, 0.02]], 1);
-  addNoise(d, rate, 0, { amp: 0.3, tau: 0.003, lo: 1800, hi: 5000 }, r);
+// Look 1: a hard plastic tip into a hard plastic segment board (a soft-tip electronic board). Dry
+// and short, a "tk": a sharp click (2 to 5 kHz, a few ms) on a hollow plastic body (a thin shell:
+// three well-damped modes between about 350 and 1400 Hz, gone in 60 to 90 ms), and, in three
+// variants out of four, a tiny second tick 15 to 30 ms later as the tip seats in the hole. No ring,
+// no bass, no pitch glide.
+function bakeClack(rate, r, v) {
+  const d = buf1(rate, 0.12);
+  const f = 430 + 38 * v + r() * 24;
+  addModes(d, rate, 0, [[f, 0.45, 0.015], [f * 1.9 + 20 * v, 0.3, 0.01], [f * 3.05, 0.14, 0.006]], 1);
+  addNoise(d, rate, 0, { amp: 2.0, tau: 0.0012, lo: 1800, hi: 5200 }, r);
+  addModes(d, rate, 0, [[3000 + 180 * v, 0.45, 0.0018]], 1);
+  const second = [0.017, 0.022, 0.028, 0][v];
+  if (second > 0) {
+    addNoise(d, rate, second, { amp: 0.9, tau: 0.0009, lo: 2000, hi: 5200 }, r);
+    addModes(d, rate, second, [[f * 1.5, 0.16, 0.004]], 1);
+  }
+  return fin([d], rate);
+}
+// The extra edge of a harder throw: the tip's click, brighter and a touch longer.
+function bakeClackEdge(rate, r, v) {
+  const d = buf1(rate, 0.03);
+  addNoise(d, rate, 0, { amp: 1, tau: 0.0007, lo: 3200, hi: 8000 }, r);
+  addModes(d, rate, 0, [[4300 + 220 * v + r() * 60, 0.4, 0.0012]], 1);
   return fin([d], rate);
 }
 // A dart into the surround: a duller knock.
@@ -292,20 +308,11 @@ function bakeRelay(rate, r, v) {
   addNoise(d, rate, 0.03, { amp: 0.35, tau: 0.0012, lo: 1500, hi: 5000 }, r);
   return fin([d], rate);
 }
-// A small relay tick of the counter: 10 to 20 ms.
-function bakeTick(rate, r, v) {
-  const d = buf1(rate, 0.04);
-  addModes(d, rate, 0, [[2400 + 200 * v, 1, 0.0022], [900, 0.4, 0.004]], 1);
-  addNoise(d, rate, 0, { amp: 0.8, tau: 0.0009, lo: 1200, hi: 5000 }, r);
-  return fin([d], rate);
-}
-
 function bakeHits(rate) {
   const r = mulberry32(11);
   const K = {};
   K.thudBody = [0, 1, 2, 3].map((v) => bakeThudBody(rate, r, v));
   K.thudBright = [0, 1, 2, 3].map((v) => bakeThudBright(rate, r, v));
-  K.tock = [0, 1, 2, 3].map((v) => bakeTock(rate, r, v));
   K.wall = [0, 1].map((v) => bakeWall(rate, r, v));
   K.wire = [0, 1, 2, 3].map((v) => bakeWire(rate, r, v));
   K.knock = [0, 1, 2, 3].map((v) => bakeKnock(rate, r, v));
@@ -314,7 +321,10 @@ function bakeHits(rate) {
   K.latch = [0, 1].map((v) => bakeLatch(rate, r, v));
   K.clink = [0, 1, 2].map((v) => bakeClink(rate, r, v));
   K.relay = [0, 1].map((v) => bakeRelay(rate, r, v));
-  K.tick = [0, 1, 2].map((v) => bakeTick(rate, r, v));
+  // the plastic board has its own noise stream, so no other sound depends on it
+  const rp = mulberry32(23);
+  K.clack = [0, 1, 2, 3].map((v) => bakeClack(rate, rp, v));
+  K.clackEdge = [0, 1, 2, 3].map((v) => bakeClackEdge(rate, rp, v));
   return K;
 }
 
@@ -466,20 +476,6 @@ export function assembleChalk(rate, strokes, ms, r) {
   }
   return fin([d], rate);
 }
-// Counter ticks for ms: one every 28 to 48 ms, each a little different.
-export function assembleTicks(rate, ticks, ms, r) {
-  const total = clamp(ms, 60, 3000) / 1000;
-  const d = buf1(rate, total + 0.05);
-  let t = 0.002;
-  let i = 0;
-  while (t < total - 0.01 && i < 80) {
-    const s = ticks[Math.floor(r() * ticks.length)].ch[0];
-    mixInto(d, s, Math.round(t * rate), 0.7 + 0.3 * r(), 0.95 + 0.1 * r());
-    t += 0.028 + 0.02 * r();
-    i++;
-  }
-  return fin([d], rate);
-}
 
 // ---- the room: a generated impulse response ---------------------------------------------------------
 // A small hard room (a games room: 6 ms of pre-delay, a few early reflections, a diffuse tail
@@ -508,8 +504,8 @@ function bakeIR(rate) {
 }
 
 const GROUP_OF = {
-  thudBody: 'hits', thudBright: 'hits', tock: 'hits', wall: 'hits', wire: 'hits', knock: 'hits', floor: 'hits', take: 'hits',
-  latch: 'hits', clink: 'hits', relay: 'hits', tick: 'hits',
+  thudBody: 'hits', thudBright: 'hits', clack: 'hits', clackEdge: 'hits', wall: 'hits', wire: 'hits', knock: 'hits', floor: 'hits', take: 'hits',
+  latch: 'hits', clink: 'hits', relay: 'hits',
   whoosh: 'soft', pull: 'soft', creak: 'soft', chalk: 'soft',
   cheer: 'crowd', ooh: 'crowd', groan: 'crowd',
 };
@@ -517,7 +513,7 @@ const BAKERS = { hits: bakeHits, soft: bakeSoft, crowd: bakeCrowd };
 const kitCache = new Map(); // `${group}:${rate}` -> baked arrays, shared by every sounds object
 const irCache = new Map(); // rate -> impulse response channels
 
-export const _bake = { bakeHits, bakeSoft, bakeCrowd, bakeIR, assembleChalk, assembleTicks, mulberry32 };
+export const _bake = { bakeHits, bakeSoft, bakeCrowd, bakeIR, assembleChalk, mulberry32 };
 
 const FADE_TC = 0.025; // quiet(): time constant of the fade, seconds
 const FADE_STOP = 0.2; // quiet(): sources stop this long after (8 time constants)
@@ -774,7 +770,7 @@ export function createDartsSounds(audio) {
     return { buf, dur: e.dur };
   }
   function nVar(name) {
-    return { thudBody: 4, thudBright: 4, tock: 4, wall: 2, wire: 4, knock: 4, floor: 3, take: 2, latch: 2, clink: 3, relay: 2, tick: 3, whoosh: 3, pull: 3, creak: 2, cheer: 2, ooh: 2, groan: 2 }[name] || 1;
+    return { thudBody: 4, thudBright: 4, clack: 4, clackEdge: 4, wall: 2, wire: 4, knock: 4, floor: 3, take: 2, latch: 2, clink: 3, relay: 2, whoosh: 3, pull: 3, creak: 2, cheer: 2, ooh: 2, groan: 2 }[name] || 1;
   }
   const V = (name) => B(name, pick1(nVar(name)));
 
@@ -939,16 +935,17 @@ export function createDartsSounds(audio) {
 
   // A steel point into sisal (looks 0 and 2): the body and the bright layer, each scaled by the
   // level on its own, so a soft throw is mostly a dull thump and a hard one has the click and the
-  // ring of the barrel. Look 1: a plastic tock (one layer).
+  // ring of the barrel. Look 1: a hard plastic clack (a click on a hollow body, two layers).
   function thud(level, look) {
     const L = level01(level, 0.6);
     const lk = lookOf(look);
-    const t = begin('thud', 0.14, false, lk === 1 ? 1 : 2);
+    const t = begin('thud', 0.14, false, 2);
     if (t < 0) return;
     const rt = rand(0.95, 1.06);
     const pan = rand(-0.1, 0.1);
     if (lk === 1) {
-      play(V('tock'), t, { gain: 0.14 + 0.36 * Math.pow(L, 1.1), rate: rt, pan, wet: 2 });
+      play(B('clack', pick1(4)), t, { gain: 0.16 + 0.34 * Math.pow(L, 1.1), rate: rt, pan, wet: 1 });
+      play(B('clackEdge', pick1(4)), t, { gain: 0.02 + 0.2 * Math.pow(L, 1.6), rate: rand(0.96, 1.06), pan, wet: 0 });
       return;
     }
     const vi = pick1(4);
@@ -988,16 +985,9 @@ export function createDartsSounds(audio) {
     play(V('take'), t, { gain: rand(0.1, 0.16), rate: rand(0.94, 1.08), pan: rand(-0.5, 0.5), wet: 1 });
   }
 
-  // The machine counting the dart (look 1 only): a short chirp of a pulse wave whose pitch
-  // follows the score (0 to 60: from about A4 up to a little over G6).
-  function blip(score, look) {
-    if (lookOf(look) !== 1) return;
-    const s = clamp(num(score, 0), 0, 60);
-    const t = begin('blip', 0.1, false, 1, 0.04);
-    if (t < 0) return;
-    const f = 440 * Math.pow(2, (s / 60) * 1.75);
-    tone(t, 'pulse25', f, 0.075, 0.05, { attack: 0.002, flat: true, rel: 0.02, lp: 4500, endFreq: f * 1.12, wet: 1 });
-  }
+  // Look 1 used to chirp as the digits counted; the owner did not like it, so the digits now count
+  // in silence. The call stays (play.js still makes it) and does nothing, in every look.
+  function blip() {}
 
   // Chalk on slate for ms: strokes, with a faint squeak. Look 0.
   function chalk(ms) {
@@ -1008,14 +998,8 @@ export function createDartsSounds(audio) {
     play(fromEntry(e), t, { gain: 0.18, rate: 1, pan: rand(-0.1, 0.1), wet: 1 });
   }
 
-  // Digits counting down for ms: relay ticks. Look 1.
-  function tick(ms) {
-    const m = clamp(num(ms, 500), 60, 3000);
-    const t = begin('tick', m / 1000 + 0.1, false, 2, 0.1);
-    if (t < 0) return;
-    const e = assembleTicks(rate, kitOf('tick').tick, m, runR);
-    play(fromEntry(e), t, { gain: 0.1, rate: 1, pan: rand(-0.1, 0.1), wet: 1 });
-  }
+  // Look 1's digits count in silence (see blip). Kept as a no-op for the callers.
+  function tick() {}
 
   // n darts pulled from the board one after another over PULL_MS.
   function pull(n) {

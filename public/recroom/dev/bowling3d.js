@@ -6,7 +6,7 @@
 //      &color=<0..5> (ball colour) &err=1 (print errors to the page)
 // See docs/rec-room/CONTRACT-bowling3d.md.
 
-import { TUNING, sanitizeTuning, bowlingGeometry } from '../games/bowling/tuning.js';
+import { TUNING, sanitizeTuning, bowlingGeometry3d, LANE3D } from '../games/bowling/tuning.js';
 import { cyclePlan, returnPlan } from '../games/bowling/cycle.js';
 import { createView3d } from '../games/bowling/view3d.js';
 import { VIEW3D } from '../games/bowling/camera3d.js';
@@ -36,7 +36,8 @@ const cssH = MODE === 'solo' ? H : 2 * H + GAP;
 const cfg = MODE === 'solo' ? { W: (H * 820) / 1180, H, G: 0 } : { W, H, G: GAP };
 // Two iPads: this page shows the host's screen (the bottom) or the guest's (the top, turned).
 const tuning = sanitizeTuning({ ...TUNING, look: LOOK });
-const geo = bowlingGeometry(cfg, tuning);
+const K3 = num('k', LANE3D.k); // the long lane's stretch (tuning.js LANE3D)
+const geo = bowlingGeometry3d(cfg, tuning, K3);
 const stage = $('stage');
 const DUO = qs.get('duo') === '1' && MODE !== 'solo';
 const showH = MODE === 'solo' ? cssH : H; // a screen is W by H in two-iPad modes
@@ -211,12 +212,12 @@ function frameAt(now, role) {
     f.pins = sim.pins;
     f.ball = sim.ball;
     f.rack.out = [COLOR];
-    if (!sim.ball && !sim.moving) f.hand = { x: lc, y: geo.foulY + 0.45 * geo.approach };
+    if (!sim.ball && !sim.moving) f.hand = { x: lc, y: geo.homeY };
     if (sim.ball) f.hand = null;
   } else if (DEMO === 'rack') {
     f.pickHint = true;
   } else if (DEMO === 'hand') {
-    f.hand = { x: lc + 0.2 * geo.lw, y: geo.foulY + 0.45 * geo.approach };
+    f.hand = { x: lc + 0.2 * geo.lw, y: geo.homeY };
     f.rack.out = [COLOR];
   } else if (DEMO === 'roll') {
     const p = (qs.has('t') ? num('t', 0) / 2600 : (t % 2600) / 2600);
@@ -236,7 +237,7 @@ function frameAt(now, role) {
     f.rack.out = [COLOR];
   } else if (DEMO === 'down') {
     f.pins = downPins();
-    f.placed = { x: lc - 0.3 * geo.lw, y: geo.foulY + 0.3 * geo.approach };
+    f.placed = { x: lc - 0.3 * geo.lw, y: geo.foulY + 0.7 * (geo.homeY - geo.foulY) };
     f.canRoll = true;
     f.rack.out = [COLOR];
   } else if (DEMO === 'sweep') {

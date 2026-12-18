@@ -34,7 +34,7 @@ export const LIGHT = {
   // the left, so a ball's shadow falls back up the ramp and onto the board below it.
   keyDir: [-0.22, -0.42, 1.0], // toward the light
   keyCol: [3.1, 2.55, 1.95],
-  keyCone: [0.0, 0.42, 0.55, 0.62], // the spot's pool: centre x, y, z in the machine and its radius (m)
+  keyCone: [0.0, 1.0, 0.55, 1.2], // the spot's pool: centre x, y, z in the machine and its radius (m): the whole honest-length playfield
   // The room: a dim purple-blue bounce from above, near black from the carpet.
   skyCol: [0.05, 0.045, 0.085],
   groundCol: [0.012, 0.01, 0.016],

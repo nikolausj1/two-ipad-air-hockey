@@ -1,7 +1,7 @@
 // Rec Room scoreboard: duo bar or two solo cards, the message, the round
 // summary line and the match-over card. See docs/rec-room/CONTRACT.md sections 15 and 22.
-// On two iPads the bar sits at each iPad's own outer edge, the player's end, and the menu button with it
-// (body class `rr-hud-outer` while the bar is up; CONTRACT-shuffle3d.md section 7).
+// On two iPads the bar sits at each iPad's own outer edge, the player's end (the menu button stays in the
+// upper right corner of each iPad; CONTRACT-shuffle3d.md section 7).
 //
 //   const hud = createHud();
 //   hud.update(model)   // every frame; the DOM is built once and only changed fields are written
@@ -247,8 +247,6 @@ export function createHud() {
       c.mode = modeKey;
       root.classList.toggle('solo', solo);
       root.classList.toggle('duo', !solo);
-      // Two iPads: the bar sits at each iPad's outer edge, so the menu button goes there with it (hud.css).
-      document.body.classList.toggle('rr-hud-outer', !solo);
       c.layoutDirty = true;
     }
     if (c.twoSided !== two) {
@@ -348,7 +346,6 @@ export function createHud() {
   function hide() {
     c.shown = false;
     c.mode = '';
-    document.body.classList.remove('rr-hud-outer');
     root.classList.add('hidden');
     c.msg = undefined;
     c.flip = undefined;

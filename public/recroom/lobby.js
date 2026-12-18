@@ -35,9 +35,9 @@ const LEVELS = ['easy', 'medium', 'hard'];
 export const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller pucks
 // The games with scenes (CONTRACT-scenes): the row's label, the names, and for the games that keep
 // their scene in their own saved tuning, where to read it (`saved`, and `field` when it is not `look`)
-// before this iPad has chosen here. Shuffleboard's "scene" is its view: overhead, first person, or the long table.
+// before this iPad has chosen here. Shuffleboard's "scene" is its view: overhead, first person, or the long table (First person; a saved 2 is choice 1).
 const SCENES = {
-  shuffleboard: { label: 'View', names: ['Overhead', 'First person', 'Long table'], saved: TUNING_KEY, field: 'view3d' },
+  shuffleboard: { label: 'View', names: ['Overhead', 'First person'], saved: TUNING_KEY, field: 'view3d' },
   bowling: { label: 'Lane theme', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1' },
   darts: { label: 'Room', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1' },
   cornhole: { label: 'Scene', names: CORN_LOOKS },
@@ -66,18 +66,25 @@ const PICKS = {
 // machine, camera or physics for the same game. `def` is the one a game starts in until somebody
 // chooses; `duo` and `one` say where the row is offered (two iPads, one iPad).
 const STYLES = {
-  hoops: { label: 'Style', names: ['Own hoop', 'Flat', 'One view'], def: 1, duo: true, one: false },
+  hoops: { label: 'View', names: ['Classic', '3D'], def: 0, duo: true, one: true },
   bowling: { label: 'Lane', names: ['Classic', '3D'], def: 0, duo: true, one: true },
   darts: { label: 'View', names: ['Classic', 'First person'], def: 0, duo: true, one: true },
   alley: { label: 'Machine', names: ['Classic', '3D'], def: 0, duo: true, one: false },
 };
 
+/** Which meaning the saved style numbers have (see cleanStyles). */
+const STYLES_REV = 2;
+
 /** The style chosen for each game on this iPad: an index, or null where none has been chosen here yet. */
-function cleanStyles(v) {
+function cleanStyles(v, rev) {
   const src = v && typeof v === 'object' ? v : {};
   const out = {};
   for (const g of Object.keys(STYLES)) {
-    const n = src[g] === null || src[g] === undefined ? NaN : Number(src[g]);
+    let n = src[g] === null || src[g] === undefined ? NaN : Number(src[g]);
+    // Pop-A-Shot's choices were Own hoop, Flat and One view; they are the views Classic and 3D now, so
+    // a number saved before then (settings without `stylesRev` 2) means something else and is dropped.
+    if (g === 'hoops' && rev !== STYLES_REV) n = NaN;
+    if (g === 'shuffleboard' && n === 2) n = 1; // the long table was choice 2 last round: it is First person now
     out[g] = Number.isInteger(n) && n >= 0 && n < STYLES[g].names.length ? n : null;
   }
   return out;
@@ -88,7 +95,8 @@ function cleanLooks(v, place) {
   const src = v && typeof v === 'object' ? v : {};
   const out = {};
   for (const g of Object.keys(SCENES)) {
-    const n = src[g] === null || src[g] === undefined ? NaN : Number(src[g]);
+    let n = src[g] === null || src[g] === undefined ? NaN : Number(src[g]);
+    if (g === 'shuffleboard' && n === 2) n = 1; // the long table was choice 2 last round: it is First person now
     out[g] = Number.isInteger(n) && n >= 0 && n < SCENES[g].names.length ? n : null;
   }
   // An iPad that chose where cornhole is played before there were scenes: the arcade's room is the blacklight one now.
@@ -125,7 +133,8 @@ function sanitize(s) {
     windOut: src.windOut !== false,
     windIn: src.windIn === true,
     looks: cleanLooks(src.looks, src.place), // the scene of each game that has scenes
-    styles: cleanStyles(src.styles), // the style of each game that has styles
+    styles: cleanStyles(src.styles, src.stylesRev), // the style of each game that has styles
+    stylesRev: STYLES_REV,
     cornSolo: src.cornSolo === 'score' ? 'score' : 'bot',
   };
 }
@@ -529,7 +538,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (Number.isInteger(own) && own >= 0 && own < sc.names.length) return own;
     if (sc.saved) {
       try {
-        const n = Number((JSON.parse(localStorage.getItem(sc.saved)) || {})[sc.field || 'look']);
+        let n = Number((JSON.parse(localStorage.getItem(sc.saved)) || {})[sc.field || 'look']);
+        if (game === 'shuffleboard' && n === 2) n = 1; // saved view3d 2 (the long table) is choice 1; a saved 1 is choice 1 already
         if (Number.isInteger(n) && n >= 0 && n < sc.names.length) return n;
       } catch {
         /* nothing saved, or storage is off */
@@ -605,7 +615,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   /** The basketball machine: one iPad, one player. Its set-up screen has the scene and nothing else. */
   function startHoops() {
     cancelPairing();
-    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'hoops', bot: null, pass: false, frames: settings.frames, wind: false, look: lookOf('hoops') });
+    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'hoops', bot: null, pass: false, frames: settings.frames, wind: false, look: lookOf('hoops'), style: styleOf('hoops', false) });
   }
 
   /** Host: start once both the table is open and a guest has joined. */

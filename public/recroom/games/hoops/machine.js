@@ -30,7 +30,6 @@
 import { mat4, boxGeometry, cylinderGeometry, latheGeometry, transformGeometry, mergeGeometry, rng, canvas2d } from '../../gl/kit.js';
 import { NAME } from './name.js';
 import { FRONT } from './front.js';
-import { visualFloorZ } from './bridge.js';
 
 export const MAT = { TRAY: 0, RAMP: 1, PAINT: 2, BOARD: 3, DARK: 4, STEEL: 5, RIM: 6, LED: 7, VINYL: 8, CARPET: 9, BULB: 10, PANEL: 11, MARQUEE: 12, ROOM: 13, FRONT: 14, WORN: 15, DISPLAY: 16, BUTTON: 17 };
 
@@ -50,15 +49,12 @@ export const CAB = {
   floorZ: -0.92, // the arcade floor, below the tray
   back: 0.09, // the cabinet's depth behind the back wall
   ledH: 0.13, // the LED panel over the board
-  ledHDuo: 0.2, // ...taller on the long cabinet (two iPads), so the digits are big enough to read from the other iPad
   tube: 0.012, // the cage's steel tubes
   bulbR: 0.0065,
   gap: 0.12, // between two machines standing side by side
   hooks: 12, // the net's hooks under the rim
 };
 
-const SIDE_H_BRIDGE = 0.14; // the long cabinet's walls (the front rail's height plus 4 cm): the near camera looks over them
-const BRIDGE_LAMP = 0.16; // a lamp about this often along the bridge's walls
 
 /** How far apart two machines stand side by side (centre to centre). */
 export function machinePitch(geo) {
@@ -68,29 +64,13 @@ export function machinePitch(geo) {
 /** Where the gate bar is (closed): its axis (y, z) and radius. The sim's `gate` member if given. */
 export function gateBar(geo, simGate) {
   if (simGate && Number.isFinite(simGate.y)) return { y: simGate.y, z: simGate.z, r: simGate.r || SIMFIX.gateR };
-  const footZ = geo.bridge ? visualFloorZ(geo, geo.gateY) : (geo.gateY - geo.trayLen) * geo.rampSlope;
+  const footZ = (geo.gateY - geo.trayLen) * geo.rampSlope;
   return { y: geo.gateY + geo.rampNy * SIMFIX.gateH, z: footZ + geo.rampNz * SIMFIX.gateH, r: SIMFIX.gateR };
 }
 
 /** The panel's digit layout on the back wall (metres): cells for the score, the other score, the clock. */
 export function ledLayout(geo) {
   const z0 = geo.boardZ1;
-  if (geo.bridge) {
-    // the long cabinet (two iPads): the panel is taller and the digits much bigger; the shooter reads
-    // them from the other iPad
-    const h = 0.128;
-    const zc = z0 + 0.016 + h / 2;
-    return {
-      z0,
-      z1: z0 + CAB.ledHDuo,
-      zc,
-      h,
-      score: { x: -0.325, n: 3, h, zc },
-      clock: { x: 0.158, n: 2, h, zc },
-      other: { x: -0.042, n: 3, h: 0.088, zc }, // the other player's score: big, on the same line, no unlit ghosts
-      bigOther: true,
-    };
-  }
   if (geo.ledAside) {
     // One iPad, a high hoop (the camera leaves no room above the board): two small units on the wall
     // under the board, the score left and the time right, clear of the net and the usual flight of a ball.
@@ -317,11 +297,8 @@ export function buildMachine(geo) {
   const W = geo.halfW;
   const S = CAB.side;
   const F = CAB.floorZ;
-  // Two iPads: `geo` is the visual geometry (bridge.js visualGeometry) and the ramp has a long flat stretch.
-  const B = geo.bridge || null;
-  const yEnd = B ? B.y1 + B.len : 0; // where the bridge meets the hoop's end of the ramp
-  const fz = (y) => (B ? visualFloorZ(geo, y) : y <= geo.trayLen ? 0 : (y - geo.trayLen) * geo.rampSlope);
-  const sideH = B ? SIDE_H_BRIDGE : CAB.sideH;
+  const fz = (y) => (y <= geo.trayLen ? 0 : (y - geo.trayLen) * geo.rampSlope);
+  const sideH = CAB.sideH;
   const top = (y) => fz(y) + sideH;
   const parts = [];
   const add = (g, mat, param = 0) => parts.push(setExtra(g, mat, param));
@@ -332,21 +309,7 @@ export function buildMachine(geo) {
   // --- the playfield ---
   add(quad([-W, 0, 0], [2 * W, 0, 0], [0, geo.trayLen, 0], 2 * W, geo.trayLen), MAT.TRAY);
   const rl = Math.hypot(geo.rampEndY - geo.trayLen, geo.rampTopZ);
-  if (!B) {
-    add(quad([-W, geo.trayLen, 0], [2 * W, 0, 0], [0, geo.rampEndY - geo.trayLen, geo.rampTopZ], 2 * W, rl), MAT.RAMP);
-  } else {
-    // three straight pieces; uv.y is the path length from the tray, so the wood and the gate's slot run on
-    const cuts = [geo.trayLen, B.y0, yEnd, geo.rampEndY];
-    let s0 = 0;
-    for (let i = 0; i < 3; i++) {
-      const ya = cuts[i], yb = cuts[i + 1], za = fz(ya), zb = fz(yb);
-      const pl = Math.hypot(yb - ya, zb - za);
-      const q = quad([-W, ya, za], [2 * W, 0, 0], [0, yb - ya, zb - za], 2 * W, pl);
-      for (let k = 0; k < 4; k++) q.uv[k * 2 + 1] += s0;
-      add(q, MAT.RAMP, i === 1 ? 1 : 0);
-      s0 += pl;
-    }
-  }
+  add(quad([-W, geo.trayLen, 0], [2 * W, 0, 0], [0, geo.rampEndY - geo.trayLen, geo.rampTopZ], 2 * W, rl), MAT.RAMP);
   // the tray's floor runs under the rail to its front face
   add(quad([-W, yFront, 0], [2 * W, 0, 0], [0, -yFront, 0], 2 * W, -yFront), MAT.TRAY);
 
@@ -363,7 +326,6 @@ export function buildMachine(geo) {
     [yBack + CAB.back, F],
     [yBack + CAB.back, top(yBack) + 0.03],
     [yBack, top(yBack)],
-    ...(B ? [[yEnd, top(yEnd)], [B.y0, top(B.y0)]] : []),
     [geo.trayLen, top(geo.trayLen)],
     [yFront - 0.004, top(0)],
   ];
@@ -374,24 +336,7 @@ export function buildMachine(geo) {
   for (const sx of [-1, 1]) {
     const xc = sx * (W + S / 2);
     add(rod([xc, yFront - 0.004, top(0) + 0.004], [xc, geo.trayLen, top(geo.trayLen) + 0.004], S / 2 + 0.002, 10), MAT.STEEL, 1);
-    if (!B) {
-      add(rod([xc, geo.trayLen, top(geo.trayLen) + 0.004], [xc, yBack + CAB.back, top(yBack) + 0.004 + (CAB.back * geo.rampSlope)], S / 2 + 0.002, 10), MAT.STEEL, 1);
-    } else {
-      const ys = [geo.trayLen, B.y0, yEnd, yBack];
-      for (let i = 0; i < 3; i++) add(rod([xc, ys[i], top(ys[i]) + 0.004], [xc, ys[i + 1], top(ys[i + 1]) + 0.004], S / 2 + 0.002, 10), MAT.STEEL, 1);
-      add(rod([xc, yBack, top(yBack) + 0.004], [xc, yBack + CAB.back, top(yBack) + 0.004 + (CAB.back * geo.rampSlope)], S / 2 + 0.002, 10), MAT.STEEL, 1);
-    }
-  }
-  // the bridge: a row of lamps along each wall's cap shows its length (they chase in the hot seconds)
-  if (B) {
-    const n = Math.round((yEnd - B.y0) / BRIDGE_LAMP);
-    for (const sx of [-1, 1]) {
-      for (let i = 0; i <= n; i++) {
-        const y = B.y0 + ((i + 0.5) / (n + 1)) * (yEnd - B.y0);
-        const k = (y - B.y0) / (yEnd - B.y0);
-        add(transformGeometry(sphere(CAB.bulbR * 1.15, 10, 6), mat4.translate(sx * (W + S / 2), y, top(y) + 0.012)), MAT.BULB, k);
-      }
-    }
+    add(rod([xc, geo.trayLen, top(geo.trayLen) + 0.004], [xc, yBack + CAB.back, top(yBack) + 0.004 + (CAB.back * geo.rampSlope)], S / 2 + 0.002, 10), MAT.STEEL, 1);
   }
 
   // --- the back wall: the panel under the board, the board, the strips beside it, the LED panel, the marquee ---
@@ -466,10 +411,9 @@ export function buildMachine(geo) {
   const T = CAB.tube;
   const xt = W + S / 2;
   const zr = geo.wallZ + T;
-  // the full cage; on the long cabinet it starts where the bridge ends (the near end has no cage or roof)
-  const yC = B ? yEnd : yFront;
+  const yC = yFront;
   for (const sx of [-1, 1]) {
-    add(rod([sx * xt, yC + 0.012, top(B ? yC : 0)], [sx * xt, yC + 0.012, zr], T), MAT.STEEL, 2);
+    add(rod([sx * xt, yC + 0.012, top(0)], [sx * xt, yC + 0.012, zr], T), MAT.STEEL, 2);
     add(rod([sx * xt, yBack + 0.02, top(yBack)], [sx * xt, yBack + 0.02, zr], T), MAT.STEEL, 2);
     add(rod([sx * xt, yC + 0.012, zr], [sx * xt, yBack + 0.02, zr], T), MAT.STEEL, 2);
     // a mid rail along each side, where the netting is laced
@@ -484,7 +428,7 @@ export function buildMachine(geo) {
   for (const sx of [-1, 1]) {
     const x = sx * W;
     // two quads per side, from the panel's top edge to the roof, normals facing in
-    const segs = B ? [[yEnd, yBack]] : [[yFront, geo.trayLen], [geo.trayLen, yBack]];
+    const segs = [[yFront, geo.trayLen], [geo.trayLen, yBack]];
     for (const [y0, y1] of segs) {
       const pos = new Float32Array([x, y0, top(y0), x, y1, top(y1), x, y0, geo.wallZ, x, y1, geo.wallZ]);
       const nrm = new Float32Array([-sx, 0, 0, -sx, 0, 0, -sx, 0, 0, -sx, 0, 0]);
@@ -493,7 +437,7 @@ export function buildMachine(geo) {
     }
   }
   {
-    const yR = B ? yEnd : yFront;
+    const yR = yFront;
     const q = quad([-W, yR, geo.wallZ], [0, yBack - yR, 0], [2 * W, 0, 0], 1, 1);
     for (let i = 0; i < 4; i++) { q.uv[i * 2] = q.position[i * 3 + 1]; q.uv[i * 2 + 1] = q.position[i * 3]; }
     np.push(q);
@@ -511,15 +455,14 @@ export function buildMachine(geo) {
 
   // --- the arcade: carpet and far walls with neon ---
   const rp = [];
-  const room = { x: 4.2, y0: -3.2, y1: 4.5 + (B ? B.len : 0), h: 3.2 };
+  const room = { x: 4.2, y0: -3.2, y1: 4.5, h: 3.2 };
   rp.push(setExtra(quad([-room.x, room.y0, F], [2 * room.x, 0, 0], [0, room.y1 - room.y0, 0], 2 * room.x, room.y1 - room.y0), MAT.CARPET));
   const wallQ = (p, a, b) => setExtra(quad(p, a, b, Math.hypot(...a), Math.hypot(...b)), MAT.ROOM);
-  if (B) rp.push(setExtra(quad([-room.x, room.y1, F], [2 * room.x, 0, 0], [0, 0, room.h], 8, 3), MAT.ROOM, 3)); // the glowing back wall
-  else rp.push(wallQ([-room.x, room.y1, F], [2 * room.x, 0, 0], [0, 0, room.h])); // far wall, facing -y
+  rp.push(wallQ([-room.x, room.y1, F], [2 * room.x, 0, 0], [0, 0, room.h])); // far wall, facing -y
   rp.push(wallQ([-room.x, room.y0, F], [0, room.y1 - room.y0, 0], [0, 0, room.h])); // left wall, facing +x
   rp.push(wallQ([room.x, room.y1, F], [0, room.y0 - room.y1, 0], [0, 0, room.h])); // right wall, facing -x
   // neon strips along the walls
-  if (!B) rp.push(setExtra(box(-room.x + 0.1, room.x - 0.1, room.y1 - 0.06, room.y1 - 0.02, F + 2.1, F + 2.14), MAT.ROOM, 1)); // (not on the long cabinet: it would float as a bare line)
+  rp.push(setExtra(box(-room.x + 0.1, room.x - 0.1, room.y1 - 0.06, room.y1 - 0.02, F + 2.1, F + 2.14), MAT.ROOM, 1));
   rp.push(setExtra(box(-room.x + 0.02, -room.x + 0.06, room.y0 + 0.3, room.y1 - 0.3, F + 2.3, F + 2.34), MAT.ROOM, 2));
   rp.push(setExtra(box(room.x - 0.06, room.x - 0.02, room.y0 + 0.3, room.y1 - 0.3, F + 2.3, F + 2.34), MAT.ROOM, 1));
   const roomG = mergeGeometry(rp);
@@ -842,8 +785,15 @@ export function paintSign(geo, kind, w = 1024, look = 0) {
     c.fillStyle = 'rgb(0,0,255)';
     c.fillRect(0, h * 0.06, w, h * 0.05);
     c.fillRect(0, h * 0.89, w, h * 0.05);
-    const px = Math.round(Math.min(h * 0.5, w * 0.18)); // (the taller sign over a one-iPad board must not outgrow its width)
+    let px = Math.round(Math.min(h * 0.5, w * 0.18)); // (the taller sign over a one-iPad board must not outgrow its width)
     c.font = font(px);
+    // the word stays clear of the stars: shrink it until it fits between them, with a gap
+    const starR = h * 0.2, room = w - 2 * (w * 0.06 + starR * 1.05 + w * 0.02);
+    const wide = c.measureText(NAME.toUpperCase()).width;
+    if (wide > room) {
+      px = Math.floor(px * (room / wide));
+      c.font = font(px);
+    }
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.fillStyle = 'rgb(0,0,0)';

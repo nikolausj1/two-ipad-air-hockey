@@ -30,8 +30,8 @@ const STILL_BEAT_MS = 400; // a table that does not turn: the pause between one 
 const LENGTH_NOTE = 'The table changed length, so this round starts again.';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-/** A view number (tuning `view3d`) from anything: 0, 1 or 2. */
-const viewOf = (v) => (v === 2 ? 2 : v ? 1 : 0);
+/** A view number (tuning `view3d`) from anything: 0 or 2 (the old short first-person table, 1, is the long table now). */
+const viewOf = (v) => (v ? 2 : 0);
 const defaultNow = () => performance.now();
 
 /**
@@ -82,7 +82,7 @@ export function createTable(o) {
   }
 
   let cfg = o.cfg;
-  let tuning = sanitizeTuning(o.tuning);
+  let tuning = sanitizeTuning(o.tuning && o.tuning.view3d === 1 ? { ...o.tuning, view3d: 2 } : o.tuning); // a 1 (the old short first-person table) is the long table now
   let vw = o.view ? o.view.w : cfg.W;
   let vh = o.view ? o.view.h : cfg.H;
 
@@ -134,7 +134,7 @@ export function createTable(o) {
   function applyCfg(newCfg, newTuning) {
     const wasLong = tuning.view3d === 2;
     cfg = newCfg;
-    tuning = sanitizeTuning(newTuning);
+    tuning = sanitizeTuning(newTuning && newTuning.view3d === 1 ? { ...newTuning, view3d: 2 } : newTuning); // a 1 is the long table now
     const lengthChanged = wasLong !== (tuning.view3d === 2);
     lane.setConfig(cfg);
     lane.setView(mode, vw, vh);

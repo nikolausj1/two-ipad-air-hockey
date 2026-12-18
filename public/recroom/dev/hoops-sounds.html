@@ -26,18 +26,19 @@
 <main>
   <div id="status">Audio: not started. Press any button to unlock.</div>
 
-  <h2>Volume and the room</h2>
+  <h2>Volume</h2>
   <div class="row">
     <label>Volume <input type="range" id="vol" min="0" max="1.5" step="0.05" value="1"> <output id="volOut">1.00</output></label>
-    <button id="bed">Arcade bed: off</button>
   </div>
+  <p class="note">There is no room hush any more (2026-12-17): the game is silent between its own sounds.</p>
 
   <h2>Each sound at three strengths (soft, medium, hard)</h2>
   <div id="sounds"></div>
 
-  <h2>The roll (hold to roll; the slider is the value the game would pass)</h2>
+  <h2>The roll (hold to roll; the sliders are what the game would pass)</h2>
   <div class="row">
     <label>Speed <input type="range" id="rollSpeed" min="0" max="1" step="0.01" value="0.5"> <output id="rollOut">0.50</output></label>
+    <label>Balls rolling <input type="range" id="rollCount" min="0" max="4" step="1" value="1"> <output id="rollCountOut">1</output></label>
     <button id="rollHold">Hold to roll</button>
     <button id="rollRamp">Roll, then slow to a stop (2 s)</button>
   </div>
@@ -53,7 +54,7 @@
   <ul>
     <li><b>grab</b>: 0.15 to 0.3 s. A hand closing around a small rubber ball: a soft pat and a little rubbing. No squeak.</li>
     <li><b>shot</b>: 0.2 to 0.3 s. A soft airy whoosh of a small ball leaving the fingers, rising then falling. Low and dull, no whistle.</li>
-    <li><b>rim</b>: 0.4 to 0.6 s. A rubber mini basketball hitting a steel hoop ring bolted to a board: a short ringing clank, metallic and inharmonic, partials between 500 and 2500 Hz, a quick decay. Three takes. A long bell ring or a bright clang is wrong. A fourth take of the ring rattling after a quick second hit (0.3 to 0.4 s of small clanks dying away) serves as the rattle.</li>
+    <li><b>rim</b>: 0.2 to 0.3 s. A rubber mini basketball hitting a steel hoop ring on a sprung bracket: a short dull metallic clank, heavy in the low mids (most of it 150 to 600 Hz), a brief edge of steel on top, a little chatter of the bracket, gone in about a tenth of a second. Three takes. Any bell, chime or ring is wrong. A fourth take of the ball rattling side to side in the ring after a quick second hit (0.3 s of small dull clanks, closer and weaker) serves as the rattle.</li>
     <li><b>board</b>: 0.2 to 0.3 s. A rubber ball on a fibreboard or wood backboard: a flat hollow thunk around 150 to 300 Hz, dead, nothing ringing, almost no top.</li>
     <li><b>swish</b>: 0.3 to 0.45 s. A ball dropping cleanly through a nylon net: a soft brief "ffsht", swept from bright to dull. No rim, no bounce.</li>
     <li><b>net</b>: 0.2 to 0.3 s. A ball dropping through a net after touching the rim: shorter and duller than the swish, a bit of cord rustle.</li>
@@ -61,11 +62,10 @@
     <li><b>bounce, wall</b>: 0.15 to 0.2 s. A ball into netting: almost nothing, a soft slap.</li>
     <li><b>bounce, rail</b>: 0.15 to 0.25 s. A ball on a steel rail: a dull tink, not a clang.</li>
     <li><b>bounce, ball</b>: 0.2 to 0.25 s. Two rubber balls knocking: rubbery, a light double knock.</li>
-    <li><b>roll</b>: a loop of 2 to 3 s, seamless. A rubber ball rolling down a wooden ramp: a low even rumble, little bumps, no hits.</li>
+    <li><b>roll</b>: a loop of 2 s, seamless. Rubber balls rolling down a wooden ramp: soft low knocks close together, no hiss, no wash. The game speeds it up for fast balls and makes it louder when more roll.</li>
     <li><b>coin</b>: 0.5 to 0.7 s. A coin dropping through an arcade coin mech: two or three bright metal taps, then a clunk in the box.</li>
-    <li><b>gate</b>: 1.2 to 1.5 s. A wooden clack of a gate dropping, then four rubber balls rumbling down a wooden chute and knocking together at the end.</li>
+    <li><b>gate</b>: 0.1 to 0.2 s. A wooden clack of a gate dropping. (The balls rolling down after it are the live roll.)</li>
     <li><b>buzzer, horn, tick, countdown, score, hot, streak, win, lose</b>: these are electronic tones, so a replacement would be a short recording of an arcade machine's own beeps: buzzer 0.6 to 0.8 s and horn about 1.2 s, loud and raw (square or sawtooth, nothing musical); tick 0.05 s, high; countdown 0.15 s, three pitches; score a two-note chirp (a higher pair for 3 points) with a quick five-note run for the lit rim; hot a double rising alarm; win and lose 1 to 2 s stingers, the lose one soft and kind.</li>
-    <li><b>arcade bed</b>: a loop of 20 to 60 s, seamless, of a quiet arcade room: distant machines, a low murmur, no voices you can follow and no music, recorded at a very low level so it sits under everything.</li>
   </ul>
   <p class="note">Honest caveat: these sounds are synthesised and checked by numbers only (the right frequency band, no clipping, no clicks). Only a listener can say if the rim sounds like steel, the board like fibreboard and the net like nylon.</p>
 </main>

@@ -420,10 +420,11 @@ function runOldScript(make) {
 section('T10: cab.js is the old machine');
 {
   const r = runOldScript(createMachine);
-  // Frozen from play.js's createMachine, before cab.js gained anything.
+  // Frozen from play.js's createMachine, before cab.js gained anything; frozen again on 2026-12-17 for the
+  // honest machine and real gravity (tuning.js), the same on every run.
   const FROZEN = {
-    stateHash: 3293966736, evHash: 1238666454, logHash: 2052223679, nEv: 305, stage: 'over', tick: 7200, score: 36, inputs: 89,
-    types: { coin: 1, gate: 1, count: 3, bounce: 197, tray: 35, start: 1, net: 16, score: 16, rim: 9, miss: 18, hot: 1, second: 5, end: 1, over: 1 },
+    stateHash: 2728949576, evHash: 3684023040, logHash: 1121310665, nEv: 298, stage: 'over', tick: 7200, score: 39, inputs: 87,
+    types: { coin: 1, gate: 1, count: 3, bounce: 197, tray: 29, start: 1, net: 17, score: 17, rim: 8, miss: 16, hot: 1, second: 5, end: 1, over: 1 },
   };
   check('the 60 s script ends in the frozen state', r.stateHash === FROZEN.stateHash, r.stateHash);
   check('...with the frozen event list', r.evHash === FROZEN.evHash && r.nEv === FROZEN.nEv, `${r.evHash} ${r.nEv}`);
@@ -903,7 +904,9 @@ section('T5: reload mid-round, drops');
     const gv = evs(w, 'guest', 'void');
     check("(c) both fire 'void' { why: 'left' }", hv.length === 1 && hv[0][1].why === 'left' && gv.length === 1 && gv[0][1].why === 'left', J([hv.map((v) => v[1]), gv.map((v) => v[1])]));
     playUntil(w, play, () => freshBoth(w), 8000);
-    check('(c) the same epoch on both after (old + 1), both machines in attract', freshBoth(w) && w.host.epoch === e0 + 1 && w.host.own.stage === 'attract' && w.guest.own.stage === 'attract', J([w.host.epoch, w.guest.epoch, e0]));
+    // the autoplay coins the moment it may, so a machine can already be at 'coin' in the frame the test stops on
+    const fresh = (st) => st === 'attract' || st === 'coin';
+    check('(c) the same epoch on both after (old + 1), both machines in attract (or just coined)', freshBoth(w) && w.host.epoch === e0 + 1 && fresh(w.host.own.stage) && fresh(w.guest.own.stage), J([w.host.epoch, w.guest.epoch, e0, w.host.own.stage, w.guest.own.stage]));
     check('(c) a whole round, equal results', wholeRound(w, play) && noDesync(w));
   }
   // (d) only the guest sees 'left'

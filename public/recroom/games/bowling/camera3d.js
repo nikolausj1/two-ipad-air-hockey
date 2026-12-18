@@ -7,18 +7,24 @@
 // at one vanishing point above the picture. The two iPads show their halves of that one picture, so
 // the lane runs across the seam. On one iPad the picture is the screen (`pictureOf`).
 //
-// The camera is fitted, not placed. Four things are pinned in the picture (VIEW3D) and the closed
-// form of that fit gives the pitch, the focal length and where the eye is, so two iPads given the same
+// The camera is fitted, not placed (the long lane, 2026-12-17 round two). Five numbers (VIEW3D) and the
+// closed form below give the pitch, the focal length and where the eye is, so two iPads given the same
 // cfg get the same camera to the last bit:
-//   nearF  the near end of the approach (the middle of its edge, y = L) lands this far down the
-//          bowler's iPad, as a fraction of H
-//   foulF  the foul line (its middle) lands this far down the bowler's iPad, as a fraction of H
-//   headF  the head pin's base lands this far down the FAR iPad, as a fraction of H
+//   taper  the lane's width at the head pin over its width at the foul line: how fast the lane runs away
+//          (a real bowler sees about 0.15; the pins must stay big enough to aim at, so it is 0.47 on two iPads
+  //          and 0.42 on one; round two B3 pushed it down from about 0.6 for a longer-looking lane)
 //   foulW  the lane (not the gutters) is this wide at the foul line, as a fraction of the picture width
-// and `shift`, how far the eye stands to the right of the lane's middle, in lane widths (the bowler
-// does not stand on the centre line, and the ball rack is on the right).
-// The taper (the lane's width at the head pin over its width at the foul line) is not pinned: it is
-// what the three heights give (about 0.7), and the test reports it.
+//   foulF  the foul line (its middle) lands this far down the picture: two iPads, a fraction of H down the
+//          bowler's iPad; one iPad, a fraction of the screen's height
+//   headF  the head pin's base lands this far down: two iPads, down the FAR iPad (fraction of H); one
+//          iPad, down the screen
+//   shift  how far the eye stands to the right of the lane's middle, in lane widths (the ball rack is
+//          on the right, and a bowler does not stand on the centre line)
+//   centre how much of that shift a lens shift takes back at the head pin (0 none, 1 the head pin is in
+//          the middle of the picture): the pins stand in the middle as on the classic lane, and the
+//          near end still leaves room for the rack on the right
+// The taper fixes the eye's distance in units of the lane's length, so a longer lane (tuning.js
+// LANE3D.k) moves the eye back and keeps the picture's shape: the lane looks as long as it is.
 //
 // The world is the lane frame of tuning.js with z up from the lane's surface (the deck is z = 0).
 
@@ -29,8 +35,8 @@ export { screenMatrix, mul4 };
 
 /** The numbers to tune. `duo`: two iPads. `solo`: one. Each is a fraction (see the file header). */
 export const VIEW3D = {
-  duo: { nearF: 0.85, foulF: 0.4, headF: 0.8, foulW: 0.55, shift: 0.15 },
-  solo: { nearF: 1.0, foulF: 0.4, headF: 0.6, foulW: 0.55, shift: 0.15 },
+  duo: { taper: 0.47, foulW: 0.6, foulF: 0.51, headF: 0.42, shift: 0.08, centre: 1 },
+  solo: { taper: 0.42, foulW: 0.52, foulF: 0.69, headF: 0.27, shift: 0.02, centre: 1 },
   dprCap: 2, // device pixel ratio cap
 };
 
@@ -70,31 +76,41 @@ export function pictureOf(geo, mode, cssW, cssH) {
     const L = Math.max(1, cssH);
     return { W, L, H: L / 2, G: 0, solo: true, wd: Math.min(W, (L * REF_W) / REF_H) };
   }
-  return { W: geo.W, L: geo.L, H: geo.H, G: geo.G, solo: false, wd: geo.W };
+  // (the room frame is two screens and the gap: not geo.L, which on the long 3D lane is the lane's own length)
+  return { W: geo.W, L: 2 * geo.H + geo.G, H: geo.H, G: geo.G, solo: false, wd: geo.W };
 }
 
 /**
- * The pose for a geometry and a picture: pitch, focal length and eye. Closed form.
- * Three floor points are on one line down the lane's middle, at distances l (along the lane, from
- * the foul line toward the bowler is negative) from the foul line: the approach's near edge, the foul
- * line, the head pin. In the plane of that line, v(l) = Y + X / (a + l) with a the foul line's depth
- * divided by cos(pitch). Three v's give a, X, Y; the width of the lane at the foul line gives m.
+ * The pose for a geometry and a picture: pitch, focal length and eye. Closed form, with one fixed-point
+ * loop for the pitch (a fixed number of rounds, so both iPads get the same bits).
+ * For a floor point at depth d along the view, its width scale is F / d and its row is
+ *   v = cy - F tan(p) + (F ez / cos(p)) / d.
+ * The taper fixes d at the head pin over d at the foul line; the two pinned rows then fix F ez / cos(p),
+ * the foul line's width fixes F, and the foul line's row fixes the pitch.
  */
 function fit(geo, pic, v) {
-  const Ln = geo.L - geo.foulY; // the approach's length
-  const Lb = geo.foulY - geo.headY; // foul line to head pin
-  const vN = pic.H + pic.G + v.nearF * pic.H;
-  const vF = pic.H + pic.G + v.foulF * pic.H;
-  const vH = v.headF * pic.H;
+  const run = geo.foulY - geo.headY; // foul line to head pin, along the lane
+  const tau = Math.min(0.95, Math.max(0.2, v.taper));
+  const vF = pic.solo ? v.foulF * pic.L : pic.H + pic.G + v.foulF * pic.H;
+  const vH = pic.solo ? v.headF * pic.L : v.headF * pic.H;
   const cy = pic.L / 2;
-  const R = (vN - vF) / (vF - vH);
-  const a = (Ln * Lb * (1 + R)) / (Lb * R - Ln);
-  const m = (v.foulW * pic.wd * a) / geo.lw; // F / cos(pitch)
-  const X = ((vF - vH) * a * (a + Lb)) / Lb; // m * K / cos(pitch), K the eye's height
-  const s = (cy - vF + X / a) / m; // sin(pitch)
-  const c = Math.sqrt(1 - s * s);
-  const kappa = X / m; // K / c
-  return { s, c, pitch: Math.asin(s), F: m * c, ez: kappa * c, ey: geo.foulY + a - kappa * s, a };
+  const B = (vF - vH) / (1 - tau); // F ez / cos(p) / dF
+  let c = 0.95;
+  let s = Math.sqrt(1 - c * c);
+  let dF = 0;
+  let F = 0;
+  for (let i = 0; i < 48; i++) {
+    dF = (run * c * tau) / (1 - tau); // the foul line's depth
+    F = (v.foulW * pic.wd * dF) / geo.lw;
+    const t = (cy - vF + B) / F; // tan(pitch)
+    c = 1 / Math.sqrt(1 + t * t);
+    s = t * c;
+  }
+  dF = (run * c * tau) / (1 - tau);
+  F = (v.foulW * pic.wd * dF) / geo.lw;
+  const ez = (B * dF * c) / F;
+  const sF = (dF - ez * s) / c; // the foul line's distance from the eye, along the floor
+  return { s, c, pitch: Math.asin(s), F, ez, ey: geo.foulY + sF, dH: dF / tau };
 }
 
 /**
@@ -110,7 +126,8 @@ export function makeCamera3d(geo, pic, v, out) {
   const cam = out || { f: [0, 0, 0], u: [0, 0, 0] };
   cam.W = pic.W;
   cam.L = pic.L;
-  cam.cx = pic.W / 2;
+  // the lens shift: the principal point moves so the head pin stands `centre` of the way back to the middle
+  cam.cx = pic.W / 2 + ((p.centre || 0) * a.F * (p.shift || 0) * geo.lw) / a.dH;
   cam.cy = pic.L / 2;
   cam.F = a.F;
   cam.pitch = a.pitch;
@@ -161,7 +178,17 @@ export function pictureToLane(cam, u, v, out, z = 0) {
   return o;
 }
 
-/** World to picture clip, with the depth range in px. Column-major 4x4 (see cornhole/camera.js). */
+/**
+ * World to picture clip, with the depth range in px. Column-major 4x4 (see cornhole/camera.js), plus the
+ * lens shift: clip x gains (2 (cx - W/2) / W) times the depth.
+ */
 export function pictureMatrix3d(cam, out) {
-  return pictureMatrix(cam, 60, 90000, out);
+  const m = pictureMatrix(cam, 60, 90000, out);
+  const k = (2 * (cam.cx - cam.W / 2)) / cam.W;
+  if (k !== 0) {
+    m[4] += k * cam.f[1];
+    m[8] += k * cam.f[2];
+    m[12] += k * -(cam.ey * cam.f[1] + cam.ez * cam.f[2]);
+  }
+  return m;
 }

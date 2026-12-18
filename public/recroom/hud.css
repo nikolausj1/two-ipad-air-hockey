@@ -104,14 +104,14 @@
 .hud-round { font-size: 11px; color: var(--dim); text-align: center; white-space: nowrap; line-height: 1.1; }
 
 /* duo bar: across the bottom edge, each iPad's outer edge (the end its player stands at), so the seam is
-   clear; slim, and it must not grow. The menu button sits at its right end (body.rr-hud-outer below). */
+   clear; slim, and it must not grow. The menu button stays in the upper right corner (style.css #btn-menu). */
 .hud-bar {
   position: absolute;
   bottom: 0;
   left: 0;
   right: 0;
   height: calc(52px + var(--safe-b));
-  padding: 0 calc(var(--safe-r) + 60px) var(--safe-b) calc(var(--safe-l) + 12px);
+  padding: 0 calc(var(--safe-r) + 12px) var(--safe-b) calc(var(--safe-l) + 12px);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -122,8 +122,6 @@
   border-radius: 0;
   overflow: hidden;
 }
-/* The menu button (style.css #btn-menu) goes down to the bar while it is up. */
-body.rr-hud-outer #btn-menu { top: auto; bottom: calc(var(--safe-b) + 2px); }
 .hud-bar .hud-score { font-size: 34px; }
 /* The bar is read from across two iPads: nothing in it goes below 11px. */
 .hud-bar .hud-nameline { font-size: 16px; }
@@ -193,7 +191,7 @@ body.rr-hud-outer #btn-menu { top: auto; bottom: calc(var(--safe-b) + 2px); }
 }
 /* Two iPads: in the strip at the seam edge, over the dead ground between the seam and the far foul line
    (no counted puck rests there); it shows only between rounds. */
-.hud.duo .hud-summary { top: calc(var(--safe-t) + 34px); font-size: 44px; }
+.hud.duo .hud-summary { top: calc(var(--safe-t) + 34px); font-size: 44px; padding: 0 72px; } /* the menu button is in the upper right corner: the line never runs under it */
 /* One iPad: the shooter's half has no pucks; each line reads from its own end. */
 .hud.solo .hud-summary { top: 80%; font-size: 44px; }
 .hud.solo .hud-summary.flip { top: 64%; transform: translateY(-50%) rotate(180deg); }

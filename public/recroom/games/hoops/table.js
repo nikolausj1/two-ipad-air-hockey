@@ -84,8 +84,9 @@ export function createHoopsTable(o) {
   // changing it never touches a clock, a score or a ball: the table only tells the other iPad.
   const isLook = (v) => Number.isInteger(v) && v >= 0 && v < LOOKS.length;
   let look = isLook(o.look) ? o.look : 0;
-  // The style (CONTRACT-scenes.md section 7): how the two screens show the machines. One for both iPads, the
-  // host's choice. Like the scene it is not part of the sim; the runner decides when a change shows.
+  // The view (CONTRACT-scenes.md section 7): Classic or 3D, the camera each iPad sees its own machine through.
+  // One for both iPads, the host's choice. Like the scene it is not part of the sim; play.js shows a change at once.
+  // An old 2 (One view, gone 2026-12-17) is out of range, so it is refused and the default (Classic) is used.
   const isStyle = (v) => Number.isInteger(v) && v >= 0 && v < STYLES.length;
   let style = isStyle(o.style) ? o.style : STYLE_DEFAULT;
 
@@ -633,7 +634,7 @@ export function createHoopsTable(o) {
       if (mode !== 'guest' || !isLook(v)) return false;
       return send({ t: 'look', look: v });
     },
-    /** The style in use, 0..2 (tuning.js STYLES). */
+    /** The view in use, 0 Classic or 1 3D (tuning.js STYLES). */
     get style() {
       return style;
     },

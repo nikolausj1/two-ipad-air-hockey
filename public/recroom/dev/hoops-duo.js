@@ -10,7 +10,7 @@
 //      &lat=<ms> a delay added each way   &gap=<px> the seam gap (default 83)   &roundS=<s> ...any hoops.html
 //      option (tuning keys, err, again=1)   &scale=<k>  stage scale (default: fit the window)   &ui=0 hides the bar
 //      &chan=<name> the BroadcastChannel (default: a fresh one for this page)
-//      &style=0|1|2 the host's style (Own hoop, Flat, One view; the guest takes it from the host's cfg)   &askStyle=<i> / &hostStyle=<i> &askAt=<ms>  change it mid-game
+//      &style=0|1 the host's view (Classic, 3D; the guest takes it from the host's cfg)   &askStyle=<i> / &hostStyle=<i> &askAt=<ms>  change it mid-game
 //      &look=0|1|2 the host's scene (the guest takes it from the host's cfg)   &askLook=<i> / &hostLook=<i> &askAt=<ms>  change it mid-game
 // See docs/rec-room/CONTRACT-hoops.md section 24.
 

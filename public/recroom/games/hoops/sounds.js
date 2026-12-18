@@ -10,12 +10,16 @@
 // How it is made. The physical sounds are computed ONCE in plain code into small mono buffers (a
 // few variants each, baked lazily on first use) and played as buffer sources with a random pitch,
 // level and pan; speed01 sets the loudness and how bright (a lowpass) each one is. The machine is
-// a 1990s arcade hoop: a steel ring bolted to a fibreboard backboard, a nylon net, rubber balls on
-// a wooden ramp, a coin mech. The rim is a short ringing clank of inharmonic partials between 500
-// and 2500 Hz; hit again within a moment it rattles. The backboard is a flat dead thunk near 150
-// to 300 Hz. The swish is a soft downward-swept "ffsht" of noise. The roll is a looping low rumble
-// that follows the value each frame. The electronics (buzzer, horn, beeps, score chirp) are raw
-// square and sawtooth tones, as on the real machines. Pure ES module, no DOM.
+// a 1990s arcade hoop: a steel ring on a sprung bracket bolted to a fibreboard backboard, a nylon
+// net, rubber balls on a wooden ramp, a coin mech. The rim (2026-12-17) is what a small rubber ball
+// does to that ring: a short dull metallic clank, low-mid heavy (most of it 150 to 600 Hz), the
+// steel only a brief edge on top, a little chatter of the bracket after it, gone in about a tenth of
+// a second; no bell, no chime. Hit again within a moment the bracket rattles. The backboard is a
+// flat dead thunk near 150 to 300 Hz. The swish is a soft downward-swept "ffsht" of noise. The roll
+// is rubber balls rolling on wood: a loop of soft low knocks (no hiss), whose rate and level follow
+// how many balls really roll and how fast, silent when none do. There is no room hush. The
+// electronics (buzzer, horn, beeps, score chirp) are raw square and sawtooth tones, as on the real
+// machines. Pure ES module, no DOM.
 
 const FLOOR = 0.0001; // never ramp an exponential to 0
 const BAKE_RATE = 22050; // nothing baked here has content above 8 kHz worth keeping
@@ -150,45 +154,81 @@ function blank(seconds) {
   return new Float32Array(Math.max(8, Math.round(seconds * BAKE_RATE)));
 }
 
-// One strike of the steel rim: inharmonic partials (ratios of a ring, not of a string) between about
-// 500 and 2500 Hz, each decaying fast, plus a hard click on the front.
-function rimStrike(d, t0, f, gain, r, decay) {
-  const k = decay || 1;
+// One strike of a small rubber ball on the steel rim. The rubber is soft, so the contact (a few ms)
+// drives the ring's low bending modes and the bracket, not its high partials: a dull clank. The
+// body: three inharmonic low modes (a ring's ratios) between about 170 and 600 Hz that die within
+// 40 ms; the steel: two short, weak modes near 1 to 1.7 kHz that are gone in 10 ms; the rubber: a
+// soft low thump of noise. `bright` 0..1 (how hard) lifts the steel a little.
+function rimStrike(d, t0, f, gain, r, bright = 0.5) {
   addModes(
     d,
     t0,
     [
-      [f, 0.8, 0.075 * k],
-      [f * 1.62, 0.55, 0.055 * k],
-      [f * 2.31, 0.4, 0.04 * k],
-      [f * 3.07, 0.26, 0.028 * k],
-      [f * 3.9, 0.15, 0.018 * k],
+      [f, 0.8, 0.03, f * 0.97, 0.02],
+      [f * 1.53, 0.55, 0.024],
+      [f * 2.37, 0.38, 0.016],
+      [f * 4.6, 0.3 + 0.2 * bright, 0.012],
+      [f * 7.3, 0.14 + 0.1 * bright, 0.008],
     ],
     gain
   );
-  addNoise(d, t0, { lo: 1500, hi: 5000, tau: 0.004, amp: 0.35 * gain }, r); // the metallic click
+  addNoise(d, t0, { lo: 90, hi: 900, tau: 0.006, amp: 0.5 * gain, swell: 0.0015 }, r); // the rubber's thump
 }
 
-// The rim: a short ringing clank, quick decay.
+// A one-pole highpass: takes out the offset a burst of low modes can leave (no DC in a baked sound).
+function highpass1(d, fc) {
+  const a = Math.exp((-TAU2 * fc) / BAKE_RATE);
+  let x1 = 0;
+  let y = 0;
+  for (let i = 0; i < d.length; i++) {
+    const x = d[i];
+    y = a * (y + x - x1);
+    x1 = x;
+    d[i] = y;
+  }
+}
+
+// The bracket's chatter after a hit: the sprung arm and its bolts knocking a few times, low-mid and
+// fast dying. Tiny knocks at 300 to 700 Hz, closer and weaker each time.
+function addChatter(d, t0, n, gain, r) {
+  let t = t0;
+  for (let i = 0; i < n; i++) {
+    const g = gain * Math.exp(-i * 0.55) * (0.6 + 0.4 * r());
+    const f = 330 + r() * 260;
+    addModes(d, t, [[f, 0.6 * g, 0.009], [f * 1.7, 0.25 * g, 0.006]], 1);
+    t += 0.016 + r() * 0.014;
+  }
+}
+
+// The rim: a short dull clank with a little bracket chatter, quick to die.
 function bakeRim(variant) {
   const r = mulberry32(1000 + variant * 77);
-  const d = blank(0.55);
-  rimStrike(d, 0, 520 + r() * 130, 1, r);
-  addModes(d, 0, [[160 + r() * 30, 0.1, 0.02]], 1); // the bolts and the board behind it, a little body
+  const d = blank(0.26);
+  rimStrike(d, 0, 235 + r() * 40, 1, r, 0.5);
+  addModes(d, 0.002, [[120 + r() * 20, 0.25, 0.02]], 1); // the board behind the bracket, a little body
+  addChatter(d, 0.028 + r() * 0.01, 3, 0.35, r);
+  lowpass1(d, 3600);
+  highpass1(d, 60);
   return finish(d, 0.9);
 }
 
-// A rattle: the ring shaking against its bolts, several small clanks that die away, each higher
-// and shorter than the main one. Played on top of the clank when hits come close together.
+// A rattle: the ring and its bracket shaking after a quick second hit: a run of small dull clanks
+// that die away fast. Played on top of the clank when hits come close together.
 function bakeRattle(variant) {
   const r = mulberry32(2000 + variant * 53);
-  const d = blank(0.4);
-  let t = 0.005;
-  for (let i = 0; i < 7; i++) {
-    const g = 0.7 * Math.exp(-i * 0.3) * (0.6 + 0.4 * r());
-    rimStrike(d, t, 780 + r() * 250, g, r, 0.4);
-    t += 0.022 + r() * 0.03 + i * 0.006;
+  const d = blank(0.36);
+  let t = 0.004;
+  let gap = 0.062;
+  for (let i = 0; i < 5; i++) {
+    // the ball bouncing side to side inside the ring: each knock weaker, each gap shorter
+    const g = 0.75 * Math.exp(-i * 0.4) * (0.7 + 0.3 * r());
+    rimStrike(d, t, 250 + r() * 60, g, r, 0.2);
+    t += gap + r() * 0.01;
+    gap *= 0.78;
   }
+  addChatter(d, t, 3, 0.25, r);
+  lowpass1(d, 3000);
+  highpass1(d, 60);
   return finish(d, 0.8);
 }
 
@@ -321,54 +361,49 @@ function bakeClack() {
   return finish(d, 0.85);
 }
 
-// Four balls rumbling down the ramp one after another: a low roll under each, a knock as each hits
-// the one before. About 1.1 s.
-function bakeBallsDown() {
-  const r = mulberry32(13000);
-  const d = blank(1.15);
-  for (let k = 0; k < 4; k++) {
-    const t0 = 0.02 + k * 0.17 + r() * 0.04;
-    // the roll of one ball: a low band-limited noise swelling then fading
-    addNoise(d, t0, { lo: 60, hi: 420 + r() * 140, tau: 0.16, amp: 0.55 - k * 0.04, swell: 0.07 }, r);
-    // the ball hopping over the ramp's boards
-    for (let j = 0; j < 4; j++) addModes(d, t0 + 0.05 + j * (0.06 + r() * 0.03), [[110 + r() * 40, 0.3, 0.03]], 1);
-    // and meeting the end of the line
-    if (k > 0) addModes(d, t0 + 0.34, [[200 + r() * 30, 0.5, 0.025, 170, 0.02], [420, 0.15, 0.012]], 1);
-  }
-  lowpass1(d, 2200);
-  return finish(d, 0.85);
-}
-
-// Looped noise: a low rumble for the ball roll, a dark hush for the arcade room. Pink-ish, with the
-// end crossfaded into the start so the loop has no seam.
-function bakeNoiseLoop(kind) {
-  const r = mulberry32(kind === 'bed' ? 14100 : 14200);
-  const secs = 2.6;
+// Rubber balls rolling on the wooden ramp, as a loop: soft low knocks (the ball's seams and the
+// planks' grain meeting under it), about 30 a second with random spacing and weight, each a damped
+// low mode near 90 to 160 Hz with a softer second one; no noise bed at all, so there is no hiss, wash
+// or wind. Played looping, faster (more knocks, a little higher) when the balls roll faster and
+// louder when more roll. The tail of the last knocks is folded onto the start, so the loop has no seam.
+function bakeRollLoop() {
+  const r = mulberry32(14200);
+  const secs = 2.0;
   const n = Math.round(secs * BAKE_RATE);
-  const xf = Math.round(0.15 * BAKE_RATE);
-  const raw = new Float32Array(n + xf);
-  let b0 = 0;
-  let b1 = 0;
-  let b2 = 0;
-  for (let i = 0; i < raw.length; i++) {
-    const w = r() * 2 - 1; // Paul Kellet's cheap pink filter
-    b0 = 0.99765 * b0 + w * 0.099046;
-    b1 = 0.963 * b1 + w * 0.2965164;
-    b2 = 0.57 * b2 + w * 1.0526913;
-    raw[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2;
+  const tail = Math.round(0.15 * BAKE_RATE);
+  const raw = new Float32Array(n + tail);
+  let t = 0.004;
+  while (t < secs) {
+    const f = 150 + r() * 90;
+    const g = 0.35 + 0.65 * r() * r();
+    addModes(raw, t, [[f, 0.8 * g, 0.014, f * 0.92, 0.01], [f * 2.6, 0.32 * g, 0.007]], 1);
+    if (r() < 0.3) addNoise(raw, t, { lo: 250, hi: 1100, tau: 0.002, amp: 0.3 * g, swell: 0.001 }, r); // a tick of the wood's grain
+    t += 0.012 + r() * 0.045;
   }
-  lowpass1(raw, kind === 'bed' ? 900 : 380);
-  if (kind === 'roll') {
-    // a rubber ball on boards bumps along: a slow lumpy amplitude
-    for (let i = 0; i < raw.length; i++) raw[i] *= 0.72 + 0.28 * Math.sin((TAU2 * 11 * i) / BAKE_RATE) * Math.sin((TAU2 * 3.7 * i) / BAKE_RATE);
-  }
+  lowpass1(raw, 1400); // filtered before the fold, so the seam is continuous
   const d = new Float32Array(n);
   for (let i = 0; i < n; i++) d[i] = raw[i];
-  for (let i = 0; i < xf; i++) {
-    const g = i / xf; // the tail (raw[n + i]) fades out as the head fades in
-    d[i] = raw[i] * g + raw[n + i] * (1 - g);
-  }
-  return finish(d, 0.8);
+  for (let i = 0; i < tail; i++) d[i] += raw[n + i];
+  // no DC: the low modes start at zero phase and the lowpass can leave a tiny offset
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += d[i];
+  mean /= n;
+  for (let i = 0; i < n; i++) d[i] -= mean;
+  // finish without the fade (a loop must not dip at its end)
+  let m = 0;
+  for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(d[i]));
+  const k = m > 1e-9 ? 0.8 / m : 1;
+  for (let i = 0; i < n; i++) d[i] *= k;
+  return d;
+}
+
+// White-ish noise for the shot's whoosh (a band swept through it): one second, looped.
+function bakeAir() {
+  const r = mulberry32(14100);
+  const n = BAKE_RATE;
+  const d = new Float32Array(n);
+  for (let i = 0; i < n; i++) d[i] = (r() * 2 - 1) * 0.5;
+  return d;
 }
 
 // Exposed for the node check: every baked sound by name, so the shapes can be measured.
@@ -386,9 +421,8 @@ export const _bake = {
   grab: bakeGrab,
   coin: bakeCoin,
   clack: bakeClack,
-  ballsDown: bakeBallsDown,
-  noiseRoll: () => bakeNoiseLoop('roll'),
-  noiseBed: () => bakeNoiseLoop('bed'),
+  roll: bakeRollLoop,
+  air: bakeAir,
 };
 
 // ==================================================================================================
@@ -414,15 +448,10 @@ export function createHoopsSounds(audio) {
   // roll: one live voice
   let roll = null; // { src, gain, lp, ctx }
   let rollTarget = 0;
+  let rollSpeed = 0;
   let rollLast = 0;
   let rollTimer = null;
   let rollReaper = null;
-
-  // arcade bed: wanted flag survives a locked context; the graph exists only while running and on
-  let bedWanted = false;
-  let bed = null; // { ctx, master, srcs: [] }
-  let bedPoll = null;
-  let bedStop = null;
 
   function getOutput() {
     if (disposed) return null;
@@ -441,7 +470,7 @@ export function createHoopsSounds(audio) {
     if (!o) return null;
     if (bus && bus.ctx === o.ctx && bus.out === o.out) return bus;
     const ctx = o.ctx;
-    // A compressor so four balls, the rim, a horn and the bed never clip together.
+    // A compressor so four balls, the rim and a horn never clip together.
     const input = ctx.createGain();
     input.gain.value = 0.9;
     let tail = input;
@@ -596,7 +625,7 @@ export function createHoopsSounds(audio) {
     lastStart.shot = t;
     const dur = 0.3 - 0.1 * power;
     const src = ctx.createBufferSource();
-    src.buffer = buffer(ctx, 'noiseBed', _bake.noiseBed);
+    src.buffer = buffer(ctx, 'air', _bake.air);
     src.loop = true;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
@@ -624,18 +653,18 @@ export function createHoopsSounds(audio) {
     src.stop(t + dur + 0.05);
   }
 
-  // ---- the roll: one looping rumble that follows roll(speed01) smoothly ----------------------------
+  // ---- the roll: one looping voice of knocks that follows roll(level01, n) smoothly ---------------------
   function rollEnsure(b) {
     if (roll && roll.ctx === b.ctx) return roll;
     rollKill();
     const ctx = b.ctx;
     const src = ctx.createBufferSource();
-    src.buffer = buffer(ctx, 'noiseRoll', _bake.noiseRoll);
+    src.buffer = buffer(ctx, 'roll', _bake.roll);
     src.loop = true;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
     lp.Q.value = 0.5;
-    lp.frequency.value = 300;
+    lp.frequency.value = 400;
     const g = ctx.createGain();
     g.gain.value = 0;
     src.connect(lp);
@@ -671,9 +700,10 @@ export function createHoopsSounds(audio) {
     if (s <= 0.001 && !roll) return;
     const v = rollEnsure(b);
     const t = b.ctx.currentTime;
-    // rubber on boards: a low rumble that brightens and swells with speed
-    v.gain.gain.setTargetAtTime(s > 0.001 ? 0.04 + 0.34 * Math.pow(s, 0.9) : 0, t, 0.05);
-    v.lp.frequency.setTargetAtTime(220 + 900 * s, t, 0.06);
+    // rubber on wood: the knocks come faster and a little brighter as the balls go faster, louder as more roll
+    v.gain.gain.setTargetAtTime(s > 0.001 ? 0.03 + 0.22 * Math.pow(s, 0.9) : 0, t, 0.05);
+    v.lp.frequency.setTargetAtTime(380 + 520 * rollSpeed, t, 0.06);
+    v.src.playbackRate.setTargetAtTime(0.75 + 0.55 * rollSpeed, t, 0.08);
     if (s <= 0.001) {
       if (!rollReaper) {
         rollReaper = setTimeout(() => {
@@ -685,111 +715,6 @@ export function createHoopsSounds(audio) {
       if (rollTimer) {
         clearInterval(rollTimer);
         rollTimer = null;
-      }
-    }
-  }
-
-  // ---- the arcade bed: a dark murmur of a room with a faint mains hum -----------------------------
-  function bedStart(b) {
-    if (bed && bed.ctx === b.ctx) {
-      const t = b.ctx.currentTime;
-      bed.master.gain.cancelScheduledValues(t);
-      bed.master.gain.setTargetAtTime(1, t, 0.8);
-      if (bedStop) {
-        clearTimeout(bedStop);
-        bedStop = null;
-      }
-      return;
-    }
-    bedKill();
-    const ctx = b.ctx;
-    const t = ctx.currentTime;
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(0, t);
-    master.gain.setTargetAtTime(1, t, 0.8); // a slow fade in, no click
-    master.connect(b.input);
-    const srcs = [];
-    const room = ctx.createBufferSource();
-    room.buffer = buffer(ctx, 'noiseBed', _bake.noiseBed);
-    room.loop = true;
-    const rg = ctx.createGain();
-    rg.gain.value = 0.03; // very quiet
-    room.connect(rg);
-    rg.connect(master);
-    room.start(t, rand(0, 1.5));
-    srcs.push(room);
-    const hum = ctx.createOscillator();
-    hum.type = 'sine';
-    hum.frequency.setValueAtTime(120, t);
-    const hg = ctx.createGain();
-    hg.gain.value = 0.004;
-    hum.connect(hg);
-    hg.connect(master);
-    hum.start(t);
-    srcs.push(hum);
-    bed = { ctx, master, srcs };
-  }
-
-  function bedKill() {
-    if (bedStop) {
-      clearTimeout(bedStop);
-      bedStop = null;
-    }
-    if (bed) {
-      for (const s of bed.srcs) {
-        try {
-          s.stop();
-          s.disconnect();
-        } catch {
-          // already stopped
-        }
-      }
-      try {
-        bed.master.disconnect();
-      } catch {
-        // already gone
-      }
-      bed = null;
-    }
-  }
-
-  function bedSync() {
-    if (disposed) return;
-    if (bedWanted) {
-      const b = getBus();
-      if (b) {
-        bedStart(b);
-        if (bedPoll) {
-          clearInterval(bedPoll);
-          bedPoll = null;
-        }
-      } else if (!bedPoll) {
-        // sound is still locked: try again until the first tap opens it
-        bedPoll = setInterval(() => {
-          try {
-            bedSync();
-          } catch {
-            // never throw from a timer
-          }
-        }, 500);
-        if (bedPoll && typeof bedPoll.unref === 'function') bedPoll.unref();
-      }
-    } else {
-      if (bedPoll) {
-        clearInterval(bedPoll);
-        bedPoll = null;
-      }
-      if (bed) {
-        const c = bed;
-        const t = c.ctx.currentTime;
-        c.master.gain.cancelScheduledValues(t);
-        c.master.gain.setTargetAtTime(0, t, 0.35); // fades out; the sources stop once it is silent
-        if (bedStop) clearTimeout(bedStop);
-        bedStop = setTimeout(() => {
-          bedStop = null;
-          if (bed === c && !bedWanted) bedKill();
-        }, 2600);
-        if (bedStop && typeof bedStop.unref === 'function') bedStop.unref();
       }
     }
   }
@@ -858,11 +783,12 @@ export function createHoopsSounds(audio) {
       rimRun = close ? rimRun + 1 : 0;
       lastRim = t;
       const v = pick1(3);
+      // harder: louder and brighter (the lowpass opens from a dull 900 Hz to about 4 kHz)
       const g = (0.16 + 0.8 * Math.pow(s, 1.1)) * (close ? 0.8 : 1);
-      playBuf('rim', 'rim' + v, () => bakeRim(v), { gain: g, rate: rand(0.94, 1.08), lp: 2800 + 7000 * s, pan: rand(-0.12, 0.12), prio: true });
+      playBuf('rim', 'rim' + v, () => bakeRim(v), { gain: g, rate: rand(0.95, 1.05) * (0.97 + 0.06 * s), lp: 900 + 3200 * s, pan: rand(-0.12, 0.12), prio: true });
       if (close && rimRun <= 6) {
         const r = pick1(2);
-        playBuf('rattle', 'rattle' + r, () => bakeRattle(r), { gain: (0.25 + 0.4 * s) * Math.exp(-0.15 * rimRun), rate: rand(0.95, 1.1), lp: 5000, pan: rand(-0.12, 0.12), delay: 0.012 });
+        playBuf('rattle', 'rattle' + r, () => bakeRattle(r), { gain: (0.25 + 0.4 * s) * Math.exp(-0.15 * rimRun), rate: rand(0.95, 1.08), lp: 1400 + 1800 * s, pan: rand(-0.12, 0.12), delay: 0.012 });
       }
     }),
 
@@ -887,11 +813,14 @@ export function createHoopsSounds(audio) {
       bounceOn(on, level01(speed01, 0.5));
     }),
 
-    // Called every frame while balls roll down the ramp. Records the level; the live voice follows it
-    // with a short smoothing time, and stops when the value is 0 or the calls stop.
-    roll: safe((speed01) => {
-      const s = level01(speed01, 0);
+    // Called every frame. level01: how much rolling there is (play.js: the balls really rolling on the
+    // ramp, by how fast, summed; 0 when none). speed01 (optional): the fastest one's speed, which sets
+    // how fast the knocks come; without it the level does. The live voice follows with a short
+    // smoothing time, and stops when the level is 0 or the calls stop.
+    roll: safe((level01In, speed01) => {
+      const s = level01(level01In, 0);
       rollTarget = s;
+      rollSpeed = level01(speed01, s);
       if (s > 0.001) rollLast = Date.now();
       else rollLast = 0;
       rollApply();
@@ -926,10 +855,10 @@ export function createHoopsSounds(audio) {
       playBuf('coin', 'coin', bakeCoin, { gain: 0.65, rate: rand(0.98, 1.03), pan: rand(-0.05, 0.05), prio: true });
     }),
 
-    // The gate drops, then four balls rumble down.
+    // The gate drops. (The balls rolling down after it are the live roll, and their knocks on each
+    // other the ball bounces: what is heard is what the machine really does.)
     gate: safe(() => {
       playBuf('gateClack', 'clack', bakeClack, { gain: 0.7, rate: rand(0.97, 1.03), prio: true });
-      playBuf('gateBalls', 'ballsDown', bakeBallsDown, { gain: 0.7, rate: rand(0.97, 1.03), delay: 0.14, prio: true });
     }),
 
     countdown: safe((n) => {
@@ -978,25 +907,19 @@ export function createHoopsSounds(audio) {
       tone(196, 0.6, 0.6, { type: 'triangle', gain: 0.12, glideTo: 170, rel: 0.3 });
     }),
 
-    // A quiet arcade room bed. true fades in, false fades out (no click).
-    arcade: safe((on) => {
-      bedWanted = on === true || on === 1;
-      bedSync();
-    }),
+    // The arcade room's hush is gone (2026-12-17: it was heard as a far-off sea). Kept as a no-op so
+    // older callers are safe.
+    arcade: safe(() => {}),
 
     dispose() {
       try {
         disposed = true;
-        bedWanted = false;
-        if (bedPoll) clearInterval(bedPoll);
         if (rollTimer) clearInterval(rollTimer);
-        bedPoll = null;
         rollTimer = null;
         if (rollReaper) clearTimeout(rollReaper);
         rollReaper = null;
         rollTarget = 0;
         rollKill();
-        bedKill();
         if (bus) {
           try {
             bus.input.disconnect();

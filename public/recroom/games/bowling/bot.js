@@ -3,7 +3,7 @@
 // sequence of numbers gives the same shot. The game calls it once per throw on an iPad, so
 // it does a few hundred multiplications and nothing more. See CONTRACT-bowling.md section 8.
 
-import { ballSpec, BALLS } from './tuning.js';
+import { ballSpec, BALLS, laneTuning3d } from './tuning.js';
 
 /** Bot levels, weakest first. */
 export const LEVELS = ['easy', 'medium', 'hard'];
@@ -22,9 +22,9 @@ const LEVEL = {
 // The 3D lane (sim3d.js, real pins) carries a little differently: the same levels, aimed so each
 // scores about what it does on the classic lane (tools/recroom-bowling3d-bot-test.mjs).
 const LEVEL_3D = {
-  easy: { ...LEVEL.easy, aim: 0.15 },
-  medium: { ...LEVEL.medium, aim: 0.046 },
-  hard: { ...LEVEL.hard, aimFirst: 0.036 },
+  easy: { ...LEVEL.easy, aim: 0.16 },
+  medium: { ...LEVEL.medium, aim: 0.051 },
+  hard: { ...LEVEL.hard, aimFirst: 0.037 },
 };
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -49,7 +49,7 @@ function hookDrift(geo, tuning, speed, spin, dist, hookK) {
   let x = 0;
   let v = speed;
   let sp = spin;
-  for (let i = 0; i < 400 && d < dist; i++) {
+  for (let i = 0; i < 600 && d < dist; i++) {
     v = Math.max(0, v - tuning.laneFriction * S * h);
     if (v <= 0) break;
     const u = clamp(d / lane, 0, 1);
@@ -126,6 +126,9 @@ function chooseBall(level, avail, nPins, u) {
  */
 export function chooseShot({ geo, tuning, standing, level, random, balls, lane }) {
   const lv = (lane === '3d' ? LEVEL_3D[level] : LEVEL[level]) || LEVEL.medium;
+  // The 3D lane is a longer run: the ball's friction and hook are the long lane's (tuning.js laneTuning3d),
+  // which the aim must allow for. On the classic lane `tuning` is what it was.
+  if (lane === '3d' && geo.k > 1) tuning = laneTuning3d(tuning, geo.k);
   const rnd = typeof random === 'function' ? random : Math.random;
   const pins = Array.isArray(standing) ? standing.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)) : [];
   const R = geo.r + geo.pr;

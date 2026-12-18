@@ -29,15 +29,19 @@
 //   NEON    a neighbouring cabinet's screen         param = its colour index
 //   PLASTIC param 1 the red lever knob, 2 a cabinet's plastic trim
 //   NET     the cage's netting (its own program, alpha-tested)
+//   CLASSIC the two-iPad machine's lane, rail tops and chute: the classic machine's own painting
+//           (duoart.js), looked up by the point's x and y
 
 import { mat4, boxGeometry, cylinderGeometry, latheGeometry, planeGeometry, roundedBoxGeometry, transformGeometry, mergeGeometry, rng, canvas2d } from '../../gl/kit.js';
 import { NAME } from '../alley/name.js';
 import { FRONT, dispenserFace } from './front.js';
 import { PAL, FONT, NEON, hex } from './theme.js';
+import { classicPanel } from './duoart.js';
 
 export const MAT = {
   LANE: 1, YELLOW: 2, RED: 3, BOARD: 4, RING: 5, TRIM: 6, THROAT: 7, STEEL: 8, FRONT: 9, WORN: 10, HOOD: 11, BULB: 12,
   DISPLAY: 13, BUTTON: 14, CARPET: 15, WALL: 16, DARK: 17, WOOD: 18, LAMP: 19, NEON: 20, PLASTIC: 21, NET: 22,
+  CLASSIC: 23,
 };
 
 /** The cabinet's own sizes (the part GEO does not give). */
@@ -198,11 +202,13 @@ class Acc {
 // The sizes the shader and the painters share
 
 /** Where things are on the hood's front (uv of the face texture: u right, v down), and in metres. */
-export function hoodLayout(geo) {
+export function hoodLayout(geo, opts = {}) {
   const h = geo.hood;
-  const fr = CAB.frame;
+  const fr = opts.duo ? 0 : CAB.frame;
   const x0 = h.min[0] + fr, x1 = h.max[0] - fr;
-  const z0 = h.min[2] + fr * 0.9, z1 = h.max[2] - fr;
+  // the two-iPad machine's face runs down to the board's far edge: the classic's glass, and its back panel under it
+  const z0 = opts.duo ? geo.fromBoard(0, geo.board.length, 0)[2] : h.min[2] + fr * 0.9;
+  const z1 = h.max[2] - fr;
   const W = x1 - x0, H = z1 - z0;
   return {
     y: h.min[1],
@@ -219,9 +225,13 @@ export function hoodLayout(geo) {
 
 /**
  * @param {object} geo GEO from tuning.js geometry()
+ * @param {{ duo?: boolean, rack?: object }} [opts] duo: the two-iPad machine (CONTRACT-skee3d.md section 11): the
+ *   classic's wide rails carry the coin, the lever and the chute (`rack`: duoart.js duoRack), the lane and the rail
+ *   tops wear the classic's painting, the glass spans the machine, no wings, no ceiling net, no bulbs
  * @returns {{ solid, board, net, halo, room, nBulbs, hood, rings: object[], lamp: number[], bounds }}
  */
-export function buildMachine(geo) {
+export function buildMachine(geo, opts = {}) {
+  const duo = !!opts.duo;
   const A = new Acc();
   const N = new Acc(); // the netting
   const R = new Acc(); // the room
@@ -232,8 +242,9 @@ export function buildMachine(geo) {
   const B = geo.board;
   const floor = geo.floorZ;
   const y1 = hop.y1;
-  const deckZ = CAB.deckZ;
-  const wx = CAB.wingX;
+  const deckZ = duo ? geo.rails.top : CAB.deckZ;
+  const wx = duo ? geo.rails.outerX : CAB.wingX;
+  const cheekX = duo ? geo.rails.outerX : CAB.cheekX;
   const fy = CAB.frontY;
   const bOrg = B.origin;
   const toWorld = mat4.fromBasis(bOrg[0], bOrg[1], bOrg[2], B.u, B.v, B.n);
@@ -242,7 +253,8 @@ export function buildMachine(geo) {
 
   // ---- the lane and the hop: one strip -----------------------------------------------------------
   {
-    const ys = [0, 0.25, geo.foulY - 0.01, geo.foulY + 0.01, 1.2, 2.0, hop.y0];
+    const ys = [0, 0.25, geo.foulY - 0.01, geo.foulY + 0.01, 1.2, 2.0].filter((y) => y < hop.y0 - 1e-6);
+    ys.push(hop.y0);
     const nh = 18;
     for (let i = 1; i <= nh; i++) ys.push(hop.y0 + ((hop.y1 - hop.y0) * i) / nh);
     const nv = ys.length * 2;
@@ -263,17 +275,47 @@ export function buildMachine(geo) {
       }
       if (i) idx.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1);
     });
-    A.add({ position: pos, normal: nrm, uv, index: new Uint32Array(idx) }, MAT.LANE, 0);
+    A.add({ position: pos, normal: nrm, uv, index: new Uint32Array(idx) }, duo ? MAT.CLASSIC : MAT.LANE, 0);
   }
   // under the lane's near end: the yellow lip across the front, a bullnose a little proud of the lane
-  A.add(placed(roundBox(1.28, 0.082, 0.066, 0.015), 0, fy + 0.012 - 0.0, -0.027), MAT.YELLOW, 2);
+  A.add(placed(roundBox(duo ? 2 * wx + 0.01 : 1.28, 0.082, 0.066, 0.015), 0, fy + 0.012 - 0.0, duo ? geo.rails.top - 0.033 : -0.027), MAT.YELLOW, 2);
   // the rails: yellow bars along the lane and up the hop, their tops at 0.11 + the lane's height
   {
-    const rys = [0, 0.6, 1.2, 1.8, hop.y0];
+    const rys = [0, 0.6, 1.2, 1.8].filter((y) => y < hop.y0 - 1e-6);
+    rys.push(hop.y0);
     for (let i = 1; i <= 12; i++) rys.push(hop.y0 + ((hop.y1 - hop.y0) * i) / 12);
-    for (const sx of [-1, 1]) {
-      const xa = sx > 0 ? rl.innerX : -rl.outerX, xb = sx > 0 ? rl.outerX : -rl.innerX;
-      for (const g of hopBar(geo, xa, xb, rys, -0.07, rl.top)) A.add(g, MAT.YELLOW, 1);
+    if (!duo) {
+      for (const sx of [-1, 1]) {
+        const xa = sx > 0 ? rl.innerX : -rl.outerX, xb = sx > 0 ? rl.outerX : -rl.innerX;
+        for (const g of hopBar(geo, xa, xb, rys, -0.07, rl.top)) A.add(g, MAT.YELLOW, 1);
+      }
+    } else {
+      // the classic's wide rails: their tops wear the classic's painting (the coin and lever plates, the
+      // NINE BALLS plate, the chips and rivets), the right one with the chute let into it
+      const railBar = (xa, xb, ys) => {
+        hopBar(geo, xa, xb, ys, -0.07, rl.top).forEach((g, i, all) => {
+          const top = i < all.length - 2 ? i % 3 === 0 : false;
+          A.add(g, top ? MAT.CLASSIC : MAT.YELLOW, top ? 0 : 2);
+        });
+      };
+      railBar(-rl.outerX, -rl.innerX, rys);
+      const rk = opts.rack;
+      if (rk) {
+        const t0 = rk.x - rk.halfW, t1 = rk.x + rk.halfW;
+        railBar(rl.innerX, t0, rys);
+        railBar(t1, rl.outerX, rys);
+        const ys0 = [0, Math.max(0.001, rk.y0)];
+        const ys1 = [rk.y1];
+        for (const y of rys) if (y > rk.y1 + 1e-6) ys1.push(y);
+        if (rk.y0 > 0.002) railBar(t0, t1, ys0);
+        railBar(t0, t1, ys1);
+        // the chute's floor and walls, sunk into the rail: the classic's chute painting on its floor
+        const zf = rk.slots[0][2] - r - 0.002;
+        A.add(quad([t0, rk.y0, zf], [t1 - t0, 0, 0], [0, rk.y1 - rk.y0, 0], 1, 1), MAT.CLASSIC, 0);
+        for (const x of [t0, t1]) A.add(quad4([x, rk.y0, zf], [x, rk.y1, zf], [x, rk.y0, rl.top], [x, rk.y1, rl.top], [x === t0 ? 1 : -1, 0, 0]), MAT.DARK, 0);
+        A.add(quad4([t0, rk.y0, zf], [t1, rk.y0, zf], [t0, rk.y0, rl.top], [t1, rk.y0, rl.top], [0, 1, 0]), MAT.STEEL, 1);
+        A.add(quad4([t0, rk.y1, zf], [t1, rk.y1, zf], [t0, rk.y1, rl.top], [t1, rk.y1, rl.top], [0, -1, 0]), MAT.DARK, 1);
+      } else railBar(rl.innerX, rl.outerX, rys);
     }
   }
   // the hop's lip: a steel plate across, and the dark face under it down to the gutter
@@ -300,8 +342,10 @@ export function buildMachine(geo) {
   }
   // ---- the cabinet's body and wings --------------------------------------------------------------
   // the wide front: red enamel to the floor, a plain wall at the near face (the FRONT mat overlays it)
-  faces(A, -wx, wx, fy, B.origin[1], floor, -0.003, { px: MAT.RED, nx: MAT.RED, py: MAT.RED, nz: MAT.DARK });
-  A.add(quad([-wx, fy - 0.0008, floor], [2 * wx, 0, 0], [0, 0, 0 - 0.055 - floor], 1, 1), MAT.FRONT, 0);
+  const bx = duo ? CAB.wingX : wx; // the two-iPad machine's body below keeps the one-iPad front's width
+  faces(A, -bx, bx, fy, B.origin[1], floor, -0.003, { px: MAT.RED, nx: MAT.RED, py: MAT.RED, nz: MAT.DARK });
+  A.add(quad([-bx, fy - 0.0008, floor], [2 * bx, 0, 0], [0, 0, 0 - 0.055 - floor], 1, 1), MAT.FRONT, 0);
+  if (duo) for (const sx of [-1, 1]) faces(A, sx > 0 ? wx : -bx, sx > 0 ? bx : -wx, fy, B.origin[1], -0.04, -0.003, { pz: [MAT.YELLOW, 2] });
   // yellow deck tops on the wings
   const gx = geo.gutter.halfW;
   const sides = [-1, 1];
@@ -310,6 +354,11 @@ export function buildMachine(geo) {
   };
   for (const sx of sides) {
     const x0 = Math.min(sx * rl.outerX, sx * wx), x1 = Math.max(sx * rl.outerX, sx * wx);
+    if (duo) {
+      // no wings: the rails are the machine's edges; only the steps either side of the gutter
+      deck(Math.min(sx * gx, sx * wx), Math.max(sx * gx, sx * wx), y1, B.origin[1], deckZ);
+      continue;
+    }
     if (sx < 0) {
       deck(x0, x1, fy + 0.0, y1, deckZ);
     } else {
@@ -336,7 +385,7 @@ export function buildMachine(geo) {
     faces(A, Math.min(sx * rl.innerX, x2), Math.max(sx * rl.innerX, x2), 0, y1, -0.06, 0.0, { nx: MAT.DARK, px: MAT.DARK });
   }
   // the left wing's furniture: a coin plate and a lever plate in brushed steel with a red knob
-  {
+  if (!duo) {
     const px0 = -0.585, px1 = -0.355;
     A.add(xbox(px0, px1, 0.1, 0.4, deckZ, deckZ + 0.004), MAT.WORN, 3);
     A.add(xbox(-0.51, -0.43, 0.15, 0.2, deckZ + 0.004, deckZ + 0.0055), MAT.DARK, 0); // the coin slot
@@ -361,16 +410,18 @@ export function buildMachine(geo) {
     const yf = CAB.backY;
     const pts = [[B.origin[1], floor], [yf, floor], [yf, zb(yf) - 0.012], [B.origin[1], zb(B.origin[1]) - 0.012]];
     for (const sx of sides) {
-      const xa = sx > 0 ? geo.walls.uMax + geo.walls.t : -CAB.cheekX;
-      const xb = sx > 0 ? CAB.cheekX : -(geo.walls.uMax + geo.walls.t);
+      const xa = sx > 0 ? geo.walls.uMax + geo.walls.t : -cheekX;
+      const xb = sx > 0 ? cheekX : -(geo.walls.uMax + geo.walls.t);
       A.add(prismYZ(pts, xa, xb), MAT.RED, 0);
       // the yellow cheek along the board's side, a slab in board coordinates
-      const u0 = sx > 0 ? geo.walls.uMax + geo.walls.t : -CAB.cheekX;
-      const u1 = sx > 0 ? CAB.cheekX : -(geo.walls.uMax + geo.walls.t);
+      const u0 = sx > 0 ? geo.walls.uMax + geo.walls.t : -cheekX;
+      const u1 = sx > 0 ? cheekX : -(geo.walls.uMax + geo.walls.t);
       A.add(bbox(u0, u1, -0.0, (yf - B.origin[1]) / Math.cos(B.tilt), -0.012, geo.walls.h), MAT.YELLOW, 2);
     }
     // the dark body behind and under the board (hidden but closes the box from the sides)
-    A.add(prismYZ(pts, -geo.walls.uMax - geo.walls.t, geo.walls.uMax + geo.walls.t), MAT.DARK, 0);
+    // (the two-iPad machine's cups are shallow and lit: the body's top is no higher than the cups' floors, so a floor shows)
+    const bodyPts = duo ? pts.map((p, i) => (i >= 2 ? [p[0], p[1] - Math.max(0, (geo.holeDepth || 0.13) - 0.012) - 0.03] : p)) : pts;
+    A.add(prismYZ(bodyPts, -geo.walls.uMax - geo.walls.t, geo.walls.uMax + geo.walls.t), MAT.DARK, 0);
     // the board's near edge: a steel nosing, and the dark face under it down to the gutter
     A.add(bbox(-B.width / 2, B.width / 2, -0.014, 0.0, -0.09, 0.007), MAT.STEEL, 0);
   }
@@ -384,7 +435,7 @@ export function buildMachine(geo) {
   // the back wall: from the board's far edge up to the hood
   const hd = geo.hood;
   const farTop = geo.fromBoard(0, B.length + wallT, 0);
-  const bh = CAB.cheekX;
+  const bh = cheekX;
   {
     const yb = farTop[1];
     faces(A, -bh, bh, yb, CAB.backY, farTop[2] - 0.1, hd.min[2] + 0.004, { ny: [MAT.RED, 0], px: MAT.RED, nx: MAT.RED, py: MAT.DARK });
@@ -418,7 +469,7 @@ export function buildMachine(geo) {
     A.add(inBoard(transformGeometry(trim, mat4.translate(q.c[0], q.c[1], 0))), MAT.TRIM, i);
     // the hole: a bevelled aluminium lip at the board, a dark throat down
     const hR = q.hole.R;
-    const depth = 0.13;
+    const depth = geo.holeDepth || 0.13;
     const throatProf = [[hR, 0.0004], [hR, -depth], [1e-4, -depth]];
     const throat = latheGeometry(throatProf, 28);
     A.add(inBoard(transformGeometry(throat, mat4.translate(q.hole.c[0], q.hole.c[1], 0))), MAT.THROAT, i);
@@ -444,21 +495,22 @@ export function buildMachine(geo) {
   {
     const uw = geo.walls.uMax + wallT * 0.5;
     const ceil = (u0, u1, v0, v1) => quadBoard(toWorld, [u0, v0, cageH], [u1 - u0, 0, 0], [0, v1 - v0, 0], (u1 - u0), (v1 - v0));
-    N.add(ceil(-uw, uw, 0, farV), MAT.NET, 0);
-    for (const sx of sides) {
+    if (!duo) N.add(ceil(-uw, uw, 0, farV), MAT.NET, 0);
+    // (the two-iPad machine has no cage to see: from its look down the nets and their tubes would lie across the board)
+    for (const sx of duo ? [] : sides) {
       N.add(netSide(toWorld, sx * uw, wallTopH, cageH, 0, farV), MAT.NET, 0);
     }
     // the frame: thin tubes along the cage's top edges and a post at each front corner; no bars across the board
     const tube = (a, b, rad = 0.0038) => A.add(rod(geo.fromBoard(...a), geo.fromBoard(...b), rad, 6), MAT.STEEL, 2);
-    for (const sx of sides) {
+    for (const sx of duo ? [] : sides) {
       tube([sx * uw, 0, cageH], [sx * uw, farV, cageH]);
       tube([sx * uw, 0, wallTopH], [sx * uw, 0, cageH], 0.0045);
     }
     // the ceiling's back edge at the hood
   }
   // ---- the hood ------------------------------------------------------------------------------------
-  const HL = hoodLayout(geo);
-  const bulbs = buildHood(A, geo, HL);
+  const HL = hoodLayout(geo, opts);
+  const bulbs = buildHood(A, geo, HL, duo);
   // ---- the ball return's waiting balls' own cradle is the trough; the front below -------------------
   buildFront(A);
   // ---- the room --------------------------------------------------------------------------------------
@@ -477,6 +529,28 @@ export function buildMachine(geo) {
     bounds: { x0: -CAB.wingX, x1: CAB.wingX, y0: fy - 0.1, y1: CAB.backY, z0: floor, z1: hd.max[2] + 0.1 },
     farV,
   };
+}
+
+/**
+ * The two-iPad machine's moving parts, each about its own origin: the lever's red knob on its short steel
+ * stem (the origin is the stem's foot on the rail's top), and the dime (a milled silver disc lying flat,
+ * the origin its centre). `ctl` is duoart.js duoControls (null: one iPad's sizes, never drawn).
+ */
+export function buildProps(geo, ctl) {
+  const kr = ctl ? ctl.lever.r : 0.02;
+  const cr = ctl ? ctl.coin.r : 0.012;
+  const K = new Acc();
+  K.add(rod([0, 0, -0.004], [0, 0, kr * 1.2], 0.0042, 8), MAT.STEEL, 0);
+  K.add(placed(sphere(kr, 18, 12), 0, 0, kr * 1.55), MAT.PLASTIC, 1);
+  const D = new Acc();
+  // a worn silver coin: a dull face, a raised rim that catches the light, a milled edge
+  D.add(transformGeometry(cylinderGeometry(cr, 0.0018, 28), mat4.translate(0, 0, -0.0011)), MAT.STEEL, 1);
+  D.add(latheGeometry([[cr, 0.0007], [cr * 0.86, 0.0011], [cr * 0.8, 0.0007]], 28), MAT.STEEL, 0);
+  for (let i = 0; i < 40; i++) {
+    const a = (i / 40) * Math.PI * 2;
+    D.add(xbox(cr * Math.cos(a) - 0.0004, cr * Math.cos(a) + 0.0004, cr * Math.sin(a) - 0.0004, cr * Math.sin(a) + 0.0004, -0.0011, 0.0007), MAT.STEEL, 3);
+  }
+  return { knob: K.merge(), dime: D.merge() };
 }
 
 // a plane in board coordinates covering width x length from the near edge (u -w/2..w/2, v 0..len), facing +h
@@ -506,10 +580,19 @@ const roundBox = roundedBox;
 // ---------------------------------------------------------------------------------------------
 // The hood
 
-function buildHood(A, geo, HL) {
+function buildHood(A, geo, HL, duo = false) {
   const hd = geo.hood;
   const fr = CAB.frame;
   const x0 = hd.min[0], x1 = hd.max[0], y0 = hd.min[1], y1 = hd.max[1], z0 = hd.min[2], z1 = hd.max[2];
+  if (duo) {
+    // the classic's score glass and the back panel under it: its own painting (duoart.js) on one face; the
+    // glass part stands out as a box, the panel goes down behind the board's far wall
+    A.add(quad([HL.x0, y0 - 0.0005, HL.z0], [HL.W, 0, 0], [0, 0, HL.H], 1, 1), MAT.HOOD, 0);
+    const zb = z1 - (z1 - HL.z0) * classicPanel().glassFrac;
+    faces(A, x0, x1, y0, y1, zb, z1, { pz: [MAT.YELLOW, 2], nx: [MAT.YELLOW, 2], px: [MAT.YELLOW, 2], py: [MAT.RED, 0] });
+    faces(A, x0, x1, y0, y1, HL.z0 - 0.05, zb, { nx: [MAT.DARK, 0], px: [MAT.DARK, 0], py: [MAT.DARK, 0] });
+    return 0;
+  }
   // the sign: the face texture on a quad, inset in a frame of yellow bars
   A.add(quad([HL.x0, y0 + 0.004, HL.z0], [HL.W, 0, 0], [0, 0, HL.H], 1, 1), MAT.HOOD, 0);
   const bar = (xa, xb, za, zb) => A.add(placed(roundedBox(xb - xa, 0.05, zb - za, 0.01), (xa + xb) / 2, y0 + 0.021, (za + zb) / 2), MAT.YELLOW, 2);

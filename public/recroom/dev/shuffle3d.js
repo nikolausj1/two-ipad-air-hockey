@@ -1,5 +1,5 @@
 // Shuffleboard first-person 3D: the real sim, lane, flick and tuning driving games/shuffleboard/view3d.js.
-// URL: ?mode=host|guest|solo  &view=1|2 (2: the long table) &w=820 &h=1180 &gap=83  &lift=0..1  &angle=<rad>  &demo=zones|fall|gutter|pack|sum|hand|held|none
+// URL: ?mode=host|guest|solo  &view=2|1 (2, the default: First person, the long table; 1: the old short table, no longer offered in the game) &w=820 &h=1180 &gap=83  &lift=0..1  &angle=<rad>  &demo=zones|fall|gutter|pack|sum|hand|held|none
 //      &calib=1  &ui=0  &scale=<k>  &duo=1 (two iframes head to toe)  &chan=<name>  &fall=<s>  &hold=1
 //      &fix=<s> (hold falling demo pucks at this fall time)  &mag=<n>&at=<x>,<y> (CSS-magnify the canvas n times about that
 //      lane point, which is moved to the middle of the window: a close-up of real pixels, e.g. ?demo=zones&dpr=2&ui=0&mag=3&at=410,300)
@@ -20,7 +20,7 @@ const num = (k, d) => (qs.has(k) && Number.isFinite(Number(qs.get(k))) ? Number(
 const MODE = qs.get('mode') || 'solo';
 const cfg = { W: num('w', 820), H: num('h', 1180), G: num('gap', MODE === 'solo' ? 0 : 83) };
 const CHAN = qs.get('chan') || 's3d';
-const tuning = sanitizeTuning({ ...TUNING, view3d: num('view', 1) === 2 ? 2 : 1 }); // view=2: the long table
+const tuning = sanitizeTuning({ ...TUNING, view3d: num('view', 2) === 1 ? 1 : 2 }); // view=2 (default): the long table; view=1: the old short table
 const stage = $('stage');
 
 // VIEW3D sliders (any frame; the duo page forwards them by reloading nothing: it just posts them)

@@ -3,8 +3,10 @@
 // each other under plain node. See docs/rec-room/CONTRACT-skee3d.md section 10.
 //
 // The match is the classic game's (games/alley/rules.js `createMatch`): nine balls each, the other
-// seat's run, a one-ball tie-break while the totals are level. The coin and the lever do not exist on
-// this machine, so every run starts ready.
+// seat's run, a one-ball tie-break while the totals are level. With `ritual` (the two-iPad machine as
+// built since CONTRACT-skee3d.md section 11) a run starts as the classic's does: the roller drops the
+// dime and pulls the lever, and the `prep` message tells the other iPad how far they have got (the
+// classic table's own message). Without it there is no coin and no lever, and every run starts ready.
 //
 // The ball is NOT stepped on both iPads. sim.js is deterministic on one machine (a fixed step, a seeded
 // generator) but uses sin, cos and exp, which two engines may round differently, and a ring's rim turns
@@ -30,6 +32,10 @@
 
 import { createSim, DT } from './sim.js';
 import { createMatch } from '../alley/rules.js';
+
+/** The views a two-iPad picture can have (duocam.js DUO_VIEWS). */
+export const DUO_VIEW_NAMES = Object.freeze(['classic', 'stand', 'top']);
+const isView = (v) => DUO_VIEW_NAMES.includes(v);
 
 export const HOLD_MS = 1400; // the score holds after a run's last ball (as the classic table)
 export const SPIN_MS = 1000;
@@ -71,6 +77,8 @@ const arr = (a, n) => Array.isArray(a) && a.length >= n && a.every((x) => typeof
  * @param {() => number} [o.random]
  * @param {() => number} [o.now]
  * @param {(type: string, data?: object) => void} [o.on]
+ * @param {boolean} [o.ritual] the coin and the lever start each run (section 11)
+ * @param {string} [o.view] the view a new table starts with (one of DUO_VIEW_NAMES; default 'stand')
  */
 export function createSkeeTable(o) {
   const mode = o.mode === 'guest' ? 'guest' : 'host';
@@ -101,8 +109,9 @@ export function createSkeeTable(o) {
   const geo = o.geo;
   const sim = createSim({ geo, tuning: o.tuning, seed: o.seed != null ? o.seed : 1 });
   const match = createMatch({ players: 2, firstSeat: authority ? (random() < 0.5 ? 0 : 1) : 0 });
-  /** No coin and no lever on this machine: every run starts ready. */
-  const complete = () => match.mergePrep({ coin: true, racked: match.game.balls });
+  const ritual = !!o.ritual;
+  /** No coin and no lever (without `ritual`): every run starts ready. With it the roller works them (a tie ball needs neither). */
+  const complete = () => (ritual ? false : match.mergePrep({ coin: true, racked: match.game.balls }));
   complete();
   const angleFor = (seat) => (seat === 0 ? 0 : Math.PI);
 
@@ -114,7 +123,7 @@ export function createSkeeTable(o) {
   let spin = null; // { from, to, startMs, durMs } while the table is turning
   let holdUntil = 0;
   let calibOn = false;
-  let view = 'stand'; // the picture's view, one for both iPads (the host's word)
+  let view = isView(o.view) ? o.view : 'stand'; // the picture's view, one for both iPads (the host's word)
   let waiting = false; // guest: the host is still playing out a ball it took over
   let peerAway = false; // host: the guest has left
   let stateSeq = 0; // host: numbers its states
@@ -305,6 +314,54 @@ export function createSkeeTable(o) {
     if (live) return false; // the last ball has not gone back to the rack yet
     if (!authority && !peerHere()) return false;
     return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // The coin and the lever (with `ritual`): the classic table's `prep` (games/alley/table.js)
+
+  /** This device's roller may still be working the coin or the lever. */
+  function canPrep(seat = localSeat()) {
+    if (!ritual) return false;
+    if (phase !== 'roll' || seat !== localSeat() || match.turn !== seat) return false;
+    if (match.stage === 'over' || match.ready) return false;
+    if (calibOn || waiting || hostRun) return false;
+    if (!authority && !peerHere()) return false;
+    return true;
+  }
+
+  /** Tell the other device how far this roller has got. Not tied to a generation. */
+  function sendPrep() {
+    send({ t: 'prep', e: epoch, i: match.inning, c: match.prep.coin ? 1 : 0, n: match.prep.racked });
+  }
+
+  /** The dime goes in. True when it did. */
+  function coin() {
+    if (!canPrep() || !match.dropCoin()) return false;
+    emit('coin', { seat: match.turn, local: true });
+    sendPrep();
+    return true;
+  }
+
+  /** The lever lets ball `n` (and every one before it) into the chute. True when that moved anything. */
+  function rack(n) {
+    if (!canPrep() || !match.rack(n)) return false;
+    emit('rack', { seat: match.turn, n: match.prep.racked, local: true });
+    sendPrep();
+    if (match.ready) emit('ready', { seat: match.turn });
+    return true;
+  }
+
+  /** The other device's roller has done more with the coin or the lever. */
+  function receivePrep(msg) {
+    if (!ritual || msg.e !== epoch || msg.i !== match.inning || match.turn === ownSeat) return;
+    if (match.stage === 'over' || !finite(msg.n)) return;
+    const was = { coin: match.prep.coin, racked: match.prep.racked, ready: match.ready };
+    match.mergePrep({ coin: !!msg.c, racked: msg.n });
+    const seat = match.turn;
+    if (match.prep.coin && !was.coin) emit('coin', { seat, local: false });
+    if (match.prep.racked !== was.racked) emit('rack', { seat, n: match.prep.racked, local: false });
+    if (match.ready && !was.ready) emit('ready', { seat });
+    if (authority) send(stateMsg());
   }
 
   /** A flick from this device. The ball is in this device's sim before this returns. */
@@ -583,8 +640,11 @@ export function createSkeeTable(o) {
       case 'again':
         if (msg.e === epoch) again();
         break;
+      case 'prep':
+        receivePrep(msg);
+        break;
       case 'view':
-        if (msg.v === 'stand' || msg.v === 'top') setView(msg.v);
+        if (isView(msg.v)) setView(msg.v);
         break;
       default:
     }
@@ -621,6 +681,9 @@ export function createSkeeTable(o) {
         calibOn = !!msg.on;
         emit('calib', { on: calibOn });
         break;
+      case 'prep':
+        receivePrep(msg);
+        break;
       default:
     }
   }
@@ -630,7 +693,7 @@ export function createSkeeTable(o) {
     const changed = msg.W !== cfg.W || msg.H !== cfg.H || msg.G !== cfg.G;
     cfg = { W: msg.W, H: msg.H, G: msg.G };
     const was = view;
-    if (msg.view === 'stand' || msg.view === 'top') view = msg.view;
+    if (isView(msg.view)) view = msg.view;
     if (changed) emit('cfg');
     if (view !== was) emit('view', { view });
   }
@@ -660,6 +723,7 @@ export function createSkeeTable(o) {
   /** Guest: take the host's full state (join, rejoin, a run changed, a new match, the heartbeat). */
   function adopt(msg, now) {
     const was = { phase, epoch, view };
+    const turnWas = match.turn;
     // A spin the guest has already turned through (this state was sent while the host was turning, and
     // the guest's own turn is the earlier one to finish): the table is facing the new roller already.
     if (msg.phase === 'spin' && msg.epoch === epoch && phase === 'roll' && !spin && msg.match && msg.match.turn === facing && msg.facing !== facing) {
@@ -685,15 +749,24 @@ export function createSkeeTable(o) {
       unacked = null;
       emit('cancelInput');
     }
+    // this device's own roller knows best how far it has got with the coin and the lever
+    const mine = { epoch, inning: match.inning, coin: match.prep.coin, racked: match.prep.racked };
     epoch = msg.epoch;
     gen = typeof msg.gen === 'number' ? msg.gen : 0;
+    const prepWas = { coin: match.prep.coin, racked: match.prep.racked, inning: match.inning };
     match.setState(msg.match);
     complete();
+    if (ritual && msg.epoch === mine.epoch && match.inning === mine.inning && match.turn === ownSeat && match.mergePrep(mine)) sendPrep();
+    // the host's roller has done more with the coin or the lever (a `prep` that came inside the state)
+    if (ritual && match.turn !== ownSeat && match.inning === prepWas.inning && msg.epoch === mine.epoch) {
+      if (match.prep.coin && !prepWas.coin) emit('coin', { seat: match.turn, local: false });
+      if (match.prep.racked > prepWas.racked) emit('rack', { seat: match.turn, n: match.prep.racked, local: false });
+    }
     phase = msg.phase;
     facing = msg.facing;
     waiting = !!msg.wait;
     if (finite(msg.n) && msg.n > curN) curN = msg.n;
-    if (msg.view === 'stand' || msg.view === 'top') view = msg.view;
+    if (isView(msg.view)) view = msg.view;
     const calibWas = calibOn;
     calibOn = !!msg.calib;
     if (calibOn !== calibWas) emit('calib', { on: calibOn });
@@ -728,7 +801,9 @@ export function createSkeeTable(o) {
     } else if (!keepBall && track && ended.has(track.n)) {
       // nothing in the air any more
     }
-    emit('cancelInput');
+    // a finger on the ball or on the dime lets go only when the state changed what it may do (a heartbeat
+    // that changes nothing leaves it be; without the ritual every state lets go, as before)
+    if (!ritual || newEpoch || msg.phase !== was.phase || (msg.match && msg.match.turn !== turnWas)) emit('cancelInput');
     if (phase === 'spin') {
       const s = msg.spin;
       const from = s ? s.from : angleFor(facing);
@@ -865,7 +940,7 @@ export function createSkeeTable(o) {
   }
 
   function setView(v) {
-    if (v !== 'stand' && v !== 'top') return;
+    if (!isView(v)) return;
     if (!authority) {
       send({ t: 'view', v });
       return;
@@ -993,6 +1068,15 @@ export function createSkeeTable(o) {
     get view() {
       return view;
     },
+    /** The coin and the lever start each run on this table. */
+    ritual,
+    /** How far the roller has got with the coin and the lever: `{ coin, racked }` (read only). */
+    get prep() {
+      return match.prep;
+    },
+    canPrep,
+    coin,
+    rack,
     /** The ball number the match has got to. */
     get ballNo() {
       return curN;

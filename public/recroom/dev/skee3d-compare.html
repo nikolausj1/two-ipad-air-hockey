@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>Skee Ball: the classic machine beside the 3D machine, on two iPads (dev)</title>
+<!--
+  Both machines on two iPads, laid top edge to top edge as on the table: the far iPad (the guest) turned half a
+  turn above the near one (the host), the classic machine on the left, the 3D machine on the right. Every screen is
+  a real runner in an iframe (the classic through alley-duo-glide.html, the 3D through skee3d-duo.html), so all four
+  keep drawing. For comparing the two machines at the same moments (CONTRACT-skee3d.md section 11).
+  URL options:
+    ?w=820&h=1180   one iPad's size in CSS px (default 820 x 1180)
+    ?gap=83         the gap between the screens in CSS px (the classic harness uses 83)
+    ?only=classic|3d  one machine only
+    ?zoom=0.5       scales the whole page down to fit a window
+  The pair turns so the iPad with the lane is always at the bottom.
+  Console: window.cmp.c (classic) and window.cmp.d (3D), each { host, guest } windows; await cmp.at(moment) drives
+  both machines: 'coin' (fresh), 'dime' (3D: a finger holds the dime half way to the slot), 'release' (lets a held
+  finger go), 'prep' (the dime in and the lever pulled: the 3D by a finger; returns at once, the balls still
+  coming), 'racked' (the same, and waits for the balls), 'hand' (a finger holds the ball left of centre),
+  'roll' (a flick straight up the lane from the hand). Take the pictures between them (tools: SK/shoot.mjs).
+-->
+<style>
+  html, body { margin: 0; background: #111; }
+  #wrap { display: flex; gap: 24px; transform-origin: 0 0; }
+  .pair { display: flex; flex-direction: column; }
+  .pair iframe { border: 0; display: block; flex: none; }
+  .pair .far { transform: rotate(180deg); }
+  .pair.turned { transform: rotate(180deg); } /* the lane is on the guest: the pair turns so it is at the bottom */
+  .pair .gap { background: #000; flex: none; }
+</style>
+</head>
+<body>
+<div id="wrap"></div>
+<script type="module">
+const qs = new URLSearchParams(location.search);
+const W = Number(qs.get('w')) || 820;
+const H = Number(qs.get('h')) || 1180;
+const GAP = qs.has('gap') ? Number(qs.get('gap')) : 83;
+const only = qs.get('only') || '';
+const zoom = Number(qs.get('zoom')) || 1;
+const wrap = document.getElementById('wrap');
+wrap.style.transform = zoom !== 1 ? `scale(${zoom})` : '';
+const room = `cmp${Math.floor(performance.now())}`;
+
+function pair(name, hostSrc, guestSrc) {
+  const box = document.createElement('div');
+  box.className = 'pair';
+  box.dataset.name = name;
+  const far = document.createElement('iframe');
+  far.className = 'far';
+  const gap = document.createElement('div');
+  gap.className = 'gap';
+  const near = document.createElement('iframe');
+  for (const f of [far, near]) {
+    f.style.width = `${W}px`;
+    f.style.height = `${H}px`;
+  }
+  gap.style.height = `${GAP}px`; // the two bezels: the gap the game assumes, so the picture runs on across it
+  box.append(far, gap, near);
+  wrap.append(box);
+  near.src = hostSrc;
+  setTimeout(() => (far.src = guestSrc), 400);
+  return { near, far };
+}
+
+const cmp = { c: null, d: null };
+const frames = {};
+if (only !== '3d') frames.c = pair('classic', 'alley-duo-glide.html?role=host', 'alley-duo-glide.html?role=guest');
+if (only !== 'classic') frames.d = pair('3d', `skee3d-duo.html?mode=host&room=${room}&bare=1&gap=${GAP}`, `skee3d-duo.html?mode=guest&room=${room}&bare=1`);
+for (const k of Object.keys(frames)) {
+  cmp[k] = {
+    get host() { return frames[k].near.contentWindow; },
+    get guest() { return frames[k].far.contentWindow; },
+  };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A finger on a runner's canvas: down at (x, y), then moves, in that window's CSS px. */
+function finger(win, canvas, pts, gapMs = 16, lift = true) {
+  const id = 7;
+  const ev = (type, x, y) => new win.PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true, buttons: type === 'pointerup' ? 0 : 1 });
+  return (async () => {
+    canvas.dispatchEvent(ev('pointerdown', pts[0][0], pts[0][1]));
+    for (let i = 1; i < pts.length; i++) {
+      await sleep(gapMs);
+      canvas.dispatchEvent(ev('pointermove', pts[i][0], pts[i][1]));
+    }
+    if (lift) {
+      await sleep(gapMs);
+      const p = pts[pts.length - 1];
+      canvas.dispatchEvent(ev('pointerup', p[0], p[1]));
+    }
+  })();
+}
+
+cmp.finger = finger;
+
+// --- which iPad has the lane: the pair turns so the lane is always at the bottom ---------------------
+const tables = {
+  c: () => cmp.c && cmp.c.host && cmp.c.host.__rr && cmp.c.host.__rr.table,
+  d: () => cmp.d && cmp.d.host && cmp.d.host.__h && cmp.d.host.__h.table,
+};
+const facing = (k) => {
+  const t = tables[k]();
+  return t ? t.facing : 0;
+};
+setInterval(() => {
+  for (const k of Object.keys(frames)) frames[k].near.parentNode.classList.toggle('turned', facing(k) === 1);
+}, 150);
+/** The roller's window and table, for a machine ('c' or 'd'). */
+function roller(k) {
+  const f = facing(k);
+  const win = f === 1 ? cmp[k].guest : cmp[k].host;
+  const t = k === 'c' ? win.__rr && win.__rr.table : win.__h && win.__h.table;
+  const play = k === 'c' ? win.__rr && win.__rr.play : win.__h && win.__h.play;
+  const canvas = k === 'c' ? win.document.getElementById('lane') || win.document.querySelector('canvas') : play.canvasGL;
+  return { win, t, play, canvas };
+}
+cmp.roller = roller;
+
+/** Where the ball waits in the hand on the roller's screen. */
+function handAt(k) {
+  const r = roller(k);
+  if (k === 'd') {
+    const p = r.play.handScreen();
+    return [p.x, p.y];
+  }
+  return [W / 2, H * 0.9];
+}
+
+/**
+ * Drive both machines to a moment. 'coin' (fresh), 'racked' (the dime in, the balls down), 'hand' (a finger
+ * holds the ball left of centre), 'roll' (a flick: a ball on its way), 'drop' and 'score' (the same flick, later).
+ */
+cmp.at = async (moment) => {
+  const ks = Object.keys(frames);
+  if (moment === 'coin') return 'ok';
+  if (moment === 'racked' || moment === 'prep') {
+    // the classic through its table; the 3D with a finger: the dime dragged to the slot, then the lever pulled
+    const jobs = [];
+    // both iPads paired and the roller's table ready for the dime (at most 4 s)
+    for (let i = 0; i < 40 && !ks.every((k) => roller(k).t && roller(k).t.canPrep && roller(k).t.canPrep()); i++) await sleep(100);
+    for (const k of ks) {
+      const r = roller(k);
+      if (!(r.t.canPrep && r.t.canPrep())) continue;
+      if (k === 'c') {
+        r.t.coin();
+        r.t.rack(9);
+        continue;
+      }
+      const ctl = r.play.controls;
+      const at = (x, y) => {
+        const p = r.play.railScreen(x, y);
+        return [p.x, p.y];
+      };
+      jobs.push(
+        (async () => {
+          const a = at(ctl.coin.x, ctl.coin.y);
+          const b = at(ctl.slot.x, ctl.slot.y);
+          const pts = [];
+          for (let i = 0; i <= 6; i++) pts.push([a[0] + ((b[0] - a[0]) * i) / 6, a[1] + ((b[1] - a[1]) * i) / 6]);
+          await finger(r.win, r.canvas, pts, 30, true);
+          await sleep(700);
+          const l0 = at(ctl.lever.x, ctl.lever.y0);
+          const l1 = at(ctl.lever.x, ctl.lever.y1);
+          const lp = [];
+          for (let i = 0; i <= 8; i++) lp.push([l0[0], l0[1] + ((l1[1] - l0[1]) * i) / 8]);
+          await finger(r.win, r.canvas, lp, 30, true);
+        })(),
+      );
+    }
+    await Promise.all(jobs);
+    if (moment === 'racked') await sleep(1600);
+    return 'ok';
+  }
+  if (moment === 'dime') {
+    // the 3D only: the dime held half way to the slot (the finger stays down)
+    const r = roller('d');
+    const ctl = r.play.controls;
+    const a = r.play.railScreen(ctl.coin.x, ctl.coin.y);
+    const b = r.play.railScreen(ctl.slot.x, ctl.slot.y);
+    await finger(r.win, r.canvas, [[a.x, a.y], [(a.x + b.x) / 2, (a.y + b.y) / 2]], 30, false);
+    await sleep(300);
+    return 'ok';
+  }
+  if (moment === 'hand') {
+    await Promise.all(
+      ks.map((k) => {
+        const r = roller(k);
+        const [x, y] = handAt(k);
+        return finger(r.win, r.canvas, [[x, y], [x - 30, y - 4], [x - 70, y - 10], [x - 110, y - 14]], 30, false);
+      }),
+    );
+    await sleep(500);
+    return 'ok';
+  }
+  if (moment === 'release') {
+    for (const k of ks) {
+      const r = roller(k);
+      const [x, y] = handAt(k);
+      r.canvas.dispatchEvent(new r.win.PointerEvent('pointercancel', { pointerId: 7, pointerType: 'touch', bubbles: true }));
+      r.canvas.dispatchEvent(new r.win.PointerEvent('pointerup', { pointerId: 7, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }));
+    }
+    await sleep(300);
+    return 'ok';
+  }
+  if (moment === 'roll') {
+    await Promise.all(
+      ks.map((k) => {
+        const r = roller(k);
+        const [x, y] = handAt(k);
+        const pts = [];
+        for (let i = 0; i <= 8; i++) pts.push([x, y - i * 48]);
+        return finger(r.win, r.canvas, pts, 16, true);
+      }),
+    );
+    return 'ok';
+  }
+  return 'unknown moment';
+};
+cmp.W = W;
+cmp.H = H;
+window.cmp = cmp;
+</script>
+</body>
+</html>

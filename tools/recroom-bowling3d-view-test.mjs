@@ -2,9 +2,10 @@
 // the ball sphere, the pose matrices, the look palettes and the shader sources' uniforms.
 // Run: node tools/recroom-bowling3d-view-test.mjs   (exit 1 on a failure, summary line last)
 import { readFileSync } from 'node:fs';
-import { TUNING, sanitizeTuning, bowlingGeometry } from '../public/recroom/games/bowling/tuning.js';
+import { TUNING, sanitizeTuning, bowlingGeometry3d } from '../public/recroom/games/bowling/tuning.js';
 import { worldSizes } from '../public/recroom/games/bowling/camera3d.js';
-import { buildWorld, buildLaneTop, buildBar, buildTable, buildGutterLights, paintWall, lin, woodParams, ballColors, extent } from '../public/recroom/games/bowling/lane3d.js';
+import { buildWorld, buildLaneTop, buildBar, buildTable, buildGutterLights, paintWall, lin, ballColors, extent,
+  floorTile, laneCenters, floorMap, floorRow, paintFloor, paintBallAtlas } from '../public/recroom/games/bowling/lane3d.js';
 import { pinGeometry, sphereGeometry, poseMatrix, smoothProfile } from '../public/recroom/games/bowling/pinmesh3d.js';
 import * as SC from '../public/recroom/games/bowling/scene3d.js';
 import { PIN_PROFILE } from '../public/recroom/games/bowling/pinshape.js';
@@ -20,7 +21,7 @@ function check(cond, msg) {
 }
 const here = (f) => new URL('../public/recroom/games/bowling/' + f, import.meta.url);
 
-const geo = bowlingGeometry({ W: 820, H: 1180, G: 83 }, sanitizeTuning(TUNING));
+const geo = bowlingGeometry3d({ W: 820, H: 1180, G: 83 }, sanitizeTuning(TUNING));
 const sz = worldSizes(geo);
 
 function meshOk(m, name) {
@@ -48,7 +49,7 @@ for (let look = 0; look < 3; look++) {
   meshOk(w, `world look ${look}`);
   const mats = new Set();
   for (let v = 0; v < w.extra.length / 4; v++) mats.add(w.extra[v * 4]);
-  for (const m of [1, 2, 3, 4, 5, 6, 7, 8, 11, 12]) check(mats.has(m), `world look ${look}: material ${m} is used`);
+  for (const m of [2, 3, 4, 5, 7, 8, 11, 12, 13]) check(mats.has(m), `world look ${look}: material ${m} is used`);
   // nothing in the room lies above the wall or below the pit
   let lo = 1e9;
   for (let v = 0; v < w.position.length / 3; v++) lo = Math.min(lo, w.position[v * 3 + 2]);
@@ -67,6 +68,31 @@ meshOk(buildGutterLights(geo, 22), 'gutter lights');
   for (let v = 0; v < 4; v++) xs.push(t.position[v * 3]);
   check(Math.abs(Math.min(...xs) - geo.x0) < 1e-3 && Math.abs(Math.max(...xs) - geo.x1) < 1e-3, 'the lane top spans the lane');
 }
+
+// ---- the hall's floor: the classic view's painting of one lane's tile, mirrored across
+for (const [W, H, G] of [[744, 1133, 0], [820, 1180, 83], [1024, 1366, 40]]) {
+  const g = bowlingGeometry3d({ W, H, G }, sanitizeTuning(TUNING));
+  const tag = `floor ${W}x${H}`;
+  const t = floorTile(g);
+  check(t.x0 < g.gx0 && t.x0 + t.pw > g.gx1, `${tag}: the tile holds the lane, its gutters and capping`);
+  const m = floorMap(g, 8192);
+  check(m.rows <= 8192 && m.w <= 8192, `${tag}: the texture fits an iPad's GL (${m.w}x${m.rows})`);
+  check(m.w * m.rows < 16.7e6, `${tag}: under Safari's canvas area`);
+  check(m.y0 <= g.maskY && m.y2 > g.foulY + 0.9 * g.approach, `${tag}: it covers the pit to the end of the approach`);
+  let up = true;
+  for (let y = m.y0; y < m.y2; y += 37) if (floorRow(m, y + 37) <= floorRow(m, y)) up = false;
+  check(up && floorRow(m, m.y0) === 0 && Math.abs(floorRow(m, m.y2) - m.rows) < 1.01, `${tag}: rows run down the lane, first to last`);
+  check(m.b > m.a, `${tag}: the near end gets more rows a px than the far end`);
+  const small = floorMap(g, 2048);
+  check(small.rows <= 2048, `${tag}: a small GL limit is kept`);
+  const lc = laneCenters(g, g.cx - 1700, g.cx + 1700);
+  check(lc.filter((l) => l.ours).length === 1 && lc.some((l) => l.ours && Math.abs(l.c - g.cx) < 1e-6), `${tag}: our lane is one of the hall's`);
+  let gap = true;
+  for (let i = 1; i < lc.length; i++) if (lc[i].c - lc[i - 1].c < g.gx1 - g.gx0) gap = false;
+  check(gap, `${tag}: the hall's lanes do not overlap`);
+  check(paintFloor(g, TUNING, 0, () => {}) && typeof document === 'undefined', `${tag}: painting the floor needs a DOM and paints nothing here`);
+}
+check(paintBallAtlas(0) === null, 'the balls\' atlas needs a DOM');
 
 // ---- the pin
 {
@@ -161,8 +187,6 @@ for (let look = 0; look < 3; look++) {
   check(sc && sc.kCol.length === 3 && sc.fCol.length === 3 && sc.oil.length === 4 && sc.lampBar.length === 4 && sc.glow.length === 2, `scene ${look}: every field is there`);
   const kd = Math.hypot(...sc.kDir);
   check(Math.abs(kd - 1) < 0.05, `scene ${look}: the key direction is a unit vector`);
-  const wp = woodParams(look);
-  check(wp.maple.length === 3 && wp.pine.length === 3 && wp.ink.length === 3, `look ${look}: the wood palettes`);
   for (let i = 0; i < 6; i++) {
     const c = ballColors(look, i);
     check([c.base, c.dark, c.light, c.swirl].every((v) => v.every(Number.isFinite)), `look ${look}: ball colour ${i}`);
@@ -172,7 +196,7 @@ check(lin('#ffffff').every((v) => Math.abs(v - 1) < 1e-9) && lin('#000').every((
 
 // ---- shader sources: balanced, and every uniform the view sets exists in the shaders
 {
-  for (const k of ['WORLD_VS', 'WORLD_FS', 'PIN_VS', 'PIN_FS', 'BALL_FS', 'DEPTH_VS', 'DEPTH_FS', 'DECAL_VS', 'DECAL_FS', 'GLOW_VS', 'GLOW_FS', 'FULL_VS', 'FULL_FS', 'WOOD_FS']) {
+  for (const k of ['WORLD_VS', 'WORLD_FS', 'PIN_VS', 'PIN_FS', 'BALL_FS', 'DEPTH_VS', 'DEPTH_FS', 'DECAL_VS', 'DECAL_FS', 'GLOW_VS', 'GLOW_FS', 'FULL_VS', 'FULL_FS']) {
     const s = SC[k];
     check(typeof s === 'string' && s.startsWith('#version 300 es'), `${k} is a GLSL ES 3.00 source`);
     const o = (s.match(/\{/g) || []).length;

@@ -188,13 +188,14 @@ check(CALL_KINDS.length === 9 && ['win', 'tie', 'leg', 'bust', '180', 'ton', 'cl
     } catch (e) {
       threw = e;
     }
-    // blip is silent outside look 1 by design; say and quiet build no nodes
-    const expectSilent = SAYS[n] || (n === 'blip' && a[1] !== 1);
+    // blip and tick are silent in every look (the Arcade digits count in silence); say and quiet build no nodes
+    const quietBy = n === 'blip' || n === 'tick';
+    const expectSilent = SAYS[n] || quietBy;
     if (ctx.nodes === before && !expectSilent) silent.push(n + '(' + a.join(',') + ')');
-    if (ctx.nodes > before && n === 'blip' && a[1] !== 1) silent.push('blip look ' + a[1] + ' should be silent');
+    if (ctx.nodes > before && quietBy) silent.push(n + '(' + a.join(',') + ') should be silent');
   }
   check(threw === null, 'every call works against a fake AudioContext without throwing');
-  check(silent.length === 0, 'every sound builds nodes when audio runs (blip only in look 1)' + (silent.length ? ' (wrong: ' + silent.join(', ') + ')' : ''));
+  check(silent.length === 0, 'every sound builds nodes when audio runs (blip and tick build none: the digits count in silence)' + (silent.length ? ' (wrong: ' + silent.join(', ') + ')' : ''));
   noProblems('no NaN, infinite, negative or past-time value reached any AudioParam, start or stop');
   s.quiet();
   ctx.advance(t + 100);
@@ -299,7 +300,7 @@ function lengthOf(fn, args) {
   const ch = lengthOf('chalk', [900]);
   check(ch.end * 1000 > 880 && ch.end * 1000 < 1100, 'chalk(900) lasts about 900 ms (' + (ch.end * 1000).toFixed(0) + ')');
   const tk = lengthOf('tick', [500]);
-  check(tk.end * 1000 > 480 && tk.end * 1000 < 700, 'tick(500) lasts about 500 ms (' + (tk.end * 1000).toFixed(0) + ')');
+  check(tk.n === 0, 'tick(500) starts no source: the Arcade digits count in silence');
   problems.length = 0;
 }
 
@@ -327,7 +328,7 @@ function lengthOf(fn, args) {
   const kits = { ..._bake.bakeHits(rate), ..._bake.bakeSoft(rate), ..._bake.bakeCrowd(rate) };
   const bad = [];
   let count = 0;
-  const maxDur = { chalk: 0.15, tick: 0.03, creak: 0.95, groan: 0.75, ooh: 0.65, cheer: 0.5 };
+  const maxDur = { chalk: 0.15, clack: 0.1, clackEdge: 0.02, creak: 0.95, groan: 0.75, ooh: 0.65, cheer: 0.5 };
   for (const [name, variants] of Object.entries(kits)) {
     for (const e of variants) {
       count++;
@@ -388,9 +389,84 @@ function lengthOf(fn, args) {
     const b = bands(e, E);
     check(b[4] + b[3] > 0.8 && e.dur > 0.03 && e.dur < 0.065, 'thud bright: ' + ((b[3] + b[4]) * 100).toFixed(0) + '% at 1 to 6 kHz, ' + (e.dur * 1000).toFixed(0) + ' ms (the ring of the barrel)');
   }
-  const tockB = bands(kits.tock[0], E);
-  const bodyB = bands(kits.thudBody[0], E);
-  check(tockB[2] + tockB[3] > bodyB[2] + bodyB[3] + 0.3, 'tock (plastic) sits higher than the thud body (' + ((tockB[2] + tockB[3]) * 100).toFixed(0) + '% over 400 Hz against ' + ((bodyB[2] + bodyB[3]) * 100).toFixed(0) + '%)');
+  // Look 1: a hard plastic tip into a hard plastic board. Limits so it cannot drift back to a
+  // soft "tock" or a steel thump. Band edges here: under 200, 200 to 1500, 1500 to 6000, over 6000.
+  {
+    const PE = [0, 200, 1500, 6000, 22000];
+    check(kits.clack.length === 4, 'four plastic landing variants, so three darts in a row differ');
+    const sig = new Set();
+    let sameSecond = 0;
+    for (const e of kits.clack) {
+      const d = e.ch[0];
+      const b = bands(e, PE, 0.12);
+      const L = e.dur * 1000;
+      // centroid over the same DFT grid
+      let tot = 0;
+      let cen = 0;
+      for (let f = 40; f < 12000; f += 40) {
+        let re = 0;
+        let im = 0;
+        for (let i = 0; i < d.length; i++) {
+          const a = (2 * Math.PI * f * i) / rate;
+          re += d[i] * Math.cos(a);
+          im -= d[i] * Math.sin(a);
+        }
+        const p = re * re + im * im;
+        tot += p;
+        cen += p * f;
+      }
+      cen /= tot;
+      // time for the 1 ms rms to fall 30 dB below its peak
+      const w = Math.round(rate * 0.001);
+      const rms = [];
+      for (let i = 0; i + w <= d.length; i += w) {
+        let q = 0;
+        for (let j = 0; j < w; j++) q += d[i + j] * d[i + j];
+        rms.push(Math.sqrt(q / w));
+      }
+      const top = Math.max(...rms);
+      let last = 0;
+      rms.forEach((x, i) => {
+        if (x > top * 0.0316) last = i + 1;
+      });
+      let dc = 0;
+      let peak = 0;
+      for (const x of d) {
+        dc += x;
+        peak = Math.max(peak, Math.abs(x));
+      }
+      dc /= d.length;
+      sig.add(L.toFixed(0) + ':' + cen.toFixed(0));
+      const ok = L >= 45 && L <= 95 && b[0] < 0.05 && b[1] > 0.5 && b[1] < 0.9 && b[2] > 0.1 && b[2] < 0.4 && b[3] < 0.12 && cen > 1000 && cen < 2200 && last <= 60 && Math.abs(dc) < 0.01 && peak <= 1.0001;
+      check(ok, 'plastic clack: ' + L.toFixed(0) + ' ms, centroid ' + cen.toFixed(0) + ' Hz, bands ' + b.map((x) => (x * 100).toFixed(0)).join('/') + '%, -30 dB at ' + last + ' ms, dc ' + dc.toExponential(1));
+      // a second tick 15 to 30 ms in: the high-frequency energy (first difference, 1 ms windows) must
+      // jump again, to three times the window before, somewhere between 12 and 34 ms
+      const hw = Math.round(0.001 * rate);
+      const hf = (k) => {
+        let q = 0;
+        for (let j = 1; j < hw; j++) {
+          const x = d[k * hw + j] - d[k * hw + j - 1];
+          q += x * x;
+        }
+        return Math.sqrt(q / hw);
+      };
+      let bump = false;
+      for (let k = 12; k < 34; k++) if (hf(k) > 3 * hf(k - 1) && hf(k) > 0.03) bump = true;
+      if (bump) sameSecond++;
+    }
+    check(sig.size === 4, 'the four clacks differ in length and brightness');
+    check(sameSecond >= 2 && sameSecond <= 3, 'some clacks (not all) carry a small second tick 15 to 30 ms later (' + sameSecond + ' of 4)');
+    const edgeB = bands(kits.clackEdge[0], PE, 0.03);
+    check(edgeB[2] + edgeB[3] > 0.9 && kits.clackEdge.every((e) => e.dur < 0.02), 'the hard-throw edge is a click over 1.5 kHz, under 20 ms');
+    // old soft sounds are gone from look 1
+    check(!('tock' in kits) && !('tick' in kits), 'the soft "tock" and the counter "tick" are no longer baked');
+    // Pub and Cosmic: the steel-into-sisal kits are exactly what they were (checksum of the baked samples)
+    for (const [name, want] of [['thudBody', -496755457], ['thudBright', 22979070]]) {
+      let h = 0;
+      for (const e of kits[name]) for (const x of e.ch[0]) h = (h * 31 + Math.round(x * 1e4)) | 0;
+      check(h === want, name + ' (Pub and Cosmic landing) is unchanged (checksum ' + h + ')');
+    }
+  }
   const wireB = bands(kits.wire[0], E);
   check(wireB[3] + wireB[4] + wireB[5] > 0.9, 'wire is bright: ' + ((wireB[3] + wireB[4] + wireB[5]) * 100).toFixed(0) + '% over 1 kHz, ' + (kits.wire[0].dur * 1000).toFixed(0) + ' ms');
   check(kits.wire.every((e) => e.dur < 0.2), 'a wire tink is under 200 ms');

@@ -12,7 +12,7 @@ import { NAME } from '../public/recroom/games/hoops/name.js';
 // Merged over TUNING. The sim builder recommends a steeper loft (see the report printed at the
 // end): with tuning.js's loft the perfect shot meets the front rim. When the lead copies these
 // into tuning.js this object can be emptied and every check must still pass.
-const TUNED = { loftDeg: 77, rimBounce: 0.7 };
+const TUNED = {};
 
 const SWEEP = process.argv.includes('--sweep');
 // --with '{"rimBounce":0.7}' tries other numbers on top of TUNED.
@@ -239,7 +239,7 @@ function inTrayAtRest(b) {
   {
     const outs = [];
     let rims = 0;
-    for (let p = 0.92; p <= 0.975; p += 0.005) {
+    for (let p = 0.955; p <= 0.9851; p += 0.0025) {
       const r = follow(readySim(tune), shotAt(tune, 0, 0.15, p));
       if (r.firstHit === 'rim') {
         rims++;
@@ -276,7 +276,7 @@ function inTrayAtRest(b) {
   {
     // Pushed up through the hoop from below: it rises through the ring and falls back through it.
     const sim = readySim(tune);
-    const r = follow(sim, { x: 0, y: geo.rimY, z: 0.4, vx: 0, vy: 0, vz: 2.2, wx: 0, wy: 0, wz: 0 });
+    const r = follow(sim, { x: 0, y: geo.rimY, z: 0.4, vx: 0, vy: 0, vz: 3.2, wx: 0, wy: 0, wz: 0 });
     check(r.net > 0 && r.result === 'miss', `a ball pushed up through the hoop from below does not score (${r.result}, ${r.net} pass down through the ring)`);
   }
   {
@@ -423,7 +423,7 @@ function rapidFire(sims, seed, shots, opts = {}) {
   check(picked > 0 && !st.mismatch, `setState(getState()) with a ball in the air carries on identically (taken at step ${picked})`);
   check(JSON.stringify(A.getState()) === JSON.stringify(B.getState()) && JSON.stringify(A.getState()) === JSON.stringify(sims[2].getState()), 'and all three are identical at the end');
   // Different tuning, different future (the test of the test).
-  const D = readySim(sanitizeTuning({ ...tune, rimBounce: 0.6 }));
+  const D = readySim(sanitizeTuning({ ...tune, rimBounce: tune.rimBounce + 0.1 }));
   const E = readySim(tune);
   const st2 = rapidFire([E, D], 999, 20);
   check(!!st2.mismatch, 'two machines with different tuning drift apart (the comparison works)');

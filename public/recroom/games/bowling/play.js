@@ -4,7 +4,7 @@
 
 import { waitForTickets } from '../../ticketlock.js';
 import { bindFlickPointer } from '../../flick.js';
-import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, BALL_COLORS, sanitizeTuning, nearScale, ballSpec } from './tuning.js';
+import { TUNING, TUNING_META, REF_W, REF_H, LOOKS, BALL_COLORS, LANE3D, isOneIpad, sanitizeTuning, nearScale, ballSpec, bowlingGeometry } from './tuning.js';
 import { returnPlan, CALL_MS } from './cycle.js';
 import { createBowlingTable } from './table.js';
 import { createThrow } from './throw.js';
@@ -200,7 +200,7 @@ export function createPlay(o) {
   const { match, lane } = table;
   let sim = table.sim; // a new object when the lane style changes (onEvent 'cfg')
   const me = table.localSeat();
-  view2d = createView({ geo: sim.geo, tuning: table.tuning });
+  view2d = createView({ geo: bowlingGeometry(table.cfg, table.tuning), tuning: table.tuning });
   view = view2d;
 
   /** Make the 3D view on its own canvas. False (and nothing left behind) when it cannot be made. */
@@ -259,15 +259,27 @@ export function createPlay(o) {
     const next = v3 || view2d;
     if (next !== view) {
       view = next;
-      view.setGeo(sim.geo, table.tuning);
+      setViewGeo();
     }
     if (table.style === 1 && no3d && !askedClassic) {
-      askedClassic = !authority; // a guest asks once; the host's answer is its next `cfg`
-      table.setStyle(0);
+      // A guest asks the host at once (and again from `step` if the link was not up); the host's
+      // answer is its next `cfg`. Until then the guest shows the notice, never a wrong picture.
+      const sent = table.setStyle(0);
+      askedClassic = !authority && sent;
       sim = table.sim;
-      if (o.onNotice) o.onNotice(authority ? `${NO_3D} This is the classic lane.` : `${NO_3D} Asking for the classic lane.`);
+      if (o.onNotice && (authority || sent)) o.onNotice(authority ? `${NO_3D} This is the classic lane.` : `${NO_3D} Asking for the classic lane.`);
     }
     if (table.style === 0) askedClassic = false;
+  }
+
+  /**
+   * The 3D lane is the host's and this iPad cannot draw it: the classic view cannot draw the long lane
+   * either (it is not the classic geometry), so there is nothing to show but a line saying why.
+   */
+  const lacks3d = () => table.style === 1 && !v3;
+  /** The view's geometry: the sim's, except for the guest that cannot draw the long lane (it gets none). */
+  function setViewGeo() {
+    if (!lacks3d()) view.setGeo(sim.geo, table.tuning);
   }
   syncStyleView();
 
@@ -306,13 +318,60 @@ export function createPlay(o) {
     const t = table.tuning;
     const s = sim.geo.s;
     const k = ballSpec(ball, t).speed;
+    const f3 = v3 ? fingerFactors() : null;
     return {
       ...t,
-      // The 3D lane: the same ball for the same finger on the glass as the classic lane, at the foul line.
-      flickGain: t.flickGain * s * (solo ? ONE_IPAD_FLICK : 1) * k * (v3 ? lane.scale / Math.max(1e-6, scrScale()) : 1),
+      // The 3D lane: the same ball for the same finger speed on the glass as the classic lane, at the
+      // foul line, and (flickSide) the same place across the lane at the pins for the same turn of
+      // the finger, though the run to the pins is `k` times as long.
+      flickGain: t.flickGain * s * (solo ? ONE_IPAD_FLICK : 1) * k * (f3 ? f3.gain : 1),
+      flickSide: f3 ? f3.side : 1,
+      spinSide: f3 ? f3.glass : 1,
       maxSpeed: t.maxSpeed * s * k,
       minShotSpeed: t.minShotSpeed * s,
     };
+  }
+
+  /**
+   * The 3D lane's flick mapping, measured on the camera where a flick lets go (`LANE3D.calib`: that far from the foul line to the hand's home):
+   * `jx`, `jy` are the lane px a CSS px of finger covers across and along the lane at the height of
+   * the hand. The classic lane covers `1 / lane.scale` of either. So the finger's forward speed gets
+   * `1 / (lane.scale * jy)` (the same ball speed for the same finger speed), and its sideways part
+   * that times `jy / jx` (a square patch of glass is a square patch of lane) over the lane's stretch `k` (so a turn of the
+   * finger lands the ball at the same place across the lane as on the classic lane). `LANE3D.aimDamp`
+   * 0 turns the second part off: the ball then goes where the picture's perspective says.
+   */
+  const fing = { a: { x: 0, y: 0 }, b: { x: 0, y: 0 }, c: { x: 0, y: 0 }, gain: 1, side: 1, glass: 1 };
+  function fingerFactors() {
+    const g = sim.geo;
+    fing.gain = lane.scale / Math.max(1e-6, scrScale()); // the old estimate, if the camera has nothing to say
+    fing.side = 1;
+    fing.glass = 1;
+    try {
+      const z = v3.handZ;
+      // Measured where a flick lets go: part of the way from the foul line to where the ball starts (the
+      // camera looks from far behind, so a CSS px of glass covers more lane near the foul line than near the hand).
+      const cal = isOneIpad(g) ? LANE3D.solo.calib : LANE3D.calib;
+      const f = Number.isFinite(cal) ? cal : 0;
+      v3.laneToScreen(g.cx, g.foulY + f * (g.homeY - g.foulY), fing.a, z);
+      const sx = fing.a.x;
+      const sy = fing.a.y;
+      const d = 20;
+      v3.screenToLane(sx, sy, fing.a, z);
+      v3.screenToLane(sx + d, sy, fing.b, z);
+      v3.screenToLane(sx, sy - d, fing.c, z);
+      const jx = Math.hypot(fing.b.x - fing.a.x, fing.b.y - fing.a.y) / d;
+      const jy = Math.hypot(fing.c.x - fing.a.x, fing.c.y - fing.a.y) / d;
+      if (jx > 1e-6 && jy > 1e-6 && Number.isFinite(jx) && Number.isFinite(jy)) {
+        fing.gain = 1 / (lane.scale * jy);
+        const damp = Number.isFinite(LANE3D.aimDamp) ? LANE3D.aimDamp : 1;
+        fing.glass = jy / jx;
+        fing.side = fing.glass / (1 + (g.k - 1) * damp);
+      }
+    } catch {
+      /* the camera is not ready: the estimate above stands */
+    }
+    return fing;
   }
 
   /** Which rack slot a touch is on, or -1. */
@@ -324,9 +383,14 @@ export function createPlay(o) {
       x = rackPt.x;
       y = rackPt.y;
     }
-    const reach = 1.15 * g.r;
+    const n = g.rackSlots.length;
     for (let i = 0; i < g.rackSlots.length; i++) {
       const s = g.rackSlots[i];
+      // The 3D rack's balls stand further apart and unevenly: a target reaches under half the gap to the
+      // nearer neighbour, so the targets stay whole and apart.
+      const reach = v3
+        ? 0.49 * Math.min(i + 1 < n ? s.y - g.rackSlots[i + 1].y : 1e9, i > 0 ? g.rackSlots[i - 1].y - s.y : 1e9)
+        : 1.15 * g.r;
       const dx = x - s.x;
       const dy = y - s.y;
       if (dx * dx + dy * dy <= reach * reach) return i;
@@ -352,6 +416,7 @@ export function createPlay(o) {
    * sets the ball down). Never on the computer's turn.
    */
   function takeContext() {
+    if (lacks3d()) return false; // nothing to throw at: the lane is not drawn here
     if (disposed || overShown || match.over || table.calibOn || isBotTurn()) return false;
     if (table.phase !== 'roll' && table.phase !== 'cycle') return false;
     if (match.turn !== fingerSeat()) return false;
@@ -530,7 +595,9 @@ export function createPlay(o) {
   function placeHint() {
     const g = sim.geo;
     const k = scrScale();
-    scr.laneToScreen(g.cx, g.foulY - 0.13 * g.H, spot);
+    // (3D: on the approach between the foul line and the ball's home, so it hides none of the long lane)
+    if (v3) v3.laneToScreen(g.cx, g.foulY + 0.45 * (g.homeY - g.foulY), spot, v3.handZ);
+    else scr.laneToScreen(g.cx, g.foulY - 0.13 * g.H, spot);
     const w = Math.max(150, Math.min(330, (g.gx1 - g.gx0) * k - 16));
     hint.style.width = `${w}px`;
     hint.style.left = `${Math.round(spot.x)}px`;
@@ -597,8 +664,16 @@ export function createPlay(o) {
     const frameText = match.over ? '–' : `${Math.min(match.frames, table.phase === 'cycle' && table.last ? table.last.frame : match.frame)}/${match.frames}`;
     // The bowler's screen: the strip left of the approach. The watcher's: the strip beside the
     // lane on their left, which is the lane's right.
-    let stripW;
-    if (near) {
+    let stripW = 0;
+    if (v3) {
+      // The 3D lane has no strip beside the lane to put the totals in. They stand in a corner of the
+      // screen that the picture leaves free, upright for whoever holds this iPad: the bowler's (and the
+      // only) iPad, bottom left, on the approach; the watcher's, top left, on the next lane's side (the
+      // picture there runs the lane up to the seam). In pass and play the second player's screen turns,
+      // so the corner goes to the top right.
+      spot.x = 0;
+      spot.y = 0;
+    } else if (near) {
       scr.laneToScreen(g.x0 / 2, g.foulY + 0.52 * g.approach, spot);
       stripW = g.x0 * k;
     } else {
@@ -610,20 +685,28 @@ export function createPlay(o) {
     if (key === boardKey) return;
     boardKey = key;
     let w = Math.max(44, Math.min(120, stripW - 12));
-    if (v3) {
-      // The 3D lane's camera leaves no strip beside the lane: the panel keeps a readable width and
-      // stays whole on the screen, clear of the corner buttons.
-      w = Math.min(104, Math.max(44, viewW * 0.2));
-      const padX = w / 2 + 10;
-      const padY = 84;
-      spot.x = Math.max(padX, Math.min(viewW - padX, spot.x));
-      spot.y = Math.max(padY, Math.min(viewH - padY, spot.y));
-    }
+    if (v3) w = Math.max(76, Math.min(104, viewW * 0.125));
     const small = w < 76;
     board.style.width = `${w}px`;
-    board.style.left = `${Math.round(spot.x)}px`;
-    board.style.top = `${Math.round(spot.y)}px`;
-    board.style.transform = `translate(-50%,-50%)${turned ? ' rotate(180deg)' : ''}`;
+    if (v3) {
+      const side = turned ? 'right' : 'left';
+      const edge = 10;
+      board.style.left = 'auto';
+      board.style.right = 'auto';
+      board.style.top = 'auto';
+      board.style.bottom = 'auto';
+      board.style[side] = `${edge}px`;
+      // The bowler's iPad: the bottom edge. The watcher's, and the turned screen's: the top, under the menu button's row.
+      if (near && !turned) board.style.bottom = 'calc(env(safe-area-inset-bottom, 0px) + 14px)';
+      else board.style.top = 'calc(env(safe-area-inset-top, 0px) + 60px)';
+      board.style.transform = turned ? 'rotate(180deg)' : 'none';
+    } else {
+      board.style.left = `${Math.round(spot.x)}px`;
+      board.style.right = 'auto';
+      board.style.top = `${Math.round(spot.y)}px`;
+      board.style.bottom = 'auto';
+      board.style.transform = `translate(-50%,-50%)${turned ? ' rotate(180deg)' : ''}`;
+    }
     board.style.display = table.spinning ? 'none' : 'block';
     let first = true;
     for (const c of Object.values(cells)) {
@@ -918,7 +1001,7 @@ export function createPlay(o) {
     switch (type) {
       case 'cfg':
         syncStyleView(); // the lane style may have changed with it (a new sim)
-        view.setGeo(sim.geo, table.tuning);
+        setViewGeo();
         thrower.setGeo(sim.geo, throwTuning());
         // The lane changed under a ball in the hand or set down: it goes back to the rack.
         if (thrower.held) thrower.cancel();
@@ -1184,7 +1267,8 @@ export function createPlay(o) {
       put(0.38, true);
       put(0.62, false);
     } else {
-      put(solo ? 0.34 : 0.36, false);
+      // (two iPads, 3D: the bowler's iPad shows the lane's near end, with the rack's hood low on the right, so the call rides higher)
+      put(solo ? 0.34 : v3 ? 0.28 : 0.36, false);
     }
   }
 
@@ -1238,6 +1322,20 @@ export function createPlay(o) {
     fillScorer(now);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (lacks3d()) {
+      // The host's lane is the long 3D one and this iPad cannot draw it. The classic picture would be
+      // wrong, so say so (the host has been asked for the classic lane).
+      const cw = canvas.width;
+      const ch = canvas.height;
+      ctx.fillStyle = '#0d0b09';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.fillStyle = '#e8dfc8';
+      ctx.font = `${Math.round(22 * pixelRatio)}px ui-serif, Georgia, serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(NO_3D, cw / 2, ch / 2);
+      return;
+    }
     if (v3) {
       // The 3D lane: the picture is on the WebGL canvas below; this one keeps only the calls.
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1290,6 +1388,8 @@ export function createPlay(o) {
       }
       helpKey = due;
     }
+    // A guest that cannot draw the 3D lane keeps asking the host for the classic one until it answers.
+    if (!authority && no3d && !askedClassic && table.style === 1) syncStyleView();
     updateBoard();
   }
 

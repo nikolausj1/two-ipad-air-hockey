@@ -90,13 +90,13 @@ for (const t of ['', 'Pub (look 0)', 'Arcade (look 1)', 'Cosmic (look 2)']) {
 $('board').append(head);
 row('board', 'thud (level)', [
   { buttons: [['look 0', () => S.thud(lvl(), 0)]], words: 'A steel point into compressed sisal: a very short, dry, low thump, gone in about 60 ms, with a tiny click at the very start and the barrel\'s faint high ring. Slide the level: weight and brightness grow together.' },
-  { buttons: [['look 1', () => S.thud(lvl(), 1)]], words: 'A soft plastic tip into a moulded segment over a hollow cabinet: a higher, hollow "tock" with a short boxy body under it. No click, no ring.' },
+  { buttons: [['soft (0.3)', () => S.thud(0.3, 1)], ['medium (0.65)', () => S.thud(0.65, 1)], ['hard (1)', () => S.thud(1, 1)], ['slider', () => S.thud(lvl(), 1)]], words: 'A hard plastic tip into a hard plastic board: a dry "tk" or "clack". A sharp click, a short hollow plastic body (gone in about 70 ms) and often a tiny second tick as the tip seats. No ring, no bass, no soft thud. A harder throw is louder and a little brighter. Press one strength a few times: the four variants differ.' },
   { buttons: [['look 2', () => S.thud(lvl(), 2)]], words: 'The same steel point into sisal as the pub.' },
 ]);
 row('board', 'blip(score)', [
   null,
-  { buttons: [['T20 (60)', () => S.blip(60, 1)], ['20', () => S.blip(20, 1)], ['1', () => S.blip(1, 1)]], words: 'The machine counting the dart: a short chirp whose pitch climbs with the score. Look 1 only.' },
-  { buttons: [['look 2 (silent)', () => S.blip(60, 2)]], words: 'Nothing at all: blip is silent outside the arcade.' },
+  { buttons: [['T20 (60)', () => S.blip(60, 1)], ['1', () => S.blip(1, 1)]], words: 'Nothing at all. The Arcade digits count in silence, so this does nothing in every look.' },
+  null,
 ]);
 const once = (name, fn, words) => row('board', name, [{ buttons: [['play', fn]], words }, null, null]);
 once('wall(level)', () => S.wall(lvl()), 'A dart into the surround: a duller, lower wooden knock than the board.');
@@ -108,7 +108,7 @@ once('wire then floor', () => { S.wire(); setTimeout(() => S.floor(), 180); }, '
 
 // ---- chalk, counter, pull ----------------------------------------------------------------------
 row('run', 'chalk(ms)', [{ buttons: [['chalk', () => S.chalk(ms())]], words: 'Look 0. Stick chalk on slate: a few short scraping strokes with a small squeak in them, not a hiss.' }]);
-row('run', 'tick(ms)', [{ buttons: [['tick', () => S.tick(ms())]], words: 'Look 1. Digits counting down: a quick run of small relay ticks.' }]);
+row('run', 'tick(ms)', [{ buttons: [['tick (silent)', () => S.tick(ms())]], words: 'Look 1. Nothing at all: the digits count in silence.' }]);
 row('run', 'pull(n)', [{ buttons: [['pull', () => S.pull(Number($('pn').value))]], words: 'The darts drawn out of the board one after another over 0.9 s: a soft drag of fibres and a small tick as each comes free.' }]);
 
 // ---- the start ----------------------------------------------------------------------------------------

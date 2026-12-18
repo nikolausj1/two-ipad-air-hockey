@@ -3,11 +3,12 @@
 // Run: node tools/recroom-bowling3d-sim-test.mjs          (all checks, exit 1 on a failure)
 //      node tools/recroom-bowling3d-sim-test.mjs --quick  (smaller sweeps)
 import { readFileSync } from 'node:fs';
-import { TUNING, sanitizeTuning, bowlingGeometry, BALLS } from '../public/recroom/games/bowling/tuning.js';
+import { TUNING, sanitizeTuning, bowlingGeometry, bowlingGeometry3d, LANE3D, BALLS } from '../public/recroom/games/bowling/tuning.js';
 import * as S3 from '../public/recroom/games/bowling/sim3d.js';
 import * as S2 from '../public/recroom/games/bowling/sim.js';
 import { PIN_PROFILE, PIN_HEIGHT_PER_LANE_W, pinMassProps } from '../public/recroom/games/bowling/pinshape.js';
 import { chooseShot, LEVELS } from '../public/recroom/games/bowling/bot.js';
+import { createThrow } from '../public/recroom/games/bowling/throw.js';
 
 const { createSim, DT, DROP_S, SETTLE_MAX_S, PIN, BALL } = S3;
 const QUICK = process.argv.includes('--quick');
@@ -56,8 +57,11 @@ function roll(cfg, { aim, v, ang = 0, spin = 0, ball = 2, ids = null }, watch = 
   if (ids) sim.rack(ids);
   const geo = sim.geo;
   const vy = -v * geo.s;
-  const vx = -vy * ang;
-  const x0 = aim - ang * (geo.foulY - geo.headY);
+  // `ang` is the angle on the classic lane; the same flick on the long lane has 1/k of the sideways
+  // speed and so crosses the head pin's row at the same place.
+  const a3 = ang / geo.k;
+  const vx = -vy * a3;
+  const x0 = aim - a3 * (geo.foulY - geo.headY);
   sim.shoot({ x: x0, y: geo.foulY, vx, vy, spin, ball });
   const before = sim.standing();
   const r = run(sim, 20, watch);
@@ -115,7 +119,7 @@ function isSplit(left, geo) {
   check(b && ['st', 'x', 'y', 'z', 'r', 'qw', 'qx', 'qy', 'qz', 'vx', 'vy', 'spin'].every((k) => typeof b[k] === 'number') && b.z === b.r && b.st === BALL.LANE,
     'the ball carries { st, x, y, z, r, qw, qx, qy, qz } and sits on the deck');
   check(sim.shoot({ x: 1, y: 1, vx: 0, vy: -1000, spin: 0 }) === null, 'shoot is ignored while a ball exists');
-  const geo = bowlingGeometry(CFGS[0], tune);
+  const geo = bowlingGeometry3d(CFGS[0], tune);
   let okSpots = true;
   for (let i = 0; i < 10; i++) if (sim.pins[i].x !== geo.pins[i].x || sim.pins[i].y !== geo.pins[i].y) okSpots = false;
   check(okSpots, 'pins stand on the classic spots');
@@ -148,54 +152,126 @@ for (const cfg of CFGS) {
   check(worst < 0.15 && tilt < 1e-5 && sim.standing().length === 10, `G=${cfg.G}: the rack woken up stands still: moved at most ${worst.toFixed(4)} px, turned ${tilt.toExponential(1)}, rested after ${(n * DT).toFixed(2)} s`);
 }
 
-// ---- the ball's path is the classic sim's up to the pins --------------------------------
+// ---- the long lane: same place across the lane and the same speed at the pins as the classic lane ----
+const FLICKS = [
+  ['slow straight', 1000, 0, 0],
+  ['medium straight', 1750, 0, 0],
+  ['fast straight', 2500, 0, 0],
+  ['medium hook left', 1750, 0, -0.6],
+  ['medium hook right', 1750, 0, 0.6],
+  ['medium angled', 1750, 0.03, 0],
+];
+/** A ball down a lane with no pins: the time from the foul line to the head pin's row, where it is there across, and its speed. */
+function pathAt(mod, cfg, { x = null, v, ang = 0, spin = 0, ball = 2 }) {
+  const sim = mod.createSim(cfg, tune);
+  sim.rack([]);
+  const g = sim.geo;
+  const k = g.k || 1;
+  const x0 = x === null ? g.cx : x;
+  sim.shoot({ x: x0, y: g.foulY, vx: (v * ang) / k, vy: -v * g.s, spin, ball });
+  let n = 0;
+  while (sim.ball && sim.ball.y > g.headY && n < 40000) {
+    sim.step();
+    n++;
+  }
+  const b = sim.ball;
+  return b ? { t: n * DT, x: b.x, v: Math.sqrt(b.vx * b.vx + b.vy * b.vy), vy: -b.vy } : null;
+}
 {
   const rnd = lcg(42);
+  const cfg = CFGS[0];
+  const g3 = bowlingGeometry3d(cfg, tune);
+  const g2 = bowlingGeometry(cfg, tune);
+  check(g3.k >= 2.5 && g3.k <= 3.5 && g3.k === LANE3D.k, `the long lane is ${g3.k} times the classic run from the foul line to the head pin (2.5 to 3.5)`);
   let worstX = 0;
   let worstV = 0;
-  let worstA = 0;
   let n = 0;
-  for (const cfg of CFGS) {
-    for (let k = 0; k < 40; k++) {
-      const geo = bowlingGeometry(cfg, tune);
-      const x = geo.holdMinX + rnd() * (geo.holdMaxX - geo.holdMinX);
-      const v = (900 + rnd() * 1800) * geo.s;
-      const vx = (rnd() * 2 - 1) * 0.06 * v;
-      const spin = rnd() < 0.3 ? 0 : (rnd() * 2 - 1) * 0.5;
-      const ball = Math.floor(rnd() * 6);
-      const a = S2.createSim(cfg, tune);
-      const b = createSim(cfg, tune);
-      a.shoot({ x, y: geo.foulY, vx, vy: -v, spin, ball });
-      b.shoot({ x, y: geo.foulY, vx, vy: -v, spin, ball });
-      // Step both until either ball is within reach of the head pin's row (before any contact).
-      const stopY = geo.headY + geo.r + geo.pr + 4 * geo.s;
-      let steps = 0;
-      while (a.ball && b.ball && a.ball.st === BALL.LANE && a.ball.y + a.ball.vy * DT * 1.2 > stopY && steps < 4000) {
-        a.step();
-        b.step();
-        steps++;
-      }
-      if (!a.ball || !b.ball) continue;
-      n++;
-      const dx = Math.abs(a.ball.x - b.ball.x) + Math.abs(a.ball.y - b.ball.y);
-      const sa = Math.sqrt(a.ball.vx ** 2 + a.ball.vy ** 2);
-      const sb = Math.sqrt(b.ball.vx ** 2 + b.ball.vy ** 2);
-      const dang = Math.abs(a.ball.vx / a.ball.vy - b.ball.vx / b.ball.vy);
-      worstX = Math.max(worstX, dx);
-      worstV = Math.max(worstV, Math.abs(sa - sb));
-      worstA = Math.max(worstA, dang);
-    }
+  let tMin = Infinity;
+  let tMax = 0;
+  const rows = [];
+  for (const [name, v, ang, spin] of FLICKS) {
+    const a = pathAt(S2, cfg, { v, ang, spin });
+    const b = pathAt(S3, cfg, { v, ang, spin });
+    rows.push([name, a, b]);
   }
-  check(n > 60 && worstX < 1e-9 && worstV < 1e-9 && worstA < 1e-12,
-    `the ball's path to the head pin's row is the classic sim's in ${n} throws (worst: ${worstX.toExponential(1)} px, ${worstV.toExponential(1)} px/s, angle ${worstA.toExponential(1)})`);
+  for (let i = 0; i < 60; i++) {
+    const g = i % 2 ? g2 : g3;
+    const x = g.holdMinX + rnd() * (g.holdMaxX - g.holdMinX);
+    const v = 900 + rnd() * 1800;
+    const ang = (rnd() * 2 - 1) * 0.05;
+    const spin = rnd() < 0.3 ? 0 : (rnd() * 2 - 1) * 0.8;
+    const ball = Math.floor(rnd() * 6);
+    const a = pathAt(S2, cfg, { x, v, ang, spin, ball });
+    const b = pathAt(S3, cfg, { x, v, ang, spin, ball });
+    if (!a || !b) continue;
+    n++;
+    worstX = Math.max(worstX, Math.abs(a.x - b.x));
+    worstV = Math.max(worstV, Math.abs(a.vy - b.vy) / a.vy);
+  }
+  check(n > 50 && worstX < 4 && worstV < 0.01,
+    `the same throw crosses the head pin's row at the same place and speed on both lanes in ${n} throws (worst: ${worstX.toFixed(2)} px across, ${(100 * worstV).toFixed(2)}% in forward speed)`);
+  console.log('\nFlick                 classic: s    across    px/s    3D lane: s   across    px/s');
+  for (const [name, a, b] of rows) {
+    console.log(`${name.padEnd(20)} ${a.t.toFixed(2).padStart(9)} ${(a.x - g2.cx).toFixed(1).padStart(9)} ${a.v.toFixed(0).padStart(7)} ${b.t.toFixed(2).padStart(12)} ${(b.x - g3.cx).toFixed(1).padStart(9)} ${b.v.toFixed(0).padStart(7)}`);
+    tMin = Math.min(tMin, b.t);
+    tMax = Math.max(tMax, b.t);
+  }
+  console.log('');
+  const med = rows[1][2];
+  check(med.t >= 2.0 && med.t <= 2.8, `a medium flick takes ${med.t.toFixed(2)} s from the foul line to the head pin (2.0 to 2.8; a real ball about 2.3)`);
+  const hk = rows[3][2];
+  check(Math.abs(hk.x - g3.cx) > 20 * g3.s, `a hooked ball still hooks on the long lane (${(hk.x - g3.cx).toFixed(1)} px across)`);
+}
+
+// ---- the finger on the long lane: same hook, same place across the lane --------------------------
+{
+  // The same swipe on the glass, once on the classic lane and once as the 3D camera sees it (the
+  // lane px across are `jx` per glass px and along `jy`), with play.js's factors: flickSide
+  // (jy / jx) / k and spinSide jy / jx. The hook must be the same and the sideways speed 1/k.
+  const g3 = bowlingGeometry3d(CFGS[0], tune);
+  const g2 = bowlingGeometry(CFGS[0], tune);
+  const jx = 0.9;
+  const jy = 2.1;
+  /** A swipe from the back of the approach to the foul line, `stepY` lane px a frame, the last five frames curling `curl` lane px a frame sideways. */
+  const swipe = (geo, tu, stepY, curl) => {
+    let shot = null;
+    const th = createThrow({ geo, tuning: tu, onShot: (sh) => { shot = sh; } });
+    let x = geo.cx;
+    let y = geo.holdMaxY;
+    th.down(x, y, 0);
+    const need = Math.ceil((y - geo.foulY) / stepY);
+    for (let i = 1; i <= need + 2 && !shot; i++) {
+      y -= stepY;
+      x += i > need - 5 ? curl : 0;
+      th.move(x, y, i * 16);
+    }
+    return shot;
+  };
+  const spins = [];
+  let worstSpin = 0;
+  let ratio = 0;
+  let n = 0;
+  for (const curl of [-14, -6, 0, 6, 14]) {
+    const tu2 = { ...tune, flickGain: 1, maxSpeed: 1e9, minShotSpeed: 10 };
+    const a = swipe(g2, tu2, 20, curl);
+    // 3D: the glass px are mapped to lane px (across jx, along jy) and the factors applied
+    const tu3 = { ...tune, flickGain: 1 / jy, flickSide: (jy / jx) / g3.k, spinSide: jy / jx, maxSpeed: 1e9, minShotSpeed: 10 };
+    const b = swipe(g3, tu3, 20 * jy, curl * jx);
+    if (!a || !b) continue;
+    n++;
+    spins.push(a.spin.toFixed(2));
+    worstSpin = Math.max(worstSpin, Math.abs(a.spin - b.spin));
+    if (Math.abs(a.vx) > 5) ratio = Math.max(ratio, Math.abs(b.vx / a.vx - 1 / g3.k));
+  }
+  check(n === 5 && worstSpin < 1e-6 && ratio < 1e-6 && Math.abs(Number(spins[0])) > 0.3 && Math.abs(Number(spins[4])) > 0.3, `(spins ${spins.join(' ')}) the same swipe on the glass curls the ball the same on both lanes (spin differs ${worstSpin.toExponential(1)}) and sends it 1/k as fast sideways (error ${ratio.toExponential(1)})`);
 }
 
 // ---- a gutter ball -------------------------------------------------------------------
 for (const cfg of CFGS) {
-  for (const side of [-1, 1]) {
-    const geo = bowlingGeometry(cfg, tune);
+  for (const [side, vyG] of [[-1, 1500], [1, 1500], [-1, 650], [1, 650]]) {
+    const geo = bowlingGeometry3d(cfg, tune);
     const sim = createSim(cfg, tune);
-    sim.shoot({ x: geo.cx + side * (geo.lw / 2 - geo.r), y: geo.foulY, vx: side * 90, vy: -1500, spin: 0 });
+    sim.shoot({ x: geo.cx + side * (geo.lw / 2 - geo.r), y: geo.foulY, vx: side * 90 / geo.k, vy: -vyG, spin: 0 });
     let inGutter = false;
     let lowZ = Infinity;
     const r = run(sim, 20, (s) => {
@@ -206,14 +282,14 @@ for (const cfg of CFGS) {
     });
     const o = r.order;
     check(inGutter && lowZ < geo.r && sim.standing().length === 10 && o.indexOf('gutter') >= 0 && o.indexOf('pit') > o.indexOf('gutter') && o.indexOf('gone') > o.indexOf('pit') && o.indexOf('rest') > o.indexOf('gone'),
-      `G=${cfg.G}: a ${side < 0 ? 'left' : 'right'} gutter ball drops into the channel, leaves ten standing, and raises gutter, pit, gone, rest`);
+      `G=${cfg.G}: a ${side < 0 ? 'left' : 'right'} gutter ball at ${vyG} px/s runs the whole long channel into the pit, leaves ten standing, and raises gutter, pit, gone, rest`);
   }
 }
 
 // ---- determinism: twin sims, and setState mid-flight -------------------------------------
 {
   const cfg = CFGS[1];
-  const geo = bowlingGeometry(cfg, tune);
+  const geo = bowlingGeometry3d(cfg, tune);
   const shots = [
     { x: geo.cx - 30, y: geo.foulY, vx: 20, vy: -1900, spin: 0.3, ball: 4 },
     { x: geo.cx + 5, y: geo.foulY, vx: 0, vy: -2400, spin: 0, ball: 0 },
@@ -237,7 +313,7 @@ for (const cfg of CFGS) {
       const sa = JSON.stringify(a.getState());
       if (sa !== JSON.stringify(b.getState()) || ea !== eb) same = false;
       checked++;
-      if (n === 150) {
+      if (n === 330) {
         // Through the wire and back: a third sim takes the state mid-flight.
         c = createSim(cfg, tune);
         const st = JSON.parse(sa);
@@ -260,7 +336,7 @@ function windows(geo) {
   return { R, pocket: [0.25 * R, 0.65 * R], nose: 0.1 * R, edge: [geo.sp + 0.8 * R, geo.lw / 2 - 0.3 * geo.r - 6 * geo.s] };
 }
 function sample(kind, cfg, rnd) {
-  const geo = bowlingGeometry(cfg, tune);
+  const geo = bowlingGeometry3d(cfg, tune);
   const w = windows(geo);
   const side = rnd() < 0.5 ? -1 : 1;
   const v = 1000 + rnd() * 1400;
@@ -413,14 +489,14 @@ console.log('');
   check(!stats.bad, `no NaN in any roll${stats.bad ? ' (' + stats.bad + ')' : ''}`);
   check(stats.wall === 0 && stats.deck === 0 && stats.overlap < 0.35,
     `in ${watched} rolls watched every step: no pin through a kickback (${stats.wall}) or the deck (${stats.deck}${stats.deckWhat ? ': ' + stats.deckWhat : ''}); deepest pin into pin ${stats.overlap.toFixed(2)} in (< 0.35)`);
-  check(forced <= 0.04 * rolls && worstRest < SETTLE_MAX_S + 3,
+  check(forced <= 0.04 * rolls && worstRest < SETTLE_MAX_S + 3 + 4, // the roll itself (up to 4 s for a slow ball) comes first; the limit counts from the ball's going
     `every roll rests: mean ${(restSum / rolls).toFixed(2)} s from the throw, worst ${worstRest.toFixed(2)} s, ${forced} of ${rolls} stopped by SETTLE_MAX_S (<= 4%)`);
 }
 
 // ---- the balls: heavier carries more --------------------------------------------------
 {
   const cfg = CFGS[0];
-  const geo = bowlingGeometry(cfg, tune);
+  const geo = bowlingGeometry3d(cfg, tune);
   const w = windows(geo);
   const res = {};
   for (const lb of [8, 12, 16]) {
@@ -445,7 +521,7 @@ console.log('');
 // ---- energy never grows on its own -------------------------------------------------------
 {
   const cfg = CFGS[0];
-  const geo = bowlingGeometry(cfg, tune);
+  const geo = bowlingGeometry3d(cfg, tune);
   const IN = geo.lw / 41.5;
   const g = 386.09 * IN;
   const mp = pinMassProps();
@@ -500,7 +576,7 @@ console.log('');
 
 // ---- second balls: spares ----------------------------------------------------------------
 for (const cfg of CFGS) {
-  const geo = bowlingGeometry(cfg, tune);
+  const geo = bowlingGeometry3d(cfg, tune);
   const leaves = [[7], [10], [2, 4, 5, 8], [4, 6, 7, 10], [3, 6, 9, 10], [1, 2, 4, 7]];
   const lines = [];
   let ok = true;
@@ -551,7 +627,7 @@ for (const cfg of CFGS) {
     for (let i = 0; i < n; i++) {
       const sim = createSim(cfg, tune);
       const standing = sim.pins.map((p) => ({ id: p.id, x: p.x, y: p.y }));
-      const s = chooseShot({ geo: sim.geo, tuning: tune, standing, level, random: rnd });
+      const s = chooseShot({ geo: sim.geo, tuning: tune, standing, level, random: rnd, lane: '3d' });
       sim.shoot(s);
       const r = run(sim);
       const fell = 10 - sim.standing().length;

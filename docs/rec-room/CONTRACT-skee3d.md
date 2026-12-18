@@ -299,3 +299,85 @@ is up. The gap's millimetres are the shell's (`requestCfg`), as the classic game
 The ball camera and the replay of a 100 (the picture would leave the one machine), the tuning panel, the best score kept on
 the iPad. The watcher does not see the roller's finger carry the ball before it is flicked; the ball stays in the hand until
 it rolls.
+
+## 11. Two iPads: the classic's machine in 3D, as built 2026-12-17 (package SK)
+
+The owner, after playing section 10 on real iPads: the 3D machine must look like the classic one and fill the
+screens as it does, the cups were too deep, the marquee ran off the top, and the dime, the lever and the balls
+rolling out were missing. What changed:
+
+- **Shape.** `tuning.js DUO_SHAPE` is the two-iPad machine: the classic's lane and wide rails (0.272 and 0.128
+  m half widths, a classic px is 0.04 / 41 m across), the lane 1.5 m and the hop 0.24 m so they are as long on
+  the glass as the classic's, the foul line and the hand where the classic paints them, a 0.2 m drop to a
+  0.77 x 0.82 m board, shallow cups (`holeDepth` 0.065), and a thin glass box (`hoodFwd` 0) at the board's far
+  edge. `playduo.js` builds its geometry from `{ ...saved, ...DUO_SHAPE }`. Some tuning ranges were widened so
+  geometry() keeps these values (defaults unchanged). The sim is the same code: centred rolls still find 10, 20,
+  30, 40, 50 in order and 3.3 m/s (the flick's comfortable speed) finds the 40
+  (`tools/recroom-skee3d-classic-test.mjs`).
+- **Picture.** `duocam.js` view `'classic'` (the default; `DUO_VIEWS = ['classic', 'stand', 'top']`, the view
+  button still cycles): one camera 16 m off looking down 42 degrees (36 to 48 when the screen's shape needs it),
+  the board's near edge pinned just above the far screen's bottom, the lens as long as fits the lane at 0.68 of
+  the width, the marquee under the far screen's top and the rails inside the sides. Measured at the hand ball
+  (classic 0.680 lane, 0.880 board): 820 x 1180 lane 0.673, board 0.879, marquee top 58 px; 744 x 1133 0.673,
+  0.882, 106 px; 1024 x 1366 0.660, 0.856, 20 px. Before (view 'stand'): lane 0.48, board 0.53, marquee top
+  about 650 px above the screen.
+- **Art.** `duoart.js` paints the classic machine with its own code (`games/alley/view.js` `paintMachine`,
+  `paintBoard`, `layoutOf`, now exported; nothing else there changed) and maps it onto the 3D machine: the
+  lane, the hop's chevrons, the foul line, the rail tops with the coin plate, the lever plate, NINE BALLS and the
+  chute (material `CLASSIC`, looked up by x and y through `classicMap`), the board's cloth (undone from the
+  classic's foreshortening, toned for the lamp), and the glass with its back panel on the hood's face (the glass
+  keeps its shape, `classicPanel().glassFrac`). The view draws them with real light and shadows, no haze
+  (the camera is far off), exposure 0.6, no net cage, no bulbs. The ring walls, trims and numbers are the 3D
+  machine's; the cups are dark green to black, as the classic paints them.
+- **The start of a run.** `table.js` option `ritual` (on for two iPads, off by default so section 10's tests and
+  behaviour stand): a run starts with no dime and no balls, as the classic's; `canPrep`, `coin()`, `rack(n)`,
+  the classic's `prep` message (`{ t, e, i, c, n }`), events `coin`, `rack`, `ready`; a guest's own prep
+  survives a host state that has not heard of it; a tie ball needs none. With `ritual` a state that changes
+  nothing no longer lets go of a finger (it used to cancel a guest's hold at every heartbeat). `playduo.js`
+  drives the classic's own `games/alley/arcade.js` with the finger unprojected onto the rails' top and mapped
+  into classic px (`duoControls`): drag or tap the dime into the slot, pull the lever down; the classic's sounds
+  and help lines. The lever's knob and the dime are real 3D parts (`machine.js buildProps`). The nine balls roll
+  down the chute on the classic's timing (`alley/load.js`), step down one place as one goes out, and the next
+  ball rolls out of the chute into the hand; the ball in the hand turns as it rolls under the finger.
+- **Readout.** On the lane's iPad the YOU / THEM / BALL readout is printed on the left rail as the classic's; on
+  the board's iPad it stays a small box by the board's near corner.
+
+Dev: `dev/skee3d-compare.html?w=820&h=1180` shows both machines on two iPads each, the lane's iPad at the bottom,
+and `cmp.at('dime' | 'release' | 'prep' | 'racked' | 'hand' | 'roll')` drives them.
+
+### 11.1 Round two (package SK2, 2026-12-17)
+
+The real game (`/recroom/`, two paired tabs, Skee Ball, Machine: 3D) was played through with synthetic fingers
+(PointerEvents): the dime dragged to the slot, the lever pulled, the nine balls out of the chute, the ball slid
+left and right and flicked, a whole match for both seats through the change of roller to the result front, at
+744 x 1133, 820 x 1180 and 1024 x 1366. Both tabs held the same phase, scores and ball numbers at every step and
+logged no errors. The machine was changed to Classic from the host's menu and back to 3D from the guest's, both
+iPads followed; starting 3D after Classic was the last one used, and Classic after 3D, both work; the view button's
+three choices (The machine, Standing, From above) draw on both iPads. What changed:
+
+- **The target board reads like the classic's.** The numbers are printed in the classic's own lettering (its
+  `paintNumeral`, now exported from `games/alley/view.js`; `duoart.js paintDuoNumbers`) on the bottom of each cup,
+  where the camera can read them. From this camera a wall is seen nearly from above, so a number on a wall is
+  squashed to a quarter of its height and the next cup's wall hides it; the floor is flat to the camera. The
+  shader finds the part of the floor in view (the near wall hides a strip as wide as the wall's height and the
+  depth over the view's rise) and sets the number in the middle of it, smaller when the camera is lower. The
+  cups are shallow: `holeDepth` 0.035 (a lit floor with a darker wall under the rim). The machine's dark body used
+  to stand 12 mm under the board and was the real floor of every cup, so a deeper throat showed nothing; on the
+  two-iPad machine its top now lies under the cups' floors (`machine.js`, `opts.duo`). In the low 'Standing' view
+  (no floor to be seen) the numbers stay on the walls, as before (`uDuo` is 2 there, 1 in the other views).
+  The sim's ring positions and sizes, and the wall height (1.7 ball radii), are unchanged: a taller wall was tried
+  and changed which ring a roll finds (`recroom-skee3d-classic-test.mjs` failed), so it was put back.
+- **No glow at rest.** The trims and the cups used to carry the idle level
+  (0.1) as a faint pink on the 100 rings; on the two-iPad machine a ring lights only above that level, that is,
+  when a ball dropped in it. The halo of a lit ring is a little weaker and its number stays dark in the flash.
+- **Controls.** The view button no longer covers the lever plate: on the lane's iPad it is in the top left corner,
+  on the board's iPad in the corner that is the top left of the picture (the board iPad's own bottom right), both
+  clear of the marquee, the rings' numbers and the classic's controls at 744, 820 and 1024 wide
+  (`hud.placeView`, used by `playduo.js` only; the one-iPad runner keeps the bottom left).
+- **Help lines.** As the classic's: "Drop the dime in the slot.", "Pull the lever. Nine balls come down.", "Your
+  nine balls. Touch the lane and flick." (up for 6.4 s, as the classic's two hint times), and the tie ball's "A
+  tie. One ball each.".
+- **Frame time**, measured on this Mac (one screen's scene drawn alone 300 times, 820 x 1180, the GPU waited for after
+  each draw, in the front tab of the app's browser pane; the canvas is capped at about 1.76 x, 1444 x 2078):
+  the lane's screen 3.7 ms a frame, the board's screen 5.2 to 5.9 ms (median 4.7 ms). The classic machine's frame
+  (2D canvas, same wait) is 6.6 ms at ratio 1 and about 11 ms at ratio 2. Nothing was trimmed.

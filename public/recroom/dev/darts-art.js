@@ -3,7 +3,9 @@
 // table at half size) or mode=two|solo, dpr=1|2, shot=1 (no controls), play=1, w=<css width of a canvas>,
 // zoom=board|mat|holder|lamp|shelf (a 2.2x close view), set=0|1|2 (the thrower's house darts), now=<ms> (freeze the clock),
 // style=0|1 (0 the classic top-down view, 1 first person: the thrower's iPad in perspective; scene=empty shows a held dart,
-// scene=flight with t=0..520 a dart in the air, scene=full a held dart with three in the board).
+// scene=flight with t=0..520 a dart in the air, scene=full a held dart with three in the board; with WebGL2 the darts and
+// the hand are 3D: scene=rest is the dart held ready before a finger touches, scene=pull with t=0..2400 the darts carried
+// back to the thrower; hx=, hy= move the finger in scene=empty and scene=full, lane px).
 import { dartsGeometry, TUNING } from '../games/darts/tuning.js';
 import { targetPoint } from '../games/darts/board.js';
 import { INTRO_MS, PULL_MS, LABEL_MS } from '../games/darts/cycle.js';
@@ -11,7 +13,7 @@ import { createView } from '../games/darts/view.js';
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
-const SCENES = ['empty', 'flickmat', 'three', 'flight', 'bounce', 'pull', 'intro', 'label', 'full'];
+const SCENES = ['empty', 'flickmat', 'three', 'flight', 'bounce', 'pull', 'intro', 'label', 'full', 'rest'];
 
 const state = {
   look: qs.get('look') || 'all',
@@ -99,10 +101,13 @@ function makeModel(rig, now) {
     case 'empty': {
       const a = tp('treble', 20);
       m.aim = a;
-      m.hand = { x: g.pad.cx + 40, y: g.pad.cy + 70, set: sd };
+      m.hand = { x: qs.has('hx') ? Number(qs.get('hx')) : g.pad.cx + 40, y: qs.has('hy') ? Number(qs.get('hy')) : g.pad.cy + 70, set: sd };
       m.holder.left = 2;
       break;
     }
+    case 'rest':
+      m.holder.left = 2;
+      break;
     case 'flickmat':
       m.mat = 'flick';
       m.holder.left = 3;
@@ -152,7 +157,7 @@ function makeModel(rig, now) {
     case 'full':
       m.darts = three();
       m.aim = tp('single', 18);
-      m.hand = { x: g.pad.cx - 40, y: g.pad.cy + 20, set: sd };
+      m.hand = { x: qs.has('hx') ? Number(qs.get('hx')) : g.pad.cx - 40, y: qs.has('hy') ? Number(qs.get('hy')) : g.pad.cy + 20, set: sd };
       m.holder.left = 1;
       break;
     default:

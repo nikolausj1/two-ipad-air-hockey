@@ -9,7 +9,7 @@
 // bodies of revolution with a chain of spheres along the axis and a ring of points round the
 // base, solved with sequential impulses (restitution, Coulomb friction) and a separate
 // pseudo-velocity pass for overlap, so the overlap fix never adds energy.
-import { bowlingGeometry, sanitizeTuning, ballSpec, BALLS } from './tuning.js';
+import { bowlingGeometry3d, laneTuning3d, sanitizeTuning, ballSpec, BALLS } from './tuning.js';
 import { pinRadiusAt, pinHeightPx, pinMassProps, PIN_PROFILE, PIN_MASS_KG } from './pinshape.js';
 
 export const DT = 1 / 120; // fixed step, seconds
@@ -96,6 +96,7 @@ function makePin(id, x, y) {
  */
 export function createSim(cfg, tuning) {
   let tune = sanitizeTuning(tuning);
+  let lt = tune; // the ball's friction, hook and gutter drag for this lane's length (setSizes)
   const events = [];
 
   // Sizes in px, set by setSizes().
@@ -252,7 +253,7 @@ export function createSim(cfg, tuning) {
 
     setConfig(cfg2, tuning2) {
       tune = sanitizeTuning(tuning2);
-      sim.geo = bowlingGeometry(cfg2, tune);
+      sim.geo = bowlingGeometry3d(cfg2, tune);
       setSizes();
       const spots = sim.geo.pins;
       for (let i = 0; i < sim.pins.length; i++) {
@@ -383,6 +384,7 @@ export function createSim(cfg, tuning) {
     gutZ = gutR - d;
     pitZ = -PIT_DEPTH_IN * IN;
     margin = P.marginIn * IN;
+    lt = laneTuning3d(tune, sim.geo.k);
   }
 
   function makeBall(bi, x, y, vx, vy, spin) {
@@ -437,7 +439,7 @@ export function createSim(cfg, tuning) {
     p.ly = ay;
   }
 
-  sim.geo = bowlingGeometry(cfg, tune);
+  sim.geo = bowlingGeometry3d(cfg, tune);
   setSizes();
   sim.rack();
 
@@ -545,7 +547,7 @@ export function createSim(cfg, tuning) {
     if (b.st === BALL.LANE) {
       const sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
       if (sp > 0) {
-        let s2 = sp - tune.laneFriction * S * h;
+        let s2 = sp - lt.laneFriction * S * h;
         if (s2 < 0) s2 = 0;
         const k = s2 / sp;
         b.vx *= k;
@@ -555,14 +557,14 @@ export function createSim(cfg, tuning) {
       if (u < 0) u = 0;
       else if (u > 1) u = 1;
       const grip = tune.hookEarly + (1 - tune.hookEarly) * u * u;
-      b.vx += tune.hookAccel * b.hk * S * b.spin * grip * h;
-      let f = 1 - tune.hookDecay * grip * h;
+      b.vx += lt.hookAccel * b.hk * S * b.spin * grip * h;
+      let f = 1 - lt.hookDecay * grip * h;
       if (f < 0) f = 0;
       b.spin *= f;
       b.x += b.vx * h;
       b.y += b.vy * h;
     } else if (b.st === BALL.GUTTER) {
-      let f = 1 - tune.gutterDrag * h;
+      let f = 1 - lt.gutterDrag * h;
       if (f < 0) f = 0;
       b.vy *= f;
       const gc = b.side < 0 ? (geo.gx0 + geo.x0) / 2 : (geo.x1 + geo.gx1) / 2;

@@ -431,8 +431,8 @@ function bakeHeadSprite(g, pinPal, ppu) {
 
 // ---------------------------------------------------------------- the ball
 
-const TEX_W = 320;
-const TEX_H = 160;
+export const TEX_W = 320;
+export const TEX_H = 160;
 // Three holes in the ball's own frame (x right, y down, z toward the viewer when it is unturned).
 const HOLES = [
   { d: [-0.13, -0.4, 0.91], r: 0.118 },
@@ -447,7 +447,7 @@ const HOLES = [
  * A ball's surface as a lat/long colour map: the swirl and three finger holes. Sampled from 3D noise so
  * nothing pinches at the poles or shows a seam.
  */
-function bakeBallTex(look, pal) {
+export function bakeBallTex(look, pal) {
   const data = new Uint8ClampedArray(TEX_W * TEX_H * 3);
   const base = hex(pal.base);
   const dark = hex(pal.dark);
@@ -780,7 +780,7 @@ function wallStar(c, x, y, r, col, dot) {
  * One masking unit of the far wall, in the look's style, over x0..x1, y0..y1: a panel with the look's motif
  * and, under it, the dark opening of the pit (the bottom part). `seed` varies the wood grain between units.
  */
-function wallUnit(c, look, th, x0, y0, x1, y1, seed) {
+export function wallUnit(c, look, th, x0, y0, x1, y1, seed) {
   const m = th.mask;
   const wl = th.wall;
   const w = x1 - x0;

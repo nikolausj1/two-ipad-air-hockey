@@ -821,3 +821,6 @@ export function createDartArt() {
 function DARTS_BARREL_MID(look, set) {
   return DART_STYLES[look][set].barrel.len / 2;
 }
+
+// For the first-person view's 3D darts (view-fp3d.js): the same shapes and proportions as these drawings.
+export { SHAPES as FLIGHT_SHAPES, SHAPE_EXTRA as FLIGHT_EXTRA, profileOf as dartProfile, TIP_LEN, FLIGHT_FROM, SHAFT_END };

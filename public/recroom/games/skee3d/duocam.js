@@ -39,6 +39,18 @@ export const DUO = {
   handFrac: 0.15, // the hand ball's bottom, this far above the picture's bottom, of H
   lipM: 0.02, // the hop's lip this far above the seam, of H
   topEyeZ: 7, // the straight-down view's eye height
+  // 'classic': the classic machine's picture in real 3D (CONTRACT-skee3d.md section 11). A long lens
+  // looking down the lane at the classic picture's slant, the lane as wide on the near glass as the
+  // classic lane, the marquee wholly on the far glass.
+  classicPitch: 42, // degrees looked down: the classic painting is an oblique view of about 39 (heights lean 0.8 up the glass)
+  classicDist: 16, // m from the eye to the machine: a little perspective, so the near end is a touch bigger
+  classicLane: 0.68, // the lane's width at the hand, of W (the classic lane is 558 px of 820)
+  classicHand: 0.07, // the hand ball's centre, at least this far above the picture's bottom, of H (classic: 0.1)
+  classicEdge: 0.012, // the board's near edge, this far above the far screen's bottom edge, of H (classic: 0.02)
+  classicPitchMin: 36, // the shallowest and steepest looks down the fit may take for a screen's shape
+  classicPitchMax: 48,
+  classicTop: 0.015, // the marquee's top, at least this far below the picture's top, of H
+  classicSide: 0.0, // the machine's widest point (the rails, the glass) within this of the sides, of W
 };
 
 /** The picture of two screens: `cfg` is the host's `{ W, H, G }`. */
@@ -209,6 +221,7 @@ export function fitDuo(world, geo, kind = 'stand') {
  * @param {'stand'|'top'} [kind]
  */
 export function duoCamera(world, geo, kind = 'stand', out) {
+  if (kind === 'classic') return classicCamera(world, geo, out);
   const fit = fitDuo(world, geo, kind);
   const cam = out || blank();
   cam.kind = kind === 'top' ? 'duo-top' : 'duo';
@@ -224,6 +237,100 @@ export function duoCamera(world, geo, kind = 'stand', out) {
   pose(cam, 0, fit.ey, fit.ez, [0, c, -s], [0, s, c]);
   cam.fit = fit;
   return cam;
+}
+
+/** The points the classic picture must hold: the marquee's top corners and the machine's widest points. */
+function classicPoints(geo) {
+  const hd = geo.hood;
+  const top = [];
+  for (const x of [hd.min[0], hd.max[0]]) for (const y of [hd.min[1], hd.max[1]]) top.push([x, y, hd.max[2]]);
+  const ow = geo.rails.outerX;
+  const side = [[-ow, 0, geo.rails.top], [ow, 0, geo.rails.top], [hd.min[0], hd.min[1], hd.min[2]], [hd.max[0], hd.min[1], hd.min[2]]];
+  return { top, side };
+}
+
+/**
+ * The classic picture (CONTRACT-skee3d.md section 11): a fixed look down the lane (`classicPitch`) from
+ * far off (`classicDist`), the hand ball pinned near the bottom of the near screen, and the lens as long as
+ * it can be with the lane at `classicLane` of the width, the marquee under the far screen's top edge and
+ * the machine inside the sides. Returns the camera; `cam.fit` has what it measured.
+ */
+export function classicCamera(world, geo, out) {
+  // the classic's look down, or a little steeper or shallower when the screen's shape needs it: the
+  // biggest picture, and of two as big the one nearest the classic's look
+  let best = null;
+  let bestOff = 0;
+  for (let deg = DUO.classicPitchMin; deg <= DUO.classicPitchMax + 1e-9; deg += 1) {
+    const t = classicFit(world, geo, deg);
+    const off = Math.abs(deg - DUO.classicPitch);
+    if (!best || t.F > best.F * 1.002 || (t.F > best.F * 0.998 && off < bestOff)) {
+      best = t;
+      bestOff = off;
+    }
+  }
+  const cam = out || blank();
+  cam.kind = 'duo-classic';
+  cam.W = world.W;
+  cam.L = world.L;
+  cam.F = best.F;
+  cam.cx = world.W / 2;
+  cam.cy = best.cy;
+  cam.tall = 0;
+  cam.rig = null;
+  pose(cam, 0, best.ey, best.ez, best.f, best.u);
+  cam.fit = { F: best.F, limit: best.limit, handPx: best.handPx, laneFrac: best.laneFrac, topPx: best.topPx, pitch: best.pitch, ey: best.ey, ez: best.ez };
+  return cam;
+}
+
+/** The classic view's fit at one look down (degrees). */
+function classicFit(world, geo, deg) {
+  const { W, H, L } = world;
+  const e = deg * DEG;
+  const c = Math.cos(e);
+  const s = Math.sin(e);
+  // the eye: far back along the view through a point over the middle of the machine
+  const ty = (geo.board.origin[1] + 0.2) * 0.5;
+  const tz = 0.1;
+  const ey = ty - DUO.classicDist * c;
+  const ez = tz + DUO.classicDist * s;
+  const view = (x, y, z) => {
+    const qy = y - ey;
+    const qz = z - ez;
+    const d = qy * c - qz * s;
+    return { d, x: x / d, v: (qy * s + qz * c) / d };
+  };
+  const hand = view(geo.hand[0], geo.hand[1], geo.hand[2]);
+  const B = geo.board;
+  const edge = view(0, B.origin[1], B.origin[2]);
+  const laneF = (DUO.classicLane * W) / 2 / (geo.lane.halfW / hand.d);
+  const pts = classicPoints(geo);
+  let vTop = -Infinity;
+  for (const p of pts.top) vTop = Math.max(vTop, view(p[0], p[1], p[2]).v);
+  let xMax = 0;
+  for (const p of pts.side) xMax = Math.max(xMax, Math.abs(view(p[0], p[1], p[2]).x));
+  // the board's near edge pinned just above the far screen's bottom edge (the board is never under the
+  // bezel); the marquee's top under the far screen's top edge; the hand ball above the near screen's bottom
+  const edgeV = H * (1 - DUO.classicEdge);
+  const topV = DUO.classicTop * H;
+  const handMax = L - DUO.classicHand * H;
+  const topF = (edgeV - topV) / (vTop - edge.v);
+  const handF = (handMax - edgeV) / (edge.v - hand.v);
+  const sideF = (W * (0.5 - DUO.classicSide)) / xMax;
+  const F = Math.min(laneF, topF, sideF, handF);
+  const cy = edgeV + F * edge.v;
+  return {
+    F,
+    cy,
+    ey,
+    ez,
+    f: [0, c, -s],
+    u: [0, s, c],
+    limit: F === laneF ? 'lane' : F === topF ? 'marquee' : F === handF ? 'hand' : 'sides',
+    handPx: cy - F * hand.v,
+    laneFrac: (2 * F * geo.lane.halfW) / hand.d / W,
+    topPx: cy - F * vTop,
+    pitch: e,
+  };
 }
 
 /**
@@ -323,4 +430,4 @@ export function copyDuo(a, out) {
 }
 
 /** The views a pair of iPads offers, in the order the button steps through them. */
-export const DUO_VIEWS = ['stand', 'top'];
+export const DUO_VIEWS = ['classic', 'stand', 'top'];

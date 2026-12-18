@@ -23,7 +23,7 @@ export const TUNING = {
   flickWindowMs: 80, // how far back the release velocity looks
   spinMs: 1000, // table spin duration
   summaryMs: 3500, // how long the round summary shows
-  view3d: 0, // 0 Overhead: the table from straight above; 1 First person, from the shooter's end (games/shuffleboard/view3d.js); 2 Long table: first person on a table LONG.k times as long. One for both iPads.
+  view3d: 0, // 0 Overhead: the table from straight above; 2 First person: from the shooter's end, on a table LONG.k times as long (games/shuffleboard/view3d.js). 1 (the old short first-person table) is no longer offered: a stored or received 1 becomes 2 (migrateTuning, table.js). One for both iPads.
 };
 
 /** Allowed range of every key (used by sanitizeTuning). */
@@ -94,8 +94,13 @@ export function sanitizeTuning(obj) {
   return out;
 }
 
-/** The names of the views, by `view3d`. */
-export const VIEWS = ['Overhead', 'First person', 'Long table'];
+/** The names of the views the player can pick: index 0 is `view3d` 0 (Overhead), index 1 is `view3d` 2 (First person, the long table). `view3d` 1 is no longer offered. */
+export const VIEWS = ['Overhead', 'First person'];
+
+/** The view number the player's choice `i` (0 or 1) is in storage and on the wire: 0 or 2. */
+export const viewOfChoice = (i) => (i ? 2 : 0);
+/** The row's choice for a `view3d`: 0 for Overhead, 1 for the long table (and for a stray 1). */
+export const choiceOfView = (v) => (v ? 1 : 0);
 
 /**
  * The long table (view3d 2). See docs/rec-room/CONTRACT-shuffle3d.md section 7.
@@ -113,7 +118,7 @@ export const LONG = {
   flickY: 0.57,
   flickX: 1.1,
   nearV: 0.95, // the board's near end lands this far down the picture, as a fraction of its length 2H + G
-  farV: 0.09, // the board's far end lands this far into the FAR iPad from its outer edge, as a fraction of H
+  farV: 0.12, // the board's far end lands this far into the FAR iPad from its outer edge, as a fraction of H
   taper: 0.5, // the far end is this wide in the picture against the near end
   nearWidth: 0.88, // the near end is this wide in the picture, as a fraction of W
   foulV: 0.9, // the far foul line lands no nearer the seam than this, as a fraction of H on the far iPad
@@ -152,10 +157,12 @@ export function playTuning(t) {
  * @param {*} obj
  */
 export function migrateTuning(obj) {
-  if (obj && typeof obj === 'object' && obj.friction === 900 && obj.drag === 1.8) {
-    return { ...obj, friction: TUNING.friction, drag: TUNING.drag };
-  }
-  return obj;
+  if (!obj || typeof obj !== 'object') return obj;
+  let out = obj;
+  if (out.friction === 900 && out.drag === 1.8) out = { ...out, friction: TUNING.friction, drag: TUNING.drag };
+  // The short first-person table is gone as a choice: a saved or received 1 is the long table (2).
+  if (out.view3d === 1) out = { ...out, view3d: 2 };
+  return out;
 }
 
 /** Width / height of the widest portrait iPad (4:3). */

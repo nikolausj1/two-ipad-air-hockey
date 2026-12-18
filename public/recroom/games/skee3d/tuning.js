@@ -67,9 +67,11 @@ export const TUNING = {
   hoodTop: 0.8, // its top above the same
   hoodDepth: 0.3, // how far it reaches back past the board's far edge (y)
   hoodSide: 0.08, // how far it overhangs the board's sides (x)
+  hoodFwd: 0.12, // how far its face stands forward of the board's far edge, over the board (y)
   rackX: 0.47, // the ball return on the right, outside the rail
   rackY0: 0.3, // the nearest waiting ball (the next out)
   rackZ: 0.02, // the waiting balls' centres
+  holeDepth: 0.13, // a hole's dark throat, below the board (the two-iPad machine's cups are shallower)
 
   // --- physics (sim.js; package A tunes these) --------------------------------------------
   gravity: 9.81, // m/s^2
@@ -119,13 +121,44 @@ export const TUNING = {
   eyeMargin: 0.05, // the ball camera's eye keeps at least this far from every surface (more than a ball radius)
 };
 
+/**
+ * The machine on two iPads (CONTRACT-skee3d.md section 11): the classic machine's proportions, so the 3D
+ * machine fills the two screens as the classic one does. Measured from games/alley/tuning.js at 820 x 1180
+ * (its ball is 41 px, ours 0.04 m, so a classic px is 0.04 / 41 m across) and lengthened up the lane by
+ * about 1 / sin(42 degrees), the duo camera's look down (duocam.js DUO.classicPitch), so that on the glass
+ * the lane's length against its width is the classic lane's. The board, the rings and the physics numbers
+ * are the 3D machine's own (the rings are laid out in ball radii, as the classic's are); the speeds that
+ * find each ring are within a tenth of a metre a second of the one-iPad machine's.
+ */
+export const DUO_SHAPE = Object.freeze({
+  laneHalfW: 0.272, // the classic lane, 558 px of 820
+  railW: 0.128, // the classic rails, 131 px each: the coin, the lever and the ball return are on them
+  railH: 0.05,
+  laneLen: 1.5, // with the hop, as long on the glass as the classic lane from its lip to the rails' near end
+  foulY: 0.785, // the classic's foul line, through duoart.js's map
+  handY: 0.174, // where the classic's ball waits in the hand (0.1 of a screen above the near end)
+  hopLen: 0.24, // a shorter hop: from the look down a long one fills too much of the glass (the sim's bands hold, SK checked)
+  gutterLen: 0.2, // the drop between the lip and the board spans the seam, as the classic's does
+  boardW: 0.77, // the classic board is 722 px of 820; seen from further off than the lane, ours needs a little more to look as wide
+  boardLen: 0.82, // the rings need 0.78; the classic's board is drawn foreshortened to about this on the glass
+  rackX: 0.336, // the ball return down the middle of the right rail, as the classic chute
+  rackY0: 0.06,
+  rackZ: 0.03,
+  hoodSide: 0.015, // the glass spans the whole machine, as the classic's
+  hoodFwd: 0,
+  hoodBottom: 0.12,
+  hoodTop: 0.56, // the glass and the back panel under it fill the far screen to near its top
+  hoodDepth: 0.025, // a thin glass box: its top shows little
+  holeDepth: 0.035, // shallow cups: the bottom shows, lit, close under the rim
+});
+
 /** Allowed range of every key: [min, max, slider step]. */
 const RANGES = {
   ballR: [0.025, 0.06, 0.001],
   ballMass: [0.05, 1, 0.01],
   ballInertiaK: [0.2, 0.7, 0.01],
   laneHalfW: [0.15, 0.4, 0.005],
-  laneLen: [1.2, 3.5, 0.05],
+  laneLen: [0.6, 3.5, 0.05], // ranges reach the two-iPad shape (DUO_SHAPE): geometry() clamps to them
   foulY: [0.2, 1.2, 0.01],
   handY: [0.06, 0.4, 0.01],
   railW: [0.02, 0.15, 0.005],
@@ -153,13 +186,15 @@ const RANGES = {
   shoeGapK: [0.2, 2, 0.05],
   cup100TopK: [0.1, 2, 0.05],
   cup100SideK: [0.1, 2, 0.05],
-  hoodBottom: [0.2, 0.9, 0.01],
-  hoodTop: [0.6, 2, 0.01],
-  hoodDepth: [0.1, 0.8, 0.01],
+  hoodBottom: [0.1, 0.9, 0.01],
+  hoodTop: [0.5, 2, 0.01],
+  hoodDepth: [0.02, 0.8, 0.005],
   hoodSide: [0, 0.3, 0.01],
-  rackX: [0.35, 0.8, 0.01],
-  rackY0: [0.1, 1, 0.01],
+  rackX: [0.3, 0.8, 0.002],
+  hoodFwd: [0, 0.3, 0.01],
+  rackY0: [0.05, 1, 0.01],
   rackZ: [0, 0.2, 0.005],
+  holeDepth: [0.02, 0.3, 0.005],
   gravity: [3, 20, 0.1],
   laneRollRes: [0, 0.15, 0.002],
   laneSlideMu: [0.05, 0.8, 0.01],
@@ -426,7 +461,7 @@ export function geometry(tuning = TUNING) {
   const hoodY = board.far[1];
   const hoodZ = board.far[2];
   const hood = Object.freeze({
-    min: Object.freeze([-t.boardW / 2 - t.hoodSide, hoodY - 0.12, hoodZ + t.hoodBottom]),
+    min: Object.freeze([-t.boardW / 2 - t.hoodSide, hoodY - t.hoodFwd, hoodZ + t.hoodBottom]),
     max: Object.freeze([t.boardW / 2 + t.hoodSide, hoodY + t.hoodDepth, hoodZ + t.hoodTop]),
   });
   const rack = [];
@@ -477,6 +512,7 @@ export function geometry(tuning = TUNING) {
     hand: Object.freeze([0, t.handY, r]),
     rack: Object.freeze(rack),
     hood,
+    holeDepth: t.holeDepth,
     planes,
     camera,
   });

@@ -1893,6 +1893,8 @@ Note (2026-12-17): the third scene, called Blacklight in the text above, is call
 
 ## 42. Styles on two iPads (Own hoop, Flat, One view)
 
+**Superseded on 2026-12-17 by section 43.** Flat and One view are gone; Own hoop became Classic and a 3D view was added, on one iPad and on two. What follows is the record of what was built before.
+
 Built from CONTRACT-scenes.md section 7. On one iPad nothing here exists (`play.styles` is undefined).
 
 ### 42.1 The choice
@@ -1920,3 +1922,69 @@ Each iPad shows only its own machine as the one-iPad picture: `soloCamera(w, h, 
 - `dev/hoops-duo.html`: `style=0|1|2`, buttons for the style row, `&askStyle=`, `&hostStyle=`, `&askAt=`.
 - `dev/hoops-duo-look.html`: `style=`, `look=`, `flip=1`, `state=tray|seam|seam2|rim`.
 - `tools/recroom-hoops-style-test.mjs` covers the rules above (50 checks).
+
+## 43. One way of playing, two views; an honest machine; new rim and roll sounds (as built, 2026-12-17)
+
+The owner, after playing on real iPads: Own hoop is the only two-iPad way that looks good; keep it with two looks, the classic picture and a new 3D one; the ball's gravity, arc and rim bounces felt wrong; the rim sound was wrong; a sea-like hush in Own hoop had to go.
+
+### 43.1 The views
+- `tuning.js`: `STYLES = ['Classic', '3D']`, `STYLE_LABEL = 'View'`, `STYLE_DEFAULT = 0`, `styleLine(i)` gives `"View: <name>"` or `""` (no second argument any more).
+- On one iPad and on two. `play.styles` and `play.styleLabel` are always defined. `play.style` is the table's on two iPads, the saved one on one; `play.styleShown` is what is drawn. `play.setStyle(i)` applies at once (solo and host save it, a guest asks the host) and returns the line.
+- Saved under `recRoom.hoops.view.v1`. The old `recRoom.hoops.style.v1` (Own hoop, Flat, One view) is never read. An out-of-range view, an old 2 included, from storage, `o.style` or a `cfg`/`style` message is refused by `table.js` and the default, Classic, is used.
+- A change shows at once on both iPads, mid-round included: only the camera moves, the game is not touched (the dip and "from the next game" are gone).
+- Classic is today's one-iPad picture, `soloCamera`. On two iPads it adds the third score unit, THEM (section 42.3), in both views.
+- 3D (`camera.js viewCamera(w, h, tuning, 1)`): the same machine and the same pinhole solve, but low and near, as a player stands at the rail: pitch `fpPitchDeg` 8, `fpDist` 0.75 m, the rail at `fpRailFrac` 1.02 (just under the bottom edge, the balls are the foreground), the rim's centre at `fpRimFrac` 0.31. The eye is about 0.55 m over the rail, 0.68 m behind it. The four `fp*` sliders sit in the tuning group "3D view" and move only 3D; the `solo*` sliders move only Classic. A flick is measured the same way in both (screen heights a second), so the same finger gives the same shot.
+- Removed: `layoutDuo`, `drawDuo`, the touch halves, the far ghost's drawing and the dip from `play.js`; the two-machine scene from `view.js`; `duoCameras`, `oneCamera`, `crossing`, `referenceShot` from `camera.js`; the long cabinet (bridge branches, lamps) from `machine.js`; every `duo*` tuning key. Left unreachable, not deleted: `games/hoops/bridge.js` (nothing imports it), `table.js`'s far ghost (`table.far`, still run, never drawn), the bridge chevrons in the shader (`param > 0.5` on the ramp, never set), `dev/hoops-duo-look.*` (now a stub that points to the new pages) and `dev/hoops-layout.*` (an old mockup).
+
+### 43.2 The honest machine and real gravity
+The old machine was squeezed to 0.85 m with gravity 5.5 m/s^2 and a 77 degree lob, which is why the arc looked floaty and wrong. Now (`tuning.js MACHINE`, the cameras do the fitting):
+
+| | before | now |
+|---|---|---|
+| ramp end and back wall `rampEndY`, `backY` | 0.85 m | 2.05 m |
+| rim `rimY` / `rimR` (inside 30 cm) / `rimZ` | 0.69 / 0.115 / 0.74 | 1.85 / 0.16 / 0.74 |
+| gate `gateY` | 0.6 | 1.2 |
+| net `netLen` | 0.2 | 0.3 |
+| ramp top `rampTopZ` | 0.22 | 0.3 |
+| `gravity` | 5.5 | 9.81 |
+| `loftDeg` | 77 | 57 |
+| `powerCurve` / `aimGain` | 0.5 / 1.0 | 0.35 / 0.3 |
+| `rimBounce` / `spinBack` | 0.7 / 6 | 0.6 / 8 |
+| Classic camera pitch / distance / rim row | 44 / 1.8 / 0.235 | 20 / 2.2 / 0.18 |
+
+The perfect flick is now 4.72 m/s at 57 degrees, 0.67 s to the rim, a swish (before: 2.95 m/s at 77 degrees, 0.85 s). The sim is unchanged in kind (fixed step, `+ - * /` and `Math.sqrt` only); the duo test's frozen script was frozen again and is the same on every run. The saved sliders key is now `recRoom.hoops.tuning.v2`, so a saved v1 tuning (old gravity and cameras) is left behind.
+
+Measured by `tools/recroom-hoops-shots-test.mjs` (351 flicks through the real finger mapping: speed 0.7 to 1.3 of the perfect flick, angle -12 to 12 degrees, three hand spots; `--root` measures another copy):
+
+| | before | now |
+|---|---|---|
+| made | 23 % | 26 % |
+| clean / in off the rim / in off the board | 1 / 14 / 8 % | 3 / 9 / 15 % |
+| out off the rim / air or short | 68 / 8 % | 51 / 23 % |
+| made at the right speed (1.0) | 52 % | 78 % |
+
+The window for a make in `recroom-hoops-test.mjs` is now speed -2 % to +3 % and aim within 2 degrees. A known quirk: at 1.10 of the perfect speed nothing goes in (the ball meets the back of the rim and stays out), while 1.15 to 1.25 bank in off the board about half the time.
+
+### 43.3 Sounds (`sounds.js`)
+- Rim: a short dull metallic clank. A small rubber ball drives the ring's low modes (about 235 to 700 Hz) and the bracket, so the energy is low-mid, with a brief weak steel edge on top, a little chatter of the bracket and no ring after 150 ms. Harder hits are louder and brighter: the lowpass opens from about 1 to 4 kHz, at most 4.1 kHz. A quick second hit plays the rattle: the ball knocking side to side in the ring, each knock weaker and the gaps shorter.
+- The room hush (`noiseBed`, plus its 120 Hz hum) is gone in every scene. `arcade()` is kept as a no-op. The shot's whoosh now uses its own short noise buffer (`air`).
+- The roll is rubber balls on wood: a seamless 2 s loop of soft low knocks with no hiss underneath. `play.js` passes `roll(level, speed)`. The level is each ball really rolling on the wood (not in the air, not at rest) adding its speed, times 0.55, capped at 1. The speed is the fastest ball's and sets how fast the knocks come. It is silent when none roll. It is also quieter than before (gain at most 0.25, was 0.38). The canned "four balls down" after the gate is gone: what is heard is the balls really rolling.
+
+Offline analysis (22.05 kHz bakes; band shares by Goertzel power; the decay is from the loudest 5 ms window to the last one above -40 dB):
+
+| sound | length | peak | centroid | <250 / 250-1k / 1-4k / >4k | -40 dB | DC |
+|---|---|---|---|---|---|---|
+| old rim (3 takes) | 0.55 s | 0.90 | 695-847 Hz | 0 / 70-93 / 7-30 / 0 % | 320-325 ms | 1e-4 |
+| new rim (3 takes) | 0.26 s | 0.90 | 352-389 Hz | 9-42 / 51-87 / 4-6 / 0 % | 120-125 ms | 6e-8 |
+| old rattle | 0.40 s | 0.80 | 1177 Hz | 0 / 59 / 41 / 0 % | 390 ms | 1e-4 |
+| new rattle | 0.36 s | 0.80 | 338 Hz | 5 / 92 / 2 / 0 % | 285 ms | 2e-7 |
+| old roll loop | 2.60 s | 0.80 | 203 Hz | 79 / 19 / 2 / 0 % | (loop) | 2e-4 |
+| new roll loop | 2.00 s | 0.80 | 209 Hz | 90 / 10 / 0 / 0 % | (loop) | 4e-10 |
+| old room bed | 2.60 s | 0.80 | 391 Hz | 61 / 29 / 9 / 1 % | (loop) | 9e-3 |
+
+Nothing clips. The new roll is made of separate knocks: 42 % of its 5 ms windows are under half its rms, where the old noise loop had 27 %. These limits are checked in `tools/recroom-hoops-sound-check.mjs`. The rim must have its centroid between 220 and 520 Hz, more than 85 % of its energy under 1 kHz, 1 to 12 % at 1 to 4 kHz, -40 dB within 180 ms, no ring after 150 ms, no DC and no clipping. The roll must have its centroid under 320 Hz, no hiss and more than 35 % quiet windows. The room hush must play nothing. Nobody has listened to any of this: it was judged by numbers only.
+
+### 43.4 Tests and dev pages
+- `recroom-hoops-style-test.mjs` was rewritten for Classic and 3D. `recroom-hoops-duocam-test.mjs` (the name is kept) now tests both cameras and freezes them. `recroom-hoops-shots-test.mjs` is new. The frozen values in the duo, sound, main and rules tests were updated.
+- `dev/hoops.html?skipcoin=1&auto=1&ff=6&style=0|1&look=0|1|2` gives a fixed state of either view in any scene. `dev/hoops-duo.html` has Classic and 3D buttons for the host and the guest. `dev/hoops-sounds.html` has no hush switch and has a slider for the number of balls rolling.
+- The marquee's word (`paintSign` in `machine.js`) is shrunk until it fits between the two stars with a gap, so "POP-A-SHOT" is whole in every scene.

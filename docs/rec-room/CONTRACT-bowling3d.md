@@ -72,11 +72,11 @@ is handed `geo`, `tuning` and the standing pins' `{ id, x, y }` by `play.js`). T
 
 | Taken from `sim.js` | Who | `sim3d.js` |
 | --- | --- | --- |
-| `createSim(cfg, tuning)` | table | same signature, same geometry (`bowlingGeometry`) |
+| `createSim(cfg, tuning)` | table | same signature; the geometry is `bowlingGeometry3d` (2.3): the pins, deck and pit where the classic has them, the foul line, approach, rack and hand `geo.extra` further down a longer lane |
 | `DT` (1/120) | table | same value, exported |
 | `DROP_S`, `SETTLE_MAX_S` | view, tests | same values and meaning: a pin or ball past the deck's back edge is `off` (pin) or `PIT` (ball) and becomes GONE / is removed `DROP_S` later; the pins are made to rest at the latest `SETTLE_MAX_S` after the ball has gone |
 | `PIN { GONE, UP, DOWN }`, `BALL { LANE, GUTTER, PIT }` | play, view | same objects, same numbers |
-| `sim.geo` | play, table | the same object `bowlingGeometry` returns, plus `geo.ph3`, the 3D pin's height in px (`pinHeightPx`) |
+| `sim.geo` | play, table | the object `bowlingGeometry3d` returns (the fields of `bowlingGeometry`, plus `long`, `k`, `extra`, `classicL`; `L` is the lane's own length), plus `geo.ph3`, the 3D pin's height in px (`pinHeightPx`) |
 | `sim.moving` | play, table | same: a ball exists or the pins have not rested |
 | `sim.shoot({ x, y, vx, vy, spin, ball })` | table | same rules (speed capped at `maxSpeed * s`, spin clamped to [-1, 1], ignored while a ball exists); returns the ball or null |
 | `sim.step()` | table | advances `DT`; returns the reused event array |
@@ -100,9 +100,9 @@ style uses `view3d.js`. So no reader has to change for the sim; Job 3 only picks
   from `x0` to `gx0` and from `x1` to `gx1`); the kickbacks are walls at `gx0` and `gx1`; past the
   deck's back edge (y < `deckY0`) is the pit, its floor 10 in down and its back cushion at `maskY`.
   One inch is `geo.lw / 41.5` px; gravity is 386 in/s^2 in those px.
-- The ball: on the lane it is the classic sim's ball, the same equations, sub-steps and numbers
-  (skid, the late hook from `spin`, the gutter and the pit), so its path to the pins is the
-  classic path bit for bit until it first touches a pin. It is heavy and stays on the deck:
+- The ball: on the lane it is the classic sim's ball, the same equations and sub-steps (skid, the late
+  hook from `spin`, the gutter and the pit), with its friction, hook and gutter drag rescaled for the
+  longer run (2.3), so its path is the classic path stretched along the lane. It is heavy and stays on the deck:
   pins push it sideways and back (impulses in x and y), never up. It rolls visibly: its quaternion
   turns with its speed over its radius.
 - A pin: a rigid body of revolution (mass 1.53 kg; inertia from the profile in `pinshape.js`),
@@ -117,6 +117,25 @@ style uses `view3d.js`. So no reader has to change for the sim; Job 3 only picks
 - Standing or down: a pin is UP while its axis is within 45 degrees of upright and its base is on
   the deck; DOWN otherwise (`fall` once when it first goes over). At rest the count is made the
   same way.
+
+### 2.3 The long lane (round two, 2026-12-17)
+
+The owner, after playing on iPads: "I want the lane to be longer, really, everything." The classic lane
+is 2.7 lane widths from the foul line to the head pin. `bowlingGeometry3d(cfg, tuning, k)` in
+`tuning.js` (with `LANE3D`) puts `k` times that run there: **k = 3.5** (the longest allowed; a
+medium flick, 1750 px/s, takes 2.16 s from the foul line to the head pin, a real ball about 2.3).
+
+- Same throw, stretched: a throw is the same throw on a lane `k` times as long that takes `k` times as
+  long. `laneTuning3d(tuning, k)` gives the ball friction `/k`, hook pull `/k^2`, the spin's fading `/k`
+  and the gutter drag `/k` (the sim and the computer both use it). Then the ball crosses the head pin's
+  row at the same place across the lane and at the same speed as on the classic lane, for a throw whose
+  sideways speed is `1/k` of the classic one (test: worst 2.7 px across and 0.05 percent in forward speed
+  over 60 random throws, hooked or straight). Pinfall is the classic bands without any change to the pins
+  or the ball's mass (pocket hits 8.9 pins, about a third strikes; head-on 6.9 with splits; thin 2.8).
+- A hooked ball enters the pins at `1/k` of the classic angle (it covers the same sideways distance over
+  a longer run). The sweeps show it makes no difference to the pinfall bands.
+- A ball in the gutter runs the whole long channel (its drag is `/k` too; tested at 650 and 1500 px/s).
+- `SETTLE_MAX_S` counts from the ball's going, so it needs no change.
 
 ## 3. `view3d.js`, `camera3d.js` (package V: owns sections 3 and 5)
 
@@ -238,6 +257,63 @@ paintings), `pinmesh3d.js` (pin lathe, sphere, poses), `view3d.js` (`createView3
 - Reflections are a mirrored second draw of the pins and balls masked to the lane, not a screen-space
   reflection: nothing else (the kickbacks, the bar) is mirrored.
 
+### 3.8 As built, round two (2026-12-17): the classic look on the long lane
+
+The owner played the first 3D lane on real iPads and asked for the classic's look, a longer lane, a
+scoreboard that is never cut off, and more depth. Sections 3.2 to 3.7 describe round one; where they
+disagree, this section is the truth.
+
+- **The geometry is `bowlingGeometry3d(cfg, tuning)`** (k from `LANE3D.k`, now 3.5). The view reads
+  every position from it and hard-codes none. `pictureOf` uses `2H + G` for the room frame (on the long
+  lane `geo.L` is the lane's own length, not the picture).
+- **The camera** is fitted from the taper (the lane's width at the head pin over its width at the
+  foul line), the foul line's row and width, and the head pin's row; `shift` moves the eye right by
+  that many lane widths (the rack stays on the picture) and a lens shift (`cam.cx`, the principal
+  point off the middle; `pictureMatrix3d` adds it) puts the head pin back in the middle. `VIEW3D`:
+  duo `{taper .63, foulW .6, foulF .48, headF .47, shift .6, centre 1}` (`foulF` a fraction of `H`
+  down the bowler's iPad, `headF` down the far iPad), solo `{taper .6, foulW .52, foulF .8, headF .35,
+  shift .5, centre 1}` (fractions of the screen). At k 3.5: pitch about 18 to 19 degrees on two iPads,
+  about 9 on one; head pin 8.7 percent of `H` (744 by 1133), 9.2 (820 by 1180), 10.0 (1024 by 1366)
+  on two iPads, 7.3 to 7.8 percent on one. Pins taller than this need a squatter lane: the rack at the
+  lane's right and the pins' size bound the taper to about 0.6 (the classic itself uses 0.62).
+- **The floor is the classic painting.** `paintFloor` (lane3d.js) makes a classic `createView` with
+  the long geometry and no perspective (`perspTaper 1, deckDepth 1, nearLean 0`) and draws an empty
+  model a band at a time straight into one GL texture: the boards and joints, arrows, dots, pin spots,
+  foul line, gutters' paint, capping, the ball return's cover and rack, the neighbours' lanes, the
+  gloss. One lane's tile (`floorTile`, from the capping's left edge to the middle of the track cover),
+  mirrored across the hall by the sampler as the classic far screen does. Rows: about 0.75 a px over
+  the far part, 1.6 a px over the last 2.2 lane widths and the approach (`floorMap`, at most 8192 rows;
+  about 1300 by 5200 texels at 820 by 1180). The cosmic gutters' chasing lights are left out of the
+  painting (the 3D view runs them live). The room's shader divides by the light a level floor gets
+  (`uRef`) and uses a flat tone curve (`toneFlat`), so the painting shows as painted, then adds the 3D
+  light: shadows, contact shadows, oil and its sheen, a soft mirror of the wall.
+- **Real 3D parts on top of the painting:** the gutters of every lane as curved channels (seen down
+  into), raised capping with its edge, the kickbacks, a dark deep pit with the cushion, the ball
+  return's hood, rack housing and rails, the floor running on under the bowler (to `L + 30 lane widths`).
+- **The wall** is the classic `wallUnit` (exported from view.js) over every lane of the hall, the
+  neighbours dimmed as on the classic far screen, the dark of the pinsetters under the units.
+- **The scoreboard** is a screen hung square to the bowler's eye and fitted in the picture, not on the
+  wall: across the top of the far screen (two iPads: rows 0.016 to 0.181 of `H`; one iPad: 0.012 to
+  0.142 of the screen), 2.2 percent of the width in from each side. Its frame is painted in the look's
+  style (cream enamel, teal lip and lamps; a wooden bezel with orange and gold and brass screws;
+  black with neon borders and dots), once per layout; the real `scorer.js` draws into its opening in
+  the classic far screen's units (width `W`). Names, every frame and the totals fit at 744, 820 and
+  1024 wide, on one iPad and on two (checked by eye in the pictures listed in 5.4).
+- **Balls** wear the classic `bakeBallTex` surface (exported), six to a texture. **Pins** add a shadow
+  side in the look's pin shade, a darker neck, the lacquer's long highlight down the belly, a rim of
+  light from the units, besides round one's key and fill, contact and cast shadows and lacquer.
+- **Free room for the DOM score panel** (fractions of each screen, the screen as its owner holds it):
+  the bowler's iPad (two iPads): a full-width band from 0.80 to 1.00 of `H` (the ball's hold stops at
+  0.71 plus its radius; the rack ends at 0.79). The watcher's iPad: the 3D scoreboard fills 0.016 to
+  0.181 across the width; below it the masking units, the pins (to 0.47) and the lane; only the
+  neighbour's lane, x 0.88 to 1.00 from 0.35 down, is free (a narrow strip). One iPad: the 3D
+  scoreboard fills 0.012 to 0.142 across the width; below the approach, x 0 to 0.70 from 0.91 to 1.00
+  (the rack takes x 0.71 to 0.95 down to 0.95).
+- **Known limits now:** the build paints the floor once per look and size (about 0.3 s on a Mac; more
+  on an iPad, not measured). The far part of the lane is at 0.75 rows a px, so its boards soften with
+  distance (as they would). Cosmic pins are lighter than the classic's violet. The mirror is still a
+  second draw of pins and balls. `woodParams` and `WOOD_FS` are no longer used by the view.
+
 ## 4. Joining them: `play.js`, `table.js`, `bot.js` (package S, after sections 2 and 3)
 
 As built, 2026-12-17. Style 0 is the game as it was: the same sim, view, bot aim and messages
@@ -262,16 +338,27 @@ As built, 2026-12-17. Style 0 is the game as it was: the same sim, view, bot aim
   lane's transform, or `view3d.screenToLane` / `laneToScreen`. The flick takes the touch at the
   hand's height; a touch on the rack is taken again at `rackZ`; `nearScale` is the classic lane's
   only. The hint, the totals and the call panel's width use `laneScreenW`.
-- The flick: in 3D the gain is multiplied by `lane.scale / (laneScreenW / lw)`, so a finger moving
-  at a given speed on the glass sends the ball as fast as it does on the classic lane.
+- The flick (round two): `fingerFactors()` in `play.js` measures the camera at the foul line, at the
+  hand's height: `jx`, `jy` are the lane px a CSS px of finger covers across and along the lane. The
+  forward gain is `1 / (lane.scale * jy)` (the same ball speed for the same finger speed on the glass as
+  the classic lane; the first round's width-only guess was off by 2.2 on one iPad), and `flickSide`
+  (`flick.js` multiplies the sideways part by it) is `(jy / jx) / k`, so a turn of the finger lands the
+  ball at the same place across the lane at the pins as on the classic lane though the run is `k` times
+  longer. `LANE3D.aimDamp` 0 turns the `1/k` off (the ball then goes where the picture's perspective
+  says, and a given finger error misses by `k` times as much). The hook is read by `throw.js` from the
+  finger as it is on the glass (`spinSide = jy / jx`), not from the damped shot. Where a ball may be
+  carried and set down (`holdMaxY`, `homeY`, `foulY`, the rack slots) comes from the long geometry.
+- The ball's trip home (`cycle.js` `returnPlan`) is as long in seconds as on the classic lane on purpose
+  (the track under the long lane is longer, so the ball is quicker on it).
 - No WebGL2 (a probe at start) or a view that will not build: the host or the only iPad plays the
   classic lane and says `The 3D lane cannot run on this iPad. This is the classic lane.`; a guest
-  keeps the host's 3D physics, draws them with the classic view (sim3d keeps the classic fields)
-  and asks the host once for the classic lane.
+  asks the host for the classic lane at once (again every step until the link takes it) and, until the
+  host answers, shows only the line `The 3D lane cannot run on this iPad.` on a dark screen and takes no
+  throw: the classic view cannot draw the long lane, so there is no picture to be wrong.
 - `bot.js`: `chooseShot({ ..., lane: '3d' })` uses `LEVEL_3D`, the same levels with the aim
-  retuned for real pins (easy `aim` 0.15, medium `aim` 0.046, hard `aimFirst` 0.036). Over 60
-  games each on the 3D sim: easy 105, medium 156, hard 197 (classic bands 85-115, 135-165,
-  185-215). The classic levels are unchanged.
+  retuned for real pins on the long lane (easy `aim` 0.16, medium 0.051, hard `aimFirst` 0.037), and
+  the long lane's friction and hook (`laneTuning3d`) in its allowance for a hook. Averages are in the
+  bot test (classic bands 85-115, 135-165, 185-215). The classic levels are unchanged.
 - Tests: `tools/recroom-bowling3d-sim-test.mjs` (the physics), `tools/recroom-bowling3d-bot-test.mjs`
   (the computer's levels on the 3D lane), `tools/recroom-bowling3d-link-test.mjs` (one iPad and
   two on the 3D lane, the guest in step after every ball, a change of lane from either iPad).
@@ -299,3 +386,62 @@ house rules).
 Every demo in all three looks in a browser tab (no console errors): rack, hand, roll, strike, down,
 sweep at three moments, return, foul with the seam target, and the two-iPad pair at gap 83.
 
+### 5.4 As built, round two
+
+- `?sim=1` builds its geometry with `bowlingGeometry3d` like every other mode; `k=<n>` overrides
+  `LANE3D.k` for the dev page. The `cam_<key>` overrides now take `taper`, `foulW`, `foulF`, `headF`,
+  `shift`, `centre`.
+- `recroom-bowling3d-cam-test.mjs` now runs on the long geometry at k 2.5 and 3.5, on 744, 820, 768
+  and 1024 wide iPads with gaps 0, 40, 83 (and 150, 300 for the round trips): the pinned rows, the
+  head pin in the middle and at least 8.5 percent of `H` (duo) or 7 percent (solo, portrait iPads),
+  the back pins below 0.27 `H`, the rack and the hand on the bowler's iPad, straight lane edges
+  through the seam, exact round trips, host and guest identical.
+- `recroom-bowling3d-view-test.mjs` adds the floor's map (fits 8192 and Safari's canvas area, rows
+  run down the lane, more rows near the bowler, our lane among the hall's, no overlaps).
+- Pictures compared side by side with the classic `dev/bowling-art.html` (`scene=full`), every look,
+  on one iPad, on the two-iPad pair and on the watcher's iPad turned: rack, hand, roll, strike,
+  sweep, foul.
+
+
+### 5.5 Round two, the fit (B3, 2026-12-17; follow-ups the same day)
+
+The owner played on two real iPads: the lane looked too short and the scoreboard cut off "You" and
+"Them". The camera and the approach were refitted. S2's physics and V2's art stay.
+
+- Camera (`VIEW3D`): two iPads taper 0.47 (was about 0.6), `foulW` 0.6, `foulF` 0.51, `headF` 0.42,
+  `shift` 0.08. One iPad taper 0.42, `foulW` 0.52, `foulF` 0.69, `headF` 0.27, `shift` 0.02. The lane's
+  middle line leans under 1 degree from upright on the glass (limit 2.5). Head pin: 6.6, 7.0 and 7.6
+  percent of the far iPad's height at 744, 820 and 1024 wide (two iPads); 5.2 to 5.5 percent on one iPad.
+  The one iPad's lane is a little shorter on the glass than before (`foulF` 0.74 to 0.69): that is the
+  price of the whole rack fitting on the approach.
+- One iPad is told apart by `isOneIpad(cfg)` in `tuning.js`: `G` is 0 and the shape is the 820 by 1180
+  shape. The geometry only gets `{ W, H, G }`, so the shape is all it has. A pair on an exact 820x1180
+  table with a gap of 0 would read as one iPad: harmless, it just takes the one iPad's rack numbers.
+  The sim, the pick-up code and the view all read the numbers from `bowlingGeometry3d`.
+- Geometry (`LANE3D`, `LANE3D.solo` and `bowlingGeometry3d`, 3D only, the classic geometry is untouched):
+  `approach` 2.6 lane widths, `home` 1.6 (one iPad 1.8: foul line to where a ball in the hand starts),
+  `calib` 0.8 (one iPad 0.7: where the flick gain is measured, as a fraction of foul line to home),
+  `rackIn` 0.15 (0.2), `rackTop` 3.4 (3.2: the far slot's centre, in ball radii below the foul line),
+  `rackMouth` 1.0 (0.9: the hood's reference above the far slot), `rackStep` 2.1 (2.3) ball radii for the
+  first gap and `rackGrow` 1.0 (1.12) for each further one. The whole rack, its hood and its housing
+  stand on the approach: the hood's far end is 0.3 (one iPad 0.2) ball radii behind the foul line, and
+  nothing is over the gutter or the lane. The cam test checks it at all three sizes.
+  Rack balls are touch targets of at least 44 by 44 CSS px that do not overlap; `slotAt` in `play.js`
+  uses 0.49 of the gap to the nearest neighbour as its reach in the 3D view (the classic keeps 1.15
+  radii).
+- Room to throw at 820x1180: foul line to the bottom edge 578 px (two iPads) and 366 px (one iPad);
+  ball home to foul line 466 and 199 px. The cam test pins these, scaled with H, at all three sizes.
+- The totals panel (`updateBoard` in `play.js`, CSS inline there): on the bowler's iPad and the one
+  iPad it sits bottom left, on the watcher's iPad (and the turned pass-and-play screen) top left (top
+  right when turned), always upright for its screen, 76 to 104 px wide, off the lane. The help line
+  moved to the approach, 45 percent of the way from the foul line to home (3D only). The strike and
+  spare call rides at 0.28 of the screen on a pair's bowler iPad (0.34 on one iPad, 0.36 in the classic)
+  so it clears the rack's hood.
+- The scoreboard on one iPad keeps 64 CSS px free on each side (`MENU_CLEAR` in `view3d.js`: the menu
+  button is 8 px in and 48 px square, so the board is 8 px clear of it) and is centred. On two iPads the
+  board is on the other iPad's turned screen, so it is never beside the button.
+- The flick: S2's rule is unchanged (`LANE3D.aimDamp` 1, `fingerFactors`). Its gain is measured at
+  `calib` instead of at the foul line, because real flicks release well below it. At the same finger
+  speed the ball goes 0.97 to 1.01 of the classic's speed on one iPad and two. Nothing was run on a
+  real iPad.
+- Small things: the Cosmic pins take the classic's violet; `woodParams` and `WOOD_FS` were removed.

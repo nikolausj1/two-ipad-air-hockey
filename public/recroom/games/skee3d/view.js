@@ -24,7 +24,8 @@
 import { createKit, mat4, canvas2d } from '../../gl/kit.js';
 import { pictureMatrix } from './camera.js';
 import { geometry } from './tuning.js';
-import { MAT, buildMachine, paintLane, paintBoard, paintNumbers, paintFace, paintCarpet, hoodLayout, CAB } from './machine.js';
+import { MAT, buildMachine, buildProps, paintLane, paintBoard, paintNumbers, paintFace, paintCarpet, hoodLayout, CAB } from './machine.js';
+import { paintDuoArt, paintDuoNumbers, duoArtMaps, duoRack, duoControls } from './duoart.js';
 import { FRONT, dispenserFace, paintFrontWear, paintSteel, paintLabels, paintDisplay, displayText, LABEL_ROWS } from './front.js';
 import { ballGeometry, BALL_GLSL, WOOD_COUNT } from './ballart.js';
 import { LIGHT, PAL, NEON, lin, hex } from './theme.js';
@@ -219,6 +220,7 @@ uniform vec3 uBN;
 uniform vec4 uRing[7];   // centre u, v, radius, number row
 uniform vec4 uHole[7];   // hole centre u, v, radius
 uniform float uGlow[7];
+uniform float uDuo;      // the two-iPad machine: the classic's look for the rings (no glow at rest, numbers inside the cups)
 uniform vec3 uGlowCol;
 uniform vec3 uHundredCol;
 uniform sampler2D uNoise;
@@ -293,8 +295,15 @@ uniform float uDispK;
 uniform float uLocked;
 uniform float uFloorZ;
 uniform vec2 uLaneP;       // the foul line's y, the hop's start y
+uniform sampler2D uNearTex; // the two-iPad machine: the classic's painting of its near half (duoart.js)
+uniform vec2 uNearX;        // uv.x = x * uNearX.x + uNearX.y
+uniform vec4 uNearA;        // classic rows: the near end, the hop's start, the lip; the hop's start y
+uniform vec4 uNearB;        // the lip's y, the texture's first row and its rows, the lane's half width
+uniform float uHoleDepth;
 in vec3 vPos; in vec3 vLoc; in vec3 vN; in vec2 vUV; flat in vec2 vEx;
 out vec4 fragColor;
+
+float nearRow(float y) { return y <= uNearA.w ? uNearA.x + (uNearA.y - uNearA.x) * y / uNearA.w : uNearA.y + (uNearA.z - uNearA.y) * (y - uNearA.w) / (uNearB.x - uNearA.w); }
 
 const int SEGS[11] = int[11](63, 6, 91, 79, 102, 109, 125, 7, 127, 111, 0);
 const vec2 SA[7] = vec2[7](vec2(0.1, 0.95), vec2(0.5, 0.92), vec2(0.5, 0.47), vec2(0.1, 0.05), vec2(0.05, 0.47), vec2(0.05, 0.92), vec2(0.1, 0.5));
@@ -343,7 +352,24 @@ void main() {
   vec3 L = vLoc;
   float dist = length(uEye - vPos);
 
-  if (mat == ${MAT.LANE}) {
+  if (mat == ${MAT.CLASSIC}) {
+    // the classic machine's own painting (cork, chevrons, foul line, rails, plates, chute), lit for real
+    vec2 nuv = vec2(L.x * uNearX.x + uNearX.y, (nearRow(L.y) - uNearB.y) / uNearB.z);
+    albedo = texture(uNearTex, nuv).rgb;
+    float f1 = tx(L.xy * 38.0).g, f3 = tx(L.xy * 110.0).a;
+    bool rail = abs(L.x) > uNearB.w + 0.002;
+    if (rail) {
+      // enamel: glossy, a fine orange peel
+      albedo *= 0.96 + 0.08 * f1;
+      gloss = 0.6; specK = 0.3;
+      h = f3 * 0.3; bk = 0.00015;
+    } else {
+      // cork: matte, a little grain to catch the light
+      albedo *= 0.92 + 0.16 * f1;
+      gloss = 0.15; specK = 0.06;
+      h = f1 * 0.6 + f3 * 0.4; bk = 0.0003;
+    }
+  } else if (mat == ${MAT.LANE}) {
     // the runway's carpet: deep red wool, painted wear (dark patches, chevrons, the foul line) from the
     // lane texture, the pile's grain from the mipmapped noise so nothing shimmers at a grazing angle
     vec3 base = texture(uLaneTex, vUV).rgb;
@@ -435,15 +461,16 @@ void main() {
       vec3 nb = vec3(dot(N0, uBU), dot(N0, uBV), dot(N0, uBN));
       float rdl = length(rd) + 1e-5;
       float radial = dot(nb.xy, rd / rdl);
-      float numW = rg.w > 4.5 ? 0.125 : 0.11;
+      float numW = (uDuo > 0.5 && uDuo < 1.5) ? (rg.w > 4.5 ? 0.085 : 0.062) : (rg.w > 4.5 ? 0.125 : 0.11);
       float hs = numW / (2.0 * rg.z);
-      float hn = (hh - 0.006) / 0.057;
+      float hn = (uDuo > 0.5 && uDuo < 1.5) ? (hh - 0.004) / 0.05 : (hh - 0.006) / 0.057;
       float row = rg.w;
       float t = -1.0;
       if (radial > 0.75 && abs(nb.z) < 0.6) t = (ang + 1.5707963) / (2.0 * hs) + 0.5;           // near side, outside
       else if (radial < -0.75 && ri >= 2 && ri < 5 && abs(nb.z) < 0.6) t = 0.5 - (ang - 1.5707963) / (2.0 * hs); // far wall inside: seen from the lane
       if (t > 0.0 && t < 1.0 && hn > 0.0 && hn < 1.0) mask = texture(uNumTex, vec2(t, (row + 1.0 - hn) / 6.0)).r;
       mask *= 0.96 * (1.0 - 0.3 * smoothstep(0.6, 0.85, n2));
+      if (uDuo > 0.5 && uDuo < 1.5) mask = 0.0; // the two-iPad machine prints each number on its cup's floor, where the camera can read it (the low 'Standing' view, uDuo 2, cannot see a floor: the walls carry them)
       float g = uGlow[ri];
       emit = glowColor(ri) * max(g - 0.1, 0.0) * 1.5 * smoothstep(0.02, 0.068, hh);
     }
@@ -457,6 +484,7 @@ void main() {
     albedo = vec3(0.48, 0.49, 0.5) * (0.7 + 0.5 * n2);
     gloss = 0.7; specK = 0.8;
     float g = uGlow[ri];
+    if (uDuo > 0.5) g = max(g - 0.1, 0.0); // the classic's rings do not glow at rest
     emit = glowColor(ri) * g * 2.6;
     // a lit trim also shows in its own surface: the milky cap
     albedo = mix(albedo, glowColor(ri) * 0.7, clamp(g * 0.5, 0.0, 0.8));
@@ -464,12 +492,45 @@ void main() {
     // a hole's throat: dark, a lamp's spill high on its wall
     int ri = int(param + 0.5);
     vec3 bp = boardCoords(L);
-    float dep = clamp(-bp.z, 0.0, 0.14);
-    albedo = vec3(0.018, 0.02, 0.024) * (0.7 + 0.6 * tx(L.xy * 40.0).g);
-    gloss = 0.4; specK = 0.2;
+    float dep = clamp(-bp.z, 0.0, 0.3);
     float g = uGlow[ri];
+    if (uDuo > 0.5) {
+      // the classic's cup: shallow. The wall is the board's paint just inside the rim, going dark toward the bottom;
+      // the bottom is lit and carries the ring's number in the classic's lettering
+      float t = clamp(dep / uHoleDepth, 0.0, 1.0);
+      vec3 wc0 = vec3(0.44, 0.48, 0.38), wc1 = vec3(0.13, 0.16, 0.12);
+      albedo = mix(wc0, wc1, pow(t, 0.7));
+      float floorK = smoothstep(0.9, 0.98, t) * smoothstep(0.6, 0.9, abs(dot(N0, uBN)));
+      vec2 rd = bp.xy - uHole[ri].xy;
+      float R = uHole[ri].z;
+      // the near wall hides the near part of the floor: the part in view is a lens, as long along the view as the cup is
+      // wide less what the wall hides (the wall's height and the depth, over the view's rise); the number sits in the lens
+      vec3 ev = boardCoords(uEye) - bp;
+      vec2 hid = ev.xy * (0.068 + uHoleDepth) / max(ev.z, 0.05);
+      float nh = min(min(R < 0.06 ? 1.4 * R : 1.7 * R, 0.115) * 1.14 / 1.73, 0.92 * max(2.0 * R - length(hid), 0.02));
+      float nw = nh * 1.73;
+      vec2 st = (bp.xy - (uHole[ri].xy - 0.5 * hid)) / vec2(nw, nh) + 0.5;
+      float mask = 0.0;
+      if (st.x > 0.03 && st.x < 0.97 && st.y > 0.06 && st.y < 0.94) mask = texture(uNumTex, vec2(st.x, (uRing[ri].w + 1.0 - st.y) / 6.0)).r;
+      vec3 fl = vec3(0.34, 0.38, 0.30) * (0.8 + 0.3 * tx(L.xy * 30.0).g);
+      fl *= 1.0 - 0.45 * smoothstep(R * 0.55, R * 1.0, length(rd));
+      albedo = mix(albedo, mix(fl, uInk, mask * 0.95), floorK);
+      gloss = 0.3; specK = 0.1;
+      float gg = max(g - 0.1, 0.0);
+      emit = glowColor(ri) * gg * (1.9 * exp(-dep * 26.0) + 0.1 * exp(-dep * 6.0)) * (1.0 - 0.8 * mask * floorK); // the number stays dark in the flash
+      emit += albedo * mix(0.5, 0.75, floorK); // lit from the room: the cup is shallow, its bottom is in the light, not black
+      ao = mix(1.0, 0.55, t * (1.0 - floorK * 0.6));
+    } else {
+    // a shallow cup, as the classic paints it: the board's paint just inside the rim, dark green-grey going
+    // down, black at the floor
+    float t = pow(clamp(dep / uHoleDepth, 0.0, 1.0), 0.8);
+    vec3 c0 = vec3(0.41, 0.44, 0.33), c1 = vec3(0.09, 0.12, 0.09), c2 = vec3(0.012, 0.016, 0.015), c3 = vec3(0.0);
+    vec3 hc = t < 0.3 ? mix(c0, c1, t / 0.3) : t < 0.75 ? mix(c1, c2, (t - 0.3) / 0.45) : mix(c2, c3, (t - 0.75) / 0.25);
+    albedo = hc * (0.7 + 0.6 * tx(L.xy * 40.0).g);
+    gloss = 0.3; specK = 0.1;
     emit = glowColor(ri) * g * (1.9 * exp(-dep * 26.0) + 0.1 * exp(-dep * 6.0));
-    ao = exp(-dep * 18.0);
+    ao = mix(1.0, 0.25, t);
+    }
   } else if (mat == ${MAT.STEEL}) {
     vec2 q = triUV(L, N0);
     float st = texture(uSteelTex, q * 2.4).r;
@@ -677,12 +738,14 @@ ${NOISE}
 ${LIGHTING}
 ${BOARDLIB}
 uniform sampler2D uBoardTex;
+uniform vec4 uBoardMap;   // uv.x = u * x + y, uv.y = v * z + w
+uniform vec2 uBoardSize;  // half width, length
 in vec3 vPos; in vec3 vLoc; in vec3 vN; in vec2 vUV; flat in vec2 vEx;
 out vec4 fragColor;
 void main() {
   vec3 bp = boardCoords(vLoc);
   for (int i = 0; i < 7; i++) if (length(bp.xy - uHole[i].xy) < uHole[i].z) discard;
-  vec2 uv = vec2((bp.x + 0.37) / 0.74, 1.0 - bp.y / 0.98);
+  vec2 uv = vec2(bp.x * uBoardMap.x + uBoardMap.y, bp.y * uBoardMap.z + uBoardMap.w);
   vec3 albedo = texture(uBoardTex, uv).rgb;
   float n1 = tx(bp.xy * 14.0).r, n2 = tx(bp.xy * 90.0).g, n3 = tx(bp.xy * 420.0).a;
   albedo *= 0.9 + 0.14 * n2 + 0.05 * n3;
@@ -699,7 +762,7 @@ void main() {
     ao *= 1.0 - 0.45 * exp(-dw * 85.0);
     emit += glowColor(i) * max(uGlow[i] - 0.1, 0.0) * exp(-dw * 16.0) * 1.1;
   }
-  float dwL = min(0.37 - abs(bp.x), 0.98 - bp.y);
+  float dwL = min(uBoardSize.x - abs(bp.x), uBoardSize.y - bp.y);
   ao *= 1.0 - 0.4 * exp(-dwL * 80.0);
   vec3 N = bumpN(N0, vPos, n2 * 0.5 + n3 * 0.2, 0.0006);
   float sh = keyShadow(vPos, N0);
@@ -791,16 +854,17 @@ out vec4 fragColor;
 void main() {
   int i = int(vEx.x + 0.5);
   float S = vEx.y;
-  float g = max(uGlow[i] - 0.09, 0.0);
+  float g = max(uGlow[i] - (uDuo > 0.5 ? 0.12 : 0.09), 0.0);
   if (g <= 0.0) discard;
   float R = uRing[i].z;
   float r = length(vUV);
   float d = r - R;
   float edge = 1.0 - smoothstep(0.62, 1.0, max(abs(vUV.x), abs(vUV.y)) / S);
-  float inside = (r < R && i != 0) ? 0.3 * (1.0 - 0.5 * r / R) : 0.0;
+  float inside = (r < R && i != 0) ? (uDuo > 0.5 ? 0.08 : 0.3) * (1.0 - 0.5 * r / R) : 0.0;
   float halo = exp(-d * d / 0.0013) * 0.75 + exp(-abs(d) * 12.0) * 0.28 + inside * exp(-d * d / 0.02);
   if (i == 0) halo *= smoothstep(0.03, -0.05, vUV.y);
   vec3 c = glowColor(i) * halo * g * edge * (0.7 + 0.8 * uDim);
+  if (uDuo > 0.5) c *= 0.7; // the classic's lit ring keeps its number readable
   c = c / (1.0 + c * 0.8);
   fragColor = vec4(pow(c, vec3(1.0 / 2.2)) * 0.75, 1.0);
 }
@@ -867,6 +931,11 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
   const maxPixels = look.pixels || 3.0e6;
   const showNeighbours = look.neighbours !== false;
   const vignette = look.vignette != null ? look.vignette : 0.5;
+  const duo = !!look.duo; // the two-iPad machine (CONTRACT-skee3d.md section 11)
+  // with no haze the two-iPad picture is brighter than the room's: brought back to the classic painting's own values
+  const DUO_EXPOSURE = 0.6;
+  const duoMaps = duo ? duoArtMaps(geo) : null;
+  const duoOpts = duo ? { duo: true, rack: duoRack(geo), controls: duoControls(geo) } : {};
   let kit = null;
   let gl = null;
   let res = null;
@@ -875,7 +944,7 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
   let loadMs = 0;
   const stats = { calls: 0, tris: 0 };
   // the painted pieces, kept so a lost context can be rebuilt without painting again
-  const art = { lane: null, board: null, nums: null, face: null, carpet: null, wear: null, steel: null, labels: null, disp: canvas2d(8, 8), dispKey: '' };
+  const art = { lane: null, board: null, nums: null, face: null, carpet: null, wear: null, steel: null, labels: null, near: null, disp: canvas2d(8, 8), dispKey: '' };
   paintDisplay(art.disp, displayText(null));
 
   const picM = new Float32Array(16);
@@ -933,19 +1002,25 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     r.pNet = k.program(VS_NET, FS_NET);
     r.pHalo = k.program(VS_MACH, FS_HALO);
     r.shadow = k.shadowTarget(shadowSize);
-    machine = buildMachine(geo);
-    hoodL = hoodLayout(geo);
+    machine = buildMachine(geo, duoOpts);
+    hoodL = hoodLayout(geo, duoOpts);
     r.solid = mk(machine.solid);
     r.board = mk(machine.board);
     r.room = mk(machine.room);
-    r.net = mk(machine.net);
+    r.net = machine.net.position.length ? mk(machine.net) : null; // the two-iPad machine has none
     r.halo = mk(machine.halo);
     const bg = ballGeometry(geo.ballR);
     r.ball = kit.mesh({ position: bg.position, normal: bg.normal, uv: bg.uv, index: bg.index });
     r.noise = k.bake(FS_NOISE, NOISE_SIZE, NOISE_SIZE, { mipmap: true, repeat: true, aniso: 8 });
-    if (!art.lane) art.lane = paintLane(geo);
+    if (duo && !art.near) {
+      const da = paintDuoArt(geo, Math.min(2, Math.max(1, dprMax)));
+      art.near = da.near;
+      art.board = da.board;
+      art.face = [da.glass, da.glow];
+    }
+    if (!art.lane) art.lane = duo ? canvas2d(4, 4) : paintLane(geo);
     if (!art.board) art.board = paintBoard(geo);
-    if (!art.nums) art.nums = paintNumbers();
+    if (!art.nums) art.nums = duo ? paintDuoNumbers() : paintNumbers();
     if (!art.face) art.face = paintFace(geo);
     if (!art.carpet) art.carpet = paintCarpet();
     if (!art.wear) art.wear = paintFrontWear();
@@ -961,6 +1036,10 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     r.steelTex = k.texture(art.steel, { mipmap: true, srgb: false, aniso: 8, repeat: true });
     r.labelTex = k.texture(art.labels, { mipmap: true, srgb: false, aniso: 8 });
     r.dispTex = k.texture(art.disp, { mipmap: true, srgb: true, aniso: 8 });
+    r.nearTex = art.near ? k.texture(art.near, { mipmap: true, srgb: true, aniso: 16 }) : r.laneTex;
+    const pr = buildProps(geo, duoOpts.controls);
+    r.knob = mk(pr.knob);
+    r.dime = mk(pr.dime);
     // the neighbours either side
     mat4.translate(-CAB.pitch, 0, 0, nbM[0]);
     mat4.translate(CAB.pitch, 0, 0, nbM[1]);
@@ -1054,10 +1133,10 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     gl.uniform3fv(u.uEnvSpot, LIGHT.envSpot);
     gl.uniform3fv(u.uNeonA, LIGHT.neonA);
     gl.uniform3fv(u.uNeonB, LIGHT.neonB);
-    gl.uniform1f(u.uExposure, LIGHT.exposure);
+    gl.uniform1f(u.uExposure, LIGHT.exposure * (duo ? DUO_EXPOSURE : 1));
     gl.uniform1f(u.uNbK, 1);
     gl.uniform3fv(u.uFog, LIGHT.fog);
-    gl.uniform1f(u.uFogK, LIGHT.fogK);
+    gl.uniform1f(u.uFogK, duo ? 0 : LIGHT.fogK); // the two-iPad camera stands 16 m off: no haze between it and the machine
     gl.uniform3f(u.uRes, bw, bh, vignette);
     gl.uniformMatrix4fv(u.uShVP, false, lightVP);
     gl.uniform1f(u.uShTexel, shadowTexel);
@@ -1079,6 +1158,7 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
       gl.uniform4fv(u.uRing, ringU);
       gl.uniform4fv(u.uHole, holeU);
       gl.uniform1fv(u.uGlow, nb ? glowIdle : glowArr);
+      gl.uniform1f(u.uDuo, duoLook);
       gl.uniform3fv(u.uGlowCol, LIGHT.glowCol);
       gl.uniform3fv(u.uHundredCol, LIGHT.hundredCol);
       kit.bindTexture(u.uNoise, 9, res.noise);
@@ -1126,9 +1206,28 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
 
   let nBallU = 0;
   let timeS = 0;
+  let duoLook = duo ? 1 : 0;
   let framesDrawn = 0;
 
   function dc(m) { m.draw(); stats.calls++; stats.tris += m.count / 3; }
+
+  // the lever's knob and the dime (the two-iPad machine): `scene.props` = { knob: [x, y, z] | null, dime: [x, y, z, sink] | null }
+  const propM = new Float32Array(16);
+  function drawProps(p, scene) {
+    const pr = scene && scene.props;
+    if (!pr) return;
+    if (pr.knob) {
+      mat4.translate(pr.knob[0], pr.knob[1], pr.knob[2], propM);
+      gl.uniformMatrix4fv(p.u.uModel, false, propM);
+      dc(res.knob);
+    }
+    if (pr.dime) {
+      mat4.translate(pr.dime[0], pr.dime[1], pr.dime[2], propM);
+      gl.uniformMatrix4fv(p.u.uModel, false, propM);
+      dc(res.dime);
+    }
+    gl.uniformMatrix4fv(p.u.uModel, false, ident);
+  }
 
   function drawBallMesh(p, q, x, y, z, wood, self) {
     ballMatrix(q, x, y, z, ballM);
@@ -1144,6 +1243,14 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
       const b = balls[i];
       if (!b || !b.p) continue;
       fn(b.q, b.p[0], b.p[1], b.p[2], b.wood != null ? b.wood : i, i);
+    }
+    if (scene.rack) {
+      // the caller places the waiting balls itself (the two-iPad machine's chute)
+      for (let k = 0; k < (scene.rackN | 0); k++) {
+        const w = scene.rack[k];
+        fn(w.q, w.p[0], w.p[1], w.p[2], w.wood, -1);
+      }
+      return;
     }
     const n = Math.max(0, Math.min(geo.rack.length, scene.waiting | 0));
     for (let k = 0; k < n; k++) {
@@ -1165,6 +1272,7 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     const r = res;
     const st = lights ? lights.state : null;
     timeS = scene.time != null ? scene.time : performance.now() / 1000;
+    duoLook = duo ? (cam.kind === 'stand' ? 2 : 1) : 0; // the two-iPad machine's rings: numbers on the cups' floors, or on the walls in the low view
     // the lamps
     const glow = st ? st.glow : glowIdle;
     for (let k = 0; k < 7; k++) glowArr[k] = glow[k] != null ? glow[k] : 0.1;
@@ -1197,6 +1305,8 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     gl.uniformMatrix4fv(r.pDepth.u.uModel, false, ident);
     dc(r.solid);
     dc(r.board);
+    drawProps(r.pDepth, scene);
+    gl.uniformMatrix4fv(r.pDepth.u.uModel, false, ident);
     forBalls(scene, (q, x, y, z) => drawBallMesh(r.pDepth, q, x, y, z, 0, 0));
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.colorMask(true, true, true, true);
@@ -1235,8 +1345,13 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     gl.uniform3fv(p.u.uInk, palette.ink);
     gl.uniform3fv(p.u.uDigCol, palette.dig);
     gl.uniform4f(p.u.uHood, hoodL.x0, hoodL.z0, hoodL.W, hoodL.H);
-    gl.uniform4f(p.u.uWinScore, hoodL.score.u0, hoodL.score.v0, hoodL.score.u1, hoodL.score.v1);
-    gl.uniform4f(p.u.uWinBalls, hoodL.balls.u0, hoodL.balls.v0, hoodL.balls.u1, hoodL.balls.v1);
+    if (duoMaps) {
+      gl.uniform4fv(p.u.uWinScore, duoMaps.score);
+      gl.uniform4fv(p.u.uWinBalls, duoMaps.played);
+    } else {
+      gl.uniform4f(p.u.uWinScore, hoodL.score.u0, hoodL.score.v0, hoodL.score.u1, hoodL.score.v1);
+      gl.uniform4f(p.u.uWinBalls, hoodL.balls.u0, hoodL.balls.v0, hoodL.balls.u1, hoodL.balls.v1);
+    }
     gl.uniform1fv(p.u.uDig, dig);
     gl.uniform3f(p.u.uMarq, st ? st.marquee.phase : timeS * 2, st ? st.marquee.level : 0.55, st && st.marquee.mode === 'race' ? 1 : 0);
     gl.uniform1f(p.u.uBulbN, machine.nBulbs);
@@ -1253,15 +1368,26 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     gl.uniform1f(p.u.uLocked, locked);
     gl.uniform1f(p.u.uFloorZ, geo.floorZ);
     gl.uniform2f(p.u.uLaneP, geo.foulY, geo.hop.y0);
+    gl.uniform1f(p.u.uHoleDepth, geo.holeDepth || 0.13);
+    bt(p.u.uNearTex, 10, r.nearTex);
+    if (duoMaps) {
+      gl.uniform2fv(p.u.uNearX, duoMaps.nearX);
+      gl.uniform4fv(p.u.uNearA, duoMaps.nearA);
+      gl.uniform4f(p.u.uNearB, duoMaps.nearB[0], duoMaps.nearB[1], duoMaps.nearB[2], geo.lane.halfW);
+    }
     gl.uniformMatrix4fv(p.u.uModel, false, ident);
     dc(r.room);
     dc(r.solid);
+    drawProps(p, scene);
     // the board (holes cut)
     const bp = r.pBoard;
     bp.use();
     setLighting(bp, false);
     gl.uniformMatrix4fv(bp.u.uVP, false, picM);
     bt(bp.u.uBoardTex, 0, r.boardTex);
+    if (duoMaps) gl.uniform4fv(bp.u.uBoardMap, duoMaps.board);
+    else gl.uniform4f(bp.u.uBoardMap, 1 / geo.board.width, 0.5, -1 / geo.board.length, 1);
+    gl.uniform2f(bp.u.uBoardSize, geo.board.width / 2, geo.board.length);
     gl.uniformMatrix4fv(bp.u.uModel, false, ident);
     dc(r.board);
     // the neighbours: idle machines either side, no shadow map
@@ -1310,6 +1436,11 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
       gl.disable(gl.BLEND);
     }
     // the net, last: coverage as alpha, so no sorting
+    if (!r.net) {
+      gl.bindVertexArray(null);
+      framesDrawn++;
+      return;
+    }
     const np = r.pNet;
     np.use();
     setLighting(np, false);

@@ -184,10 +184,7 @@ export function createThrow({ cam, geo, tuning, onHold, onShot, onLift, onCancel
       return false;
     }
     const power = clamp(Math.pow(sp / num(tu.powerSpeed, 2.4), num(tu.powerCurve, 1)), POWER_MIN, POWER_MAX);
-    // A camera that foreshortens the tray differently from the flat view's (the one-view style) says so in `aimK`
-    // (camera.js oneCamera), so the same flick goes the same way. The other cameras have none: 1, as before.
-    const ak = Number.isFinite(c.aimK) && c.aimK > 0 ? c.aimK : 1;
-    const aim = clamp(num(tu.aimGain, 1) * ak * (vx / -vy), -AIM_MAX, AIM_MAX);
+    const aim = clamp(num(tu.aimGain, 1) * (vx / -vy), -AIM_MAX, AIM_MAX);
     if (onShot) onShot(launch({ x, y, power, aim }, g, tu));
     return true;
   }

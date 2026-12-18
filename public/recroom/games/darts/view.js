@@ -2951,7 +2951,12 @@ export function createView(opts) {
     }
     // the darts in the board, the wall, the shelf
     const darts = m.darts || [];
-    drawStuck(ctx, darts, m.pull && m.pull.dur > 0 ? m.pull : null);
+    const pullOn = m.pull && m.pull.dur > 0 ? m.pull : null;
+    // First person draws the darts in 3D when it can (view-fp3d.js); while they are pulled they are drawn with
+    // what moves, last, since they come out toward the thrower and across the seam.
+    const fp3 = fpOn && fp.has3d();
+    if (!fp3) drawStuck(ctx, darts, pullOn);
+    else if (!pullOn) fp.drawStuck3d(ctx, darts);
     drawLabel(ctx, m.label);
     drawRing(ctx, m.aim, now);
     if (intro && it < INTRO_MS) {
@@ -2977,10 +2982,12 @@ export function createView(opts) {
         ctx.fillRect(0, g.H + g.G, W, g.L - g.H - g.G);
       }
     }
-    drawMat(ctx, m, now);
+    if (!fp3) drawMat(ctx, m, now); // in 3D there is no mat: the finger takes the dart in the hand
     drawChips(ctx, m.chips, now);
     drawHolder(ctx, m.holder);
-    if (fpOn) {
+    if (fp3) {
+      fp.drawLive3d(ctx, m);
+    } else if (fpOn) {
       fp.drawHand(ctx, m.hand);
       fp.drawFlight(ctx, m.flight);
     } else {
@@ -3191,6 +3198,7 @@ export function createView(opts) {
     dispose() {
       dropStatics();
       dropTiles();
+      fp.dispose3d();
       if (backdrop) dropCanvas(backdrop.cv);
       backdrop = null;
       sig = '';

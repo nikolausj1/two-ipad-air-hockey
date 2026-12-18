@@ -22,12 +22,13 @@ import {
 } from './camera3d.js';
 import {
   MAX_CAP, SCENE, WORLD_VS, WORLD_FS, PIN_VS, PIN_FS, BALL_FS, DEPTH_VS, DEPTH_FS, DECAL_VS, DECAL_FS,
-  GLOW_VS, GLOW_FS, FULL_VS, FULL_FS, WOOD_FS,
+  GLOW_VS, GLOW_FS, FULL_VS, FULL_FS,
 } from './scene3d.js';
 import {
   LOOK, lin, extent, buildWorld, buildLaneTop, buildBar, buildTable, buildGutterLights, paintWall, paintCushion,
-  paintNumbers, paintGlow, paintRing, paintChevron, woodParams, ballColors,
+  paintNumbers, paintGlow, paintRing, paintChevron, ballColors, paintFloor, floorMap, paintBallAtlas,
 } from './lane3d.js';
+import { TEX_H as BALL_TEX_H } from './view.js';
 import { pinGeometry, sphereGeometry, poseMatrix, quatMul, quatAxis, quatNorm, pinAxis } from './pinmesh3d.js';
 
 const TAU = Math.PI * 2;
@@ -35,8 +36,8 @@ const SHADOW_SIZE = 2048;
 const HOME_MS = 320; // a ball let go of goes back to its place on the rack
 const HALO_MS = 33;
 const GUTTER_LIGHTS = 22;
+const MENU_CLEAR = 64; // css px from the screen's edge to keep free at the top, beside the menu button (8 + 48 + 8)
 const SCORE_W = 2048; // the scoreboard's texture
-let SCORE_H = 704; // a tall board on two iPads, a wide strip on one (where the picture has little room above the pins)
 const SCORE_FPS_MS = 66;
 const CALL_ASPECT = 0.5;
 const SEAM_INK = '#1a0f08';
@@ -194,45 +195,18 @@ export function createView3d(opts) {
       r.glowMesh = kit.mesh({ position: gl2.position, normal: gl2.normal, uv: gl2.uv, extra: gl2.extra, extraSize: 4, index: gl2.index, dynamic: ['extra'] });
       r.glowN = GUTTER_LIGHTS * 2 * 4;
     }
+    r.panelCv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
     res = r;
     buildScene();
-    // textures
-    const wp = woodParams(look);
-    const laneLen = g.foulY - g.deckY0;
-    const bakeWood = (w, h, mode2, size, boards, plank, repeat) =>
-      kit.bake(WOOD_FS, w, h, { mipmap: true, repeat, aniso: 8 }, (p) => {
-        const U = p.u;
-        const set3 = (n, c) => gl.uniform3f(U[n], c[0], c[1], c[2]);
-        gl.uniform1i(U.uMode, mode2);
-        set3('uBase', wp.maple[0]);
-        set3('uDark', wp.maple[1]);
-        set3('uLight', wp.maple[2]);
-        set3('uBase2', mode2 === 0 ? wp.pine[0] : wp.pine[0]);
-        set3('uDark2', wp.pine[1]);
-        set3('uLight2', wp.pine[2]);
-        if (mode2 === 1) {
-          set3('uBase', wp.pine[0]);
-          set3('uDark', wp.pine[1]);
-          set3('uLight', wp.pine[2]);
-        }
-        set3('uInk', wp.ink);
-        gl.uniform1f(U.uBoards, boards);
-        gl.uniform2f(U.uSize, size[0], size[1]);
-        gl.uniform1f(U.uPlank, plank);
-        gl.uniform1f(U.uFibre, wp.wood.fibre + 0.12);
-        gl.uniform1f(U.uRing, wp.wood.ring + 0.05);
-        gl.uniform1f(U.uKnot, wp.wood.knot);
-        gl.uniform1f(U.uSeed, look * 3.7 + 1.3);
-        gl.uniform2f(U.uPineV, 0.24, 0.8);
-        const dotsD = g.foulY - g.dotsY;
-        const arrowsD = g.foulY - g.arrowsY;
-        gl.uniform4f(U.uMarks, dotsD, arrowsD, 0.075 * (g.foulY - g.headY) / 3, 0.07 * (g.foulY - g.headY));
-        gl.uniform1f(U.uGlowInk, look === 2 ? 1 : 0);
-      });
-    r.laneTex = bakeWood(1024, 4096, 0, [g.lw, laneLen], 39, 650, false);
-    const tileW = (16 * g.lw) / 39;
-    r.floorTex = bakeWood(1024, 1024, 1, [tileW, 480], 16, 230, true);
-    r.floorK = [1 / tileW, 1 / 480];
+    // textures: the hall's floor painted by the classic view, the balls' surfaces from the classic view
+    r.floor = makeFloor();
+    const atlas = paintBallAtlas(look);
+    if (atlas) {
+      r.ballTex = kit.texture(atlas, { mipmap: false, srgb: true });
+      gl.bindTexture(gl.TEXTURE_2D, r.ballTex.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      atlas.width = atlas.height = 0;
+    }
     r.cushTex = kit.texture(paintCushion(look), { mipmap: true, repeat: true, srgb: true });
     r.numTex = kit.texture(paintNumbers(), { mipmap: true });
     r.glowTex = kit.texture(paintGlow(), { mipmap: true });
@@ -246,16 +220,40 @@ export function createView3d(opts) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    r.panelCv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
-    if (r.panelCv) {
-      r.panelCv.width = SCORE_W;
-      r.panelCv.height = SCORE_H;
-    }
     r.panelKey = '';
     r.panelAt = -1e9;
     void th;
     void sc;
     lastBuildMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+  }
+
+  /**
+   * The hall's floor: the classic view paints it a piece at a time straight into one texture (one lane's
+   * tile, mirrored across the hall by the sampler), with mipmaps.
+   */
+  function makeFloor() {
+    const maxT = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
+    const m0 = floorMap(g, maxT);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    const levels = Math.floor(Math.log2(Math.max(m0.w, m0.rows))) + 1;
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, m0.w, m0.rows);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const m = paintFloor(g, tn, look, (cv, row) => {
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      const h = Math.min(cv.height, m0.rows - row);
+      if (h > 0) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, row, m0.w, h, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    }, maxT);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const an = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, kit.maxAniso || 1));
+    return { tex: t, map: m, dispose() { gl.deleteTexture(t); } };
   }
 
   /** What depends on the camera: the wall's painting and the world mesh (the scoreboard hangs from the camera). */
@@ -264,48 +262,98 @@ export function createView3d(opts) {
     const r = res;
     if (r.worldMesh) r.worldMesh.dispose();
     if (r.wallTex) r.wallTex.dispose();
-    const { XL, XR } = extent(g);
-    // the scoreboard: flat on the wall, as wide as the picture allows and as tall as fits between the
-    // top of the picture and the back row's pin tops (found by projecting, so it is the same on both iPads)
-    const wallY = g.maskY + 3;
-    const vOf = (z) => project(cam, g.cx, wallY, z, tmpP).v;
-    const backTop = project(cam, g.cx, g.pins[g.pins.length - 1].y, g.ph, tmpP).v;
-    const vBottomWant = backTop - 0.012 * pic.L;
-    let zLo = 0;
-    let zHi = sz.wallTop;
-    for (let it = 0; it < 40; it++) {
-      const zm = (zLo + zHi) / 2;
-      if (vOf(zm) > vBottomWant) zLo = zm;
-      else zHi = zm;
+    const lay = layout();
+    r.panel = lay.panel;
+    r.lay = lay;
+    if (r.panelCv) {
+      r.panelCv.width = SCORE_W;
+      r.panelCv.height = lay.texH;
+      // the frame never changes with the score: painted once here, copied under each new score
+      if (!r.frameCv) r.frameCv = document.createElement('canvas');
+      r.frameCv.width = SCORE_W;
+      r.frameCv.height = lay.texH;
+      paintPanelFrame(r.frameCv.getContext('2d'), SCORE_W, lay.texH);
+      if (!r.shadeCv) r.shadeCv = document.createElement('canvas');
+      r.shadeCv.width = SCORE_W;
+      r.shadeCv.height = lay.texH;
+      paintPanelShade(r.shadeCv.getContext('2d'), SCORE_W, lay.texH);
     }
-    const z0 = zLo;
-    const wantH = pic.solo ? 384 : 704;
-    if (wantH !== SCORE_H) {
-      SCORE_H = wantH;
-      if (r.panelCv) r.panelCv.height = wantH;
-    }
-    let wP = Math.min(0.97 * (XR - XL), (0.96 * pic.W * project(cam, g.cx, wallY, z0, tmpP).d) / cam.F);
-    let hP = (wP * SCORE_H) / SCORE_W;
-    for (let it = 0; it < 30 && vOf(z0 + hP) < 0.01 * pic.L; it++) {
-      wP *= 0.95;
-      hP = (wP * SCORE_H) / SCORE_W;
-    }
-    const panel = {
-      cx: g.cx,
-      cy: wallY,
-      cz: z0 + hP / 2,
-      w: wP,
-      h: hP,
-      right: [1, 0, 0],
-      up: [0, 0, 1],
-      n: [0, -1, 0],
-    };
-    r.panel = panel;
-    const wd = buildWorld(g, sz, look, panel);
+    const wd = buildWorld(g, sz, look, lay.panel);
     r.worldMesh = kit.mesh({ position: wd.position, normal: wd.normal, uv: wd.uv, extra: wd.extra, extraSize: 4, index: wd.index });
-    const wall = paintWall(g, sz, look, panel);
-    r.wallTex = kit.texture(wall, { mipmap: true, srgb: true, aniso: 4 });
+    const wall = paintWall(g, sz, look, lay.panel, lay);
+    if (wall) {
+      r.wallTex = kit.texture(wall, { mipmap: true, srgb: true, aniso: 4 });
+      wall.width = wall.height = 0;
+    }
     r.panelKey = '';
+  }
+
+  /**
+   * The far end's layout in the picture (the same on both iPads: it is made from the camera). The
+   * scoreboard is a screen hung square to the bowler's eye across the top of the far screen, inside the
+   * picture with a margin on every side, so no name, frame or total is ever cut off. The masking units
+   * fill the wall between its lower edge and the back row of pins.
+   * Returns { panel, texH, zU0, zU1 }.
+   */
+  function layout() {
+    const Hs = pic.solo ? pic.L : pic.H; // the far screen's height (one iPad: the screen)
+    const top = (pic.solo ? 0.012 : 0.016) * Hs;
+    let ph = (pic.solo ? 0.13 : 0.165) * Hs;
+    // one iPad: the menu button sits in the screen's upper right corner (8 px in, 48 px square), so the
+    // scoreboard keeps 8 px clear of it on both sides and stays centred. On two iPads the far end is on
+    // the other iPad's turned screen, so the button is never beside the scoreboard there.
+    const margin = pic.solo ? Math.max(0.022 * pic.W, MENU_CLEAR) : 0.022 * pic.W;
+    const u0 = margin;
+    const u1 = pic.W - margin;
+    const wallY = g.maskY - 2;
+    // the back row's tops and the cushion's top, as rows of the picture
+    const backTop = project(cam, g.cx, g.pins[g.pins.length - 1].y, g.ph, tmpP).v;
+    const zOf = (v) => {
+      // the height on the wall seen at picture row v (above the lane's middle line)
+      let lo = -sz.pitD;
+      let hi = sz.wallTop;
+      for (let it = 0; it < 50; it++) {
+        const zm = (lo + hi) / 2;
+        if (project(cam, g.cx, wallY, zm, tmpP).v > v) lo = zm;
+        else hi = zm;
+      }
+      return (lo + hi) / 2;
+    };
+    const zU0 = Math.max(0.95 * g.ph, zOf(backTop - 0.018 * Hs));
+    // the units get at least 7 percent of the screen; the scoreboard gives way if they would not
+    const vU0 = project(cam, g.cx, wallY, zU0, tmpP).v;
+    if (vU0 - (top + ph) < 0.07 * Hs) ph = Math.max(0.09 * Hs, vU0 - 0.07 * Hs - top);
+    const v0 = top;
+    const v1 = top + ph;
+    const zU1 = zOf(v1 + 0.006 * Hs);
+    // the screen: a plane square to the view, its top edge just in front of the wall over the lane
+    const ray = (uu, vv, out) => {
+      out[0] = (uu - cam.cx) / cam.F;
+      const ru = (cam.cy - vv) / cam.F;
+      out[1] = cam.f[1] + ru * cam.u[1];
+      out[2] = cam.f[2] + ru * cam.u[2];
+      return out;
+    };
+    const d0 = [0, 0, 0];
+    ray(pic.W / 2, v0, d0);
+    const tTop = (g.maskY + 3 - cam.ey) / d0[1]; // along the ray to the plane y = maskY + 3; f . d = 1, so this is the depth
+    const dP = tTop;
+    const cA = [0, 0, 0];
+    ray((u0 + u1) / 2, (v0 + v1) / 2, cA);
+    const panel = {
+      cx: cam.ex + cA[0] * dP,
+      cy: cam.ey + cA[1] * dP,
+      cz: cam.ez + cA[2] * dP,
+      w: ((u1 - u0) * dP) / cam.F,
+      h: ((v1 - v0) * dP) / cam.F,
+      right: [1, 0, 0],
+      up: [0, cam.u[1], cam.u[2]],
+      n: [0, -cam.f[1], -cam.f[2]],
+      // where it is in the picture (for the report and the tests)
+      pu0: u0, pu1: u1, pv0: v0, pv1: v1,
+    };
+    const texH = Math.max(64, Math.round((SCORE_W * (v1 - v0)) / (u1 - u0)));
+    return { panel, texH, zU0, zU1 };
   }
 
   // ------------------------------------------------------------------ the scoreboard
@@ -320,23 +368,21 @@ export function createView3d(opts) {
     r.panelKey = key;
     r.panelAnim = anim;
     const c = r.panelCv.getContext('2d');
-    const th = LOOK[look];
-    const M = th.mask;
+    const TW = r.panelCv.width;
+    const TH = r.panelCv.height;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, SCORE_W, SCORE_H);
-    // the bezel
-    const pad = 26;
-    c.fillStyle = M.bezel;
-    c.fillRect(0, 0, SCORE_W, SCORE_H);
-    c.fillStyle = look === 2 ? M.accent : M.trim;
-    c.fillRect(6, 6, SCORE_W - 12, 6);
-    c.fillRect(6, SCORE_H - 12, SCORE_W - 12, 6);
-    const k = (SCORE_W - pad * 2) / g.W;
-    const hh = (SCORE_H - pad * 2) / k;
+    c.clearRect(0, 0, TW, TH);
+    if (r.frameCv) c.drawImage(r.frameCv, 0, 0);
+    // the opening: the real scorer, drawn in the classic far screen's units (the screen's width is W)
+    const o = panelOpening(TW, TH);
+    const k = o.w / g.W;
+    const hh = o.h / k;
     c.save();
-    c.translate(pad, pad);
+    roundRect(c, o.x, o.y, o.w, o.h, o.rad);
+    c.clip();
+    c.translate(o.x, o.y);
     c.scale(k, k);
-    c.fillStyle = M.body;
+    c.fillStyle = LOOK[look].mask.body;
     c.fillRect(0, 0, g.W, hh);
     if (m) {
       c.save();
@@ -344,6 +390,7 @@ export function createView3d(opts) {
       c.restore();
     }
     c.restore();
+    if (r.shadeCv) c.drawImage(r.shadeCv, 0, 0);
     gl.bindTexture(gl.TEXTURE_2D, r.panelTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -358,6 +405,147 @@ export function createView3d(opts) {
       s += ';';
     }
     return s;
+  }
+
+  /** The shade the frame casts into its opening (the bezel's lip above and to the left), over the scorer. */
+  function paintPanelShade(c, TW, TH) {
+    const o = panelOpening(TW, TH);
+    c.save();
+    roundRect(c, o.x, o.y, o.w, o.h, o.rad);
+    c.clip();
+    const sh = c.createLinearGradient(0, o.y, 0, o.y + o.h * 0.09);
+    sh.addColorStop(0, 'rgba(0,0,0,0.42)');
+    sh.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sh;
+    c.fillRect(o.x, o.y, o.w, o.h * 0.09);
+    const sl = c.createLinearGradient(o.x, 0, o.x + o.w * 0.012, 0);
+    sl.addColorStop(0, 'rgba(0,0,0,0.28)');
+    sl.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sl;
+    c.fillRect(o.x, o.y, o.w * 0.012, o.h);
+    c.restore();
+  }
+
+  /** The scorer's opening in the panel's texture (px), inside the frame. */
+  function panelOpening(TW, TH) {
+    const ring = Math.round(TW * 0.0085);
+    const lip = Math.round(TH * 0.075);
+    return { x: ring, y: ring, w: TW - 2 * ring, h: TH - 2 * ring - lip, rad: TW * (look === 1 ? 0.018 : 0.009), ring, lip };
+  }
+
+  function roundRect(c, x, y, w, h, rad) {
+    const q = Math.max(0, Math.min(rad, w / 2, h / 2));
+    c.beginPath();
+    c.moveTo(x + q, y);
+    c.arcTo(x + w, y, x + w, y + q, q);
+    c.arcTo(x + w, y + h, x + w - q, y + h, q);
+    c.arcTo(x, y + h, x, y + h - q, q);
+    c.arcTo(x, y, x + q, y, q);
+    c.closePath();
+  }
+
+  /**
+   * The scoreboard's frame in the look's style, after the classic masking unit's: a cream enamel ring
+   * with chrome and a teal lip of little lamps (Fifties), a wooden bezel with orange and gold stripes and
+   * brass screws (Seventies), black with neon borders and a row of glowing dots (Cosmic).
+   */
+  function paintPanelFrame(c, TW, TH) {
+    const M = LOOK[look].mask;
+    const o = panelOpening(TW, TH);
+    const ly = o.y + o.h + o.ring;
+    // the ring
+    const gr = c.createLinearGradient(0, 0, 0, TH);
+    if (look === 0) {
+      gr.addColorStop(0, '#f6eed6');
+      gr.addColorStop(0.7, '#e3d8ba');
+      gr.addColorStop(1, '#c9bd9b');
+    } else if (look === 1) {
+      gr.addColorStop(0, '#6b4224');
+      gr.addColorStop(0.5, '#4a2a14');
+      gr.addColorStop(1, '#2f1a0a');
+    } else {
+      gr.addColorStop(0, '#0a0716');
+      gr.addColorStop(1, '#04020a');
+    }
+    c.fillStyle = gr;
+    roundRect(c, 0, 0, TW, TH, o.rad * 1.4);
+    c.fill();
+    // the lip under the opening
+    const lh = TH - ly;
+    if (look === 0) {
+      const lg = c.createLinearGradient(0, ly, 0, TH);
+      lg.addColorStop(0, M.accent);
+      lg.addColorStop(0.55, M.accentDark);
+      lg.addColorStop(1, '#0b4a49');
+      c.fillStyle = lg;
+      c.fillRect(o.ring * 0.5, ly, TW - o.ring, lh - o.ring * 0.4);
+      c.fillStyle = M.trim;
+      c.fillRect(o.ring * 0.5, ly, TW - o.ring, Math.max(2, lh * 0.12));
+      for (let i = 0; i < 17; i++) {
+        const lx = (i + 0.5) * (TW / 17);
+        const glow = c.createRadialGradient(lx, ly + lh * 0.55, 0, lx, ly + lh * 0.55, lh * 0.55);
+        glow.addColorStop(0, 'rgba(255,243,196,1)');
+        glow.addColorStop(0.35, 'rgba(255,243,196,0.75)');
+        glow.addColorStop(1, 'rgba(255,243,196,0)');
+        c.fillStyle = glow;
+        c.fillRect(lx - lh * 0.6, ly, lh * 1.2, lh);
+      }
+    } else if (look === 1) {
+      const sh = lh / 3;
+      c.fillStyle = M.accent;
+      c.fillRect(0, ly, TW, sh);
+      c.fillStyle = M.trim;
+      c.fillRect(0, ly + sh, TW, sh);
+      c.fillStyle = '#5a2f12';
+      c.fillRect(0, ly + 2 * sh, TW, lh - 2 * sh);
+      for (const sx of [o.ring * 2.2, TW - o.ring * 2.2]) {
+        c.fillStyle = '#c9a24a';
+        c.beginPath();
+        c.arc(sx, ly + lh * 0.5, lh * 0.2, 0, TAU);
+        c.fill();
+        c.fillStyle = '#4a2c10';
+        c.fillRect(sx - lh * 0.15, ly + lh * 0.47, lh * 0.3, lh * 0.06);
+      }
+    } else {
+      c.fillStyle = '#04020a';
+      c.fillRect(0, ly, TW, lh);
+      for (let i = 0; i < 30; i++) {
+        const lx = (i + 0.5) * (TW / 30);
+        const col = i % 2 ? '56,240,255' : '255,63,208';
+        const glow = c.createRadialGradient(lx, ly + lh * 0.5, 0, lx, ly + lh * 0.5, lh * 0.5);
+        glow.addColorStop(0, `rgba(${col},1)`);
+        glow.addColorStop(0.3, `rgba(${col},0.6)`);
+        glow.addColorStop(1, `rgba(${col},0)`);
+        c.fillStyle = glow;
+        c.fillRect(lx - lh * 0.5, ly, lh, lh);
+      }
+    }
+    // the bezel round the opening
+    c.lineJoin = 'round';
+    if (look === 2) {
+      c.save();
+      c.shadowColor = '#ff3fd0';
+      c.shadowBlur = o.ring * 1.4;
+      c.strokeStyle = '#ff3fd0';
+      c.lineWidth = o.ring * 0.45;
+      roundRect(c, o.x - o.ring * 0.45, o.y - o.ring * 0.45, o.w + o.ring * 0.9, o.h + o.ring * 0.9, o.rad + o.ring * 0.4);
+      c.stroke();
+      c.restore();
+    } else {
+      c.strokeStyle = M.bezel;
+      c.lineWidth = o.ring * 0.8;
+      roundRect(c, o.x, o.y, o.w, o.h, o.rad);
+      c.stroke();
+      c.strokeStyle = look === 0 ? M.trim : '#d9a521';
+      c.lineWidth = o.ring * 0.25;
+      roundRect(c, o.x - o.ring * 0.6, o.y - o.ring * 0.6, o.w + o.ring * 1.2, o.h + o.ring * 1.2, o.rad + o.ring * 0.6);
+      c.stroke();
+    }
+    // a thin bright arris along the top and a dark one along the bottom: the screen has a thickness
+    c.fillStyle = look === 2 ? 'rgba(154,92,255,0.8)' : 'rgba(255,255,255,0.55)';
+    c.fillRect(o.rad, 1, TW - 2 * o.rad, Math.max(1.5, TW * 0.0012));
+    c.fillStyle = 'rgba(0,0,0,0.55)';
+    c.fillRect(0, TH - Math.max(2, TW * 0.0015), TW, Math.max(2, TW * 0.0015));
   }
 
   // ------------------------------------------------------------------ the pinsetter's cycle
@@ -658,6 +846,11 @@ export function createView3d(opts) {
     gl.uniform3f(u.uSky, sc.sky[0], sc.sky[1], sc.sky[2]);
     gl.uniform3f(u.uGrd, sc.grd[0], sc.grd[1], sc.grd[2]);
     gl.uniform1f(u.uExp, sc.exp);
+    // what a level floor in the open gets from the lamps: the classic paint is shown as painted under it
+    const kz = Math.max(0, sc.kDir[2]);
+    const fz = Math.max(0, sc.fDir[2]);
+    gl.uniform3f(u.uRef, (sc.kCol[0] * kz + sc.fCol[0] * fz + sc.sky[0]) * sc.exp, (sc.kCol[1] * kz + sc.fCol[1] * fz + sc.sky[1]) * sc.exp,
+      (sc.kCol[2] * kz + sc.fCol[2] * fz + sc.sky[2]) * sc.exp);
     gl.uniformMatrix4fv(u.uShVP, false, LVP);
     gl.uniform1i(u.uShMap, 0);
     gl.uniform1f(u.uShTexel, 1 / SHADOW_SIZE);
@@ -805,8 +998,8 @@ export function createView3d(opts) {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     kit.bindTexture(null, 0, { tex: res.shadow.tex });
     kit.bindTexture(null, 1, res.wallTex);
-    kit.bindTexture(null, 2, res.laneTex);
-    kit.bindTexture(null, 3, res.floorTex);
+    kit.bindTexture(null, 2, res.ballTex);
+    kit.bindTexture(null, 3, res.floor);
     kit.bindTexture(null, 4, res.cushTex);
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, res.panelTex);
@@ -818,11 +1011,7 @@ export function createView3d(opts) {
     setCommon(w, nowMs);
     const U = w.u;
     gl.uniformMatrix4fv(U.uModel, false, IDENT);
-    gl.uniform1i(U.uLane, 2);
-    gl.uniform1i(U.uFloor, 3);
-    gl.uniform1i(U.uCush, 4);
-    gl.uniform1i(U.uPanel, 5);
-    gl.uniform4f(U.uFloorK, res.floorK[0], res.floorK[1], 0, 0);
+    setFloor(U);
     const c0 = lin(th.gutterLip);
     gl.uniform4f(U.uPal0, c0[0], c0[1], c0[2], 0);
     const c1 = lin(th.gutterFloor);
@@ -946,10 +1135,7 @@ export function createView3d(opts) {
     const bp = res.world;
     bp.use();
     setCommon(bp, nowMs);
-    gl.uniform1i(bp.u.uLane, 2);
-    gl.uniform1i(bp.u.uFloor, 3);
-    gl.uniform1i(bp.u.uCush, 4);
-    gl.uniform1i(bp.u.uPanel, 5);
+    setFloor(bp.u);
     gl.uniform4f(bp.u.uPal4, 0, 0, 0, 0);
     gl.uniform4f(bp.u.uPal3, 0, 0, 0, 0);
     gl.uniform4f(bp.u.uSz, sz.gutterD, sz.pitD, 0, 0);
@@ -1009,6 +1195,16 @@ export function createView3d(opts) {
     }
   }
 
+  /** The world program's textures and the floor's map. */
+  function setFloor(U) {
+    gl.uniform1i(U.uFloor, 3);
+    gl.uniform1i(U.uCush, 4);
+    gl.uniform1i(U.uPanel, 5);
+    const fm = res.floor.map;
+    gl.uniform4f(U.uFloorMap, fm.y0, fm.y1, fm.a / fm.rows, fm.b / fm.rows);
+    gl.uniform4f(U.uFloorX, fm.x0, 1 / fm.pw, 0, 0);
+  }
+
   function drawBalls(nowMs, mirror) {
     const th = LOOK[look];
     const sc = SCENE[look];
@@ -1021,6 +1217,7 @@ export function createView3d(opts) {
     gl.uniform1f(u.uMirror, mirror ? 1 : 0);
     gl.uniform1f(u.uAlpha, 1);
     kit.bindTexture(u.uNumTex, 6, res.numTex);
+    gl.uniform1i(u.uBallTex, 2);
     void th;
     for (let i = 0; i < nBalls; i++) {
       const b = ballInfo[i];
@@ -1031,6 +1228,7 @@ export function createView3d(opts) {
       gl.uniform3f(u.uLight, c.light[0], c.light[1], c.light[2]);
       gl.uniform3f(u.uSwirl, c.swirl[0], c.swirl[1], c.swirl[2]);
       gl.uniform1f(u.uSeed, (b.ci * 0.173) % 1);
+      gl.uniform1f(u.uBallRow, b.ci % 6);
       gl.uniform1f(u.uNum, b.num);
       gl.uniform1f(u.uHoles, b.holes);
       gl.uniform1f(u.uRadius, b.r);

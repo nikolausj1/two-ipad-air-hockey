@@ -91,7 +91,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 // A lens: an outer ring, the glass, a glint. One glyph for the three views; the label says which.
 const LENS = `<svg viewBox="0 0 26 26" aria-hidden="true" focusable="false"><circle cx="13" cy="13" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="13" cy="13" r="5.2" fill="currentColor" opacity="0.9"/><circle cx="11" cy="11" r="1.6" fill="#2b1810"/><path d="M13 1.5v3M13 21.5v3M1.5 13h3M21.5 13h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 
-export const VIEW_NAMES = { stand: 'Standing', top: 'From above', ball: 'Ball camera' };
+export const VIEW_NAMES = { classic: 'The machine', stand: 'Standing', top: 'From above', ball: 'Ball camera' };
 
 /**
  * @param {{ onView: () => void, reducedMotion?: boolean, balls?: number }} o
@@ -213,6 +213,18 @@ export function createSkeeHud({ onView, reducedMotion = false, balls = 9 }) {
     },
     enableView(on) {
       viewBtn.disabled = !on;
+    },
+    /**
+     * Where the view button sits (CSS px from the edges: any of left, right, top, bottom), and its name by it. The
+     * two-iPad runner moves it so it covers neither the classic's controls nor the marquee; null puts it back.
+     */
+    placeView(pos) {
+      const side = { left: 's-l', right: 's-r', top: 's-t', bottom: 's-b' };
+      for (const k of ['left', 'right', 'top', 'bottom']) {
+        const v = pos && pos[k] != null ? `calc(var(--safe-${side[k].slice(2)}, 0px) + ${pos[k]}px)` : pos ? 'auto' : '';
+        viewBtn.style[k] = v;
+        viewTag.style[k] = pos && pos[k] != null ? `calc(var(--safe-${side[k].slice(2)}, 0px) + ${k === 'left' || k === 'right' ? pos[k] + 48 : pos[k] + 12}px)` : pos ? 'auto' : '';
+      }
     },
 
     /** The score on the plate (counting up as the hood's does). The screen reader hears `announce`. */

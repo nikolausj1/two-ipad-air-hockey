@@ -45,7 +45,7 @@ import { createTable } from './table.js';
 import { PHASE } from './turns.js';
 import { createFlick, bindFlickPointer } from './flick.js';
 import { createWake } from './wake.js';
-import { TUNING, TUNING_META, sanitizeTuning, migrateTuning, VIEWS } from './tuning.js';
+import { TUNING, TUNING_META, sanitizeTuning, migrateTuning, VIEWS, viewOfChoice, choiceOfView } from './tuning.js';
 import { createView, GHOST_MS } from './games/shuffleboard/view.js';
 import { ST, spawnAngle } from './games/shuffleboard/sim.js';
 import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
@@ -355,8 +355,9 @@ function launchGame() {
   measure();
   // The view chosen on the set-up screen (CONTRACT-scenes section 6): in the tuning before the table and the first `cfg`.
   const pick = cleanLook(session.look);
-  if (pick !== undefined && pick <= 2 && pick !== tuning.view3d) {
-    tuning = sanitizeTuning({ ...tuning, view3d: pick });
+  const pickView = pick === undefined ? undefined : viewOfChoice(pick); // the row's choice 0 or 1 is view3d 0 or 2
+  if (pickView !== undefined && pickView !== tuning.view3d) {
+    tuning = sanitizeTuning({ ...tuning, view3d: pickView });
     saveTuning();
   }
   build(ownCfg(), tuning);
@@ -1635,10 +1636,10 @@ function syncView3d() {
   markView();
 }
 
-/** Shuffleboard: the Overhead (0), First person (1) or Long table (2) view, for both iPads. A guest asks the host. */
+/** Shuffleboard: the Overhead (0) or First person (the long table, tuning view3d 2) view, for both iPads; `v` is the row's choice (0, 1) or a view3d (0, 2). A guest asks the host. */
 function setShuffleView(v) {
   if (!running || play || !table) return;
-  const to = v === 2 ? 2 : v ? 1 : 0;
+  const to = viewOfChoice(v);
   if (!isAuthority()) {
     table.askView(to);
     return;
@@ -1659,7 +1660,7 @@ function viewChoice() {
     return {
       label: 'View',
       names,
-      cur: table.tuning.view3d,
+      cur: choiceOfView(table.tuning.view3d),
       set: setShuffleView,
       said: (i) => (isAuthority() ? `View: ${names[i]}` : 'The other iPad is asked to change the view.'),
     };
@@ -1747,7 +1748,7 @@ function rememberLook() {
   if (!session || !lobby.settings.looks) return;
   // Shuffleboard (no `play`, and no game name in its session) keeps its view in the table's tuning.
   const g = play ? session.game : 'shuffleboard';
-  const i = play ? (play.setLook ? cleanLook(play.look) : undefined) : table ? table.tuning.view3d : undefined;
+  const i = play ? (play.setLook ? cleanLook(play.look) : undefined) : table ? choiceOfView(table.tuning.view3d) : undefined;
   if (!(g in lobby.settings.looks) || i === undefined || lobby.settings.looks[g] === i) return;
   lobby.settings.looks = { ...lobby.settings.looks, [g]: i };
   lobby.saveSettings();

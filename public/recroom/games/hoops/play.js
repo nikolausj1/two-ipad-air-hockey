@@ -13,15 +13,15 @@
 // "A machine" is one object (`createMachine`, games/hoops/cab.js): its sim, its match and round, its
 // stage and its inputs. On one iPad the runner owns one and one view. On two iPads (`o.mode` 'host'
 // or 'guest', CONTRACT-hoops.md section 20) the table (games/hoops/table.js) owns two: mine, live,
-// and the other player's, replayed from the link; the view draws both side by side from two cameras,
-// and the result is the ordinary one-iPad front of my own machine after a dip to black.
+// and the other player's, replayed from the link for the score. Each iPad shows only its own machine,
+// as on one iPad, with the other player's score on a third unit; the result is the machine's own front.
+// The view (CONTRACT-hoops.md section 43): Classic or 3D, the same machine through two cameras.
 
 import { TUNING, TUNING_META, sanitizeTuning, floorZ, LOOKS, STYLES, STYLE_LABEL, STYLE_DEFAULT, styleLine } from './tuning.js';
-import { soloCamera, project, duoCameras, oneCamera } from './camera.js';
+import { viewCamera, project } from './camera.js';
 import { DT, ST } from './sim.js';
 import { createMachine } from './cab.js';
 import { createHoopsTable } from './table.js';
-import { warpY } from './bridge.js';
 import { createThrow, perfectSpeed } from './throw.js';
 import { createView } from './view.js';
 import { createHoopsSounds } from './sounds.js';
@@ -34,17 +34,16 @@ import { createLane } from '../../lane.js';
 import { payout } from '../../tickets/payout.js';
 import { waitForTickets } from '../../ticketlock.js';
 
-const TUNING_KEY = 'recRoom.hoops.tuning.v1';
+const TUNING_KEY = 'recRoom.hoops.tuning.v2'; // v2 (2026-12-17): the honest machine and real gravity; a v1 tuning (squeezed machine, 5.5 m/s^2) is left behind
 const BEST_KEY = 'recRoom.hoops.best.v1';
 const SIDE_KEY = 'recRoom.hoops.look.v1'; // the cabinet's colour on one iPad, red (0) or blue (1): no menu row any more, but a saved one still counts
 const SCENE_KEY = 'recRoom.hoops.scene.v1'; // the scene (tuning.js LOOKS)
-const STYLE_KEY = 'recRoom.hoops.style.v1'; // the style on two iPads (tuning.js STYLES), the host's
+const STYLE_KEY = 'recRoom.hoops.view.v1'; // the view (tuning.js STYLES: Classic, 3D); the host's on two iPads. (recRoom.hoops.style.v1 held last round's Own hoop, Flat, One view: never read)
 const MAX_CATCHUP_S = 3; // the most sim time made up in one frame (a tab that was hidden)
 const OVER_CARD_MS = 900; // the beat between the final score and the result
 const GLIDE_MS = 1400; // the camera's glide down to the machine's front, and back up (38.3)
 const ATTRACT_FRAME_MS = 40; // the idle attract screen draws at most 25 times a second
-const DIP_MS = 220; // two iPads: the picture dips to black and comes back as the one-iPad front (20.6)
-const CAMERA_KEYS = ['soloPitchDeg', 'soloDist', 'soloRailFrac', 'soloTopFrac', 'soloTallPitchDeg', 'soloTallDist', 'soloTallRailFrac', 'soloTallTopFrac', 'soloTallFlick'];
+const CAMERA_KEYS = ['soloPitchDeg', 'soloDist', 'soloRailFrac', 'soloTopFrac', 'soloRimFrac', 'soloTallPitchDeg', 'soloTallDist', 'soloTallRailFrac', 'soloTallTopFrac', 'soloTallRimFrac', 'soloTallFlick', 'fpPitchDeg', 'fpDist', 'fpRailFrac', 'fpRimFrac'];
 
 function loadJson(key) {
   try {
@@ -104,14 +103,11 @@ export function createPlay(o) {
   // The scene: one for both iPads (the host's). `o.look`, when it is a scene, wins over the saved one.
   const isScene = (v) => Number.isInteger(v) && v >= 0 && v < LOOKS.length;
   let scene = pickLook(o.look, loadJson(SCENE_KEY));
-  // The style (CONTRACT-scenes.md section 7), two iPads only. 0 Own hoop: each iPad shows its own whole machine, the
-  // one-iPad picture. 1 Flat: today's two cameras cut at the seam. 2 One view: one camera for the whole strip.
-  // `styleNow` is the one drawn; a change made during a game waits for the next (syncStyle).
+  // The view (CONTRACT-scenes.md section 7, CONTRACT-hoops.md section 43): 0 Classic, 1 3D. Only the camera differs,
+  // so a change shows at once. On two iPads it is one for both (the host's); `styleNow` is the one drawn.
   const isStyle = (v) => Number.isInteger(v) && v >= 0 && v < STYLES.length;
   const savedStyle = loadJson(STYLE_KEY);
   let styleNow = isStyle(o.style) ? o.style : isStyle(savedStyle) ? savedStyle : STYLE_DEFAULT;
-  let ownHoop = duo && styleNow === 0;
-  let oneView = duo && styleNow === 2;
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sfx = createHoopsSounds(o.audio || { output: null });
 
@@ -153,35 +149,23 @@ export function createPlay(o) {
   // what drives my machine from the finger: the table on two iPads, the machine itself on one
   const ctl = table || mach;
 
-  // Two iPads: the strip frame (section 13). `lane` is my strip (laneNear, the right half of the
-  // screen) and `cam` its near camera while the two machines show; for the result they are the
-  // one-iPad ones (`soloShown`).
-  let soloShown = !duo; // the one-iPad scene is on (always on one iPad; on two only for the result)
-  let lx0 = 0; // the screen x of the strip's left edge (my half)
-  let laneFar = null;
-  let farCam = null;
-  let duoLen = 0;
-  let roomLane = null; // the room's lane, for the seam target only
-  const rectNear = { x: 0, y: 0, w: 0, h: 0 };
-  const rectFar = { x: 0, y: 0, w: 0, h: 0 };
+  let soloShown = !duo; // two iPads: the result is showing (the camera is at the machine's front)
+  let roomLane = null; // two iPads: the room's lane, for the seam target only
 
   function layoutScene() {
-    if (duo && !soloShown && !ownHoop) layoutDuo();
-    else layoutSolo();
+    layoutSolo();
   }
 
   function layoutSolo() {
-    const sc = soloCamera(viewW, viewH, tune); // a tall screen: the picture is the screen (38.2)
+    const sc = viewCamera(viewW, viewH, tune, styleNow); // a tall screen: the picture is the screen (38.2)
     const cfg = sc.cfg;
     lane = createLane(cfg);
     lane.setView('solo', viewW, viewH);
     cam = sc.cam;
-    lx0 = 0;
     if (duo) {
       hud.setArea(null);
-      view.setSolo();
-      view.setOtherUnit(ownHoop); // Own hoop: a third score unit shows the other player's points
-      roomLane = createLane(table.cfg); // (the seam target in Own hoop)
+      view.setOtherUnit(true); // a third score unit shows the other player's points
+      roomLane = createLane(table.cfg); // (the seam target)
       roomLane.setView(mode, viewW, viewH);
     }
     view.resize(viewW, viewH, pixelRatio);
@@ -191,40 +175,6 @@ export function createPlay(o) {
     placeFront();
     if (duo) placeSeam();
   }
-
-  function layoutDuo() {
-    const c = table.cfg;
-    const S = { W: c.W / 2, H: c.H, G: c.G };
-    // Flat: two cameras cut at the seam. One view: one camera, which both parts use.
-    const cams = oneView ? (() => { const o1 = oneCamera(S, tune); return { near: o1.cam, far: o1.cam, len: o1.len }; })() : duoCameras(S, tune);
-    laneNear = createLane(S);
-    laneNear.setView('host', viewW / 2, viewH); // my strip: I am at its near end
-    laneFar = createLane(S);
-    laneFar.setView('guest', viewW / 2, viewH); // the other strip: I am at its far end
-    lane = laneNear;
-    cam = cams.near;
-    farCam = cams.far;
-    duoLen = cams.len;
-    lx0 = viewW / 2;
-    rectNear.x = viewW / 2;
-    rectNear.y = 0;
-    rectNear.w = viewW / 2;
-    rectNear.h = viewH;
-    rectFar.x = 0;
-    rectFar.y = 0;
-    rectFar.w = viewW / 2;
-    rectFar.h = viewH;
-    roomLane = createLane(c);
-    roomLane.setView(mode, viewW, viewH);
-    view.resize(viewW, viewH, pixelRatio);
-    view.setOtherUnit(false);
-    view.setDuo({ geo, len: duoLen, near: cam, far: farCam, H: S.H, G: S.G });
-    for (const p of pointers.values()) p.thrower.setCamera(cam, geo, tune);
-    hud.setArea({ x: viewW / 2, w: viewW / 2 });
-    placeHud();
-    placeSeam();
-  }
-  let laneNear = null;
 
   // --- the glide to the machine's front (38.3) ------------------------------------------------
   // `glide` 0 is the shooter's camera, 1 the front's; it moves toward `glideTo` in wall time (a
@@ -304,7 +254,7 @@ export function createPlay(o) {
     if (overShown) placeFront();
     if (glide === 1 && glideTo === 1) arrived();
     if (glide === 0 && glideTo === 0) {
-      if (ownHoop) soloShown = false; // Own hoop: the result's camera is back at the shooter's view, which is the game's own
+      if (duo) soloShown = false; // the result's camera is back at the shooter's view
       placeHud(); // the coin, back over the tray
       syncHelp(true);
     }
@@ -327,7 +277,7 @@ export function createPlay(o) {
   function toScreen(x, y, z, out = { x: 0, y: 0 }) {
     project(cam, x, y, z, tmpP);
     lane.laneToScreen(tmpP.u, tmpP.v, tmpS);
-    out.x = tmpS.x + lx0;
+    out.x = tmpS.x;
     out.y = tmpS.y;
     return out;
   }
@@ -389,10 +339,10 @@ export function createPlay(o) {
 
   // Two iPads: the coin button shows when the table lets me coin in; a quiet line says what is awaited.
   let coinWas = false;
-  const coinWanted = () => table.canCoin && !blockedNow && !overShown && !dip && !table.calibOn;
+  const coinWanted = () => table.canCoin && !blockedNow && !overShown && !table.calibOn;
   let starting = false; // a guest asked for a new game and waits for the host's word
   function waitDue() {
-    if (!duo || overShown || soloShown || dip) return '';
+    if (!duo || overShown || soloShown) return '';
     if (starting) return 'Starting a new game';
     if (table.phase === 'idle') return 'The other player is finishing up';
     if (table.phase === 'attract') {
@@ -433,7 +383,7 @@ export function createPlay(o) {
     const due = helpDue();
     if (due === helpKey && !force) return;
     helpKey = due;
-    const y = cam ? (duo && !ownHoop ? toScreen(0, geo.trayLen + 0.12, 0.3).y : toScreen(0, geo.rampEndY * 0.62, 0.3).y) : viewH * 0.55;
+    const y = cam ? toScreen(0, geo.rampEndY * 0.5, 0.3).y : viewH * 0.55;
     hud.help(due, y);
   }
 
@@ -454,28 +404,9 @@ export function createPlay(o) {
     hud.call(text, p.x, p.y, kind);
   }
 
-  /**
-   * Two iPads: a call at the other player's hoop, which is on my screen's left half, half a turn
-   * round so that player reads it from their side. `farCallN` stacks the calls of one basket.
-   */
-  const pF = { u: 0, v: 0, d: 0 };
-  const sF = { x: 0, y: 0 };
-  let farCallN = 0;
-  let farCallAt = 0;
-  function farCall(text, kind) {
-    if (!farCam || !laneFar) return;
-    const t = clockMs;
-    farCallN = t - farCallAt < 500 ? farCallN + 1 : 0;
-    farCallAt = t;
-    const z = geo.rimZ + 0.06 + farCallN * 0.07;
-    const x = geo.rimR + 0.1;
-    project(farCam, x, warpY(geo, duoLen, geo.rimY + 0.06, z), z, pF);
-    laneFar.laneToScreen(pF.u, pF.v, sF);
-    hud.call(text, sF.x + rectFar.x, sF.y, kind, true);
-  }
-  /** Two iPads: a call in the middle of my half. */
+  /** Two iPads: a call in the middle of the screen. */
   function halfCall(text, kind, yFrac = 0.4) {
-    hud.call(text, ownHoop ? viewW * 0.5 : viewW * 0.75, viewH * yFrac, kind);
+    hud.call(text, viewW * 0.5, viewH * yFrac, kind);
   }
 
   // --- input: a thrower per finger, so two hands hold two balls --------------------------------
@@ -485,20 +416,16 @@ export function createPlay(o) {
 
   function toLane(e) {
     const r = glCanvas.getBoundingClientRect();
-    lane.screenToLane(e.clientX - r.left - lx0, e.clientY - r.top, pt);
+    lane.screenToLane(e.clientX - r.left, e.clientY - r.top, pt);
     return pt;
   }
 
-  const pickPart = { model: modelForPick, cam: null, rect: rectNear, zone: 'near' };
-
   function startHold(e) {
     if (!mach.canGrab || blockedNow || overShown || glide > 0 || !lane) return false;
-    if (duo && (soloShown || dip || table.calibOn)) return false;
+    if (duo && (soloShown || table.calibOn)) return false;
     const r = glCanvas.getBoundingClientRect();
     const sx = e.clientX - r.left;
     const sy = e.clientY - r.top;
-    // Two iPads: only my half takes touches; the other player's hoop is not a button (20.3).
-    if (duo && !ownHoop && sx < viewW / 2) return false;
     modelForPick.lane = lane;
     modelForPick.balls = mach.sim.balls;
     mach.sim.grabbable(modelForPick.grabbable);
@@ -506,13 +433,7 @@ export function createPlay(o) {
       const k = modelForPick.grabbable.indexOf(p.id);
       if (k >= 0) modelForPick.grabbable.splice(k, 1);
     }
-    let id;
-    if (duo && !ownHoop) {
-      pickPart.cam = cam;
-      id = view.pickDuo(pickPart, sx, sy);
-    } else {
-      id = view.pick(modelForPick, sx, sy);
-    }
+    const id = view.pick(modelForPick, sx, sy);
     if (id < 0) return false;
     if (!ctl.grab(id)) return false;
     const rec = { id, thrower: null, u: 0, v: 0 };
@@ -644,8 +565,7 @@ export function createPlay(o) {
         break;
       case 'hot':
         sfx.hot();
-        if (duo && !ownHoop) halfCall('Hot shots: 3 points', 'big', 0.36);
-        else if (cam) {
+        if (cam) {
           const p = toScreen(0, geo.rampEndY * 0.55, geo.boardZ0);
           hud.call('Hot shots: 3 points', p.x, p.y, 'big');
         }
@@ -677,11 +597,6 @@ export function createPlay(o) {
         if (!res) break; // shot before the buzzer or after the horn: no points
         sfx.score(res.points, res.lit);
         flash = 1;
-        if (duo && !ownHoop) {
-          // my baskets are called out at my hoop, which is on the other iPad (onRep); nothing here
-          if (res.streak === Math.max(1, Math.round(tune.streakAt))) sfx.streak(true);
-          break;
-        }
         call(`+${res.points}`, 'pts', clockMs);
         if (e.swish) call('Swish!', '', clockMs);
         else if (e.bank) call('Bank!', '', clockMs);
@@ -700,18 +615,7 @@ export function createPlay(o) {
   }
 
   // --- the other machine and the link (two iPads) -----------------------------------------------
-  let farFlash = 0; // the far LED's score flash, from the replica's baskets
   let duoRes = null; // the table's result: { sc, w, ot }
-
-  /** The replica's events: no sound (the other iPad plays its own machine), but its baskets are called at its hoop. */
-  function onRep(type, e) {
-    if (type !== 'score' || !e.res || ownHoop) return; // (Own hoop: the other player's hoop is not on this screen)
-    farFlash = 1;
-    farCall(`+${e.res.points}`, 'pts');
-    if (e.swish) farCall('Swish!', '');
-    else if (e.bank) farCall('Bank!', '');
-    if (e.res.streak === Math.max(1, Math.round(tune.streakAt))) farCall('Rim lit!', 'lit');
-  }
 
   /** Swap the scene in place: the shaders, palettes and prints, the HUD's colours. No game state is touched. */
   function applyScene(v, save) {
@@ -722,13 +626,11 @@ export function createPlay(o) {
     if (save) saveJson(SCENE_KEY, v);
   }
 
-  /** Show a style now: the layout, the touch map and the score unit all follow it. No game state is touched. */
+  /** Show a view now: the camera and the touch map follow it (a held ball is set down). No game state is touched. */
   function applyStyle(v) {
     if (v === styleNow) return;
     cancelHolds();
     styleNow = v;
-    ownHoop = duo && v === 0;
-    oneView = duo && v === 2;
     layoutScene();
     view.resetMotion();
     view.invalidate();
@@ -739,12 +641,9 @@ export function createPlay(o) {
     syncHelp(true);
     placeSeam();
   }
-  /**
-   * The table's style (the host's choice) is shown when no game is under way: before the coin and on the result at
-   * once, during a game from the next one. Called every frame and when the table says the style changed.
-   */
+  /** Two iPads: the table's view (the host's choice) shows at once. Called every frame and when the table says it changed. */
   function syncStyle() {
-    if (!duo || disposed || table.style === styleNow || dip || table.underWay) return;
+    if (!duo || disposed || table.style === styleNow) return;
     applyStyle(table.style);
   }
 
@@ -753,7 +652,7 @@ export function createPlay(o) {
     switch (type) {
       case 'm':
         if (d.copy === 'own') onMachine(mach, d.type, d.data);
-        else onRep(d.type, d.data);
+        // (the replica's events: no sound and no calls; the other iPad plays and calls its own machine)
         break;
       case 'go':
         starting = false;
@@ -786,7 +685,7 @@ export function createPlay(o) {
         break;
       case 'style':
         if (mode === 'host') saveJson(STYLE_KEY, d.style); // (the host's choice, or a guest's it took)
-        syncStyle(); // a change between games shows at once, one during a game from the next
+        syncStyle(); // shown at once
         break;
       case 'calib':
         placeSeam();
@@ -796,87 +695,30 @@ export function createPlay(o) {
     }
   }
 
-  /** A new game is wanted (a rematch, a void, a reload of the other iPad): the machines show again, the result goes. */
+  /** A new game is wanted (a rematch, a void, a reload of the other iPad): the result goes, the camera glides back up. */
   function toAttract() {
-    if (dip && dip.then === cutToFront) {
-      dip = null; // the result never showed: a rematch came first
-      glCanvas.style.opacity = '';
-    }
     cancelHolds();
     overAt = 0;
     duoRes = null;
     hud.countdown('');
     flash = 0;
-    farFlash = 0;
     view.resetMotion();
-    if (ownHoop && (overShown || soloShown)) {
-      // Own hoop: the result closes as on one iPad: the camera glides back up to the shooter's view
+    if (overShown || soloShown) {
       hideOver();
       glideTo = 0;
       view.resetMotion();
       if (reducedMotion) stepGlide(GLIDE_MS);
       else if (glide === 0) soloShown = false;
-      placeHud();
-      return;
     }
-    if (overShown || soloShown) {
-      // the result closes: dip, and come back as the two machines
-      if (reducedMotion) {
-        endResult();
-        return;
-      }
-      if (dip && dip.then === endResult) return;
-      dip = { t: dip && dip.stage === 'out' ? dip.t : 0, stage: 'out', then: endResult };
-    } else {
-      placeHud();
-    }
-  }
-  function endResult() {
-    hideOver();
-    glide = 0;
-    glideTo = 0;
-    soloShown = false;
-    layoutScene();
-    view.resetMotion();
     placeHud();
   }
 
-  // --- the dip to black (20.6): out, swap the scene while black, back ----------------------------
-  let dip = null; // { t, stage: 'out' | 'in', then }
-  function stepDip(dtMs) {
-    if (!dip) return;
-    dip.t += dtMs;
-    if (dip.stage === 'out') {
-      glCanvas.style.opacity = String(Math.max(0, 1 - dip.t / DIP_MS));
-      if (dip.t >= DIP_MS) {
-        glCanvas.style.opacity = '0';
-        const f = dip.then;
-        dip = { t: 0, stage: 'in', then: null };
-        f();
-      }
-    } else {
-      glCanvas.style.opacity = String(Math.min(1, dip.t / DIP_MS));
-      if (dip.t >= DIP_MS) {
-        glCanvas.style.opacity = '';
-        dip = null;
-        placeHud();
-      }
-    }
-  }
-  /** The result's turn (the table said over, the card has been held): dip, then the one-iPad front. */
-  function beginResult(cut) {
+  /** The result's turn (the table said over, the card has been held): the camera glides to the machine's front. */
+  function beginResult() {
     overAt = 0;
-    if (ownHoop || reducedMotion || cut) { // Own hoop is already the one-iPad scene: no dip, the camera glides at once
-      cutToFront();
-      return;
-    }
-    dip = { t: 0, stage: 'out', then: cutToFront };
-  }
-  function cutToFront() {
     soloShown = true;
     glide = 0;
     glideTo = 0;
-    if (!ownHoop) layoutScene(); // (Own hoop is on that scene already)
     showOver();
   }
 
@@ -989,7 +831,7 @@ export function createPlay(o) {
   // --- the coin ---------------------------------------------------------------------------------
   function dropCoin() {
     if (disposed || blockedNow || glide > 0) return false;
-    if (duo) return !dip && !soloShown && table.coin();
+    if (duo) return !soloShown && table.coin();
     return mach.coin();
   }
 
@@ -1014,43 +856,43 @@ export function createPlay(o) {
     }
   }
 
-  /** How fast the fastest ball rolling on the ramp goes, 0..1: the rolling voice. */
+  /**
+   * The rolling voice (sounds.js roll): `rollAmt` is how much rolling there is, 0..1: every ball really rolling on
+   * the ramp or the tray (on the wood, not in the air, not at rest) adds its speed, so two balls are louder than one;
+   * `rollTop` is the fastest one's speed, 0..1, which sets how fast the knocks come. Both 0 when none rolls.
+   */
+  let rollTop = 0;
   function rollLevel() {
+    let sum = 0;
     let top = 0;
     for (const b of mach.sim.balls) {
-      if (b.st !== ST.FREE || b.y < geo.trayLen - 0.02) continue;
+      if (b.st !== ST.FREE) continue;
       if (b.z - floorZ(geo, b.y) > geo.ballR / geo.rampNz + 0.015) continue; // in the air
       const v = Math.hypot(b.vx, b.vy, b.vz);
-      if (v > top) top = v;
+      if (v < 0.08) continue; // at rest
+      const k = Math.min(1, v / 1.8);
+      sum += k;
+      if (k > top) top = k;
     }
-    return top < 0.05 ? 0 : Math.min(1, top / 1.6);
+    rollTop = top;
+    return Math.min(1, sum * 0.55);
   }
 
   // --- drawing ----------------------------------------------------------------------------------
   const proxies = []; // what the view draws: the sim's balls, with held ones at the hand
-  const proxiesFar = []; // two iPads: the same for the other player's machine
   for (let i = 0; i < mach.sim.balls.length; i++) {
     proxies.push({ id: 0, st: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, shot: 0 });
-    proxiesFar.push({ id: 0, st: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, shot: 0 });
   }
   const model = {
     lane: null, balls: proxies, spinAngles: null, held: null, side, score: 0, timeLeftS: 0, hot: false, lit: false,
     phase: 'attract', countdown: 0, gate01: 0, gate: null, netKick: [], flashScore01: 0, otherScore: null,
     timeS: 0, reducedMotion, grabbable: [], front01: 0, dispK: 0.5, btnGlow: 0.3, btnPress: 0,
   };
-  // Two iPads: the other player's machine as a model of its own (the far half of my screen).
-  const farModel = {
-    lane: null, balls: proxiesFar, spinAngles: null, held: null, side: 0, score: 0, timeLeftS: 0, hot: false, lit: false,
-    phase: 'attract', countdown: 0, gate01: 0, gate: null, netKick: [], flashScore01: 0, otherScore: null,
-    timeS: 0, reducedMotion, grabbable: [], front01: 0, dispK: 0.5, btnGlow: 0, btnPress: 0,
-  };
-  const nearPart = { model, cam: null, rect: rectNear, zone: 'near' };
-  const farPart = { model: farModel, cam: null, rect: rectFar, zone: 'far' };
   let lastDrawMs = 0;
   let frameNow = 0;
 
-  /** One machine as the view's model. `far`: the other player's (two iPads): no holds, nothing to grab. */
-  function buildModel(now, m = mach, md = model, prox = proxies, far = false) {
+  /** My machine as the view's model. */
+  function buildModel(now, m = mach, md = model, prox = proxies) {
     const r = m.round;
     const tick = m.tick;
     const balls = m.sim.balls;
@@ -1060,7 +902,7 @@ export function createPlay(o) {
       const b = balls[i];
       const p = prox[i];
       p.id = b.id;
-      const h = far ? null : m.held.get(b.id);
+      const h = m.held.get(b.id);
       if (h) {
         p.st = ST.FREE;
         p.x = h.x;
@@ -1084,8 +926,8 @@ export function createPlay(o) {
     }
     const st = m.stage;
     const quiet = overShown || st === 'over';
-    md.lane = far ? laneFar : lane;
-    md.side = duo ? (far ? 1 - me : me) : side;
+    md.lane = lane;
+    md.side = duo ? me : side;
     md.score = r.score;
     md.timeLeftS = r.timeLeftS(tick);
     md.hot = !quiet && r.hot(tick);
@@ -1094,14 +936,14 @@ export function createPlay(o) {
     md.countdown = m.countdownNow();
     md.gate01 = m.gate01();
     md.gate = m.sim.gate;
-    md.flashScore01 = quiet ? 0 : far ? farFlash : flash;
+    md.flashScore01 = quiet ? 0 : flash;
     if (duo && !soloShown) {
       // the front is only seen through the one-iPad scene (the result); each machine shows the other's score on its LED
       md.front01 = 0;
       md.dispK = 0.55;
       md.btnGlow = 0;
       md.btnPress = 0;
-      md.otherScore = far ? mach.round.score : (ownHoop ? table.rep : table.far).round.score;
+      md.otherScore = table.rep.round.score;
     } else {
       md.front01 = ease(glide);
       md.dispK = overShown ? 2.4 : 0.55;
@@ -1109,23 +951,12 @@ export function createPlay(o) {
       md.btnPress = pressWhich === 'change' ? press * 2 : 0;
     }
     md.timeS = now / 1000;
-    if (far) md.grabbable.length = 0;
-    else m.sim.grabbable(md.grabbable);
+    m.sim.grabbable(md.grabbable);
     return md;
-  }
-
-  function drawDuo(now) {
-    buildModel(now, mach, model, proxies, false);
-    buildModel(now, table.far, farModel, proxiesFar, true);
-    nearPart.cam = cam;
-    farPart.cam = farCam;
-    lastDrawMs = now;
-    view.drawDuo([nearPart, farPart], now);
   }
 
   function draw(now) {
     if (!lane) return;
-    if (duo && !soloShown && !ownHoop) return drawDuo(now);
     const md = buildModel(now);
     // The idle attract screen needs only the slow chase of the bulbs.
     if (md.phase === 'attract' && glide === glideTo && now - lastDrawMs < ATTRACT_FRAME_MS) return;
@@ -1144,12 +975,10 @@ export function createPlay(o) {
     frameNow = now;
     table.tick(now);
     stepGlide(wallDt);
-    stepDip(wallDt);
     if (press > 0) press = Math.max(0, press - wallDt / 260);
     flash = Math.max(0, flash - (wallDt / 1000) * 2.2);
-    farFlash = Math.max(0, farFlash - (wallDt / 1000) * 2.2);
-    sfx.roll(soloShown ? 0 : rollLevel());
-    if (overAt && now >= overAt && !overShown && !dip) beginResult(false);
+    sfx.roll(soloShown ? 0 : rollLevel(), rollTop);
+    if (overAt && now >= overAt && !overShown) beginResult();
     if (duo && mode === 'host') sendTuning(now);
     syncStyle();
     if (coinWanted() !== coinWas) placeHud();
@@ -1181,7 +1010,6 @@ export function createPlay(o) {
     view.invalidate();
   }
 
-  sfx.arcade(true);
   placeHud();
 
   const play = {
@@ -1236,37 +1064,35 @@ export function createPlay(o) {
     /** The ticket strip of this player (dev page and tests: tear it with strip.collect()). */
     strip,
     get dipping() {
-      return !!dip;
+      return false; // (the dip to black of the Flat style is gone: kept for the dev pages and tests)
     },
-    // the styles (CONTRACT-scenes.md section 7): two iPads only; one iPad has one way of playing and no row
-    get styles() {
-      return duo ? STYLES : undefined;
-    },
-    get styleLabel() {
-      return duo ? STYLE_LABEL : undefined;
-    },
-    /** The style chosen (the host's). */
+    // the views (CONTRACT-scenes.md section 7, CONTRACT-hoops.md section 43): Classic and 3D, on one iPad and two
+    styles: STYLES,
+    styleLabel: STYLE_LABEL,
+    /** The view chosen (on two iPads the host's). */
     get style() {
-      return duo ? table.style : undefined;
+      return duo ? table.style : styleNow;
     },
-    /** The style on the screen now: the chosen one, or the one before it while a game is under way. */
+    /** The view on the screen now (the same as `style` but for a frame while a change arrives). */
     get styleShown() {
-      return duo ? styleNow : undefined;
+      return styleNow;
     },
     /**
-     * Choose a style. Two iPads: the host decides and a guest asks the host, which tells both tables. Between games
-     * (before the coin, on the result) it shows at once; during a game from the next one, and the line says so.
-     * Returns a line for a toast, or '' when `i` is no style (or on one iPad).
+     * Choose a view: it shows at once, mid-game too (only the camera changes). One iPad: applied and saved. Two iPads:
+     * the host decides and a guest asks the host, which tells both tables. Returns a line for a toast, or '' when `i`
+     * is no view.
      */
     setStyle(i) {
       const v = Number(i);
-      if (!duo || !isStyle(v)) return '';
-      const later = table.underWay;
-      if (mode === 'host') {
+      if (!isStyle(v)) return '';
+      if (!duo) {
+        applyStyle(v);
+        saveJson(STYLE_KEY, v);
+      } else if (mode === 'host') {
         table.setStyle(v);
         saveJson(STYLE_KEY, v);
       } else if (!table.askStyle(v)) return '';
-      return styleLine(v, later);
+      return styleLine(v);
     },
     looks: LOOKS,
     lookLabel: 'Scene',
@@ -1322,7 +1148,7 @@ export function createPlay(o) {
         const dtS = lastNow ? Math.min(0.1, (now - lastNow) / 1000) : 0;
         advance(now, 0.25);
         flash = Math.max(0, flash - dtS * 2.2);
-        sfx.roll(rollLevel());
+        sfx.roll(rollLevel(), rollTop);
       }
       if (overAt && now >= overAt && !overShown) showOver();
       syncDisplay();
@@ -1338,7 +1164,7 @@ export function createPlay(o) {
         // The clock never pauses on two iPads; a hidden tab catches its ticks up here (and in its next frame).
         clockMs = now;
         table.tick(now);
-        if (overAt && now >= overAt && !overShown && !dip) beginResult(true);
+        if (overAt && now >= overAt && !overShown) beginResult();
         return;
       }
       // The menu or the Tuning panel was open when the tab was hidden: the clock stays paused.
@@ -1434,7 +1260,6 @@ export function createPlay(o) {
       glCanvas.removeEventListener('lostpointercapture', onCancel);
       glCanvas.removeEventListener('contextmenu', noMenu);
       sfx.roll(0);
-      sfx.arcade(false);
       sfx.dispose();
       if (strip) strip.dispose();
       result.dispose();

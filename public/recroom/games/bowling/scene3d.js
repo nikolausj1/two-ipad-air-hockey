@@ -55,6 +55,7 @@ uniform vec3 uLampCol;   // ceiling lamp bars
 uniform vec4 uLamp;      // ceiling z, bar period (y), bar half width, bar x half range
 uniform vec4 uOil;       // y where the oil is full (near the foul line), y where it is thinnest, dry level, strength
 uniform vec4 uGlowK;     // x: blacklight (1 in the cosmic scene), y: wall brightness in reflections
+uniform vec3 uRef;       // the light a level floor in the open gets: what the classic paint was painted under
 
 const vec2 VOGEL[8] = vec2[8](
   vec2(0.250, 0.0), vec2(-0.319, 0.291), vec2(0.049, -0.553), vec2(0.373, 0.495),
@@ -133,6 +134,15 @@ vec3 tone(vec3 x) {
   return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
+// For the room, which wears the classic view's own paint: exposure, then a soft shoulder above 0.75
+// (highlights roll off instead of clipping); below it the colours come through as painted.
+vec3 toneFlat(vec3 x) {
+  x = max(x * uExp, vec3(0.0));
+  vec3 hi = 0.75 + 0.25 * (1.0 - exp(-(x - 0.75) / 0.25));
+  x = mix(x, hi, step(vec3(0.75), x));
+  return pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
 float fres(float c, float f0) { return f0 + (1.0 - f0) * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
 `;
 
@@ -166,26 +176,40 @@ in vec4 vEx;
 out vec4 o;
 ${NOISE}
 ${LIGHT}
-uniform sampler2D uLane;     // the lane's boards, arrows, dots (rgb) and the glow of its inlay (a)
-uniform sampler2D uFloor;    // the approach's boards (repeat)
+uniform sampler2D uFloor;    // the hall's floor as the classic view paints it (one lane's tile, mirrored across)
+uniform vec4 uFloorMap;      // its rows: y0, y1, rows a px before y1 / all rows, after y1 / all rows
+uniform vec4 uFloorX;        // its columns: the tile's left edge, 1 / the tile's width
 uniform sampler2D uCush;     // the pit's cushion (repeat across)
 uniform sampler2D uPanel;    // the scoreboard
-uniform vec4 uPal0;          // the look's colours: gutter lip (rgb), flash amount (a)
+uniform vec4 uPal0;          // the look's colours: gutter lip (rgb)
 uniform vec4 uPal1;          // gutter floor
 uniform vec4 uPal2;          // kickback top
-uniform vec4 uPal3;          // kickback stripe
+uniform vec4 uPal3;          // kickback stripe (rgb), glow
 uniform vec4 uPal4;          // inlay glow colour (rgb), strength
-uniform vec4 uFloorK;        // floor texture scale: u per px across, v per px along
 uniform vec4 uLaneBox;       // x0, x1, foulY, deckY0
 uniform vec4 uSz;            // gutter depth, pit depth
+
+vec3 floorAlb(vec3 P) {
+  float y = P.y;
+  float v = y < uFloorMap.y ? (y - uFloorMap.x) * uFloorMap.z : (uFloorMap.y - uFloorMap.x) * uFloorMap.z + (y - uFloorMap.y) * uFloorMap.w;
+  vec3 c = texture(uFloor, vec2((P.x - uFloorX.x) * uFloorX.y, v)).rgb;
+  return pow(c, vec3(2.2));
+}
+
+// the hall is lit over our lane and darker toward its sides
+float hall(vec3 P) {
+  float cx = 0.5 * (uLaneBox.x + uLaneBox.y);
+  float w = uLaneBox.y - uLaneBox.x;
+  return 1.0 - 0.45 * smoothstep(0.9 * w, 3.2 * w, abs(P.x - cx));
+}
 
 vec3 lighting(vec3 P, vec3 N, vec3 V, vec3 alb, float sh, float ao, float shin, float specK) {
   float kd = max(dot(N, uKDir), 0.0);
   float fd = max(dot(N, uFDir), 0.0);
   vec3 amb = mix(uGrd, uSky, N.z * 0.5 + 0.5) * ao;
-  vec3 col = alb * (uKCol * kd * sh * (0.4 + 0.6 * ao) + uFCol * fd * ao + amb);
+  vec3 col = alb * (uKCol * kd * sh * (0.4 + 0.6 * ao) + uFCol * fd * ao + amb) / uRef;
   vec3 H = normalize(uKDir + V);
-  col += uKCol * pow(max(dot(N, H), 0.0), shin) * specK * sh * kd;
+  col += uKCol * pow(max(dot(N, H), 0.0), shin) * specK * sh * kd / uRef;
   return col;
 }
 
@@ -193,12 +217,12 @@ void main() {
   vec3 P = vW;
   vec3 N = normalize(vN);
   vec3 V = normalize(uEye - P);
+  if (dot(N, V) < 0.0) N = -N; // every surface of the room is seen from its lit side
   int mat = int(vEx.x + 0.5);
   vec3 col = vec3(0.0);
   if (mat == 0) {
-    // the lane: oiled maple and pine
-    vec4 t = texture(uLane, vUV);
-    vec3 alb = t.rgb;
+    // our lane: the classic boards under a coat of oil that is thick at the foul line and dry at the pins
+    vec3 alb = floorAlb(P);
     float oil = oilAt(P.y);
     float streak = vnoise(vec2(P.x * 0.55, P.y * 0.018));
     oil *= 0.82 + 0.3 * streak;
@@ -206,72 +230,71 @@ void main() {
     float ao = contact(P);
     vec3 R = reflect(-V, N);
     float cosT = max(V.z, 0.0);
-    float kr = oil * (0.05 + 0.6 * pow(1.0 - cosT, 3.0));
-    float pool = mix(0.80, 1.06, smoothstep(uLaneBox.z, uLaneBox.w + 500.0, P.y));
-    col = lighting(P, N, V, alb * pool, sh, ao, 140.0, 0.5 * oil);
-    // the finish's broad sheen under the key
+    float kr = oil * (0.015 + 0.16 * pow(1.0 - cosT, 3.0));
+    col = lighting(P, N, V, alb, sh, ao, 140.0, 0.45 * oil);
     vec3 H = normalize(uKDir + V);
-    col += uKCol * pow(max(dot(N, H), 0.0), 18.0) * 0.04 * oil * sh;
-    col += envMap(P, R, 2.0 + 3.0 * (1.0 - oil)) * kr * (0.45 + 0.55 * sh);
-    col += uPal4.rgb * t.a * uPal4.a * (0.6 + 0.4 * sin(uTime * 2.0 + P.y * 0.01));
-  } else if (mat == 1) {
-    // the approach: pine boards, dry
-    vec3 alb = texture(uFloor, P.xy * uFloorK.xy + vec2(0.0, 0.0)).rgb;
+    col += uKCol * pow(max(dot(N, H), 0.0), 18.0) * 0.035 * oil * sh;
+    col += envMap(P, R, 4.0 + 2.0 * (1.0 - oil)) * kr * (0.45 + 0.55 * sh);
+    col += uPal4.rgb * uPal4.a * 0.0;
+  } else if (mat == 1 || mat == 6 || mat == 13) {
+    // the classic floor: approaches, capping, the neighbours' lanes, the return's covers, dry lacquer
+    vec3 alb = floorAlb(P);
     float sh = shadowAt(P, N);
     float ao = contact(P);
-    col = lighting(P, N, V, alb, sh, ao, 40.0, 0.12);
+    col = lighting(P, N, V, alb, sh, ao, 50.0, 0.14) * hall(P);
     vec3 R = reflect(-V, N);
-    col += envMap(P, R, 4.0) * 0.035 * ao;
+    col += envMap(P, R, 3.5) * 0.04 * ao * hall(P);
   } else if (mat == 2) {
-    // a gutter: one dark moulded material, smooth shading across the curve, a soft highlight along it
+    // a gutter: the classic gutter's paint on a real channel; the curve takes the deck lamps' light
+    vec3 alb = floorAlb(P);
     float d = clamp(-P.z / uSz.x, 0.0, 1.0);
-    vec3 alb = uPal1.rgb;
     vec3 SD = normalize(vec3(-0.25, 0.55, 0.8));
     float sd = max(dot(N, SD), 0.0);
     float kd = max(dot(N, uKDir), 0.0);
+    float sh = shadowAt(P, N);
+    float ao = contact(P);
     vec3 H = normalize(SD + V);
-    float hl = pow(max(dot(N, H), 0.0), 26.0);
-    col = alb * (0.3 + 1.1 * sd + 0.35 * kd) * (1.0 - 0.3 * d) + vec3(0.5) * hl * 0.32 * (1.0 - uGlowK.x * 0.6);
-    col += uPal4.rgb * uPal4.a * 0.15 * smoothstep(0.0, 0.1, vUV.y) * (1.0 - smoothstep(0.1, 0.25, vUV.y)) * uGlowK.x;
+    float hl = pow(max(dot(N, H), 0.0), 40.0);
+    col = alb * (0.32 + 0.55 * sd + 0.55 * kd * sh) * (1.0 - 0.35 * d) * ao * hall(P);
+    col += vec3(0.6) * hl * 0.22 * (1.0 - uGlowK.x * 0.6) * hall(P);
+    vec3 R = reflect(-V, N);
+    col += envMap(P, R, 2.0) * 0.06 * (1.0 - d);
   } else if (mat == 3) {
-    // the pit: dark, felt-like
+    // the pit: dark, felt-like, deeper toward the back
     vec3 alb = vEx.yzw * (0.8 + 0.4 * vnoise(P.xy * 0.09));
     float sh = shadowAt(P, N);
     float ao = contact(P);
-    col = lighting(P, N, V, alb, sh, ao * 0.8, 20.0, 0.05);
+    float belt = 0.75 + 0.25 * step(0.35, fract(P.y / 6.0));
+    col = lighting(P, N, V, alb * belt, sh, ao * 0.7, 20.0, 0.05);
+    col *= mix(0.35, 1.0, smoothstep(-uSz.y, 0.0, P.z));
   } else if (mat == 4) {
-    // the pit's cushion: quilted, stitched
+    // the pit's cushion: quilted, stitched, in the dark under the masking units
     vec3 alb = texture(uCush, vec2(vUV.x, vUV.y)).rgb;
     float sh = shadowAt(P, N);
-    col = lighting(P, N, V, alb, sh, 0.9, 30.0, 0.18);
+    col = lighting(P, N, V, alb, sh, 0.9, 30.0, 0.18) * 0.7 * hall(P);
     vec3 R = reflect(-V, N);
-    col += envMap(P, R, 3.0) * 0.04;
+    col += envMap(P, R, 3.0) * 0.03;
   } else if (mat == 5) {
     // a kickback: a painted plate with a stripe, its top lighter
     float topK = smoothstep(0.7, 0.9, N.z);
     vec3 alb = mix(vEx.yzw, uPal2.rgb, topK);
     float stripe = smoothstep(0.38, 0.42, vUV.y) * (1.0 - smoothstep(0.58, 0.62, vUV.y)) * (1.0 - topK);
-    alb = mix(alb, uPal3.rgb, stripe);
+    float stripeT = topK * smoothstep(0.36, 0.4, fract(P.x / 1000.0 + 0.0)) * 0.0;
+    alb = mix(alb, uPal3.rgb, stripe + stripeT);
     float sh = shadowAt(P, N);
-    col = lighting(P, N, V, alb, sh, 0.95, 70.0, 0.4);
+    float ao = contact(P);
+    col = lighting(P, N, V, alb, sh, ao * 0.95, 70.0, 0.4) * hall(P);
     vec3 R = reflect(-V, N);
     col += envMap(P, R, 2.0) * 0.07;
     col += uPal3.rgb * uPal3.a * stripe * 0.5;
-  } else if (mat == 6) {
-    // capping and the neighbour's wood
-    vec3 alb = texture(uFloor, P.xy * uFloorK.xy).rgb * vEx.yzw;
-    float sh = shadowAt(P, N);
-    col = lighting(P, N, V, alb, sh, 0.95, 50.0, 0.18);
-    vec3 R = reflect(-V, N);
-    col += envMap(P, R, 3.0) * 0.05;
   } else if (mat == 7) {
-    // the masking unit's wall
+    // the masking units' wall
     col = texture(uWallTex, vUV).rgb * uGlowK.y;
   } else if (mat == 8) {
     // a flat painted or plastic part
     float sh = shadowAt(P, N);
     float ao = contact(P);
-    col = lighting(P, N, V, vEx.yzw, sh, ao, 60.0, 0.3);
+    col = lighting(P, N, V, vEx.yzw, sh, ao, 60.0, 0.3) * hall(P);
     vec3 R = reflect(-V, N);
     col += envMap(P, R, 2.5) * 0.08 * ao;
   } else if (mat == 9) {
@@ -280,23 +303,25 @@ void main() {
     vec3 R = reflect(-V, N);
     float f = fres(max(dot(N, V), 0.0), 0.5);
     col = lighting(P, N, V, vEx.yzw * 0.2, sh, 0.9, 90.0, 0.9);
-    col += envMap(P, R, 1.0) * vEx.yzw * (0.5 + 0.5 * f);
+    col += envMap(P, R, 1.0) * vEx.yzw * (0.5 + 0.5 * f) + vEx.yzw * 0.12;
   } else if (mat == 10) {
     // a light: its own colour
     col = vEx.yzw;
   } else if (mat == 11) {
     // the scoreboard screen: its own light
     vec4 t = texture(uPanel, vUV);
-    col = pow(t.rgb, vec3(1.5)) * 1.6;
+    o = vec4(t.rgb, 1.0);
+    return;
   } else {
     // 12: glossy enamel (the ball return's shell)
     float sh = shadowAt(P, N);
+    float ao = contact(P);
     vec3 R = reflect(-V, N);
     float f = fres(max(dot(N, V), 0.0), 0.05);
-    col = lighting(P, N, V, vEx.yzw, sh, 0.95, 120.0, 0.8);
+    col = lighting(P, N, V, vEx.yzw, sh, ao, 120.0, 0.8);
     col += envMap(P, R, 1.5) * (0.12 + 0.5 * f);
   }
-  o = vec4(tone(col), 1.0);
+  o = vec4(toneFlat(col), 1.0);
 }`;
 
 // ------------------------------------------------------------------ the pins
@@ -376,14 +401,28 @@ void main() {
   alb *= mix(0.5, 1.0, smoothstep(0.0, 0.09, h));                       // dirt and shadow where the foot meets the deck
   vec3 amb = mix(uGrd, uSky, N.z * 0.5 + 0.5) * (0.5 + 0.5 * smoothstep(0.0, 0.2, h));
   vec3 col = alb * (uKCol * mix(kd, wrap, 0.35) * sh * 0.8 + stud * studA * (0.15 + 1.0 * sw) + amb);
+  // the hollow of the neck and the turn under the head take less of the room's light
+  float neck = smoothstep(0.5, 0.6, h) * (1.0 - smoothstep(0.64, 0.72, h));
+  col *= 1.0 - 0.22 * neck * (1.0 - max(N.z, 0.0));
+  // the shadow side turns to the look's pin shade, as on the classic pins (violet under the blacklight)
+  float lit = clamp(dot(N, normalize(vec3(uKDir.x * 0.4 - 0.45, 0.5, 0.3))) * 0.5 + 0.5, 0.0, 1.0);
+  col *= mix(mix(uShade, vec3(1.0), 0.35), vec3(1.0), smoothstep(0.05, 0.8, lit));
   vec3 Hs = normalize(SD + V);
   col += stud * pow(max(dot(N, Hs), 0.0), 150.0) * 1.5 * studA * (1.0 - stripe * 0.5);
+  // the lacquer's long highlight down the belly: the lamp bar seen in a curved surface
+  vec2 nh = normalize(N.xy + vec2(1e-4));
+  vec2 hh = normalize(Hs.xy + vec2(1e-4));
+  float belly = pow(max(dot(nh, hh), 0.0), 60.0) * smoothstep(0.08, 0.2, h) * (1.0 - smoothstep(0.5, 0.6, h));
+  col += stud * belly * 0.25 * (1.0 - stripe);
+  // a rim of light from the masking units behind the deck
+  float rimL = pow(1.0 - max(dot(N, V), 0.0), 3.0) * smoothstep(-0.2, 0.4, -N.y);
+  col += uLampCol / max(max(uLampCol.r, uLampCol.g), uLampCol.b) * rimL * 0.18;
   vec3 H = normalize(uKDir + V);
   col += uKCol * pow(max(dot(N, H), 0.0), 85.0) * 0.5 * sh;
   float f = fres(max(dot(N, V), 0.0), 0.05);
   vec3 R = reflect(-V, N);
   col += envMap(P, R, 1.6) * (0.03 + 0.22 * f) * (1.0 - stripe * 0.4);
-  col += uGlow.rgb * uGlow.a * (alb * 0.9 + stripe * 1.2 * uStripe);
+  col += uGlow.rgb * uGlow.a * (alb * 0.2 + stripe * 1.2 * uStripe) + uShade * (0.3 * uGlow.a);
   col *= 1.0 - uDim * 0.8;
   if (uMirror > 0.5) {
     // the reflection in the oiled lane: where the ray from the eye to this point meets the lane
@@ -392,7 +431,7 @@ void main() {
       * (1.0 - smoothstep(uLaneBox.z - 6.0, uLaneBox.z + 2.0, Q.y)) * smoothstep(uLaneBox.w - 6.0, uLaneBox.w + 6.0, Q.y);
     float oil = oilAt(Q.y);
     float cosT = max((uEye - Q).z / length(uEye - Q), 0.0);
-    float kr = oil * (0.38 + 1.1 * pow(1.0 - cosT, 2.5));
+    float kr = oil * (0.12 + 0.4 * pow(1.0 - cosT, 2.5));
     float fade = 1.0 - 0.7 * smoothstep(0.0, 1.0, vW.z / uPh);
     float a = clamp(kr * inLane * fade * uAlpha, 0.0, 1.0);
     o = vec4(tone(col) * a, a);
@@ -426,6 +465,8 @@ uniform float uMirror;
 uniform vec4 uLaneBox;
 uniform float uAlpha;
 uniform float uRadius;
+uniform sampler2D uBallTex;  // the classic view's six balls, a lat/long map each, stacked
+uniform float uBallRow;      // which of them
 
 const vec3 HOLE_A = normalize(vec3(0.20, 0.36, 1.0));
 const vec3 HOLE_B = normalize(vec3(-0.20, 0.36, 1.0));
@@ -438,24 +479,14 @@ void main() {
   vec3 N = normalize(vN);
   vec3 V = normalize(uEye - P);
   vec3 d = normalize(vL);
-  // the swirl: soft bands of the second colour, wound once round the ball
-  float wv = sin((d.y * 2.3 + 1.5 * sin(d.x * 2.7 + uSeed * 6.0) + 0.9 * sin(d.z * 3.1 + uSeed * 4.0)) * 3.2 + uSeed * 10.0);
-  float m = smoothstep(-0.2, 0.4, wv);
-  vec3 alb = mix(uBase, uSwirl, m * 0.8);
-  alb = mix(alb, uDark, smoothstep(0.2, 1.0, 1.0 - fbm3(d * 1.4 + vec3(uSeed))) * 0.18);
-  // the finger holes, with a bevel round each
+  // the surface: the classic view's own painting of this ball (its swirl and its finger holes)
+  float lon = atan(d.x, d.z) / 6.2831853 + 0.5;
+  float lat = clamp(asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5, 0.004, 0.996);
+  vec3 alb = texture(uBallTex, vec2(lon, (uBallRow + lat) / 6.0)).rgb;
+  // the holes are in the painting; they take no highlight
   float hole = 0.0;
   float rim = 0.0;
   vec3 NN = N;
-  if (uHoles > 0.5) {
-    float aA = holeAng(d, HOLE_A);
-    float aB = holeAng(d, HOLE_B);
-    float aC = holeAng(d, HOLE_C);
-    float rf = 0.16;
-    float rt = 0.18;
-    hole = max(1.0 - smoothstep(rf * 0.93, rf, aA), max(1.0 - smoothstep(rf * 0.93, rf, aB), 1.0 - smoothstep(rt * 0.93, rt, aC)));
-    rim = max(smoothstep(rf * 1.35, rf, aA) * smoothstep(rf * 0.9, rf, aA), max(smoothstep(rf * 1.35, rf, aB) * smoothstep(rf * 0.9, rf, aB), smoothstep(rt * 1.35, rt, aC) * smoothstep(rt * 0.9, rt, aC)));
-  }
   // the weight, printed on the opposite pole
   float numA = 0.0;
   if (uNum > -0.5) {
@@ -487,7 +518,7 @@ void main() {
       * (1.0 - smoothstep(uLaneBox.z - 6.0, uLaneBox.z + 2.0, Q.y)) * smoothstep(uLaneBox.w - 6.0, uLaneBox.w + 6.0, Q.y);
     float oil = oilAt(Q.y);
     float cosT = max((uEye - Q).z / length(uEye - Q), 0.0);
-    float kr = oil * (0.38 + 1.1 * pow(1.0 - cosT, 2.5));
+    float kr = oil * (0.12 + 0.4 * pow(1.0 - cosT, 2.5));
     float fade = 1.0 - 0.8 * smoothstep(0.0, 1.0, vW.z / (uRadius * 4.0));
     float a = clamp(kr * inLane * fade * uAlpha, 0.0, 1.0);
     o = vec4(tone(col) * a, a);
@@ -553,95 +584,6 @@ in vec2 vUV;
 uniform sampler2D uTex;
 out vec4 o;
 void main() { o = texture(uTex, vUV); }`;
-
-// ------------------------------------------------------------------ the baked lane (kit.bake)
-
-// Boards of maple and pine for the lane (mode 0: with the arrows and dots; v runs from the foul line
-// to the deck's back edge) or for the approach and the neighbours (mode 1: boards only, repeating).
-// Lengths here are world px; u across the lane, v along it.
-export const WOOD_FS = `${HEAD}
-in vec2 vUV;
-out vec4 o;
-${NOISE}
-uniform int uMode;
-uniform vec3 uBase;
-uniform vec3 uDark;
-uniform vec3 uLight;
-uniform vec3 uBase2;     // the pine (the lane's middle)
-uniform vec3 uDark2;
-uniform vec3 uLight2;
-uniform vec3 uInk;
-uniform float uBoards;   // boards across the texture
-uniform vec2 uSize;      // the texture's size in world px (across, along)
-uniform float uPlank;    // a plank's length, px
-uniform float uFibre;
-uniform float uRing;
-uniform float uKnot;
-uniform float uSeed;
-uniform vec2 uPineV;     // lane: where the pine starts and ends, in v
-uniform vec4 uMarks;     // lane: distance from the foul line of the dots, of the centre arrow, the arrows' step, the arrows' length (px)
-uniform float uGlowInk;  // 1: the inlay glows (the cosmic lane)
-
-float tri(float x) { return abs(fract(x) - 0.5) * 2.0; }
-float cover(float d) { return clamp(0.5 - d, 0.0, 1.0); }
-
-void main() {
-  vec2 uv = vUV;
-  float bi = floor(uv.x * uBoards);
-  float bu = fract(uv.x * uBoards);
-  float along = uv.y * uSize.y;
-  float bw = uSize.x / uBoards;
-  // each board is cut from its own planks, with their own butt joints
-  float jr = h21(vec2(bi, 3.7 + uSeed));
-  float pk = along / uPlank + jr * 9.0;
-  float seg = floor(pk);
-  float sr = h21(vec2(bi * 1.7, seg + uSeed * 1.9));
-  float tone1 = (h21(vec2(bi, uSeed)) - 0.5) * 0.42 + (sr - 0.5) * 0.3;
-  bool pine = uMode == 0 && uv.y > uPineV.x && uv.y < uPineV.y;
-  vec3 b = pine ? uBase2 : uBase;
-  vec3 d = pine ? uDark2 : uDark;
-  vec3 l = pine ? uLight2 : uLight;
-  float fib = vnoise(vec2((bu + bi * 3.1) * 22.0, along * 0.018 + sr * 40.0));
-  float fib2 = vnoise(vec2((bu + bi * 3.1) * 80.0, along * 0.05 + sr * 13.0));
-  float ring = tri((bu * 2.0 - 1.0) * (1.0 + sr * 2.5) + fbm(vec2(along * 0.01 + sr * 9.0, bi)) * 2.2 * (0.4 + uRing));
-  vec3 c = mix(b, l, clamp(0.5 + tone1, 0.0, 1.0) * 0.6);
-  c = mix(c, d, clamp((fib - 0.38) * 1.3 * uFibre + ring * 0.2 * uRing, 0.0, 1.0));
-  c *= 0.94 + 0.12 * fib2 * uFibre;
-  if (uKnot > 0.01) {
-    float kn = h21(vec2(bi * 5.1 + uSeed, seg * 1.37));
-    vec2 kc = vec2(0.5, 0.2 + 0.6 * fract(sr * 7.0));
-    float kd2 = length(vec2((bu - kc.x) * bw, (fract(pk) - kc.y) * uPlank) / (bw * 0.8));
-    float knot = (1.0 - smoothstep(0.35, 1.0, kd2)) * step(0.8, kn) * uKnot;
-    c = mix(c, d * 0.5, knot);
-  }
-  float edge = min(bu, 1.0 - bu) * bw;
-  c = mix(c, d * 0.4, (1.0 - smoothstep(0.0, 0.9, edge)) * 0.55);
-  float butt = (1.0 - smoothstep(0.0, 1.3, abs(fract(pk) * uPlank))) * 0.4 + (1.0 - smoothstep(0.0, 1.3, abs((1.0 - fract(pk)) * uPlank))) * 0.4;
-  c = mix(c, d * 0.45, clamp(butt, 0.0, 1.0) * 0.55);
-  float glow = 0.0;
-  if (uMode == 0) {
-    float px = (uv.x - 0.5) * uSize.x;
-    float ink = 0.0;
-    for (int k = 0; k < 7; k++) {
-      float bx = ((5.0 * float(k + 1) - 0.5) / uBoards - 0.5) * uSize.x;
-      // the dot
-      float dd = length(vec2(px - bx, along - uMarks.x));
-      ink = max(ink, cover(dd - bw * 0.62));
-      // the arrow: a narrow triangle pointing at the pins (along grows toward the pins)
-      float step3 = 3.0 - abs(float(k) - 3.0);
-      float ay = uMarks.y - step3 * uMarks.z;
-      float al = uMarks.w;
-      float t = (along - (ay - al * 0.5)) / al;      // 0 at the base, 1 at the tip
-      float hw = bw * 1.1 * (1.0 - t);
-      float inA = cover((abs(px - bx) - hw)) * step(0.0, t) * step(t, 1.0);
-      ink = max(ink, inA);
-    }
-    c = mix(c, uInk * (1.0 - 0.0), ink * 0.92);
-    glow = ink * uGlowInk;
-  }
-  o = vec4(c, glow);
-}`;
-
 
 /**
  * The light of the three scenes (colours are linear). `k` is where the key lamp is, as a direction

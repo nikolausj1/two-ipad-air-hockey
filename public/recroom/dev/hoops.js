@@ -7,7 +7,7 @@
 //   ?skipcoin=1    the coin goes in by itself
 //   &again=1 (guest) / &norestart=1   whether the robots press Play again at the result (two iPads)
 //   ?look=0|1|2    the scene: Classic, Retro, Cosmic (a guest takes the host's). __hp.play.setLook(i) changes it live.
-//   ?style=0|1|2   two iPads: Own hoop, Flat (the default), One view (a guest takes the host's). __hp.play.setStyle(i) changes it live.
+//   ?style=0|1     the view: Classic (the default), 3D (a guest takes the host's). __hp.play.setStyle(i) changes it live.
 //   ?ff=<s>        run the game forward this many seconds before the first picture (screenshots); &ffdraw=<s> plays on with frames
 //   ?status=1      a status line (stage, tick, score, fps)
 //   ?<tuning key>=<number>  any key of TUNING laid over the saved tuning, not saved (?roundS=10)
@@ -94,8 +94,8 @@ function startRunner() {
     tuning: MODE === 'guest' ? guestCfg.tuning : undefined,
     // the scene: a guest's is the host's `cfg.look`; otherwise ?look=0|1|2 (default: the saved one)
     look: MODE === 'guest' ? guestCfg.look : qs.has('look') ? Number(qs.get('look')) : undefined,
-    // the style (two iPads): a guest's is the host's `cfg.style`; otherwise ?style=0|1|2 (default: the saved one, else Flat)
-    style: DUO ? (MODE === 'guest' ? guestCfg.style : qs.has('style') ? Number(qs.get('style')) : undefined) : undefined,
+    // the view: a guest's is the host's `cfg.style`; otherwise ?style=0|1 (default: the saved one, else Classic)
+    style: MODE === 'guest' ? guestCfg.style : qs.has('style') ? Number(qs.get('style')) : undefined,
     send: DUO ? link.send : () => false,
     rtt: DUO ? () => link.rtt : () => null,
     peerPresent: DUO ? () => link.present : () => false,

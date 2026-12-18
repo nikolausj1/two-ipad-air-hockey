@@ -11,6 +11,7 @@ import { createDartsTable } from './table.js';
 import { createDartThrow } from './throw.js';
 import { createDartsSounds } from './sounds.js';
 import { createView } from './view.js';
+import { canWebGL2 } from './view-fp3d.js';
 import { chooseThrow } from './bot.js';
 import { payout } from '../../tickets/payout.js';
 
@@ -141,7 +142,13 @@ export function createPlay(o) {
   let pixelRatio = o.dpr;
   let saved = authority ? loadDartsTuning() : null; // what the sliders show and store
   let throwMode = loadThrowMode();
-  const startStyle = Number.isInteger(o.style) && o.style >= 0 && o.style < STYLES.length ? o.style : authority && STYLES[loadJson(STYLE_KEY)] ? loadJson(STYLE_KEY) : 0;
+  const askedStyle = Number.isInteger(o.style) && o.style >= 0 && o.style < STYLES.length ? o.style : authority && STYLES[loadJson(STYLE_KEY)] ? loadJson(STYLE_KEY) : 0;
+  // First person draws its darts and the hand in WebGL2. A device without it plays the classic view and says so
+  // (the host or the only iPad stays in Classic; a guest shows Classic while the host plays first person).
+  const fpOk = canWebGL2();
+  const NO_FP = 'First person needs WebGL2, which this iPad does not have: the Classic view is shown.';
+  let fpToldNo = false;
+  const startStyle = askedStyle === 1 && !fpOk && authority ? 0 : askedStyle;
 
   let hand = null; // { x, y, set } while a dart is under a finger (or in the computer's hand)
   let call = null; // { kind, text, t0, spots } while a call is up
@@ -218,6 +225,13 @@ export function createPlay(o) {
 
   const geo = () => table.geo;
   view = createView({ geo: geo(), tuning: table.tuning });
+  /** The view this iPad shows: first person only where it can be drawn. */
+  const fpShown = () => table.style === 1 && fpOk;
+  function tellNoFp() {
+    if (fpToldNo || fpOk || (table.style !== 1 && askedStyle !== 1)) return;
+    fpToldNo = true;
+    if (o.onNotice) o.onNotice(NO_FP);
+  }
 
   /** The seat a finger on this device throws for right now. */
   const fingerSeat = () => (solo ? match.turn : me);
@@ -477,6 +491,7 @@ export function createPlay(o) {
     const key = [
       table.spinning, !!call, viewW, viewH, k, g.W, g.H, table.facing, match.scores[0], match.scores[1], match.turn, match.over,
       match.dartsLeft, table.phase, !!table.flight, match.count, table.epoch, match.game, alone ? bestText() : '',
+      fpShown() ? `${hint.style.display}${hint.textContent.length}${hint.style.top}${hint.style.width}` : '',
     ].join('|');
     if (key === stripKey) return;
     stripKey = key;
@@ -491,6 +506,15 @@ export function createPlay(o) {
       stripNear.el.style.left = `${Math.round(spot.x)}px`;
       stripNear.el.style.top = `${Math.round(spot.y)}px`;
       stripNear.el.style.transform = `translate(-50%,-50%)${throwerTurned() ? ' rotate(180deg)' : ''}`;
+      // First person: the help stands near the strip on a narrow screen. Never touch it: slide the strip off it, at least 8 px clear.
+      if (fpShown() && hint.style.display !== 'none') {
+        const hr = hint.getBoundingClientRect(), sr = stripNear.el.getBoundingClientRect();
+        const GAP = 8;
+        if (sr.right + GAP > hr.left && sr.left - GAP < hr.right && sr.bottom + GAP > hr.top && sr.top - GAP < hr.bottom) {
+          const dy = sr.top + sr.height / 2 < hr.top + hr.height / 2 ? hr.top - GAP - sr.bottom : hr.bottom + GAP - sr.top;
+          stripNear.el.style.top = `${Math.round(spot.y + dy)}px`;
+        }
+      }
     }
     // The watcher's, in the corner beside the board. Nobody sits there against the computer or alone.
     lane.laneToScreen(g.hudFar.x, g.hudFar.y, spot);
@@ -727,6 +751,11 @@ export function createPlay(o) {
     if (key.startsWith('first')) {
       const [, how, who] = key.split('-');
       const lead = who !== '' ? `Player ${Number(who) + 1}: ` : '';
+      if (fpShown()) {
+        return how === 'flick'
+          ? `${lead}Put a finger on the dart in your hand and flick toward the board. A harder flick lands higher.`
+          : `${lead}Rest a finger on the dart in your hand and move it to aim: the ring on the board follows. Then flick toward the board.`;
+      }
       return how === 'flick'
         ? `${lead}Touch the floor behind the line and flick toward the board. A harder flick lands higher.`
         : `${lead}Rest a finger on the mat to aim: the ring on the board follows it. Then flick toward the board.`;
@@ -1097,7 +1126,8 @@ export function createPlay(o) {
     }
     fillScorer(now);
 
-    view.setFirstPerson(table.style === 1); // the view: only the picture differs
+    view.setFirstPerson(fpShown()); // the view: only the picture differs
+    if (!fpOk && !fpToldNo) tellNoFp();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     view.drawBackdrop(ctx, canvas.width, canvas.height);
     lane.applyLaneTransform(ctx, pixelRatio);
@@ -1234,7 +1264,7 @@ export function createPlay(o) {
     styles: STYLES,
     styleLabel: STYLE_LABEL,
     get style() {
-      return table.style;
+      return table.style === 1 && !fpOk ? 0 : table.style;
     },
     /**
      * Bounce-outs (a dart on a wire may fall out): off unless turned on. One setting for both iPads, decided
@@ -1349,6 +1379,10 @@ export function createPlay(o) {
     setStyle(i) {
       const v = Number(i);
       if (!Number.isInteger(v) || v < 0 || v >= STYLES.length) return '';
+      if (v === 1 && !fpOk) {
+        fpToldNo = true;
+        return NO_FP;
+      }
       if (authority) applyStyle(v);
       else if (!table.askStyle(v)) return '';
       return `${STYLE_LABEL}: ${STYLES[v]}`;

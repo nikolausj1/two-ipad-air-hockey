@@ -19,6 +19,9 @@
 //
 // The view hands in what it owns (`env`); everything baked goes into the thrower's layer of the view.
 
+import { fpCamera, makeDart, handPose, stuckPose, shelfPose, flightPose, pullPose } from './fpscene.js';
+import { createFp3d } from './view-fp3d.js';
+
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -506,7 +509,8 @@ export function createFirstPerson(env) {
     c.fillRect(0, L.ys, W, L.yb - L.ys);
     // the thrower's score strip goes on the wall or the floor near the seam: keep it calm
     env.softPatch(c, g.hudNear.x, g.hudNear.y, 190, 56, look === 0 ? '10,18,12' : '2,3,10', 0.55);
-    paintPad(c);
+    // With the 3D hand there is no mat: the dart in the hand is what a finger takes hold of.
+    if (!has3d()) paintPad(c);
     env.paintHolder(c);
     env.paintChips(c);
     void th;
@@ -634,5 +638,145 @@ export function createFirstPerson(env) {
     art.draw(ctx, pose, style);
   }
 
-  return { layout, vanishing, paintNear, drawHand, drawFlight, drop, heldTip, flightAt, at };
+  // ------------------------------------------------------------ live, in 3D (view-fp3d.js)
+
+  let gl3 = null; // the renderer, made on first use in a browser
+  let no3d = typeof document === 'undefined';
+  function has3d() {
+    if (no3d) return false;
+    if (!gl3) gl3 = createFp3d();
+    return gl3.ok; // false while the context is lost, or for good on a device without WebGL2
+  }
+
+  const cam = {};
+  const MAX = 10;
+  const list = [];
+  for (let i = 0; i < MAX; i++) list.push(makeDart());
+  // The hand on the thrower's screen: where it is drawn, how far up it is (0 out of the picture, 1 in it),
+  // whether it holds a dart. It follows the finger; between darts it rests at the middle of the old mat.
+  const hs = { x: 0, y: 0, up: 0, t: -1, dart: true, set: 1, ax: 0, ay: 0 };
+
+  function camera() {
+    return fpCamera(env.g(), cam);
+  }
+
+  /** The darts in the board, the wall and on the shelf (not while they are pulled: that is live). */
+  function drawStuck3d(ctx, darts) {
+    if (!has3d()) return false;
+    const c = camera();
+    const g = env.g();
+    let n = 0;
+    for (let k = 0; k < darts.length && n < MAX; k++) {
+      const d = darts[k];
+      const o = list[n++];
+      const lean = env.leanOf(d.seed);
+      if (d.bounce) shelfPose(c, d, lean, g.floorY, g.W, o);
+      else stuckPose(c, d, lean, o);
+      o.set = Number.isInteger(d.set) ? d.set : 1;
+      o.hand = 0;
+      o.dart = 1;
+    }
+    if (n) gl3.draw(ctx, c, env.look(), list, n);
+    return true;
+  }
+
+  function updateHand(m) {
+    const g = env.g();
+    const now = num(m.nowMs, 0);
+    const dt = hs.t < 0 ? 0 : clamp(now - hs.t, 0, 100);
+    hs.t = now;
+    let want = 0;
+    let tx = hs.x;
+    let ty = hs.y;
+    let tc = 90;
+    if (m.hand) {
+      want = 1;
+      tx = num(m.hand.x, g.pad.cx);
+      ty = num(m.hand.y, g.pad.cy);
+      hs.dart = true;
+      hs.set = num(m.hand.set, 1);
+      tc = 14;
+    } else if (m.flight) {
+      // the dart has gone: the empty hand follows through and drops away
+      hs.dart = false;
+      tx = num(m.flight.x0, hs.x) + 0.12 * (num(m.flight.x, g.bx) - num(m.flight.x0, hs.x));
+      ty = num(m.flight.y0, hs.y) - 0.3 * g.H; // the arm follows through toward the board
+      tc = 70;
+    } else if (m.canThrow) {
+      want = 1;
+      tx = g.pad.cx;
+      ty = g.pad.cy;
+      hs.dart = true;
+      hs.set = m.holder ? num(m.holder.set, 1) : 1;
+    }
+    const k = dt > 0 ? 1 - Math.exp(-dt / tc) : 1;
+    if (want && hs.up < 0.03) {
+      hs.x = tx;
+      hs.y = ty;
+    } else {
+      hs.x += (tx - hs.x) * k;
+      hs.y += (ty - hs.y) * k;
+    }
+    const ku = dt > 0 ? 1 - Math.exp(-dt / (want ? 95 : 150)) : 1;
+    hs.up += (want - hs.up) * ku;
+    if (hs.up < 0.002) hs.up = 0;
+    const ax = m.aim ? num(m.aim.x, g.bx) : g.bx;
+    const ay = m.aim ? num(m.aim.y, g.by) : g.by;
+    hs.ax = ax;
+    hs.ay = ay;
+  }
+
+  /**
+   * What moves: the hand (with its dart, or empty after the throw), the dart in the air, the darts being
+   * pulled. Drawn last, over the thrower's floor. False when the 3D renderer is not there (the caller draws 2D).
+   */
+  function drawLive3d(ctx, m) {
+    if (!has3d()) return false;
+    const c = camera();
+    const g = env.g();
+    updateHand(m);
+    let n = 0;
+    const pull = m.pull && m.pull.dur > 0 ? m.pull : null;
+    if (pull && m.darts && m.darts.length) {
+      const darts = m.darts;
+      for (let k = 0; k < darts.length && n < MAX - 2; k++) {
+        const d = darts[k];
+        const o = list[n];
+        const lean = env.leanOf(d.seed);
+        if (d.bounce) shelfPose(c, d, lean, g.floorY, g.W, o);
+        else stuckPose(c, d, lean, o);
+        if (!pullPose(c, k, darts.length, pull, g.pad.cx, g.pad.cy, o)) continue;
+        o.set = Number.isInteger(d.set) ? d.set : 1;
+        o.hand = 0;
+        o.dart = 1;
+        n++;
+      }
+    }
+    if (m.flight) {
+      const f = m.flight;
+      const o = list[n++];
+      const dur = Math.max(1, num(f.dur, 1));
+      const seeded = f.seed != null && Number.isFinite(Number(f.seed));
+      flightPose(c, f, num(f.t, 0) / dur, seeded ? env.leanOf(f.seed) : { h1: 0.5, h2: 0.4, h3: 0 }, o);
+      o.set = num(f.set, 1) | 0;
+      o.hand = 0;
+      o.dart = 1;
+    }
+    if (hs.up > 0) {
+      const o = list[n++];
+      handPose(c, hs.x, hs.y, hs.ax, hs.ay, o, 1 - hs.up * hs.up * (3 - 2 * hs.up));
+      o.set = hs.set | 0;
+      o.hand = 1;
+      o.dart = hs.dart ? 1 : 0;
+    }
+    if (n) gl3.draw(ctx, c, env.look(), list, n);
+    return true;
+  }
+
+  function dispose3d() {
+    if (gl3) gl3.dispose();
+    gl3 = null;
+  }
+
+  return { layout, vanishing, paintNear, drawHand, drawFlight, drop, heldTip, flightAt, at, has3d, drawStuck3d, drawLive3d, dispose3d, camera, hand: hs };
 }

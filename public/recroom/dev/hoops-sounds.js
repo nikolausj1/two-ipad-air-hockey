@@ -1,5 +1,5 @@
 // The owner's page for the hoops sounds: each sound at three strengths, the roll held at a speed,
-// the machine and clock sounds, an arcade bed switch, and a whole round.
+// the machine and clock sounds, and a whole round.
 import { createAudio } from '../audio.js';
 import { createHoopsSounds } from '../games/hoops/sounds.js';
 
@@ -101,34 +101,24 @@ for (const [name, fn, scaled] of ONE) {
   $('sounds').append(row);
 }
 
-// ---- the arcade bed ---------------------------------------------------------------------------------
-let bedOn = false;
-const bb = $('bed');
-bb.addEventListener('pointerdown', () => {
-  audio.unlock();
-  bedOn = !bedOn;
-  bb.textContent = 'Arcade bed: ' + (bedOn ? 'on' : 'off');
-  bb.classList.toggle('on', bedOn);
-  setTimeout(() => {
-    S.arcade(bedOn);
-    refresh();
-  }, 30);
-});
-
 // ---- the roll, driven every frame as the game would -----------------------------------------------------
 const speed = () => Number($('rollSpeed').value);
+const count = () => Number($('rollCount').value);
 $('rollSpeed').addEventListener('input', () => ($('rollOut').textContent = speed().toFixed(2)));
+$('rollCount').addEventListener('input', () => ($('rollCountOut').textContent = String(count())));
+// as play.js: the level is each rolling ball's speed summed, times 0.55, at most 1; the knock rate follows the fastest
+const level = (v) => Math.min(1, count() * v * 0.55);
 let holding = false;
 let ramp = null; // { t0, v }
 let raf = 0;
 function rollLoop(now) {
-  if (holding) S.roll(speed());
+  if (holding) S.roll(level(speed()), speed());
   else if (ramp) {
     const k = 1 - (now - ramp.t0) / 2000;
     if (k <= 0) {
       ramp = null;
       S.roll(0);
-    } else S.roll(ramp.v * k);
+    } else S.roll(level(ramp.v * k), ramp.v * k);
   } else {
     S.roll(0);
     raf = 0;

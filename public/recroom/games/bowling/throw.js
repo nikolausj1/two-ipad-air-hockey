@@ -83,14 +83,23 @@ export function createThrow({ geo, tuning, onHold, onShot, onCancel, onLift }) {
   /** Spin from the change of direction between an earlier stretch and the last `flickWindowMs`. */
   function spinFor(vx, vy, tMs) {
     const win = num(tu.flickWindowMs, 80);
+    // The 3D lane damps a flick's sideways part (`flickSide`) so a turn of the finger lands the ball at
+    // the same place across the long lane; the hook is read from the finger as it is on the glass
+    // (`spinSide` says how a sideways step of the glass compares with a forward one), not from the
+    // damped shot. On the classic lane both are 1 and nothing changes.
+    const side = num(tu.flickSide, 1);
+    const gl = num(tu.spinSide, 1);
+    if (side !== 1 && side > 1e-9) vx = (vx / side) * gl;
+    else vx *= gl;
     const sp = Math.sqrt(vx * vx + vy * vy);
     if (sp < 1e-6) return 0;
     const earlyEnd = Math.max(EARLY_FROM_MS, win);
     const early = fitVelocity(samples, tMs - earlyEnd - EARLY_LEN_MS, tMs - earlyEnd);
     if (!early) return 0; // too short a stroke to have an earlier stretch: a straight ball
-    const es = Math.sqrt(early[0] * early[0] + early[1] * early[1]);
+    const ex = early[0] * gl;
+    const es = Math.sqrt(ex * ex + early[1] * early[1]);
     if (es < EARLY_MIN_SPEED) return 0;
-    const d = vx / sp - early[0] / es;
+    const d = vx / sp - ex / es;
     const dead = num(tu.spinDead, 0.05);
     const gain = num(tu.spinGain, 2.2);
     if (Math.abs(d) <= dead) return 0;

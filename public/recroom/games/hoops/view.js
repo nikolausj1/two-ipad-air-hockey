@@ -21,7 +21,6 @@
 import { createKit, mat4 } from '../../gl/kit.js';
 import { pictureMatrix, screenMatrix, mul4, project, unproject, scaleAt } from './camera.js';
 import { buildMachine, paintBoard, paintSign, gateBar, machinePitch, MAT, SIMFIX, CAB } from './machine.js';
-import { visualGeometry, visualFloorZ, warpY } from './bridge.js';
 import { FRONT, LABEL_ROWS, dispenserFace, paintFrontWear, paintSteel, paintLabels, paintDisplay, displayBits, displayText } from './front.js';
 import { canvas2d } from '../../gl/kit.js';
 import { ballGeometry, ballGlsl } from './ballart.js';
@@ -1005,7 +1004,6 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     r.shadow = k.shadowTarget(shadowSize);
     res = r;
     if (geo) buildScene();
-    if (duo) buildDuoScene();
     dirty = true;
   }
 
@@ -1037,7 +1035,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
       if (r[key]) { r[key].dispose(); r[key] = null; }
     }
     // one iPad: the score and the clock in two units under the board (machine.js ledLayout), as the camera leaves no room above it
-    const mg = geo.bridge ? geo : { ...geo, ledAside: true, ledOther: otherUnit };
+    const mg = { ...geo, ledAside: true, ledOther: otherUnit };
     const m = buildMachine(mg);
     const mk = (g) => kit.mesh({ position: g.position, normal: g.normal, uv: g.uv, extra: g.extra, extraSize: g.extraSize, index: g.index });
     r.cabinet = mk(m.cabinet);
@@ -1074,7 +1072,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
 
   // The key light's box: the cage, the rail and the cabinet top.
   function fitShadow() {
-    const c = [0, 0.45, 0.6];
+    const c = [0, geo.backY * 0.5, 0.6];
     const e = [c[0] + keyDir[0] * 6, c[1] + keyDir[1] * 6, c[2] + keyDir[2] * 6];
     mat4.lookAt(e, c, [0, 1, 0], lightView);
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
@@ -1234,9 +1232,9 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     const rk = LT.rimLight * lit * (0.8 + 0.2 * Math.sin(tS * 7));
     setLight(1, 0, g.rimY, g.rimZ + 0.01, 0.01, LT.rimGlow[0] * rk, LT.rimGlow[1] * rk, LT.rimGlow[2] * rk);
     const hk = hot ? 0.55 + 0.45 * Math.sin(tS * 9) : 0;
-    setLight(2, 0, 0.45 + yOff, 1.15, -0.12, LT.hotWash[0] * hk, LT.hotWash[1] * hk, LT.hotWash[2] * hk);
+    setLight(2, 0, g.rampEndY * 0.5 + yOff, 1.15, -0.12, LT.hotWash[0] * hk, LT.hotWash[1] * hk, LT.hotWash[2] * hk);
     const mk = 0.03;
-    setLight(3, 0, 0.3 + yOff, 1.0, -0.1, team.led[0] * mk, team.led[1] * mk, team.led[2] * mk);
+    setLight(3, 0, g.rampEndY * 0.35 + yOff, 1.0, -0.1, team.led[0] * mk, team.led[1] * mk, team.led[2] * mk);
     // At the machine's front (the result): a warm room spot on it, and the display's amber spill.
     const fr = Math.max(0, Math.min(1, model.front01 || 0));
     if (fr > 0 && !hot) {
@@ -1508,378 +1506,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
   }
 
 
-  // ===========================================================================================
-  // Two iPads (CONTRACT-hoops.md section 17): one canvas, two viewports. The long cabinet is built from
-  // the visual geometry (bridge.js); the balls are placed through warpY; the net is simulated in true
-  // metres and drawn moved. Everything below is separate from the one-iPad path above.
-
-  let duo = null; // { tgeo, vgeo, len, near, far, box: [near, far] }
-  let otherUnit = false; // one-iPad scene: a third score unit for the other player (two iPads, style Own hoop)
-  let duoOn = false;
-  let lastDuoDraw = -1e9;
-  const mkPart = () => {
-    const q = new Float32Array(MAX_BALLS * 4);
-    for (let i = 0; i < MAX_BALLS; i++) q[i * 4 + 3] = 1;
-    return { quat: q, ballU: new Float32Array(MAX_BALLS * 4), shown: Array.from({ length: MAX_BALLS }, () => ({ x: 0, y: 0, z: 0, yv: 0, slot: 0, id: -1 })), n: 0 };
-  };
-  const dparts = [mkPart(), mkPart()];
-  const dMat = mat4.create();
-  const dGate = mat4.create();
-
-  function disposeDuo() {
-    if (res && res.d) {
-      for (const key of Object.keys(res.d)) if (res.d[key] && res.d[key].dispose) res.d[key].dispose();
-      res.d = null;
-    }
-  }
-
-  /** The visual y where `cam`'s screen edge `v` meets the ramp. */
-  function edgeY(cam, v) {
-    const o = { x: 0, y: 0, z: 0, ok: false };
-    let z = 0.05;
-    for (let i = 0; i < 4; i++) {
-      unproject(cam, cam.cx, v, z, o);
-      if (!o.ok) return null;
-      z = visualFloorZ(duo.vgeo, o.y);
-    }
-    return o.y;
-  }
-
-  function buildDuoScene() {
-    const r = res;
-    if (!r || !duo) return;
-    disposeDuo();
-    const vg = duo.vgeo;
-    const d = {};
-    const m = buildMachine(vg);
-    const mk = (g) => kit.mesh({ position: g.position, normal: g.normal, uv: g.uv, extra: g.extra, extraSize: g.extraSize, index: g.index });
-    d.cabinet = mk(m.cabinet);
-    d.gate = mk(m.gate);
-    d.room = mk(m.room);
-    d.netting = kit.mesh({ position: m.netting.position, normal: m.netting.normal, uv: m.netting.uv, index: m.netting.index });
-    const bg = ballGeometry(vg.ballR);
-    d.ball = kit.mesh({ position: bg.position, normal: bg.normal, uv: bg.uv, index: bg.index });
-    d.led = m.led;
-    buildLookTextures(d, vg, vg);
-    if (!art.wear) art.wear = paintFrontWear();
-    if (!art.steel) art.steel = paintSteel();
-    if (!art.labels) art.labels = paintLabels();
-    d.frontTex = kit.texture(art.wear, { mipmap: true, srgb: false, aniso: 8 });
-    d.steelTex = kit.texture(art.steel, { mipmap: true, srgb: false, aniso: 8, repeat: true });
-    d.labelTex = kit.texture(art.labels, { mipmap: true, srgb: false, aniso: 8 });
-    d.dispTex = kit.texture(art.disp, { mipmap: true, srgb: true, aniso: 8 });
-    // the net hangs in true metres: its hooks move back by the bridge's length
-    const hooks = m.hooks.map((h) => [h[0], h[1] - duo.len, h[2]]);
-    d.netSim = createNet(duo.tgeo, hooks);
-    d.net = kit.mesh({ position: d.netSim.position, normal: d.netSim.normal, uv: d.netSim.uv, index: d.netSim.index, dynamic: ['position', 'normal'] });
-    d.gb = gateBar(vg, null);
-    // the ramp's path length (uv.y) at the gate, and where its darkening under the board starts
-    const B = vg.bridge;
-    const yEnd = B.y1 + B.len;
-    const cuts = [vg.trayLen, B.y0, yEnd, vg.rampEndY];
-    const lens = [];
-    for (let i = 0; i < 3; i++) lens.push(Math.hypot(cuts[i + 1] - cuts[i], visualFloorZ(vg, cuts[i + 1]) - visualFloorZ(vg, cuts[i])));
-    d.rampLen = lens[0] + lens[1] + lens[2];
-    const sAt = (y) => {
-      let s0 = 0;
-      for (let i = 0; i < 3; i++) {
-        if (y <= cuts[i + 1]) return s0 + ((y - cuts[i]) / (cuts[i + 1] - cuts[i])) * lens[i];
-        s0 += lens[i];
-      }
-      return s0;
-    };
-    d.gateS = sAt(vg.gateY);
-    d.aoStart = d.rampLen - 0.25 * Math.hypot(duo.tgeo.rampEndY - duo.tgeo.trayLen, duo.tgeo.rampTopZ);
-    d.pitch = machinePitch(vg);
-    r.d = d;
-    fitDuo();
-    dirty = true;
-  }
-
-  // The key light's box and the spot's pool for each part: the near part's visible stretch of the ramp,
-  // and the far part's (CONTRACT section 17).
-  function fitDuo() {
-    if (!duo) return;
-    const vg = duo.vgeo;
-    let yNearHi = edgeY(duo.near, duo.nearTopV);
-    if (yNearHi == null) yNearHi = 2.6;
-    let yFarLo = edgeY(duo.far, duo.farBotV);
-    if (yFarLo == null) yFarLo = vg.rimY - 1.5;
-    duo.box = [
-      { y0: -0.15, y1: yNearHi + 0.3, c0: -0.1, c1: yNearHi + 0.9 }, // the spot's pool also covers the balls in the air above the bridge
-      { y0: yFarLo - 0.3, y1: vg.backY + 0.1, c0: yFarLo - 1.4, c1: vg.backY },
-    ];
-  }
-
-  function fitShadowDuo(b) {
-    const vg = duo.vgeo;
-    const c = [0, (b.y0 + b.y1) / 2, 0.6];
-    const e = [c[0] + keyDir[0] * 6, c[1] + keyDir[1] * 6, c[2] + keyDir[2] * 6];
-    mat4.lookAt(e, c, [0, 1, 0], lightView);
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
-    const p = [0, 0, 0];
-    const W = vg.halfW + 0.06;
-    for (const X of [-W, W]) for (const Y of [b.y0, b.y1]) for (const Z of [-0.06, vg.wallZ + 0.1]) {
-      mat4.transformPoint(lightView, X, Y, Z, p);
-      x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]);
-      y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]);
-      z0 = Math.min(z0, p[2]); z1 = Math.max(z1, p[2]);
-    }
-    mat4.ortho(x0, x1, y0, y1, -z1 - 0.3, -z0 + 0.3, lightProj);
-    mat4.mul(lightProj, lightView, lightVP);
-    const texelM = Math.max(x1 - x0, y1 - y0) / shadowSize;
-    shadowTexel = 1 / shadowSize;
-    shadowSoft = Math.max(2.4, 0.011 / texelM);
-  }
-
-  /** Which of a part's balls to draw and where (true y kept for the net, visual y for the picture). */
-  function fillDuo(st, model, dtS) {
-    let n = 0;
-    const balls = model.balls || [];
-    const held = model.held;
-    const m = Math.min(MAX_BALLS, balls.length);
-    const vg = duo.vgeo;
-    for (let i = 0; i < m; i++) {
-      const b = balls[i];
-      if (!b || b.st === ST_LOST) continue;
-      let x = b.x, y = b.y, z = b.z;
-      const isHeld = b.st === ST_HELD || (held && held.id === b.id);
-      if (isHeld) {
-        if (!held || held.id !== b.id) continue;
-        x = held.x; y = held.y; z = held.z;
-      } else if (!model.spinAngles && dtS > 0) {
-        const wx = b.wx || 0, wy = b.wy || 0, wz = b.wz || 0;
-        if (wx || wy || wz) quatStepIn(st.quat, i, wx, wy, wz, dtS);
-      }
-      const s = st.shown[n++];
-      s.x = x; s.y = y; s.z = z; s.yv = warpY(duo.tgeo, duo.len, y, z); s.slot = i; s.id = b.id;
-    }
-    for (let k = 0; k < n; k++) {
-      const s = st.shown[k];
-      st.ballU[k * 4] = s.x; st.ballU[k * 4 + 1] = s.yv; st.ballU[k * 4 + 2] = s.z; st.ballU[k * 4 + 3] = vg.ballR;
-    }
-    for (let k = n; k < MAX_BALLS; k++) st.ballU[k * 4 + 3] = 0;
-    st.n = n;
-  }
-
-  function quatStepIn(q, i, wx, wy, wz, dt) {
-    const o = i * 4;
-    const x = q[o], y = q[o + 1], z = q[o + 2], w = q[o + 3];
-    const h = 0.5 * dt;
-    const nx = x + h * (wx * w + wy * z - wz * y);
-    const ny = y + h * (wy * w + wz * x - wx * z);
-    const nz = z + h * (wz * w + wx * y - wy * x);
-    const nw = w - h * (wx * x + wy * y + wz * z);
-    const l = Math.sqrt(nx * nx + ny * ny + nz * nz + nw * nw) || 1;
-    q[o] = nx / l; q[o + 1] = ny / l; q[o + 2] = nz / l; q[o + 3] = nw / l;
-  }
-
-  function drawBallDuo(p, st, k, model) {
-    const s = st.shown[k];
-    const q = model.spinAngles || st.quat;
-    ballMatrix(q, s.slot * 4, s.x, s.yv, s.z, ballM);
-    gl.uniformMatrix4fv(p.u.uModel, false, ballM);
-    if (p.u.uSelf) gl.uniform1i(p.u.uSelf, k);
-    if (p.u.uBSeed) gl.uniform1i(p.u.uBSeed, s.slot);
-    res.d.ball.draw();
-  }
-
-  /** One part: shadow pass, then its viewport. */
-  function drawPart(part, idx, dtS, now) {
-    const r = res;
-    const d = r.d;
-    const model = part.model;
-    const zone = part.zone === 'far' ? 1 : 0;
-    const st = dparts[zone];
-    const vg = duo.vgeo;
-    const ti = model.side != null ? (model.side ? 1 : 0) : sideI;
-    const team = teams[ti];
-    const tS = model.timeS != null ? model.timeS : now / 1000;
-    fillDuo(st, model, dtS);
-    ballU.set(st.ballU);
-    nShown = st.n;
-    if (zone === 1) {
-      // the far part is the one that shows the hoop: step the net with the balls' true places
-      const tb = duoTrue;
-      for (let k = 0; k < st.n; k++) { tb[k].x = st.shown[k].x; tb[k].y = st.shown[k].y; tb[k].z = st.shown[k].z; }
-      if (!model.reducedMotion) d.netSim.step(dtS, tb, st.n, vg.ballR); else d.netSim.reset();
-    }
-    const dp = setDigits(model);
-    setLights(model, tS, team, vg, d.led, zone === 1 ? duo.len : 0);
-    // the gate bar: dropped into its slot by gate01 (the sim's gate is in true metres)
-    const g01 = Math.max(0, Math.min(1, model.gate01 || 0));
-    const gb = d.gb;
-    if (model.gate && Number.isFinite(model.gate.y)) { gb.y = model.gate.y + duo.len; gb.z = model.gate.z; gb.r = model.gate.r || gb.r; }
-    const drop = g01 * (SIMFIX.gateH + gb.r + 0.006);
-    mat4.translate(0, gb.y - vg.rampNy * drop, gb.z - vg.rampNz * drop, dGate);
-    // the spot's pool
-    const bx = duo.box[zone];
-    const half = (bx.c1 - bx.c0) / 2;
-    duoCone[0] = 0; duoCone[1] = (bx.c0 + bx.c1) / 2; duoCone[2] = 0.55; duoCone[3] = Math.max(0.62, half / 0.5);
-    keyCone = duoCone;
-
-    gl.disable(gl.SCISSOR_TEST);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.BLEND);
-
-    // ---- the shadow map for this part's stretch of the cabinet ----
-    shStr = 0.5;
-    fitShadowDuo(bx);
-    r.shadow.begin();
-    gl.colorMask(false, false, false, false);
-    gl.enable(gl.POLYGON_OFFSET_FILL);
-    gl.polygonOffset(2.0, 4.0);
-    r.pDepth.use();
-    gl.uniformMatrix4fv(r.pDepth.u.uVP, false, lightVP);
-    gl.uniformMatrix4fv(r.pDepth.u.uModel, false, ident);
-    d.cabinet.draw();
-    gl.uniformMatrix4fv(r.pDepth.u.uModel, false, dGate);
-    d.gate.draw();
-    for (let k = 0; k < st.n; k++) drawBallDuo(r.pDepth, st, k, model);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    gl.colorMask(true, true, true, true);
-
-    // ---- this part's viewport ----
-    const sc = canvas.width / cw, sy = canvas.height / ch;
-    const rc = part.rect;
-    const vx = Math.round(rc.x * sc), vw = Math.round((rc.x + rc.w) * sc) - vx;
-    const vh = Math.round(rc.h * sy);
-    const vy = canvas.height - Math.round((rc.y + rc.h) * sy);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(vx, vy, vw, vh);
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(vx, vy, vw, vh);
-    gl.clearColor(0.01, 0.008, 0.015, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const cam = part.cam;
-    pictureMatrix(cam, 0.05, 40, picM);
-    screenMatrix(model.lane, rc.w, rc.h, scrM);
-    mul4(scrM, picM, vpM);
-    eye[0] = cam.ex; eye[1] = cam.ey; eye[2] = cam.ez;
-
-    const p = r.pMach;
-    p.use();
-    setLighting(p);
-    gl.uniformMatrix4fv(p.u.uVP, false, vpM);
-    kit.bindTexture(p.u.uBoardTex, 0, d.boardTex);
-    kit.bindTexture(p.u.uPanelTex, 1, d.panelTex);
-    kit.bindTexture(p.u.uMarqTex, 2, d.marqTex);
-    kit.bindTexture(p.u.uFrontTex, 3, d.frontTex);
-    kit.bindTexture(p.u.uSteelTex, 4, d.steelTex);
-    kit.bindTexture(p.u.uLabelTex, 5, d.labelTex);
-    kit.bindTexture(p.u.uDispTex, 6, d.dispTex);
-    gl.uniform4f(p.u.uFrontRect, FRONT.x0, FRONT.x1, FRONT.z0, FRONT.z1);
-    gl.uniform4f(p.u.uBtnPlay, FRONT.play.x0, FRONT.play.x1, FRONT.play.z0, FRONT.play.z1);
-    gl.uniform4f(p.u.uBtnChange, FRONT.change.x0, FRONT.change.x1, FRONT.change.z0, FRONT.change.z1);
-    { const f = dispenserFace(); gl.uniform4f(p.u.uBtnDisp, f.x0, f.x1, f.z0, f.z1); }
-    gl.uniform4f(p.u.uDoorRect, FRONT.door.x0, FRONT.door.x1, FRONT.door.z0, FRONT.door.z1);
-    gl.uniform1f(p.u.uTime, tS);
-    gl.uniform3fv(p.u.uRimGlow, LT.rimGlow);
-    gl.uniform3fv(p.u.uBulbCol, LT.bulbCol);
-    gl.uniform1f(p.u.uGateS, d.gateS);
-    gl.uniform1f(p.u.uRampLen, d.rampLen);
-    gl.uniform1f(p.u.uAoStart, d.aoStart);
-    gl.uniform1f(p.u.uPitch, d.pitch);
-    gl.uniform1f(p.u.uRimY, vg.rimY);
-    gl.uniform3fv(p.u.uInk, inkLin);
-    gl.uniform3fv(p.u.uCarpet, carpetLin);
-    gl.uniform3fv(p.u.uWood, woodLin);
-    gl.uniform3fv(p.u.uWoodDark, woodDarkLin);
-    // (no front on two iPads: model.dispK, btnGlow and btnPress are absent or 0)
-    machineUniforms(p, ti, model, tS, dp, false, d.led);
-    gl.uniform1f(p.u.uMachineX, 0);
-    gl.uniform1f(p.u.uKeyK, 1);
-    gl.uniformMatrix4fv(p.u.uModel, false, ident);
-    d.cabinet.draw();
-    gl.uniformMatrix4fv(p.u.uModel, false, dGate);
-    d.gate.draw();
-    gl.uniformMatrix4fv(p.u.uModel, false, ident);
-    gl.uniform1f(p.u.uShOn, 0);
-    d.room.draw();
-
-    // the balls
-    const bp = r.pBall;
-    bp.use();
-    setLighting(bp);
-    gl.uniformMatrix4fv(bp.u.uVP, false, vpM);
-    for (let k = 0; k < st.n; k++) drawBallDuo(bp, st, k, model);
-
-    // the net (the far part only: the hoop is not on the near screen)
-    if (zone === 1) {
-      const nv = d.netSim.ribbons(eye[0], eye[1] - duo.len, eye[2]);
-      d.net.update('position', d.netSim.position, nv);
-      d.net.update('normal', d.netSim.normal, nv);
-      const np = r.pNet;
-      np.use();
-      setLighting(np);
-      gl.uniformMatrix4fv(np.u.uVP, false, vpM);
-      gl.uniform3fv(np.u.uNetCol, netLin);
-      gl.uniform3fv(np.u.uNetGlow, fx.netGlow);
-      gl.uniform3f(np.u.uOff, 0, duo.len, 0);
-      d.net.draw(gl.TRIANGLES, (nv / 4) * 6, 0);
-    }
-
-    // the cage's netting, see-through, last
-    const cp = r.pCage;
-    cp.use();
-    setLighting(cp);
-    gl.uniformMatrix4fv(cp.u.uVP, false, vpM);
-    gl.uniform3fv(cp.u.uCageCol, cageLin);
-    gl.uniform3fv(cp.u.uCageEmit, fx.cageEmit);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
-    gl.uniformMatrix4fv(cp.u.uModel, false, ident);
-    d.netting.draw();
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-    gl.bindVertexArray(null);
-    keyCone = LT.keyCone;
-    shStr = 1;
-  }
-
-  const duoCone = new Float32Array(4);
-  const duoTrue = Array.from({ length: MAX_BALLS }, () => ({ x: 0, y: 0, z: 0 }));
-
-  function drawDuo(parts, now) {
-    if (!res || !duoOn || !duo || !res.d || !parts || kit.lost) return;
-    const dtS = lastNow < 0 ? 0 : Math.max(0, Math.min(0.05, (now - lastNow) / 1000));
-    // the one-iPad rule: a machine waiting for a coin is drawn at 25 frames a second at most
-    let idle = true;
-    for (const part of parts) if (part.model && part.model.phase !== 'attract') idle = false;
-    if (idle && now - lastDuoDraw < 38) return;
-    lastDuoDraw = now;
-    lastNow = now;
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      if (!part || !part.model || !part.model.lane) continue;
-      drawPart(part, i, dtS, now);
-    }
-    gl.disable(gl.SCISSOR_TEST);
-    gl.viewport(0, 0, canvas.width, canvas.height);
-  }
-
-  function pickDuo(part, sx, sy) {
-    if (!duo || !part || !part.model || !part.model.lane || !part.model.balls) return -1;
-    const model = part.model;
-    const lx = sx - part.rect.x, ly = sy - part.rect.y;
-    model.lane.screenToLane(lx, ly, tmpL);
-    const g = duo.tgeo;
-    let best = -1, bd = Infinity;
-    for (const b of model.balls) {
-      if (!b) continue;
-      if (model.grabbable) { if (model.grabbable.indexOf(b.id) < 0) continue; }
-      else if (b.st !== 1 || b.shot || b.y > g.trayLen + g.ballR || b.z > g.ballR + 0.06) continue;
-      const yv = warpY(g, duo.len, b.y, b.z);
-      project(part.cam, b.x, yv, b.z, tmpP);
-      const rad = scaleAt(part.cam, b.x, yv, b.z) * g.ballR * 1.3;
-      const d = Math.hypot(tmpP.u - tmpL.x, tmpP.v - tmpL.y);
-      if (d < rad && d < bd) { bd = d; best = b.id; }
-    }
-    return best;
-  }
+  let otherUnit = false; // a third score unit for the other player (two iPads)
 
   init();
 
@@ -1901,49 +1528,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
       dirty = true;
     },
     /**
-     * Two iPads: { geo, len, near, far } with geo = the TRUE machineGeometry() and near, far, len from
-     * camera.js duoCameras(). Builds the long cabinet; drawDuo / pickDuo then work. The one-iPad scene
-     * (setScene) is untouched and comes back with setSolo().
-     */
-    setDuo(o) {
-      if (duo && res && res.d && duoOn && o.len === duo.len && o.geo === duo.tgeo) {
-        // only the cameras moved: the cabinet is the same
-        duo.near = o.near; duo.far = o.far;
-        const H = Number.isFinite(o.H) ? o.H : o.far.cy * 2;
-        duo.nearTopV = H + (Number.isFinite(o.G) ? o.G : o.far.L - 2 * H);
-        duo.farBotV = H;
-        fitDuo();
-        dirty = true;
-        return;
-      }
-      duo = {
-        tgeo: o.geo,
-        vgeo: visualGeometry(o.geo, o.len),
-        len: o.len,
-        near: o.near,
-        far: o.far,
-        nearTopV: 0, // the screens' edges in picture v: the near screen's top, the far screen's bottom
-        farBotV: 0,
-        box: null,
-      };
-      // the strip's picture: near screen is v in [H + G, L], far is [0, H]; the cameras' centres sit mid-screen
-      const H = Number.isFinite(o.H) ? o.H : o.far.cy * 2; // (the one-view camera's centre is the strip's: it says H and G itself)
-      const G = Number.isFinite(o.G) ? o.G : o.far.L - 2 * H;
-      duo.nearTopV = H + G;
-      duo.farBotV = H;
-      duoOn = true;
-      lastDuoDraw = -1e9;
-      if (res) buildDuoScene();
-      dirty = true;
-    },
-    /** Two iPads: draw [nearPart, farPart] (each { model, cam, rect, zone }) in their viewports. */
-    drawDuo,
-    /** Two iPads: the grabbable ball of part.model under screen (sx, sy) (CSS px on this canvas), or -1. */
-    pickDuo,
-    /** Back to the scene given to setScene. */
-    setSolo() { duoOn = false; dirty = true; },
-    /**
-     * The one-iPad scene with a third score unit for the other player (two iPads, style "Own hoop"). Off
+     * The scene with a third score unit for the other player (two iPads). Off
      * (the default) the scene is exactly the one-iPad one. Rebuilds the scene when it changes.
      */
     setOtherUnit(on) {
@@ -1953,7 +1538,6 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
       if (res && geo && res.cabinet) buildScene();
       dirty = true;
     },
-    get duo() { return duoOn; },
     /**
      * The scene (0 Classic, 1 Retro, 2 Blacklight): the shaders, palettes, board print and signs are
      * swapped and the old ones freed; the GL context, the cabinet's meshes, the net and the balls are
@@ -1968,10 +1552,8 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
       if (res && kit && !kit.lost) {
         buildLookPrograms(res);
         if (geo && res.cabinet) buildLookTextures(res, geo, res.mg || geo);
-        if (res.d && duo) buildLookTextures(res.d, duo.vgeo, duo.vgeo);
       }
       dirty = true;
-      lastDuoDraw = -1e9;
       return look;
     },
     get look() { return look; },
@@ -2028,7 +1610,6 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     resetMotion() { if (net) net.reset(); for (let i = 0; i < MAX_BALLS; i++) quat.set([0, 0, 0, 1], i * 4); dirty = true; },
     get kit() { return kit; },
     dispose() {
-      if (res) res.d = null;
       if (kit) kit.dispose();
       res = null;
       kit = null;

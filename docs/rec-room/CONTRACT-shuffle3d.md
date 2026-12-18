@@ -130,7 +130,7 @@ map along the centre line, `v = A + B / (D + l)` (rational, `longMap` in tuning.
 (0.25 H by default, about where view 1 has it). No line falls in the gap or within 24 px of a seam edge
 for gaps 0 to 60 mm (tested on five screen sizes).
 
-**The camera** (`fitLong`): far end pinned at 0.09 H, near end at 0.95 of the picture, near end 0.88 W wide,
+**The camera** (`fitLong`): far end pinned at 0.12 H (round two of 2026-12-17: it was 0.09 and the rail met the score bar), near end at 0.95 of the picture, near end 0.88 W wide,
 far end half that. The eye sits behind the near end. At 820 by 1180:
 
 | k | board, puck widths | pitch, degrees | eye height | eye behind near end | waiting puck seen from, degrees |
@@ -160,11 +160,38 @@ zone and between seam and near foul line, clear of the lines. The table is baked
 pixels along), long side at most 4096. The turn lifts to an overhead camera that shows the whole long table,
 the look-at point sliding to the middle; same timing on both iPads.
 
-**HUD** (all views, two iPads): the score bar and the menu button sit on each iPad's outer edge (the bottom
-of each screen), slim; the round summary sits by the seam edge. One iPad unchanged (`body.rr-hud-outer`).
+**HUD** (all views, two iPads): the score bar sits on each iPad's outer edge (the bottom of each screen), slim; the round summary sits by
+the seam edge. One iPad unchanged. (The menu button is back in the upper right: section 8.)
 
 **Defaults**: friction 1000, drag 1.2. A saved tuning with exactly the old defaults (900 and 1.8) takes the
 new ones on load (`migrateTuning`).
 
 **Known limits.** A guest without WebGL2 on a host's long table draws the 2D view of a table that is the
 wrong shape (host falls back to Overhead only when it is the one that fails).
+
+## 8. As built: round two of 2026-12-17 (the owner played on real iPads)
+
+**Two views.** The set-up row and the in-game menu row read `Overhead | First person`. First person is the long
+table (section 7). The short first-person table is no longer a choice. Storage and the wire keep the numbers:
+`view3d` 0 is Overhead and 2 is the long table. A stored or received 1 becomes 2: `migrateTuning` (a saved
+tuning), `table.js` (`viewOf` for a guest's ask, and the tuning of `createTable` and `applyCfg`, so a `cfg`
+carrying a 1 is read as 2). The row's choices are 0 and 1; `viewOfChoice` and `choiceOfView` (tuning.js) turn
+them into `view3d` and back, and `VIEWS` has two names. In the lobby, `settings.looks.shuffleboard` 2 (the long
+table's choice last round) is read as 1, and a saved `view3d` 2 or 1 shows as First person. The short view's
+code (`geo.long` false with `view3d` 1 in tuning.js, camera3d.js and view3d.js) stays, unreachable from the game;
+the dev page can still draw it with `view=1`. `tools/recroom-shuffle-long-test.mjs` guards both the old numbers
+of the short view (geometry, camera, sim) and the new mapping.
+
+**The far end.** `LONG.farV` 0.09 to 0.12 (`k` stays 2.5). Measured by projecting the table's far rail, the
+outermost edge, against the score bar (52 CSS px tall, `hud.css`, at the bottom of the far iPad, which is the top
+of the picture): floor between the bar and the far rail top, at 820 x 1180 41.6 px, 744 x 1133 39.4 px,
+1024 x 1366 53.7 px (at least 24 wanted). The board's far edge itself sits at 141.6, 136.0 and 163.9 px from the
+picture's top. The near end is unchanged (the near end of the board is at the same picture row to 0.1 px). One
+iPad: the picture is the screen at half scale, so the far rail is 47 px from the top and the bar is not there.
+
+**The menu button** is in the upper right corner of each iPad again, in both views and on one iPad or two
+(style.css `#btn-menu`; the `body.rr-hud-outer` rule and class are gone). The bar and the messages stay at the
+bottom edge of each iPad; its right padding is the ordinary 12 px. The round summary line has 72 px of side padding
+so it never runs under the button. At 820 x 1180 the button (48 px, 8 px in) lies over the table's rail wall and
+the floor beside it, not the playing surface: the rail's inner edge is 18 to 63 px clear of it at all three sizes
+(measured on the long table, both halves).
