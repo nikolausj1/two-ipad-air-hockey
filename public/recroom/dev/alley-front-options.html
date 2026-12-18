@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Skee Ball ticket front: three options (dev)</title>
+<!--
+  Mockups only, for choosing how the end-of-game panel should sit in the machine instead of
+  floating over the game as a card. The real game runs in the iframe behind (one iPad, Skee Ball);
+  the panel and the ticket strip are the real ones (games/alley/front.js, tickets/strip.js), only
+  restyled here. Nothing in the game uses this file.
+
+    A  Arcade floor: the whole screen is the machine's lower front, standing on the carpet.
+    B  Front below the lane: the far half of the lane stays in view; the front face fills the rest.
+    C  Standing at it: the lane tips away in perspective above the front face, side walls angled.
+-->
+<style>
+  html, body { margin: 0; height: 100%; background: #050405; color: #efe6cf; font: 14px/1.35 -apple-system, system-ui, sans-serif; }
+  #bar { position: fixed; left: 0; right: 0; top: 0; z-index: 100; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; background: rgba(12, 10, 12, 0.92); border-bottom: 1px solid #3a2a20; }
+  #bar button { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid #6a5030; background: #231a14; color: #efe6cf; cursor: pointer; }
+  #bar button.on { background: #e2b21f; color: #17130f; border-color: #e2b21f; font-weight: 700; }
+  #bar .what { flex: 1 1 260px; color: #c9b98f; font-size: 13px; }
+  #bar label { white-space: nowrap; }
+  #bar input { width: 3.5em; font: inherit; }
+  #fit { position: absolute; left: 0; right: 0; top: 52px; bottom: 0; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
+  /* One iPad screen, 768 x 1024 CSS px, scaled to fit the window. */
+  #stage { position: relative; width: 768px; height: 1024px; flex: none; overflow: hidden; transform-origin: 50% 0; background: #000; }
+  #game { position: absolute; left: 0; top: 0; width: 768px; height: 1024px; border: 0; display: block; }
+  .scene { position: absolute; inset: 0; pointer-events: none; display: none; }
+  .scene.on { display: block; }
+  .scene .mount { pointer-events: auto; }
+
+  /* ---- shared materials -------------------------------------------------------------- */
+  :root {
+    --red: #8f2f33; --red-hi: #a3393d; --red-lo: #6e2226;
+    --yellow: #f2c230; --yellow-hi: #ffe07a; --yellow-lo: #b98c14;
+  }
+  .paint { background-color: var(--red);
+    background-image:
+      radial-gradient(ellipse 70% 30% at 30% 8%, rgba(255, 255, 255, 0.10), transparent 70%),
+      repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.035) 0 2px, rgba(255, 255, 255, 0.02) 2px 5px),
+      linear-gradient(180deg, var(--red-hi) 0%, var(--red) 40%, var(--red-lo) 100%); }
+  .post { background: linear-gradient(90deg, var(--yellow-lo), var(--yellow-hi) 35%, var(--yellow) 60%, var(--yellow-lo)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25), 0 0 6px rgba(0, 0, 0, 0.5); }
+  .rail { background: linear-gradient(180deg, var(--yellow-hi), var(--yellow) 45%, var(--yellow-lo)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 3px 4px rgba(0, 0, 0, 0.55); }
+  .kick { background: linear-gradient(180deg, #2b2b30 0%, #121214 30%, #070708 100%); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.08); }
+  .kick::before { content: ''; position: absolute; left: 0; right: 0; top: 10px; height: 6px; background: linear-gradient(180deg, #d6dade, #8b9096); opacity: 0.85; }
+  /* arcade carpet: dark ground, scattered neon confetti */
+  .carpet { background-color: #15101f;
+    background-image:
+      radial-gradient(circle at 20% 30%, #ff3d8b 0 3px, transparent 3.5px),
+      radial-gradient(circle at 70% 60%, #3de0ff 0 2.5px, transparent 3px),
+      radial-gradient(circle at 45% 80%, #ffd23d 0 2.5px, transparent 3px),
+      radial-gradient(circle at 85% 15%, #7dff6a 0 2px, transparent 2.5px),
+      radial-gradient(circle at 30% 70%, rgba(160, 90, 255, 0.8) 0 2px, transparent 2.5px),
+      radial-gradient(ellipse at 50% 0%, rgba(0, 0, 0, 0.5), transparent 70%);
+    background-size: 46px 46px, 52px 52px, 40px 40px, 58px 58px, 64px 64px, 100% 100%; }
+  .wall { background: radial-gradient(ellipse 80% 70% at 50% 40%, #2a1418 0%, #120a0c 60%, #070506 100%); }
+
+  /* The real panel, made part of the cabinet: no card corners, no drop shadow, the cabinet's own
+     red behind it, and its yellow trim read as the machine's rail. */
+  .scene .alley-front { max-width: none; margin: 0 auto; border-radius: 0; box-shadow: none; background: transparent; zoom: 1.3; }
+  #A .alley-front { width: 455px; }   /* x 1.3 = the 592 px face */
+  #B .alley-front { width: 566px; }   /* x 1.3 = the 736 px face */
+  #C .alley-front { width: 443px; }   /* x 1.3 = the 576 px face */
+  .scene .alley-front-trim { border-radius: 0; }
+  .mount { position: absolute; }
+
+  /* ---- A: arcade floor ------------------------------------------------------------------ */
+  #A { background: #070506; }
+  #A .wall { position: absolute; left: 0; right: 0; top: 0; height: 84%; }
+  #A .carpet { position: absolute; left: 0; right: 0; bottom: 0; height: 16%; box-shadow: inset 0 14px 20px rgba(0, 0, 0, 0.6); }
+  #A .cab { position: absolute; left: 70px; right: 70px; top: -10px; bottom: 15%; }
+  #A .cab .paint { position: absolute; inset: 0; }
+  #A .cab .post { position: absolute; top: 0; bottom: 0; width: 18px; }
+  #A .cab .post.l { left: 0; } #A .cab .post.r { right: 0; }
+  #A .lip { position: absolute; left: 18px; right: 18px; top: 10px; height: 120px; background: linear-gradient(180deg, #1a0d0c, #0a0505); box-shadow: inset 0 -8px 16px rgba(0, 0, 0, 0.8); }
+  #A .lip .trough { position: absolute; left: 14%; right: 14%; bottom: 12px; height: 58px; border-radius: 10px 10px 29px 29px; background: radial-gradient(ellipse 80% 90% at 50% 10%, #241510, #060303 70%); box-shadow: inset 0 10px 14px #000, 0 0 0 4px #b8bcc0, 0 0 0 6px #5c6066; }
+  #A .lip .ball { position: absolute; bottom: 18px; width: 40px; height: 40px; border-radius: 50%; z-index: 1; background: radial-gradient(circle at 34% 28%, #f3d49a 0, #cf9a52 22%, #8a5a30 55%, #2a1206 100%); box-shadow: 0 3px 4px rgba(0, 0, 0, 0.8), inset -3px -4px 6px rgba(0, 0, 0, 0.35); }
+  #A .lip-rail { position: absolute; left: 0; right: 0; top: 130px; height: 14px; }
+  #A .mount { left: 18px; right: 18px; top: 160px; }
+  #A .kick { position: absolute; left: 18px; right: 18px; bottom: 0; height: 58px; }
+  #A .shadow { position: absolute; left: 50px; right: 50px; bottom: calc(15% - 20px); height: 30px; border-radius: 50%; background: radial-gradient(ellipse, rgba(0, 0, 0, 0.8), transparent 70%); }
+
+  /* ---- B: front below the lane ------------------------------------------------------------ */
+  #stage.zoomB #game { transform-origin: 50% 0; transform: translateY(-400px) scale(2.1); }
+  #B .dim { position: absolute; left: 0; right: 0; top: 0; height: 47%; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.55) 100%); }
+  #B .edge { position: absolute; left: 0; right: 0; top: 47%; height: 30px; background: linear-gradient(180deg, #2a0d0e, #5a1a1c 60%, var(--red-lo)); box-shadow: 0 -6px 12px rgba(0, 0, 0, 0.7); }
+  #B .edge .rail { position: absolute; left: 0; right: 0; top: 0; height: 12px; }
+  #B .face { position: absolute; left: 0; right: 0; top: calc(47% + 30px); bottom: 0; }
+  #B .face .post { position: absolute; top: 0; bottom: 0; width: 16px; }
+  #B .face .post.l { left: 0; } #B .face .post.r { right: 0; }
+  #B .mount { left: 16px; right: 16px; top: calc(47% + 30px); }
+  #B .kick { position: absolute; left: 16px; right: 16px; bottom: 0; height: 46px; }
+
+  /* ---- C: standing at the machine ------------------------------------------------------- */
+  #C { background: #070506; }
+  #C .wall { position: absolute; inset: 0; }
+  #C .carpet { position: absolute; left: 0; right: 0; bottom: 0; height: 13%; }
+  #C .top { position: absolute; left: 96px; right: 96px; top: 0; height: 40%; overflow: hidden; }
+  #C .top .tilt { position: absolute; left: 50%; bottom: 0; width: 768px; height: 1024px; margin-left: -384px; transform-origin: 50% 100%; transform: perspective(900px) rotateX(56deg) scale(1.64); }
+  #C .top .tilt iframe { width: 768px; height: 1024px; border: 0; display: block; pointer-events: none; }
+  #C .top::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.1) 45%, rgba(0, 0, 0, 0) 100%); }
+  #C .lipC { position: absolute; left: 80px; right: 80px; top: 40%; height: 16px; }
+  #C .front { position: absolute; left: 96px; right: 96px; top: calc(40% + 16px); bottom: 13%; }
+  #C .side { position: absolute; top: calc(40% - 4px); bottom: 13%; width: 96px; }
+  #C .side.l { left: 0; clip-path: polygon(100% 0, 100% 100%, 10% 96%, 30% 0); background: linear-gradient(90deg, #3a1012, var(--red-lo) 70%, var(--red)); }
+  #C .side.r { right: 0; clip-path: polygon(0 0, 70% 0, 90% 96%, 0 100%); background: linear-gradient(270deg, #3a1012, var(--red-lo) 70%, var(--red)); }
+  #C .side::after { content: ''; position: absolute; top: 0; bottom: 0; width: 14px; background: linear-gradient(90deg, var(--yellow-lo), var(--yellow)); }
+  #C .side.l::after { right: 0; } #C .side.r::after { left: 0; }
+  #C .mount { left: 96px; right: 96px; top: calc(40% + 16px); }
+  #C .kick { position: absolute; left: 96px; right: 96px; bottom: 13%; height: 50px; }
+  #C .shadow { position: absolute; left: 20px; right: 20px; bottom: calc(13% - 26px); height: 40px; border-radius: 50%; background: radial-gradient(ellipse, rgba(0, 0, 0, 0.85), transparent 70%); }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button type="button" data-opt="A" class="on">A · Arcade floor</button>
+  <button type="button" data-opt="B">B · Front below the lane</button>
+  <button type="button" data-opt="C">C · Standing at it</button>
+  <label>Tickets <input id="count" type="number" min="1" max="40" value="9"></label>
+  <button type="button" id="print">Print again</button>
+  <span class="what" id="what"></span>
+</div>
+<div id="fit">
+  <div id="stage">
+    <iframe id="game" title="The game, behind the mockups" src="../index.html"></iframe>
+
+    <div class="scene on" id="A">
+      <div class="wall"></div>
+      <div class="carpet"></div>
+      <div class="shadow"></div>
+      <div class="cab">
+        <div class="paint"></div>
+        <div class="lip"><span class="trough"></span><span class="ball" style="left:20%"></span><span class="ball" style="left:27%"></span><span class="ball" style="left:34%"></span><span class="ball" style="left:41%"></span><span class="ball" style="left:48%"></span><span class="ball" style="left:55%;filter:hue-rotate(-12deg) brightness(0.8)"></span><span class="ball" style="left:62%"></span><span class="ball" style="left:69%;filter:brightness(0.7)"></span><span class="ball" style="left:76%"></span></div>
+        <div class="rail lip-rail"></div>
+        <div class="post l"></div><div class="post r"></div>
+        <div class="kick"></div>
+        <div class="mount"></div>
+      </div>
+    </div>
+
+    <div class="scene" id="B">
+      <div class="dim"></div>
+      <div class="edge"><div class="rail"></div></div>
+      <div class="face paint"><div class="post l"></div><div class="post r"></div><div class="kick"></div></div>
+      <div class="mount"></div>
+    </div>
+
+    <div class="scene" id="C">
+      <div class="wall"></div>
+      <div class="carpet"></div>
+      <div class="shadow"></div>
+      <div class="top"><div class="tilt"><iframe id="gameC" title="The lane, tipped back" src="about:blank" tabindex="-1"></iframe></div></div>
+      <div class="side l"></div><div class="side r"></div>
+      <div class="rail lipC"></div>
+      <div class="front paint"></div>
+      <div class="kick"></div>
+      <div class="mount"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { createFront } from '../games/alley/front.js';
+import { TICKET_TITLE, NAME } from '../games/alley/name.js';
+import { createTicketStrip } from '../tickets/strip.js';
+import { payout } from '../tickets/payout.js';
+
+const WHAT = {
+  A: 'The whole screen becomes the bottom front of the machine, standing on the arcade carpet: the ball return at the top, the panel built into the cabinet, the kick plate and floor below. The lane is out of view.',
+  B: 'The far half of the lane (rings, score glass) stays in view. The near end folds down into the machine\'s front face, which fills the lower half from edge to edge.',
+  C: 'As if you stepped back and looked at the machine: the lane tips away in perspective above, the cabinet\'s side walls angle in, and it stands on the carpet.',
+};
+
+const stage = document.getElementById('stage');
+const fit = () => {
+  const box = document.getElementById('fit');
+  const k = Math.min(1, box.clientWidth / 768, box.clientHeight / 1024);
+  stage.style.transform = `scale(${k})`;
+};
+addEventListener('resize', fit);
+fit();
+
+// The real panel and strip, with the Skee Ball ticket.
+const strip = createTicketStrip({ title: TICKET_TITLE });
+const front = createFront({ strip });
+const result = payout('alley', { score: 290, hundreds: 1, lastBall: 40, won: null });
+const show = () => {
+  front.setResult({ headline: `${NAME} 290`.toUpperCase(), sub: 'A new high score on this iPad.' });
+  const n = Math.max(1, Number(document.getElementById('count').value) || result.total);
+  front.print(n, { lines: result.lines });
+};
+
+let current = 'A';
+function pick(opt) {
+  current = opt;
+  for (const s of document.querySelectorAll('.scene')) s.classList.toggle('on', s.id === opt);
+  for (const b of document.querySelectorAll('[data-opt]')) b.classList.toggle('on', b.dataset.opt === opt);
+  document.querySelector(`#${opt} .mount`).append(front.el);
+  document.getElementById('what').textContent = WHAT[opt];
+  // C tips its own copy of the game back; A covers the game, B shows its far half.
+  document.getElementById('game').style.visibility = opt === 'B' ? 'visible' : 'hidden';
+  stage.classList.toggle('zoomB', opt === 'B');
+  if (opt === 'C') startGame(document.getElementById('gameC'));
+  show();
+}
+for (const b of document.querySelectorAll('[data-opt]')) b.addEventListener('click', () => pick(b.dataset.opt));
+document.getElementById('print').addEventListener('click', show);
+
+// Put a game frame into Skee Ball on one iPad, with a score on the glass and no help or menu.
+const started = new WeakSet();
+function startGame(frame) {
+  if (started.has(frame)) return;
+  started.add(frame);
+  if (frame.src === 'about:blank' || !frame.src.includes('index.html')) frame.src = '../index.html';
+  frame.addEventListener('load', async () => {
+    const w = frame.contentWindow;
+    const d = frame.contentDocument;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const click = (t) => {
+      const b = [...d.querySelectorAll('button')].find((x) => x.offsetParent && x.textContent.trim().startsWith(t));
+      if (b) b.click();
+    };
+    await wait(400);
+    click('One iPad, on your own');
+    await wait(300);
+    click(NAME);
+    await wait(1200);
+    const css = d.createElement('style');
+    css.textContent = '#btn-menu, .rr-stack, [role=status], .toast { display: none !important; }';
+    d.head.append(css);
+    try {
+      w.__rr.match.scores[0] = 290;
+    } catch {
+      /* the glass keeps 0: still fine for a mockup */
+    }
+    // The one line of help floats over the lane: hide whatever text sits there.
+    for (const e of d.querySelectorAll('body > div')) if (/Touch the lane|Drop the dime|Pull the lever/.test(e.textContent || '') && e.children.length < 3) e.style.display = 'none';
+  }, { once: true });
+}
+startGame(document.getElementById('game'));
+pick('A');
+</script>
+</body>
+</html>
