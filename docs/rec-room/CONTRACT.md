@@ -2064,6 +2064,10 @@ draws the same pixels as `index.html?layout=tiles&design=2&opt=c`.
 **Files.** `start.css` (the look; every class starts with `st-`, because dev pages load
 `style.css` and `hud.css` too) and `start.js` (the device words, the tile drawings and the
 switch between looks). `lobby.js` imports `start.js`; both files are in `sw.js` `CORE`.
+`start-boot.js` is its own module script in `index.html`, ahead of `main.js`, and calls
+`initStart()` as soon as the page is parsed, so the tile drawings and the device's words do not
+wait for the games' code; the lobby calls `initStart()` again, which is safe. The page's
+`theme-color` starts as `#0b2a20` for the same reason.
 
 **Sizes.** The mock sized everything from the root font size. The page's root size is not
 changed: the same base size is `--b` on `#lobby`, `clamp(14px, calc(.78vw + .82vh + 2px), 22px)`

@@ -27,6 +27,7 @@ const CORE = [
   'start.css',
   'main.js',
   'start.js',
+  'start-boot.js',
   'manifest.webmanifest',
   'icons/apple-touch-icon.png',
   'icons/icon-192.png',
