@@ -1,131 +1,181 @@
-// Rec Room menu look `room`: The Room, improved (dev/concepts-3/room.html turned into a module).
-// A lamplit hexagonal room, the six games around a rug. Drag to look around; a tap on a game (or its
-// label) glides the camera in and its loop of play runs; a second tap, or Play, picks it. With a game
-// in focus, Back (it reads "Back") steps out again, and two faint labels at the sides name the
-// games next door. A wall the camera has gone behind drops to a kerb so it never hides the games.
-// Contract: docs/rec-room/CONTRACT-menu.md. DOM only inside root, CSS prefixed `.ml-room`.
+// Rec Room: the games menu, the Room (id `room7`; CONTRACT-menu section 8). Brought in from the seven-wall
+// room mock (dev/room8/room8.js, plan 'seven') with the owner's layout baked in and the Rec Room logo
+// on a bigger rug. A lamplit seven-sided room with a game on each wall, the games around the rug with
+// clear floor between them. The seventh game, Air Hockey, is this look's own model
+// (./airhockey-mini.js, registered by prepare() below) and stays "Coming soon" until the lobby offers it.
+// Drag to look around; a tap on a game (or its label) glides the camera in and its loop of play runs; a
+// second tap, or Play, picks it. With a game in focus, Back steps out again, and two faint labels at
+// the sides name the games next door. A wall the camera has gone behind drops to a kerb so it never
+// hides the games.
+// Contract: docs/rec-room/CONTRACT-menu.md. DOM only inside root, CSS prefixed `.ml-room7`.
 
 import { GAMES } from '../dev/concepts-2/minis/core.js';
 import { boxGeometry, planeGeometry, mergeGeometry, transformGeometry, latheGeometry, cylinderGeometry, canvas2d, rng, mat4 } from '../gl/kit.js';
+import { W as WORDS } from '../start.js';
+import { build as buildAirHockey } from './airhockey-mini.js';
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const IDS = GAMES.map((g) => (typeof g === 'string' ? g : g.id));
+const IDS = [...GAMES.map((g) => (typeof g === 'string' ? g : g.id)), 'airhockey'];
+// Seven walls; wall k stands at WALL0 + k * STEP degrees (0 is the side the camera starts from, 90 its
+// right). An odd room has a wall at the back and a corner at the front. Every machine is drawn at M times
+// its round 2 size and then at its own factor (SIZES), and stands its own distance off its wall (PLACES).
+// The order: the tall Pop-A-Shot at the back, the low tables at the front, and the two compact games
+// (darts, cornhole) splitting the five long ones.
+const NW = 7, STEP = 360 / NW, WALL0 = STEP / 2, M = 0.85;
+const RUG = 0.98;                     // the rug's radius (the mock's 0.9, made a bit bigger with the logo on it)
+const ANG = { airhockey: 360 / 14, cornhole: 360 / 14 * 3, bowling: 360 / 14 * 5, hoops: 180, darts: 360 / 14 * 9, alley: 360 / 14 * 11, shuffleboard: 360 / 14 * 13 };
+// The owner's layout, set on the mock's layout page 2026-12-20 (dev/room8/page.js, CHOSEN.seven): "Seven
+// walls. Air Hockey 103%, 0.13 m off the wall. Cornhole 115%, 0.36 m off the wall. Bowling 103%, 0.13 m
+// off the wall. Pop-A-Shot 103%, 0.13 m off the wall. Darts 103%. Skee Ball 118%, 0.13 m off the wall.
+// Shuffleboard 107%, 0.13 m off the wall. Everything else as it is." Sizes are factors of M; places
+// are metres from a machine's back to its wall's skirting (wall) and to the right along it (along).
+// Darts keeps the default place (BACK, 0.30 m, for the back of its floor board).
+const SIZES = { airhockey: 1.03, cornhole: 1.15, bowling: 1.03, hoops: 1.03, darts: 1.03, alley: 1.18, shuffleboard: 1.07 };
+const PLACES = {
+  airhockey: { along: 0, wall: 0.13 }, cornhole: { along: 0, wall: 0.36 }, bowling: { along: 0, wall: 0.13 },
+  hoops: { along: 0, wall: 0.13 }, alley: { along: 0, wall: 0.13 }, shuffleboard: { along: 0, wall: 0.13 },
+};
+// Air Hockey is not a Rec Room game yet: while the lobby's state has no entry for it, the look shows this
+// one, unavailable, with its stamp. A lobby that sends its own airhockey entry wins.
+const AIRHOCKEY = { id: 'airhockey', name: 'Air Hockey', line: 'Mallets, a puck and a fast table', accent: '#39b7e6', ok: false, stamp: 'Coming soon' };
+
+// The kit that looks.js hands every look loads the six games; the air hockey model is this look's own.
+// looks.js calls prepare(kit) before mount. The kit's register() throws away a model it has built, so
+// it runs once per kit: a second call (a quick switch away and back) waits on the first.
+const PREPARED = new WeakMap();
+export function prepare(minis) {
+  if (!minis || minis.ready('airhockey')) return Promise.resolve();
+  if (!PREPARED.has(minis)) {
+    PREPARED.set(minis, (async () => {
+      minis.register('airhockey', () => buildAirHockey());
+      await minis.load(['airhockey']);
+    })());
+  }
+  return PREPARED.get(minis);
+}
+
+const wallAng = (k) => (WALL0 + k * STEP) * DEG;
+
+// The rules for a wide screen (an iPad).
+const WIDE = `
+  .ml-room7 .rm-panel { padding: 20px 40px calc(var(--foot) + 14px); gap: 8px; } .ml-room7 .more { padding: 26px 40px 16px; }
+  .ml-room7 .rm-close { top: 20px; right: 26px; }
+  .ml-room7 .top { padding: calc(var(--safe-t) + 16px) 28px 0 22px; }
+  .ml-room7 .wordmark { font-size: 44px; } .ml-room7 .rm-tagline { font-size: 13px; }
+  .ml-room7 .stripes i { height: 4px; } .ml-room7 .stripes { gap: 3px; margin: 7px 0 9px auto; }
+  .ml-room7 .back { height: 50px; font-size: 18px; border-radius: 25px; }
+  .ml-room7 .tag, .ml-room7 .tag .face { min-height: 48px; } .ml-room7 .tag .face { font-size: 18px; padding: 4px 18px; border-radius: 17px; }
+  .ml-room7 .tag[aria-pressed="true"] .face { font-size: 20px; }
+  .ml-room7 .tag .rm-stamp { font-size: 12px; }
+  .ml-room7 .how { font-size: 16px; } .ml-room7 .status { font-size: 18px; }
+  .ml-room7 .name { font-size: clamp(52px, 8vw, 84px); } .ml-room7 .desc { font-size: 26px; }
+  .ml-room7 .play { height: 64px; font-size: 24px; border-radius: 32px; align-self: flex-start; min-width: 340px; }
+  .ml-room7 .tickets { font-size: 24px; } .ml-room7 .tickets small { font-size: 12px; }
+  .ml-room7 .near { min-height: 48px; } .ml-room7 .near.prev { left: 16px; } .ml-room7 .near.next { right: 16px; }
+  .ml-room7 .near .face { min-height: 40px; font-size: 17px; padding: 4px 15px; border-radius: 17px; gap: 7px; } .ml-room7 .near svg { width: 10px; height: 16px; }
+  .ml-room7 .hint { font-size: 18px; }
+`;
 
 const CSS = `
-.ml-room { --font: "Avenir Next", "Avenir", Futura, "Trebuchet MS", ui-rounded, system-ui, sans-serif;
+.ml-room7 { --font: "Avenir Next", "Avenir", Futura, "Trebuchet MS", ui-rounded, system-ui, sans-serif;
   --bottle: #0b2a20; --bottle-2: #123a2d; --deep: #071a14; --cream: #f6ebd0; --cream-dim: #d3c6a6; --ink: #0f3328; --brass: #c9a04a; --pop: #ffb62e; --red: #e0472d;
   --safe-t: env(safe-area-inset-top, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
+  --foot: env(safe-area-inset-bottom, 0px);      /* the root runs to the foot of the screen, so the foot strip keeps clear of the home indicator */
   display: flex; flex-direction: column; background: var(--deep); color: var(--cream); font-family: var(--font); -webkit-text-size-adjust: 100%; outline: none; }
-.ml-room *, .ml-room *::before, .ml-room *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-.ml-room button { font: inherit; color: inherit; }
-.ml-room button:focus-visible, .ml-room .view:focus-visible { outline: 3px solid var(--pop); outline-offset: 3px; }
-.ml-room .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ml-room7 *, .ml-room7 *::before, .ml-room7 *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+.ml-room7 button { font: inherit; color: inherit; }
+.ml-room7 button:focus-visible, .ml-room7 .view:focus-visible { outline: 3px solid var(--pop); outline-offset: 3px; }
+.ml-room7 .sr { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.ml-room .view { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; outline-offset: -3px;
+.ml-room7 .view { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; outline-offset: -3px;
   background: radial-gradient(90% 70% at 50% 48%, #1e5440 0%, #0f3b2d 45%, #08221a 100%); }
-.ml-room .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1.1s ease .1s; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.ml-room .view.ready canvas { opacity: 1; }
-.ml-room .view.dragging canvas { cursor: grabbing; }
-.ml-room .view::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+.ml-room7 .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1.1s ease .1s; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ml-room7 .view.ready canvas { opacity: 1; }
+.ml-room7 .view.dragging canvas { cursor: grabbing; }
+.ml-room7 .view::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, rgba(5,20,15,.9) 0, rgba(5,20,15,.55) 56px, rgba(5,20,15,0) 110px); }
 
-.ml-room .top { position: absolute; z-index: 5; left: 0; right: 0; top: 0; padding: calc(var(--safe-t) + 10px) calc(var(--safe-r) + 14px) 0 calc(var(--safe-l) + 12px);
+.ml-room7 .top { position: absolute; z-index: 5; left: 0; right: 0; top: 0; padding: calc(var(--safe-t) + 10px) calc(var(--safe-r) + 14px) 0 calc(var(--safe-l) + 12px);
   display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
-.ml-room .top > * { pointer-events: auto; }
-.ml-room .back { height: 44px; min-width: 44px; padding: 0 16px 0 10px; border-radius: 22px; border: 2px solid rgba(246,235,208,.55); background: rgba(8,28,21,.55);
+.ml-room7 .top > * { pointer-events: auto; }
+.ml-room7 .back { height: 44px; min-width: 44px; padding: 0 16px 0 10px; border-radius: 22px; border: 2px solid rgba(246,235,208,.55); background: rgba(8,28,21,.55);
   display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: 16px; letter-spacing: .02em; cursor: pointer; white-space: nowrap; }
-.ml-room .back svg { width: 20px; height: 20px; flex: none; }
-.ml-room .back:active { transform: scale(.96); }
-.ml-room .lockup { text-align: right; line-height: 1; padding-top: 1px; }
-.ml-room .wordmark { margin: 0; font-weight: 900; font-size: 29px; letter-spacing: .075em; color: var(--cream); text-shadow: 0 2px 0 rgba(0,0,0,.35); }
-.ml-room .wordmark b { color: var(--pop); font-weight: 900; }
-.ml-room .stripes { display: flex; flex-direction: column; gap: 2px; margin: 5px 0 6px auto; width: 100%; }
-.ml-room .stripes i { display: block; height: 3px; border-radius: 2px; }
-.ml-room .stripes i:nth-child(1) { background: var(--red); } .ml-room .stripes i:nth-child(2) { background: #f58a2a; } .ml-room .stripes i:nth-child(3) { background: var(--pop); }
-.ml-room .rm-tagline { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--cream-dim); white-space: nowrap; }
+.ml-room7 .back svg { width: 20px; height: 20px; flex: none; }
+.ml-room7 .back:active { transform: scale(.96); }
+.ml-room7 .lockup { text-align: right; line-height: 1; padding-top: 1px; }
+.ml-room7 .wordmark { margin: 0; font-weight: 900; font-size: 29px; letter-spacing: .075em; color: var(--cream); text-shadow: 0 2px 0 rgba(0,0,0,.35); }
+.ml-room7 .wordmark b { color: var(--pop); font-weight: 900; }
+.ml-room7 .stripes { display: flex; flex-direction: column; gap: 2px; margin: 5px 0 6px auto; width: 100%; }
+.ml-room7 .stripes i { display: block; height: 3px; border-radius: 2px; }
+.ml-room7 .stripes i:nth-child(1) { background: var(--red); } .ml-room7 .stripes i:nth-child(2) { background: #f58a2a; } .ml-room7 .stripes i:nth-child(3) { background: var(--pop); }
+.ml-room7 .rm-tagline { margin: 0; font-size: 10.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--cream-dim); white-space: nowrap; }
 
-.ml-room .labels { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .8s ease .5s; }
-.ml-room .view.ready .labels { opacity: 1; }
-.ml-room .tag { position: absolute; left: 0; top: 0; z-index: 3; min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; will-change: transform; touch-action: none; display: flex; align-items: center; justify-content: center; }
-.ml-room .tag .face { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 28px; padding: 2px 10px; border-radius: 12px; white-space: nowrap;
+.ml-room7 .labels { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .8s ease .5s; }
+.ml-room7 .view.ready .labels { opacity: 1; }
+.ml-room7 .tag { position: absolute; left: 0; top: 0; z-index: 3; min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; will-change: transform; touch-action: none; display: flex; align-items: center; justify-content: center; }
+.ml-room7 .tag .face { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 28px; padding: 2px 10px; border-radius: 12px; white-space: nowrap;
   background: linear-gradient(180deg, #fdf5df 0%, #eedfb8 100%); color: var(--ink); font-weight: 800; font-size: 13px; line-height: 1.1; letter-spacing: .01em;
   box-shadow: 0 0 0 2px var(--brass), 0 0 0 3.5px rgba(34,18,4,.6), inset 0 1.5px 0 #fff, 0 6px 12px rgba(0,0,0,.5); transition: transform .12s ease, background .25s ease; }
-.ml-room .tag .face::after { content: ""; position: absolute; left: calc(50% - 6px); bottom: -9px; width: 0; height: 0; border: 6px solid transparent; border-top-color: var(--cream); border-bottom-width: 0; }
-.ml-room .tag:active .face { transform: scale(.94); }
-.ml-room .tag[aria-pressed="true"] .face { min-height: 36px; padding: 2px 14px; font-size: 15.5px; background: var(--fill, var(--pop)); color: var(--on, var(--ink)); box-shadow: 0 0 0 2px #fff6dc, 0 0 0 4px rgba(34,18,4,.6), 0 8px 18px rgba(0,0,0,.55); }
-.ml-room .tag.gone { visibility: hidden; pointer-events: none; }
-.ml-room .tag .rm-stamp { display: none; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
-.ml-room .tag.off { cursor: default; pointer-events: none; }
-.ml-room .tag.off .face { background: linear-gradient(180deg, #a19d86 0%, #8c8870 100%); color: #26241c; box-shadow: 0 0 0 2px #4a4638, 0 0 0 3.5px rgba(10,8,4,.6), 0 6px 12px rgba(0,0,0,.5); padding: 3px 10px; }
-.ml-room .tag.off .face::after { border-top-color: #8c8870; }
-.ml-room .tag.off .rm-stamp { display: block; color: #1c1a14; }
+.ml-room7 .tag .face::after { content: ""; position: absolute; left: calc(50% - 6px); bottom: -9px; width: 0; height: 0; border: 6px solid transparent; border-top-color: var(--cream); border-bottom-width: 0; }
+.ml-room7 .tag:active .face { transform: scale(.94); }
+.ml-room7 .tag[aria-pressed="true"] .face { min-height: 36px; padding: 2px 14px; font-size: 15.5px; background: var(--fill, var(--pop)); color: var(--on, var(--ink)); box-shadow: 0 0 0 2px #fff6dc, 0 0 0 4px rgba(34,18,4,.6), 0 8px 18px rgba(0,0,0,.55); }
+.ml-room7 .tag.gone { visibility: hidden; pointer-events: none; }
+.ml-room7 .tag .rm-stamp { display: none; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.ml-room7 .tag.off { cursor: default; pointer-events: none; }
+.ml-room7 .tag.off .face { background: linear-gradient(180deg, #a19d86 0%, #8c8870 100%); color: #26241c; box-shadow: 0 0 0 2px #4a4638, 0 0 0 3.5px rgba(10,8,4,.6), 0 6px 12px rgba(0,0,0,.5); padding: 3px 10px; }
+.ml-room7 .tag.off .face::after { border-top-color: #8c8870; }
+.ml-room7 .tag.off .rm-stamp { display: block; color: #1c1a14; }
 
-.ml-room .hint { position: absolute; z-index: 4; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 10px 18px; border-radius: 22px; background: rgba(8,28,21,.8); border: 2px solid rgba(246,235,208,.55);
+.ml-room7 .hint { position: absolute; z-index: 4; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 10px 18px; border-radius: 22px; background: rgba(8,28,21,.8); border: 2px solid rgba(246,235,208,.55);
   font-weight: 800; font-size: 15px; letter-spacing: .03em; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .6s ease; display: flex; gap: 8px; align-items: center; }
-.ml-room .hint.show { opacity: 1; }
-.ml-room .hint svg { width: 22px; height: 22px; }
+.ml-room7 .hint.show { opacity: 1; }
+.ml-room7 .hint svg { width: 22px; height: 22px; }
 
-.ml-room .near { position: absolute; z-index: 4; top: 0; max-width: 38%; min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; touch-action: manipulation;
+.ml-room7 .near { position: absolute; z-index: 4; top: 0; max-width: 38%; min-height: 44px; min-width: 44px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; touch-action: manipulation;
   opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s linear .35s; will-change: transform; }
-.ml-room .near.prev { left: calc(var(--safe-l) + 7px); justify-content: flex-start; }
-.ml-room .near.next { right: calc(var(--safe-r) + 7px); justify-content: flex-end; }
-.ml-room .near.show { opacity: .6; visibility: visible; transition-delay: .3s, 0s; }
-.ml-room .near.show:active, .ml-room .near.show:focus-visible { opacity: 1; }
-.ml-room .near .face { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 9px; border-radius: 12px; white-space: nowrap;
+.ml-room7 .near.prev { left: calc(var(--safe-l) + 7px); justify-content: flex-start; }
+.ml-room7 .near.next { right: calc(var(--safe-r) + 7px); justify-content: flex-end; }
+.ml-room7 .near.show { opacity: .6; visibility: visible; transition-delay: .3s, 0s; }
+.ml-room7 .near.show:active, .ml-room7 .near.show:focus-visible { opacity: 1; }
+.ml-room7 .near .face { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 9px; border-radius: 12px; white-space: nowrap;
   background: linear-gradient(180deg, #fdf5df 0%, #eedfb8 100%); color: var(--ink); font-weight: 800; font-size: 13px; line-height: 1.1; letter-spacing: .01em;
   box-shadow: 0 0 0 2px var(--brass), 0 0 0 3.5px rgba(34,18,4,.6), 0 6px 12px rgba(0,0,0,.5); }
-.ml-room .near .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ml-room .near svg { width: 8px; height: 13px; flex: none; }
+.ml-room7 .near .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ml-room7 .near svg { width: 8px; height: 13px; flex: none; }
 
-.ml-room .rm-panel { position: relative; z-index: 8; flex: 0 0 auto; padding: 16px calc(var(--safe-r) + 16px) 10px calc(var(--safe-l) + 16px);
+.ml-room7 .rm-panel { position: relative; z-index: 8; flex: 0 0 auto; padding: 16px calc(var(--safe-r) + 16px) calc(var(--foot) + 10px) calc(var(--safe-l) + 16px);
   background: linear-gradient(180deg, var(--bottle-2), var(--bottle) 60%, #082018); display: flex; flex-direction: column; gap: 6px; }
-.ml-room .rm-panel::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px; transition: opacity .3s ease;
+.ml-room7 .rm-panel::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px; transition: opacity .3s ease;
   background: linear-gradient(180deg, var(--red) 0 3px, #0000 3px 4px, #f58a2a 4px 6px, #0000 6px 7px, var(--pop) 7px 9px); }
-.ml-room .rm-panel.open::before { opacity: 0; }
-.ml-room .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
-.ml-room .how { margin: 0; min-width: 0; font-size: 13px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--pop); line-height: 1.2; overflow-wrap: anywhere; }
-.ml-room .status { margin: 0; padding: 7px 12px; border-radius: 10px; background: rgba(246,235,208,.12); border-left: 4px solid var(--pop); font-size: 15px; line-height: 1.25; font-weight: 700; color: var(--cream); }
-.ml-room .status[hidden], .ml-room .tickets[hidden] { display: none; }
-.ml-room .more { position: absolute; left: 0; right: 0; bottom: 100%; padding: 20px calc(var(--safe-r) + 18px) 12px calc(var(--safe-l) + 18px); display: flex; flex-direction: column;
+.ml-room7 .rm-panel.open::before { opacity: 0; }
+.ml-room7 .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
+.ml-room7 .how { margin: 0; min-width: 0; font-size: 13px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--pop); line-height: 1.2; overflow-wrap: anywhere; }
+.ml-room7 .status { margin: 0; padding: 7px 12px; border-radius: 10px; background: rgba(246,235,208,.12); border-left: 4px solid var(--pop); font-size: 15px; line-height: 1.25; font-weight: 700; color: var(--cream); }
+.ml-room7 .status[hidden], .ml-room7 .tickets[hidden] { display: none; }
+.ml-room7 .more { position: absolute; left: 0; right: 0; bottom: 100%; padding: 20px calc(var(--safe-r) + 18px) 12px calc(var(--safe-l) + 18px); display: flex; flex-direction: column;
   background: var(--bottle-2); opacity: 0; visibility: hidden; transform: translateY(30px); transition: opacity .3s ease, transform .35s cubic-bezier(.2,.8,.2,1), visibility 0s linear .35s; }
-.ml-room .more::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px;
+.ml-room7 .more::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px;
   background: linear-gradient(180deg, var(--red) 0 3px, #0000 3px 4px, #f58a2a 4px 6px, #0000 6px 7px, var(--pop) 7px 9px); }
-.ml-room .rm-panel.open .more { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
-.ml-room .rm-close { position: absolute; z-index: 2; top: 14px; right: calc(var(--safe-r) + 8px); width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--cream-dim); opacity: .8; cursor: pointer; display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
-.ml-room .rm-close svg { width: 19px; height: 19px; }
-.ml-room .rm-close:active { transform: scale(.92); opacity: 1; }
-.ml-room .name { padding-right: 46px; margin: 0; font-weight: 900; font-size: clamp(34px, 10vw, 60px); line-height: 1.05; letter-spacing: -.012em; color: var(--cream); text-shadow: 0 3px 0 rgba(0,0,0,.28); }
-.ml-room .desc { margin: 6px 0 0; font-size: clamp(16px, 4.4vw, 24px); line-height: 1.3; font-weight: 600; color: #e9dcbb; }
-.ml-room .play { margin-top: 12px; height: 54px; border: 0; border-radius: 27px; background: var(--acc, var(--pop)); color: var(--on, #10281f); font-weight: 900; font-size: 20px; letter-spacing: .03em; cursor: pointer;
+.ml-room7 .rm-panel.open .more { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.ml-room7 .rm-close { position: absolute; z-index: 2; top: 14px; right: calc(var(--safe-r) + 8px); width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--cream-dim); opacity: .8; cursor: pointer; display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
+.ml-room7 .rm-close svg { width: 19px; height: 19px; }
+.ml-room7 .rm-close:active { transform: scale(.92); opacity: 1; }
+.ml-room7 .name { padding-right: 46px; margin: 0; font-weight: 900; font-size: clamp(34px, 10vw, 60px); line-height: 1.05; letter-spacing: -.012em; color: var(--cream); text-shadow: 0 3px 0 rgba(0,0,0,.28); }
+.ml-room7 .desc { margin: 6px 0 0; font-size: clamp(16px, 4.4vw, 24px); line-height: 1.3; font-weight: 600; color: #e9dcbb; }
+.ml-room7 .play { margin-top: 12px; height: 54px; border: 0; border-radius: 27px; background: var(--acc, var(--pop)); color: var(--on, #10281f); font-weight: 900; font-size: 20px; letter-spacing: .03em; cursor: pointer;
   box-shadow: 0 0 0 3px rgba(255,246,220,.85), 0 8px 18px rgba(0,0,0,.4); display: inline-flex; align-items: center; justify-content: center; gap: 10px; padding: 0 24px; }
-.ml-room .play svg { width: 22px; height: 22px; flex: none; }
-.ml-room .play:active { transform: scale(.98); }
-.ml-room .tickets { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 8px; border-radius: 8px; background: var(--pop); color: #3b1d03; font-weight: 900; font-size: 16px; line-height: 1; letter-spacing: .02em; flex: none;
+.ml-room7 .play svg { width: 22px; height: 22px; flex: none; }
+.ml-room7 .play:active { transform: scale(.98); }
+.ml-room7 .tickets { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 8px; border-radius: 8px; background: var(--pop); color: #3b1d03; font-weight: 900; font-size: 16px; line-height: 1; letter-spacing: .02em; flex: none;
   -webkit-mask: radial-gradient(circle 6px at 0 50%, #0000 98%, #000), radial-gradient(circle 6px at 100% 50%, #0000 98%, #000); -webkit-mask-composite: source-in; mask-composite: intersect; }
-.ml-room .tickets small { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
-.ml-room .tickets svg { width: 16px; height: 16px; }
+.ml-room7 .tickets small { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
+.ml-room7 .tickets svg { width: 16px; height: 16px; }
 
 @media (min-width: 640px) {
-  .ml-room .rm-panel { padding: 20px 40px 14px; gap: 8px; } .ml-room .more { padding: 26px 40px 16px; }
-  .ml-room .rm-close { top: 20px; right: 26px; }
-  .ml-room .top { padding: calc(var(--safe-t) + 16px) 28px 0 22px; }
-  .ml-room .wordmark { font-size: 44px; } .ml-room .rm-tagline { font-size: 13px; }
-  .ml-room .stripes i { height: 4px; } .ml-room .stripes { gap: 3px; margin: 7px 0 9px auto; }
-  .ml-room .back { height: 50px; font-size: 18px; border-radius: 25px; }
-  .ml-room .tag, .ml-room .tag .face { min-height: 48px; } .ml-room .tag .face { font-size: 18px; padding: 4px 18px; border-radius: 17px; }
-  .ml-room .tag[aria-pressed="true"] .face { font-size: 20px; }
-  .ml-room .tag .rm-stamp { font-size: 12px; }
-  .ml-room .how { font-size: 16px; } .ml-room .status { font-size: 18px; }
-  .ml-room .name { font-size: clamp(52px, 8vw, 84px); } .ml-room .desc { font-size: 26px; }
-  .ml-room .play { height: 64px; font-size: 24px; border-radius: 32px; align-self: flex-start; min-width: 340px; }
-  .ml-room .tickets { font-size: 24px; } .ml-room .tickets small { font-size: 12px; }
-  .ml-room .near { min-height: 48px; } .ml-room .near.prev { left: 16px; } .ml-room .near.next { right: 16px; }
-  .ml-room .near .face { min-height: 40px; font-size: 17px; padding: 4px 15px; border-radius: 17px; gap: 7px; } .ml-room .near svg { width: 10px; height: 16px; }
-  .ml-room .hint { font-size: 18px; }
-}
+${WIDE}}
 @media (prefers-reduced-motion: reduce) {
-  .ml-room *, .ml-room *::before, .ml-room *::after { animation: none !important; transition-duration: 0s !important; transition-delay: 0s !important; }
+  .ml-room7 *, .ml-room7 *::before, .ml-room7 *::after { animation: none !important; transition-duration: 0s !important; transition-delay: 0s !important; }
 }
 `;
 
@@ -138,7 +188,7 @@ const HTML = `
     <div class="lockup">
       <p class="wordmark">REC <b>ROOM</b></p>
       <div class="stripes" aria-hidden="true"><i></i><i></i><i></i></div>
-      <p class="rm-tagline">A games room for two iPads</p>
+      <p class="rm-tagline"></p>
     </div>
   </header>
   <div class="hint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8l-4 4 4 4M17 8l4 4-4 4M3 12h18"/></svg><span>Drag to look around</span></div>
@@ -162,18 +212,25 @@ const HTML = `
 `;
 
 // ------------------------------------------------------------------------------ painted textures (made once, kept for the page)
+// The rug comes in two styles (ctx.rug: 'oat', or the bottle-green default); each is painted once and
+// kept under its own name, so a remount in the other style never gets the first one's picture.
 let PAINTED = null;
+let RUG_STYLE = 'green';
 function painted() {
-  if (!PAINTED) PAINTED = { floor: paintFloor(), rug: paintRug(), wall: paintWall() };
-  return PAINTED;
+  if (!PAINTED) PAINTED = { floor: paintFloor(), rugs: {}, wall: paintWall() };
+  if (!PAINTED.rugs[RUG_STYLE]) PAINTED.rugs[RUG_STYLE] = paintRug(RUG_STYLE);
+  return { floor: PAINTED.floor, rug: PAINTED.rugs[RUG_STYLE], wall: PAINTED.wall };
 }
+
+// The floor's planks repeat every FLOOR_REP metres of world x and z.
+const FLOOR_REP = 2.4;
 
 function luma(hex) { const n = parseInt(hex.slice(1), 16); const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); }
 
-function hexFloor(A, rep, down) {
-  const C = A * 2 / Math.sqrt(3), position = [0, 0, 0], uv = [0.5, 0.5], index = [];
-  for (let k = 0; k <= 6; k++) { const a = (k * 60 + 30) * DEG, x = C * Math.sin(a), z = C * Math.cos(a); position.push(x, 0, z); uv.push(x / rep + 0.5, z / rep + 0.5); }
-  for (let k = 0; k < 6; k++) index.push(...(down ? [0, k + 2, k + 1] : [0, k + 1, k + 2]));
+function octFloor(A, rep, down) {
+  const C = A / Math.cos(STEP / 2 * DEG), position = [0, 0, 0], uv = [0.5, 0.5], index = [];
+  for (let k = 0; k <= NW; k++) { const a = wallAng(k) + STEP / 2 * DEG, x = C * Math.sin(a), z = C * Math.cos(a); position.push(x, 0, z); uv.push(x / rep + 0.5, z / rep + 0.5); }
+  for (let k = 0; k < NW; k++) index.push(...(down ? [0, k + 2, k + 1] : [0, k + 1, k + 2]));
   return { position: new Float32Array(position), normal: new Float32Array(position.map((_, i) => (i % 3 === 1 ? (down ? -1 : 1) : 0))), uv: new Float32Array(uv), index: new Uint32Array(index) };
 }
 
@@ -216,16 +273,68 @@ function paintFloor() {
   return c;
 }
 
-// A quiet round wool rug: an oatmeal field, a moss border, two pinstripes. Nothing loud.
-function paintRug() {
+// The Rec Room lockup as it lies on the rug: the wordmark, REC and ROOM in their two colours, over the
+// three rounded stripes, the block centred on (cx, cy) and the wordmark w px wide. The same heavy face
+// and letter spacing as the menu header. No shadow: it is woven in, not printed on.
+function rugLogo(x, cx, cy, w, rec, room) {
+  const face = (px) => '900 ' + px + 'px "Avenir Next", Avenir, Futura, "Trebuchet MS", system-ui, sans-serif';
+  const spacing = (px) => { if ('letterSpacing' in x) x.letterSpacing = (px * 0.075).toFixed(1) + 'px'; };
+  let px = 100;
+  x.font = face(px); spacing(px);
+  const w100 = x.measureText('REC ROOM').width;
+  px = 100 * w / w100;                               // the size that makes the wordmark w wide
+  x.font = face(px); spacing(px);
+  const wa = x.measureText('REC ').width, wb = x.measureText('ROOM').width, tw = wa + wb;
+  const capH = px * 0.72, sh = px * 0.075, sg = px * 0.06, gap = px * 0.2;
+  const blockH = capH + gap + 3 * sh + 2 * sg;
+  const x0 = cx - tw / 2, base = cy - blockH / 2 + capH;
+  x.textBaseline = 'alphabetic';
+  x.fillStyle = rec; x.fillText('REC ', x0, base);
+  x.fillStyle = room; x.fillText('ROOM', x0 + wa, base);
+  if ('letterSpacing' in x) x.letterSpacing = '0px';
+  const sw = tw - px * 0.075;                        // the last letter's trailing space is not ink
+  let y = base + gap;
+  for (const col of ['#e0472d', '#f58a2a', '#ffb62e']) {
+    x.fillStyle = col; x.beginPath();
+    if (x.roundRect) x.roundRect(x0, y, sw, sh, sh / 2); else x.rect(x0, y, sw, sh);
+    x.fill(); y += sh + sg;
+  }
+}
+
+// A round wool rug with the Rec Room logo in the middle, in one of two styles:
+// 'green' (the default): a bottle-green field, as the header lockup's band has it, with a cream and a gold ring so it
+//   still reads as a rug; the logo in the lockup's own colours.
+// 'oat': the quiet oatmeal field and moss border of round 2, with the logo in bottle green and a
+//   deeper gold that reads on oatmeal.
+// The weave goes over everything, the logo too, so it stays wool and not a decal. Nothing glows.
+// The canvas lies on the floor with its top toward the far side of the room as the start view sees it
+// (the disc's v runs with world z, and the kit does not flip), so the logo reads upright from there.
+function paintRug(style) {
   const N = 1024, c = canvas2d(N, N), x = c.getContext('2d');
   const R = rng(5), h = N / 2;
-  const FIELD = '#d3c6a5', FIELD_2 = '#c8ba97', MOSS = '#3f5a4c', LINE = '#ece2c8';
   const disc = (rad, col) => { x.fillStyle = col; x.beginPath(); x.arc(h, h, h * rad, 0, 7); x.fill(); };
-  x.fillStyle = MOSS; x.fillRect(0, 0, N, N);                 // the border runs out to the edge
-  disc(0.885, LINE); disc(0.868, FIELD);
-  disc(0.775, MOSS); disc(0.763, FIELD);                      // a pinstripe inside the border
-  disc(0.36, MOSS); disc(0.35, FIELD_2);                      // and a plain medallion, one tone down
+  const LOGO_W = 0.64 * N;                                    // the wordmark: 64 percent of the rug's diameter
+  if (style === 'oat') {
+    const FIELD = '#d3c6a5', MOSS = '#3f5a4c', LINE = '#ece2c8';
+    x.fillStyle = MOSS; x.fillRect(0, 0, N, N);               // the border runs out to the edge
+    disc(0.885, LINE); disc(0.868, FIELD);
+    disc(0.775, MOSS); disc(0.763, FIELD);                    // a pinstripe inside the border
+    // (round 2's plain medallion is left out: its ring would cut through the wordmark)
+    rugLogo(x, h, h, LOGO_W, '#123a2d', '#c9861a');
+  } else {
+    const EDGE = '#0b2a20', CREAM = '#e9dcbb', GOLD = '#c9a04a';
+    x.fillStyle = EDGE; x.fillRect(0, 0, N, N);               // the outer band runs out to the edge
+    disc(0.93, GOLD); disc(0.918, EDGE);                      // a gold ring near the edge
+    disc(0.885, CREAM); disc(0.866, EDGE);                    // a cream ring inside it
+    const g = x.createRadialGradient(h, h, 0, h, h, h * 0.85);
+    g.addColorStop(0, '#1b4b3a'); g.addColorStop(0.7, '#164233'); g.addColorStop(1, '#123a2d');
+    x.fillStyle = g; x.beginPath(); x.arc(h, h, h * 0.85, 0, 7); x.fill();
+    disc(0.785, GOLD); disc(0.776, '#164233');                // a gold pinstripe inside the rings
+    const g2 = x.createRadialGradient(h, h, 0, h, h, h * 0.776);
+    g2.addColorStop(0, '#1b4b3a'); g2.addColorStop(1, '#164233');
+    x.fillStyle = g2; x.beginPath(); x.arc(h, h, h * 0.776, 0, 7); x.fill();
+    rugLogo(x, h, h, LOGO_W, '#f6ebd0', '#ffb62e');
+  }
   for (let i = 0; i < 16000; i++) {                           // the weave
     x.fillStyle = R() < .5 ? 'rgba(60,40,10,.07)' : 'rgba(255,248,225,.08)';
     if (R() < .5) x.fillRect(R() * N, R() * N, 3 + R() * 5, 1); else x.fillRect(R() * N, R() * N, 1, 3 + R() * 5);
@@ -295,7 +404,7 @@ function baseMaterials() {
   return {
     slab: { color: [0.2, 0.11, 0.06], rough: 0.6, coat: 0.2, shadow: false },
     floor: { color: [1, 1, 1], map: p.floor, repeat: true, rough: 0.5, coat: 0.45, shadow: false },
-    rugedge: { color: [0.2, 0.29, 0.24], rough: 1, shadow: false },
+    rugedge: RUG_STYLE === 'oat' ? { color: [0.2, 0.29, 0.24], rough: 1, shadow: false } : { color: [0.05, 0.15, 0.11], rough: 1, shadow: false },
     rug: { color: [0.8, 0.79, 0.76], map: p.rug, rough: 0.98, shadow: false },      // held back a little: the lamps are warm and bright
     plaster: { color: [0.9, 0.84, 0.68], rough: 0.95, shadow: false },
     wall: { color: [1, 1, 1], map: p.wall, repeat: true, rough: 0.9, shadow: false },
@@ -313,6 +422,7 @@ const DEFAULT_BOUNDS = {
   cornhole: { min: [-0.61, 0, -0.62], max: [0.52, 0.65, 0.85] },
   alley: { min: [-0.64, 0, -1.98], max: [0.64, 2.03, 2.03] },
   hoops: { min: [-0.37, 0, -0.5], max: [0.37, 2.44, 0.54] },
+  airhockey: { min: [-0.57, 0, -1.09], max: [0.57, 0.88, 1.09] },
 };
 const LIGHT = {
   key: { dir: [-0.28, 0.92, 0.28], color: [2.3, 1.55, 0.82] },
@@ -321,14 +431,30 @@ const LIGHT = {
   env: 'warm', envGain: 1.0, shadow: 0.55, soft: 0.07,
 };
 const FOV = 38;
-const A = 2.85;
-const RING = 1.72;
+// The room keeps round 2's size (3.15 m centre to wall); the space comes from the machines, drawn at
+// M times their round 2 sizes, and from standing each one BACK m off its wall.
+const A = 3.15;
+const BACK = 0.3;                     // from a machine's back to the wall's skirting
 const WH = 1.1;                       // the walls' height
 const KERB = 0.12;                    // what is left of a wall that has dropped, as a share of its height
-const RUG = 1.3;                      // the rug's radius
-const SC = { shuffleboard: 0.7, darts: 1.15, bowling: 0.6, cornhole: 0.95, alley: 0.44, hoops: 0.85 };
-const ANG = { shuffleboard: 0, cornhole: 60, bowling: 120, darts: 180, hoops: 240, alley: 300 };
+const SC0 = { shuffleboard: 0.7, darts: 1.15, bowling: 0.6, cornhole: 0.95, alley: 0.44, hoops: 0.85, airhockey: 0.85 };    // round 2's sizes
+// Each game's own size, times M (SIZES above).
+const F = SIZES;
+const fOf = (id) => (F[id] == null ? 1 : F[id]);
+const scaleOf = (id) => SC0[id] * M * fOf(id);
+const MD = () => M * fOf('darts');      // the darts board, its panel and its floor board grow with the darts
+// Each game's own place (PLACES above): along, metres to the right along its wall (as seen from the
+// middle of the room facing the game; 0 is the wall's middle), and wall, metres from its back to the
+// wall's skirting (BACK by default; for Darts, the back of its floor board).
+// PL holds what was asked; EFF what place() used, after the limits (limitsOf) at the game's size.
+const PL = PLACES;
+let EFF = {};
+const effOf = (id) => EFF[id] || { along: 0, wall: BACK };
+const FOCUS_PITCH = { airhockey: 44 };  // a flat table reads better from a little higher
 const angOf = (id) => ANG[id] * DEG;
+// the darts board: a panel standing against its wall, on a floor board, both at M times round 2's size
+const TAG_GAP = { pad: 26, phone: 16 };   // px of clear space kept between name tags
+const dpanelR = () => A - 0.03 - effOf('darts').wall - 0.23 * MD();      // the panel's centre, out from the middle
 const ease = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10));
 
 // ------------------------------------------------------------------------------ gestures: drag, pinch, wheel, tap
@@ -370,6 +496,9 @@ function gestures(el, h) {
 
 // ================================================================================ the look
 export function mount(root, ctx) {
+  RUG_STYLE = ctx.rug === 'oat' ? 'oat' : 'green';
+  EFF = {};
+  const DPANEL = NW;                   // wallAmt index of the board behind the darts
   const minis = ctx.minis;
   const style = document.createElement('style');
   style.textContent = CSS;
@@ -397,7 +526,7 @@ export function mount(root, ctx) {
   const items = {};
   const roomSize = { w: 390, h: 560 };
   let stage = null, booted = false, rafId = 0, ro = null;
-  const wallAmt = [0, 0, 0, 0, 0, 0, 0], wallGoal = [0, 0, 0, 0, 0, 0, 0];      // 0 a wall stands, 1 it has dropped to a kerb; the seventh is the board behind the darts
+  const wallAmt = new Array(NW + 1).fill(0), wallGoal = new Array(NW + 1).fill(0);      // 0 a wall stands, 1 it has dropped to a kerb; the last is the board behind the darts
   let inTick = false;
   let hintGone = false;
 
@@ -521,22 +650,23 @@ export function mount(root, ctx) {
   // ---- the room's world
   function buildShell() {
     const b = builder();
-    const C = A * 2 / Math.sqrt(3), L = C;
-    b.put('floor', b.xf(hexFloor(A, 2.4), T(0, 0.001, 0)));
+    const C = A / Math.cos(STEP / 2 * DEG), L = 2 * A * Math.tan(STEP / 2 * DEG);
+    b.put('floor', b.xf(octFloor(A, FLOOR_REP), T(0, 0.001, 0)));
     b.put('rug', b.xf(discGeometry(RUG), T(0, 0.0125, 0)));
     b.put('rugedge', b.xf(cylinderGeometry(RUG + 0.012, 0.012, 72), UP));
-    for (let k = 0; k < 6; k++) {
-      const phi = k * 60 * DEG, dx = Math.sin(phi), dz = Math.cos(phi);
+    for (let k = 0; k < NW; k++) {
+      const phi = wallAng(k), dx = Math.sin(phi), dz = Math.cos(phi);
       b.node = 'wall' + k;                         // the wall itself: the pose squashes it to a kerb
       b.box('slab', L + 0.18, WH, 0.14, dx * (A + 0.07), WH / 2, dz * (A + 0.07), phi);
       const g = b.tp(L, WH, L / 2.0, 1);
       for (let i = 1; i < g.uv.length; i += 2) g.uv[i] = 0.59 + g.uv[i] * 0.41;
       b.put('wall', b.xf(g, T(dx * (A - 0.003), WH / 2, dz * (A - 0.003)), mat4.rotateY(phi + Math.PI)));
+      b.node = null;
+      b.box('wood', L, 0.12, 0.03, dx * (A - 0.015), 0.06, dz * (A - 0.015), phi);
       b.node = 'cap' + k;                          // its rail rides down with it
       b.box('wood', L + 0.26, 0.05, 0.24, dx * (A + 0.06), WH + 0.025, dz * (A + 0.06), phi);
       b.node = null;
-      b.box('wood', L, 0.12, 0.03, dx * (A - 0.015), 0.06, dz * (A - 0.015), phi);
-      const pc = (k * 60 + 30) * DEG;
+      const pc = wallAng(k) + STEP / 2 * DEG;
       b.node = 'lamp' + k;                         // the lamp in the corner between wall k and wall k + 1
       b.lamp(Math.sin(pc) * (C - 0.28), Math.cos(pc) * (C - 0.28), 1.75);
       b.node = null;
@@ -544,26 +674,38 @@ export function mount(root, ctx) {
     const mats = baseMaterials();
     {
       const th = angOf('darts');
-      const out = [Math.sin(th), Math.cos(th)];
-      const px = out[0] * (RING + 0.6), pz = out[1] * (RING + 0.6);
+      // built at the darts' size in the review pictures; the pose grows it from the foot of its wall
+      const out = [Math.sin(th), Math.cos(th)], pr = A - 0.03 - BACK - 0.23 * M;
+      const px = out[0] * pr, pz = out[1] * pr;
       b.node = 'dpanel';                           // the board behind the darts drops when the camera is behind it; its frame stays
-      b.box('dpanel', 1.5, 2.0, 0.07, px, 1.0, pz, th);
+      b.box('dpanel', 1.5 * M, 2.0 * M, 0.07, px, 1.0 * M, pz, th);
+      b.node = 'dframe';
+      for (const sd of [-1, 1]) b.box('wood', 0.07, 2.0 * M, 0.1, px + Math.cos(th) * 0.785 * M * sd, 1.0 * M, pz - Math.sin(th) * 0.785 * M * sd, th);
+      b.box('wood', 1.64 * M, 0.05, 0.16, px, 2.0 * M + 0.025, pz, th);
+      b.box('wood', 1.15 * M, 0.04, 0.46 * M, px, 0.02, pz, th);
       b.node = null;
-      for (const sd of [-1, 1]) b.box('wood', 0.07, 2.0, 0.1, px + Math.cos(th) * 0.785 * sd, 1.0, pz - Math.sin(th) * 0.785 * sd, th);
-      b.box('wood', 1.64, 0.05, 0.16, px, 2.025, pz, th);
-      b.box('wood', 1.15, 0.04, 0.46, px, 0.02, pz, th);
     }
     mats.dpanel = { color: [0.05, 0.22, 0.16], rough: 0.65, coat: 0.2, shadow: false };
     return {
       id: 'room', materials: mats, parts: b.parts(), loop: 1, rest: 0, live: true,
       pose(t, out) {
-        for (let k = 0; k < 6; k++) {
+        for (let k = 0; k < NW; k++) {
           const sy = 1 - wallAmt[k] * (1 - KERB);
           out.node('wall' + k)[5] = sy;
           out.node('cap' + k)[13] = -(1 - sy) * WH;
-          out.node('lamp' + k)[5] = 1 - Math.min(wallAmt[k], wallAmt[(k + 1) % 6]);      // at nothing the kit leaves it out
+          out.node('lamp' + k)[5] = 1 - Math.min(wallAmt[k], wallAmt[(k + 1) % NW]);      // at nothing the kit leaves it out
         }
-        out.node('dpanel')[5] = 1 - wallAmt[6] * 0.95;
+        // the darts' own size: grow the panel and its frame from the point on the floor below the wall's middle
+        // and its place: the foot of its wall moves with along and wall (the panel was built at BACK, along 0)
+        const f = fOf('darts'), dth = angOf('darts'), r0 = A - 0.03 - BACK, e = effOf('darts'), r1 = A - 0.03 - e.wall;
+        const dp = out.node('dpanel'), df = out.node('dframe');
+        dp[5] = 1 - wallAmt[DPANEL] * 0.95;
+        if (f !== 1 || e.along !== 0 || r1 !== r0) {
+          const ox = Math.sin(dth), oz = Math.cos(dth), rx = -oz, rz = ox;
+          const qx = ox * r1 + rx * e.along - f * ox * r0, qz = oz * r1 + rz * e.along - f * oz * r0;
+          dp[0] = dp[10] = f; dp[5] *= f; dp[12] = qx; dp[14] = qz;
+          df[0] = df[5] = df[10] = f; df[12] = qx; df[14] = qz;
+        }
       },
       frames: { whole: { target: [0, 1, 0], radius: 6, yaw: 0, pitch: 0.7 }, play: { target: [0, 1, 0], radius: 6, yaw: 0, pitch: 0.7 } },
     };
@@ -573,8 +715,8 @@ export function mount(root, ctx) {
   // reach the games (or a game is in focus) the wall drops.
   function aimWalls(eye) {
     let moving = false;
-    for (let k = 0; k < 6; k++) {
-      const phi = k * 60 * DEG, out = eye[0] * Math.sin(phi) + eye[2] * Math.cos(phi) - A;
+    for (let k = 0; k < NW; k++) {
+      const phi = wallAng(k), out = eye[0] * Math.sin(phi) + eye[2] * Math.cos(phi) - A;
       let a = 0;
       if (out > 0) {
         if (focusedId || eye[1] <= WH + 0.05) a = 1;
@@ -583,25 +725,52 @@ export function mount(root, ctx) {
       wallGoal[k] = a;
     }
     const th = angOf('darts');
-    wallGoal[6] = eye[0] * Math.sin(th) + eye[2] * Math.cos(th) > RING + 0.6 ? 1 : 0;
-    for (let k = 0; k < 7; k++) if (Math.abs(wallGoal[k] - wallAmt[k]) > 0.001) moving = true;
+    wallGoal[DPANEL] = eye[0] * Math.sin(th) + eye[2] * Math.cos(th) > dpanelR() ? 1 : 0;
+    for (let k = 0; k <= NW; k++) if (Math.abs(wallGoal[k] - wallAmt[k]) > 0.001) moving = true;
     return moving;
   }
-  function settleWalls() { for (let k = 0; k < 7; k++) wallAmt[k] = wallGoal[k]; }
+  function settleWalls() { for (let k = 0; k <= NW; k++) wallAmt[k] = wallGoal[k]; }
 
+  // How far each game can move at its size: off the wall, from touching the skirting to BACK + 1.5 m,
+  // but never so far that its front passes the middle of the room; along its wall, until its side (Darts:
+  // its panel's frame) is 0.05 m from the end of the wall, clear of the next wall's skirting, or, when it
+  // stands as close to the wall as the corner lamps do, until it meets the lamp's base (taken as 0.23 m
+  // round, so the check's square base is clear too). The along range is worked out at the asked gap.
+  const LAMP_R = 0.23;
+  function limitsOf(id, gapAsked) {
+    const s = scaleOf(id), m = minis.ready(id) ? minis.model(id) : null, Bd = m ? m.bounds : DEFAULT_BOUNDS[id];
+    let hw = (Bd.max[0] - Bd.min[0]) * s / 2, deep = (Bd.max[2] - Bd.min[2]) * s;
+    if (id === 'darts') { hw = Math.max(hw, (0.785 * M + 0.05) * fOf('darts')); deep = 0.46 * MD(); }
+    const wall = [0, Math.max(0, Math.min(BACK + 1.5, A - 0.03 - deep))];
+    const gap = clamp(gapAsked == null || !Number.isFinite(gapAsked) ? BACK : gapAsked, wall[0], wall[1]);
+    const h = STEP / 2 * DEG, end = A * Math.tan(h);
+    const lampT = end - 0.28 * Math.sin(h), lampD = 0.28 * Math.cos(h) - 0.03;      // the lamp's middle: along the wall, and off the skirting
+    let reach = end - 0.05;
+    if (gap - LAMP_R < lampD && gap + deep + LAMP_R > lampD) reach = Math.min(reach, lampT - LAMP_R);
+    const half = Math.max(0, reach - hw);
+    return { along: [-half, half], wall };
+  }
+  // Each machine stands on the line from the middle through its wall's centre, its back BACK m off the
+  // wall's skirting; the darts cabinet hangs on its panel, its middle at 1.22 m (times M) off the floor.
+  // The layout page's places move it along its wall (to the right, seen from the middle) and off it.
   function place() {
     for (const id of IDS) {
-      const th = angOf(id), s = SC[id];
+      const th = angOf(id), s = scaleOf(id);
       const m = minis.ready(id) ? minis.model(id) : null;
       const Bd = m ? m.bounds : DEFAULT_BOUNDS[id];
+      const asked = PL[id] || {}, lim = limitsOf(id, asked.wall);
+      const along = clamp(Number.isFinite(asked.along) ? asked.along : 0, lim.along[0], lim.along[1]);
+      const gap = clamp(Number.isFinite(asked.wall) ? asked.wall : BACK, lim.wall[0], lim.wall[1]);
+      EFF[id] = { along, wall: gap };
       const yaw = th + Math.PI;
       const cx = (Bd.min[0] + Bd.max[0]) / 2 * s, cz = (Bd.min[2] + Bd.max[2]) / 2 * s;
       const c = Math.cos(yaw), sn = Math.sin(yaw);
       const ox = c * cx + sn * cz, oz = -sn * cx + c * cz;
-      let px = Math.sin(th) * RING, pz = Math.cos(th) * RING;
-      let y = 0;
-      if (id === 'darts') { px = Math.sin(th) * (RING + 0.3); pz = Math.cos(th) * (RING + 0.3); y = 1.22 - ((Bd.min[1] + Bd.max[1]) / 2) * s; }
-      items[id] = { pos: [px - ox, y, pz - oz], yaw, scale: s, bounds: Bd, th, ring: [Math.sin(th) * RING, Math.cos(th) * RING], radius: m ? m.frames.whole.radius : 1 };
+      const len = (Bd.max[2] - Bd.min[2]) * s;
+      let rr = A - 0.03 - gap - len / 2, y = 0;
+      if (id === 'darts') { rr = dpanelR() - 0.035 - len / 2; y = 1.22 * MD() - ((Bd.min[1] + Bd.max[1]) / 2) * s; }
+      const px = Math.sin(th) * rr - Math.cos(th) * along, pz = Math.cos(th) * rr + Math.sin(th) * along;      // (-cos, sin) is to the right
+      items[id] = { pos: [px - ox, y, pz - oz], yaw, scale: s, bounds: Bd, th, ring: [px, pz], radius: m ? m.frames.whole.radius : 1 };
     }
   }
   function worldOf(id, l) {
@@ -610,8 +779,11 @@ export function mount(root, ctx) {
   }
 
   // ---- the camera: it orbits a point; k scales the distance
-  const ROOM_SHOT = () => ({ tx: 0, ty: 0.3, tz: 0, r: roomSize.w < 640 ? 2.55 : 3.0, pitch: 52 });
-  const cam = { yaw: 30, pitch: 52, tx: 0, ty: 0.3, tz: 0, r: 3.0, k: 1 };
+  const GROW = A / 2.85;              // the room is this much bigger than the six-wall one: the shot backs off to match
+  const START_YAW = 0;                // looking in from the front, over the corner between two games
+  // As today's room, a phone backs off less (2.55 against 3.0) and lets the side walls run off the screen.
+  const ROOM_SHOT = () => ({ tx: 0, ty: 0.3, tz: 0, r: (roomSize.w < 640 ? 2.55 : 3.0) * GROW, pitch: 52 });
+  const cam = { yaw: START_YAW, pitch: 52, tx: 0, ty: 0.3, tz: 0, r: 3.0 * GROW, k: 1 };
   let lim = { pitch: [14, 72], k: [0.42, 1.12] };
   let anim = null, yawV = 0, pitchV = 0, focusedId = null;
   const camNow = { eye: [0, 5, 10], target: [0, 0, 0] };
@@ -632,9 +804,9 @@ export function mount(root, ctx) {
   }
   function focusShot(id) {
     const it = items[id], c = worldOf(id, [(it.bounds.min[0] + it.bounds.max[0]) / 2, (it.bounds.min[1] + it.bounds.max[1]) / 2, (it.bounds.min[2] + it.bounds.max[2]) / 2]);
-    const rr = Math.max(0.7, it.radius * it.scale * 0.9);
+    const rr = Math.max(0.6, it.radius * it.scale * 0.9);      // the machines are drawn smaller: so is the shot, and the close-up stays full
     const shift = 0.08 * distFor(rr, roomSize.w / Math.max(1, roomSize.h));      // the Play panel covers the foot of the picture
-    return { tx: c[0], ty: c[1] - shift, tz: c[2], r: rr, pitch: 34, k: 1, yaw: it.th * 180 / Math.PI + 180 + 26 };
+    return { tx: c[0], ty: c[1] - shift, tz: c[2], r: rr, pitch: FOCUS_PITCH[id] || 34, k: 1, yaw: it.th * 180 / Math.PI + 180 + 26 };
   }
   function tween(to, dur) {
     const from = { yaw: cam.yaw, pitch: cam.pitch, tx: cam.tx, ty: cam.ty, tz: cam.tz, r: cam.r, k: cam.k };
@@ -669,7 +841,7 @@ export function mount(root, ctx) {
       }
       let walls = false;
       const f = 1 - Math.exp(-dt * 11);
-      for (let k = 0; k < 7; k++) {
+      for (let k = 0; k <= NW; k++) {
         const d = wallGoal[k] - wallAmt[k];
         if (d === 0) continue;
         wallAmt[k] = Math.abs(d) < 0.004 ? wallGoal[k] : wallAmt[k] + d * f;
@@ -703,22 +875,25 @@ export function mount(root, ctx) {
     for (const id of IDS) {
       const t = tags[id]; if (!t || !items[id]) continue;
       const it = items[id];
-      const wp = id === 'darts' ? [it.ring[0], 1.22 + 0.75, it.ring[1]] : worldOf(id, [0, it.bounds.max[1] + 0.04, (it.bounds.min[2] + it.bounds.max[2]) / 2]);
+      const wp = id === 'darts' ? [it.ring[0], (1.22 + 0.75) * MD(), it.ring[1]] : worldOf(id, [0, it.bounds.max[1] + 0.04, (it.bounds.min[2] + it.bounds.max[2]) / 2]);
       const p = stage.project(wp);
       const behind = (wp[0] - camNow.eye[0]) * f[0] + (wp[1] - camNow.eye[1]) * f[1] + (wp[2] - camNow.eye[2]) * f[2] <= 0.1;
-      const w = t.offsetWidth || 90, h = t.offsetHeight || 44;
+      const w = t.offsetWidth || 90, h = t.offsetHeight || 44, fh = (t.firstChild && t.firstChild.offsetHeight) || h;
       const on = !behind && p.x > -w / 2 && p.x < W + w / 2 && p.y > top - 60 && p.y < Hh + 60 && (!chosen || id === chosen);
-      list.push({ id, t, w, h, x: clamp(p.x, w / 2 + 4, W - w / 2 - 4), y: p.y - h / 2 - 14, on });
+      list.push({ id, t, w, h, x: clamp(p.x, w / 2 + 4, W - w / 2 - 4), y: p.y - h / 2 - 14, fh, on });
     }
     const vis = list.filter((r) => r.on).sort((a, b) => a.x - b.x);
     for (const r of vis) r.y = clamp(r.y, top + r.h / 2, bottom - r.h / 2);
-    for (let pass = 0; pass < 6; pass++) {
+    // keep TAG_GAP px of clear space between the faces of any two tags (on a phone the button is taller
+    // than its face, for the finger); a crowded pair steps apart up and down
+    const G = W >= 640 ? TAG_GAP.pad : TAG_GAP.phone;
+    for (let pass = 0; pass < 8; pass++) {
       for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
         const a = vis[i], b = vis[j];
-        if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 4 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 2) {
+        if (Math.abs(a.x - b.x) < (a.w + b.w) / 2 + G && Math.abs(a.y - b.y) < (a.fh + b.fh) / 2 + G) {
           const up = a.y < b.y ? a : b, dn = up === a ? b : a;
-          up.y = dn.y - (dn.h + up.h) / 2 - 2;
-          if (up.y < top + up.h / 2) { up.y = top + up.h / 2; dn.y = up.y + (dn.h + up.h) / 2 + 2; }
+          up.y = dn.y - (dn.fh + up.fh) / 2 - G;
+          if (up.y < top + up.h / 2) { up.y = top + up.h / 2; dn.y = up.y + (dn.fh + up.fh) / 2 + G; }
         }
       }
     }
@@ -758,15 +933,95 @@ export function mount(root, ctx) {
     stage.redraw();
   }
 
-  function measure() { const r = view.getBoundingClientRect(); roomSize.w = r.width; roomSize.h = r.height; }
+  $('.rm-tagline').textContent = WORDS.tagline;      // the device's own words (start.js)
+  // The room's size in its own px. A page that shrinks the room with a CSS transform (the mock's tool
+  // pages did) still gets the size the room is laid out at.
+  function viewScale() {
+    const r = view.getBoundingClientRect(), w = view.offsetWidth;
+    const k = w > 0 ? r.width / w : 1;
+    return { r, k: Math.abs(k - 1) > 0.01 ? k : 1 };
+  }
+  function measure() { const { r, k } = viewScale(); roomSize.w = r.width / k; roomSize.h = r.height / k; }
+
+  // ---- check() (read only, for the lead's comparison with the mock): every gap on the floor, in metres,
+  // and between the name tags on the screen, in px, measured from what is placed and drawn
+  function footprint(id) {
+    const B = items[id].bounds;
+    return [[B.min[0], B.min[2]], [B.max[0], B.min[2]], [B.max[0], B.max[2]], [B.min[0], B.max[2]]].map(([x, z]) => { const w = worldOf(id, [x, 0, z]); return [w[0], w[2]]; });
+  }
+  function dpanelFoot() {
+    const th = angOf('darts'), pr = dpanelR(), o = [Math.sin(th), Math.cos(th)], t = [Math.cos(th), -Math.sin(th)], hw = (0.785 * M + 0.05) * fOf('darts'), hd = 0.23 * MD();
+    const al = effOf('darts').along;                 // t points left, seen from the middle
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [o[0] * (pr + b * hd) + t[0] * (a * hw - al), o[1] * (pr + b * hd) + t[1] * (a * hw - al)]);
+  }
+  function satGap(P, Q) {
+    let gap = -1e9;
+    for (const poly of [P, Q]) for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], L = Math.hypot(b[1] - a[1], a[0] - b[0]), n = [(b[1] - a[1]) / L, (a[0] - b[0]) / L];
+      const p = P.map((v) => v[0] * n[0] + v[1] * n[1]), q = Q.map((v) => v[0] * n[0] + v[1] * n[1]);
+      gap = Math.max(gap, Math.min(...q) - Math.max(...p), Math.min(...p) - Math.max(...q));
+    }
+    return gap;
+  }
+  function check() {
+    if (stage) placeTags();                          // the tags as the next frame puts them
+    const foot = {}; for (const id of IDS) foot[id] = footprint(id);
+    foot.dpanel = dpanelFoot();
+    const near = (id) => (id === 'darts' ? [foot.darts, foot.dpanel] : [foot[id]]);
+    const rows = [];
+    const order = RING_ORDER;
+    for (let i = 0; i < order.length; i++) {
+      const a = order[i], b = order[(i + 1) % order.length];
+      let g = 1e9; for (const P of near(a)) for (const Q of near(b)) g = Math.min(g, satGap(P, Q));
+      rows.push({ what: 'neighbours', pair: byName(a) + ' / ' + byName(b), gap: +g.toFixed(3), need: 0.45, ids: [a, b] });
+    }
+    const C = A / Math.cos(STEP / 2 * DEG);
+    for (const id of [...IDS, 'dpanel']) {
+      if (id === 'darts') continue;                  // the cabinet hangs on its panel: the panel's board stands for it
+      const P = foot[id];
+      let wall = 1e9; for (const p of P) for (let k = 0; k < NW; k++) { const ph = wallAng(k); wall = Math.min(wall, A - 0.03 - (p[0] * Math.sin(ph) + p[1] * Math.cos(ph))); }
+      rows.push({ what: 'wall', pair: id === 'dpanel' ? 'Darts (its board)' : byName(id), gap: +wall.toFixed(3), need: 0.22, ids: [id === 'dpanel' ? 'darts' : id] });
+    }
+    for (const id of [...IDS, 'dpanel']) {
+      const P = foot[id]; let d = 1e9;
+      for (let i = 0; i < 4; i++) { const a = P[i], b = P[(i + 1) % 4], e = [b[0] - a[0], b[1] - a[1]]; const t = clamp(-(a[0] * e[0] + a[1] * e[1]) / (e[0] * e[0] + e[1] * e[1]), 0, 1); d = Math.min(d, Math.hypot(a[0] + e[0] * t, a[1] + e[1] * t)); }
+      rows.push({ what: 'rug', pair: id === 'dpanel' ? 'Darts (its board)' : byName(id), gap: +(d - RUG).toFixed(3), need: 0.22, ids: [id === 'dpanel' ? 'darts' : id] });
+    }
+    for (let k = 0; k < NW; k++) {                   // the corner lamps: the base is 0.16 m round
+      const pc = wallAng(k) + STEP / 2 * DEG, l = [Math.sin(pc) * (C - 0.28), Math.cos(pc) * (C - 0.28)];
+      const sq = [[l[0] - 0.16, l[1] - 0.16], [l[0] + 0.16, l[1] - 0.16], [l[0] + 0.16, l[1] + 0.16], [l[0] - 0.16, l[1] + 0.16]];
+      let g = 1e9, who = ''; for (const id of [...IDS, 'dpanel']) { const v = satGap(sq, foot[id]); if (v < g) { g = v; who = id; } }
+      rows.push({ what: 'lamp', pair: 'corner ' + k + ' / ' + (who === 'dpanel' ? 'Darts (its board)' : byName(who)), gap: +g.toFixed(3), need: 0.1, ids: [who === 'dpanel' ? 'darts' : who] });
+    }
+    // tags, as drawn now
+    const vs = viewScale(), vk = vs.k, vr = { left: vs.r.left, top: vs.r.top, width: vs.r.width / vk, height: vs.r.height / vk }, faces = [];
+    for (const id of IDS) { const t = tags[id]; if (!t || t.classList.contains('gone')) continue; const r = t.firstChild.getBoundingClientRect(); faces.push({ id, l: (r.left - vr.left) / vk, r: (r.right - vr.left) / vk, t: (r.top - vr.top) / vk, b: (r.bottom - vr.top) / vk }); }
+    const need = vr.width >= 640 ? 24 : 14;
+    for (const f of faces) {
+      let g = 1e9, who = '';
+      for (const o of faces) { if (o === f) continue; const v = Math.max(o.l - f.r, f.l - o.r, o.t - f.b, f.t - o.b); if (v < g) { g = v; who = o.id; } }
+      rows.push({ what: 'tag', pair: byName(f.id) + ' / ' + byName(who), gap: Math.round(g), need, ids: [f.id, who] });
+      if (f.l < 0 || f.t < 0 || f.r > vr.width || f.b > vr.height) rows.push({ what: 'tag off screen', pair: byName(f.id), gap: -1, need: 0, ids: [f.id] });
+    }
+    for (const r of rows) r.ok = r.gap >= r.need;
+    return { plan: 'seven', walls: NW, scale: M, sizes: Object.fromEntries(IDS.map((id) => [id, fOf(id)])), places: Object.fromEntries(IDS.map((id) => [id, effOf(id)])), rugStyle: RUG_STYLE, scales: Object.fromEntries(IDS.map((id) => [id, +scaleOf(id).toFixed(3)])), rug: RUG, back: BACK, view: [Math.round(vr.width), Math.round(vr.height)], rows, pass: rows.every((r) => r.ok) };
+  }
+  const byName = (id) => (byId[id] && byId[id].name) || id;
+
+  // The lobby's state with the Air Hockey stand-in added when it has none (the caller's object is not changed).
+  function withAirHockey(s) {
+    if (!s || !Array.isArray(s.games) || s.games.some((g) => g && g.id === 'airhockey')) return s;
+    return Object.assign({}, s, { games: [...s.games, AIRHOCKEY] });
+  }
 
   // ---- input
   function bindInput() {
     const off = gestures(canvas, {
-      down() { anim = null; yawV = pitchV = 0; },
+      down() { anim = null; yawV = pitchV = 0; dragK = viewScale().k; },
       cancelTap() {},
       dragStart() { hideHint(); view.classList.add('dragging'); },
       drag(dx, dy, dt) {
+        dx /= dragK; dy /= dragK;                    // a room drawn smaller by a transform turns as it would at full size
         cam.yaw -= dx * 0.32; cam.pitch = clamp(cam.pitch + dy * 0.22, lim.pitch[0], lim.pitch[1]);
         yawV = clamp(-dx * 0.32 / dt * 1000, -420, 420) * 0.6 + yawV * 0.4; pitchV = clamp(dy * 0.22 / dt * 1000, -200, 200) * 0.6 + pitchV * 0.4;
         applyCamera(); startTick();
@@ -796,6 +1051,7 @@ export function mount(root, ctx) {
     disposers.push(() => root.removeEventListener('keydown', onKey));
   }
   const disposers = [];
+  let dragK = 1;
 
   async function boot() {
     measure();
@@ -803,11 +1059,11 @@ export function mount(root, ctx) {
     if (disposed) return;
     place();
     measure();
-    Object.assign(cam, ROOM_SHOT(), { yaw: 30, k: 1 });
-    if (!reduced()) Object.assign(cam, { k: 1.18, pitch: 56, yaw: 6 });
+    Object.assign(cam, ROOM_SHOT(), { yaw: START_YAW, k: 1 });
+    if (!reduced()) Object.assign(cam, { k: 1.18, pitch: 56, yaw: START_YAW - 24 });
     camNow.eye = [0, 8, 10]; camNow.target = [0, 0.3, 0];
     makeStage();
-    if (!reduced()) { anim = { from: { yaw: cam.yaw, pitch: cam.pitch, tx: 0, ty: 0.3, tz: 0, r: cam.r, k: cam.k }, to: Object.assign(ROOM_SHOT(), { yaw: 30, k: 1 }), t0: performance.now() + 200, dur: 2200 }; startTick(); }
+    if (!reduced()) { anim = { from: { yaw: cam.yaw, pitch: cam.pitch, tx: 0, ty: 0.3, tz: 0, r: cam.r, k: cam.k }, to: Object.assign(ROOM_SHOT(), { yaw: START_YAW, k: 1 }), t0: performance.now() + 200, dur: 2200 }; startTick(); }
     applyCamera();
     bindInput();
     ro = new ResizeObserver(() => { measure(); applyCamera(); if (stage) stage.redraw(); });
@@ -831,7 +1087,7 @@ export function mount(root, ctx) {
 
   return {
     update(s) {
-      state = s;
+      state = withAirHockey(s);
       if (disposed) return;
       apply();
     },
@@ -869,10 +1125,13 @@ export function mount(root, ctx) {
       for (const f of disposers) f();
       if (stage) { try { stage.dispose(); } catch { /* gone */ } stage = null; }
     },
+    get booted() { return booted; },
     get focused() { return chosen; },
     get stage() { return stage; },
     get cam() { return cam; },
     get walls() { return wallAmt.slice(); },
     get near() { return { prev: nearId.prev, next: nearId.next }; },
+    get order() { return RING_ORDER.slice(); },
+    check,
   };
 }

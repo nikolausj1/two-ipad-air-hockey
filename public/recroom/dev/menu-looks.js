@@ -1,4 +1,4 @@
-// The test page for the games menu's looks: made-up state from the URL, picks and backs logged.
+// The test page for the games menu (the Room): made-up state from the URL, picks and backs logged.
 import { createMenuLooks, ACCENTS } from '../menu/looks.js';
 import { NAME as ALLEY_NAME, TAGLINE as ALLEY_LINE } from '../games/alley/name.js';
 import { NAME as HOOPS_NAME, TAGLINE as HOOPS_LINE } from '../games/hoops/name.js';
@@ -61,11 +61,11 @@ const looks = createMenuLooks({
   onLook(on) {
     document.getElementById('cards').style.display = on ? 'none' : '';
   },
-  storage: null, // the test page never remembers a look
+  storage: null, // the test page leaves this device's storage alone
+  rug: q.get('rug') || undefined, // &rug=oat: the Room's second rug style
 });
 looks.update(state);
 looks.setVisible(true);
-if (q.get('look')) looks.setLook(q.get('look'));
 
 window.__ml = {
   looks,

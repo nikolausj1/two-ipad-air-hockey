@@ -1,28 +1,27 @@
-// Rec Room: the games menu's looks (docs/rec-room/CONTRACT-menu.md).
+// Rec Room: the games menu (docs/rec-room/CONTRACT-menu.md).
 //
-// The "choose a game" screen is drawn by a look: a module in this folder that takes over the whole
-// screen while the games screen is up. A segmented control at the foot of the screen switches
-// between the looks on trial and the choice is remembered on this device. The lobby's own cards
-// (index.html, lobby.js) are no longer one of the choices; they stay underneath as what a device
-// that cannot draw the 3D looks gets. This file owns the control, the full-screen layer, the shared
-// miniatures kit and the loading of a look; the lobby tells it what to show.
+// The "choose a game" screen is the Room (./room7.js): a 3D room that takes over the whole screen
+// while the games screen is up. Until 2026-12-20 it was one of several looks on trial behind a switch
+// at the foot of the screen; the owner chose it ("Its time to commit to the new design") and the
+// switch and the other looks went. The lobby's own cards (index.html, lobby.js) stay underneath as
+// what a device that cannot draw the room gets. This file owns the full-screen layer, the miniatures
+// kit and the loading of the room; the lobby tells it what to show.
 //
 //   const looks = createMenuLooks({ onPick, onBack, onLook });
 //   looks.update(state);        // every time anything on the games screen changes
 //   looks.setVisible(true);     // the games screen is up (false: any other screen)
 //   looks.release();            // a game is starting: free the kit and its WebGL context
 //
-// A look is `export function mount(root, ctx) -> { update(state), pause(), resume(), dispose() }`.
+// The room is `export function mount(root, ctx) -> { update(state), pause(), resume(), dispose() }`, and
+// may also export `async function prepare(kit)`, run once the kit is loaded and before `mount` (the
+// Room registers and loads its own air hockey model there). A `prepare` that fails counts as a room
+// that could not load.
 
-const KEY = 'recRoom.menuLook.v1';
+const OLD_KEY = 'recRoom.menuLook.v1'; // the trial's saved choice: nothing reads it now, so it is cleared
 const KIT = '../dev/concepts-2/minis/core.js'; // the miniatures kit still lives with the concept pages (CONTRACT-menu 6)
 
-/** The looks, in the order of the switch; the first is what a new visitor gets. `file` is the module. */
-export const LOOKS = [
-  { id: 'room', label: 'Room', name: 'The Room', file: './room.js' },
-  { id: 'showroom6', label: 'All six', name: 'Showroom, all six', file: './showroom6.js' },
-  { id: 'showroom', label: 'Showroom', name: 'Showroom', file: './showroom.js' },
-];
+/** The menu: `file` is its module, and its root's class is `ml-<id>`. */
+export const LOOK = { id: 'room7', name: 'the room', file: './room7.js' };
 
 /** An accent colour per game, taken from each game's own art (the concept pages' values). */
 export const ACCENTS = {
@@ -35,27 +34,12 @@ export const ACCENTS = {
 };
 
 const CSS = `
-:root { --look-switch-h: calc(50px + env(safe-area-inset-bottom, 0px)); }
-.look-layer { position: fixed; z-index: 30; left: 0; right: 0; top: 0; bottom: var(--look-switch-h); overflow: hidden; background: #101114; }
-.look-layer.hidden, .look-switch.hidden { display: none; }
+.look-layer { position: fixed; z-index: 30; inset: 0; overflow: hidden; background: #101114; }
+.look-layer.hidden { display: none; }
 .look-layer .ml-root { position: absolute; inset: 0; overflow: hidden; }
 .look-layer .ml-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center;
   color: #cfcabd; font: 600 17px/1.3 system-ui, -apple-system, "Helvetica Neue", sans-serif; background: #101114; }
 .look-layer .ml-wait.hidden { display: none; }
-.look-switch { position: fixed; z-index: 31; left: 0; right: 0; bottom: 0; height: var(--look-switch-h); box-sizing: border-box;
-  padding: 3px max(6px, env(safe-area-inset-right, 0px)) calc(3px + env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
-  display: flex; align-items: stretch; justify-content: center; gap: 0; background: #0b0c0e; border-top: 1px solid #2c2e35;
-  font: 600 13px/1 system-ui, -apple-system, "Helvetica Neue", sans-serif; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
-.look-switch .ls-seg { display: flex; flex: 1 1 auto; max-width: 620px; border: 1px solid #3a3d46; border-radius: 10px; overflow: hidden; }
-.look-switch button { flex: 1 1 auto; min-width: 0; min-height: 44px; margin: 0; padding: 0 6px; border: 0; border-left: 1px solid #3a3d46; background: #17181c; color: #b9b5aa;
-  font: inherit; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.look-switch button:first-child { border-left: 0; }
-.look-switch button[aria-pressed="true"] { background: #e9e6df; color: #15161a; }
-.look-switch button:disabled { opacity: .4; cursor: default; }
-.look-switch button:focus-visible { outline: 3px solid #f2c94c; outline-offset: -3px; }
-body.look-switch-on #lobby { bottom: var(--look-switch-h); }
-body.look-switch-on .rr-stack.is-bottom-left, body.look-switch-on .rr-stack.is-bottom-right { bottom: calc(var(--look-switch-h) + 10px); }
-@media (max-width: 380px) { .look-switch { font-size: 12px; } }
 `;
 
 function safeStore() {
@@ -68,14 +52,15 @@ function safeStore() {
 
 /**
  * @param {object} o
- * @param {(id: string) => void} o.onPick   a game was chosen in a look (the same thing as a tap on its card)
- * @param {() => void} o.onBack             the look's Back (or Leave table) was pressed
- * @param {(on: boolean) => void} [o.onLook] a full-screen look came up or went away (the lead hides the ticket stacks under it)
+ * @param {(id: string) => void} o.onPick   a game was chosen in the room (the same thing as a tap on its card)
+ * @param {() => void} o.onBack             the room's Back (or Leave table) was pressed
+ * @param {(on: boolean) => void} [o.onLook] the room came up or went away (the lead hides the ticket stacks under it)
  * @param {Storage|null} [o.storage]
  * @param {string} [o.kit]                  the miniatures kit's URL (tests)
- * @param {(id: string) => Promise<object>} [o.load] how a look's module is loaded (tests)
+ * @param {(id: string) => Promise<object>} [o.load] how the room's module is loaded (tests)
+ * @param {string} [o.rug]                  handed to the room as ctx.rug (its rug style; the test page's &rug=oat)
  */
-export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, load } = {}) {
+export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, load, rug } = {}) {
   const store = storage === undefined ? safeStore() : storage;
   const doc = document;
 
@@ -92,41 +77,19 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
   wait.setAttribute('role', 'status');
   layer.append(rootHolder, wait);
 
-  const bar = doc.createElement('div');
-  bar.className = 'look-switch hidden';
-  bar.id = 'look-switch';
-  bar.setAttribute('role', 'group');
-  bar.setAttribute('aria-label', 'Menu design');
-  const seg = doc.createElement('div');
-  seg.className = 'ls-seg';
-  bar.appendChild(seg);
-  const buttons = {};
-  for (const l of LOOKS) {
-    const b = doc.createElement('button');
-    b.type = 'button';
-    b.textContent = l.label;
-    b.dataset.look = l.id;
-    b.setAttribute('aria-label', 'Menu design: ' + l.name);
-    b.addEventListener('click', () => setLook(l.id));
-    seg.appendChild(b);
-    buttons[l.id] = b;
-  }
-  doc.body.append(layer, bar);
-
-  let look = LOOKS[0].id;
+  doc.body.append(layer);
   try {
-    const saved = store && store.getItem(KEY);
-    if (saved && LOOKS.some((l) => l.id === saved)) look = saved; // a look that has left the trial: the first one
+    if (store) store.removeItem(OLD_KEY);
   } catch {
-    /* no storage: the first look */
+    /* no storage: nothing to clear */
   }
   let visible = false;
   let state = null;
-  let minis = null; // the shared kit instance, made on first need
-  let kitFailed = ''; // why the looks cannot run here (no WebGL2, or the kit did not load)
-  let cur = null; // { id, api, root } the mounted look
+  let minis = null; // the kit instance, made on first need
+  let kitFailed = ''; // why the room cannot run here (no WebGL2, or the kit did not load)
+  let cur = null; // { api, root } the mounted room
   let token = 0; // guards the async mount against a newer choice
-  let shown = false; // a full-screen look is up
+  let shown = false; // the room is up
 
   const ctx = {
     get minis() {
@@ -140,16 +103,7 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
     },
     reduced: () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches),
   };
-
-  function paintBar() {
-    for (const l of LOOKS) {
-      const b = buttons[l.id];
-      b.setAttribute('aria-pressed', l.id === look ? 'true' : 'false');
-    }
-    const on = visible && !kitFailed; // nothing to switch between when the looks cannot run: the cards have the screen
-    bar.classList.toggle('hidden', !on);
-    doc.body.classList.toggle('look-switch-on', on);
-  }
+  if (rug) ctx.rug = rug;
 
   function setShown(on) {
     if (on === shown) return;
@@ -182,45 +136,63 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
     unmount();
     wait.classList.add('hidden');
     setShown(false);
-    paintBar();
   }
 
-  async function ensureKit() {
-    if (minis) return minis;
-    const mod = await import(kit);
-    const m = mod.createMinis({ maxDpr: 2, motion: 'auto' });
-    if (!m) throw new Error('This device cannot draw the 3D designs (no WebGL2).');
-    await m.load();
-    minis = m;
-    return m;
+  // One kit at a time: a second mount while the first is still loading the kit waits on the same kit
+  // instead of making another. A kit still loading when release() runs is thrown away when it is done.
+  let kitLoading = null;
+  function ensureKit() {
+    if (minis) return Promise.resolve(minis);
+    if (!kitLoading) {
+      const p = (async () => {
+        const mod = await import(kit);
+        const m = mod.createMinis({ maxDpr: 2, motion: 'auto' });
+        if (!m) throw new Error('This device cannot draw the 3D room (no WebGL2).');
+        await m.load();
+        if (kitLoading !== p) {
+          m.dispose();
+          throw new Error('The kit was released while it loaded.');
+        }
+        minis = m;
+        return m;
+      })();
+      kitLoading = p;
+      const done = () => {
+        if (kitLoading === p) kitLoading = null;
+      };
+      p.then(done, done);
+    }
+    return kitLoading;
   }
 
-  async function mountLook(id) {
+  async function mountLook() {
     const my = ++token;
-    const def = LOOKS.find((l) => l.id === id);
-    wait.textContent = 'Setting up ' + def.name + '…';
+    wait.textContent = 'Setting up ' + LOOK.name + '…';
     wait.classList.remove('hidden');
     try {
-      const [mod] = await Promise.all([load ? load(id) : import(def.file), ensureKit()]);
+      const [mod, kitInstance] = await Promise.all([load ? load(LOOK.id) : import(LOOK.file), ensureKit()]);
       if (my !== token) return;
+      if (typeof mod.prepare === 'function') {
+        await mod.prepare(kitInstance); // the room's own extras on the kit (CONTRACT-menu 8)
+        if (my !== token) return;
+      }
       unmount();
       const root = doc.createElement('div');
-      root.className = 'ml-root ml-' + id;
+      root.className = 'ml-root ml-' + LOOK.id;
       rootHolder.appendChild(root);
       const api = mod.mount(root, ctx);
-      cur = { id, api, root };
+      cur = { api, root };
       if (state) api.update(state);
       wait.classList.add('hidden');
     } catch (err) {
       if (my !== token) return;
       console.error(err);
-      fail(err && /WebGL2/.test(err.message) ? err.message : 'This design could not be loaded.');
+      fail(err && /WebGL2/.test(err.message) ? err.message : 'The room could not be loaded.');
     }
   }
 
-  /** Bring what is on screen in line with `look`, `visible` and `state`. */
+  /** Bring what is on screen in line with `visible` and `state`. */
   function apply() {
-    paintBar();
     const full = visible && !kitFailed;
     if (!full) {
       token++; // a mount still loading is dropped
@@ -230,23 +202,12 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
       return;
     }
     setShown(true);
-    if (cur && cur.id === look) {
+    if (cur) {
       cur.api.resume();
       if (state) cur.api.update(state);
     } else {
-      mountLook(look);
+      mountLook();
     }
-  }
-
-  function setLook(id) {
-    if (!LOOKS.some((l) => l.id === id) || id === look || kitFailed) return;
-    look = id;
-    try {
-      if (store) store.setItem(KEY, id);
-    } catch {
-      /* not saved: fine */
-    }
-    apply();
   }
 
   return {
@@ -268,10 +229,11 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
       visible = on;
       apply();
     },
-    /** A game is starting: drop the look and the kit (its WebGL context and textures) until the menu is back. */
+    /** A game is starting: drop the room and the kit (its WebGL context and textures) until the menu is back. */
     release() {
       token++;
       visible = false;
+      kitLoading = null; // a kit still loading is disposed when it is done
       unmount();
       if (minis) {
         try {
@@ -283,14 +245,12 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
       }
       wait.classList.add('hidden');
       setShown(false);
-      paintBar();
     },
-    setLook,
-    /** The look in use; 'cards' when the 3D looks cannot run here and the lobby's own cards have the screen. */
+    /** What draws the games screen: the room's id, or 'cards' when the room cannot run here and the lobby's own cards have the screen. */
     get look() {
-      return kitFailed ? 'cards' : look;
+      return kitFailed ? 'cards' : LOOK.id;
     },
-    /** A full-screen look is up right now. */
+    /** The room is up right now. */
     get active() {
       return shown;
     },
@@ -298,7 +258,7 @@ export function createMenuLooks({ onPick, onBack, onLook, storage, kit = KIT, lo
       return kitFailed;
     },
     get mounted() {
-      return cur ? cur.id : null;
+      return cur ? LOOK.id : null;
     },
     get minis() {
       return minis;
