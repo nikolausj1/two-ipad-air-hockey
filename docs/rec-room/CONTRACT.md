@@ -2146,3 +2146,28 @@ set-up screen (its "Start on both iPads" and its note still say iPads), the menu
 games and their menus, and the messages `main.js` shows (such as "The other iPad left"). The old
 way-card rules are gone from `style.css`; nothing else used them. `dev/alley-front-options.html`
 now reaches Skee Ball by `#way-single`, then `#way-one`.
+
+## 45. A page that recovers when a file does not load (the owner, 2026-12-20)
+
+Seen on the live site in the minute after a deploy: one game module answered 503. `main.js`
+imports every game statically, so one failed file means none of the code runs, and the start
+screen sits there with buttons that do nothing. The owner said "yes fix it". Two layers:
+
+**`sw.js`.** Still network first. An answer with a server error (500 to 599) is asked for once
+more after `HOST_RETRY_MS` (600 ms); if it fails again the stored copy answers, and only when
+there is none does the error go to the page. Errors are never stored.
+
+**`load-guard.js`.** A plain script (`defer`, in the head, so it runs ahead of the module
+scripts and does not depend on them; in `sw.js` `CORE`). It listens on `main.js`'s script
+element, `#main-module`:
+
+1. On `error` it waits 1.2 s and asks again with `import()`, without leaving the page.
+2. If that fails it reloads the page, at most twice within a minute. The count is
+   `sessionStorage` key `recRoom.loadRetry` (`{ n, at }`); if the count cannot be kept it does
+   not reload by itself.
+3. After that it writes "Rec Room did not finish loading. Check the connection, then try
+   again." into `#lobby-message` with a Try again button (`.st-pill.load-again`) that reloads.
+4. On `load`, or when the second ask works, it clears the count.
+
+It does not cover the two files loaded on demand later (shuffleboard's first-person view, 3D
+Skee Ball's play module); those are as they were.

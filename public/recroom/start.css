@@ -226,6 +226,9 @@
   transform: scale(1.35);
 }
 
+/* load-guard.js puts Try again in the message when the games' code did not load */
+#lobby-message .load-again { display: flex; margin: calc(var(--b) * .5) auto 4px; }
+
 /* ---------- the quiet pill: Sound on Home, Back on Who's playing ---------- */
 .st-pill {
   appearance: none;

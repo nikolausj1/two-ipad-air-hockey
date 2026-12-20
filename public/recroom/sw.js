@@ -8,6 +8,11 @@
 // the stored copy answer. So online the room is always
 // the latest deploy, and a developer's tab is never served a stale file.
 //
+// A host that answers with a server error (a 503 in the minute after a deploy,
+// say) is asked once more after a short wait, and if it still fails the stored
+// copy answers. One missing module stops main.js from running at all, so a
+// slightly old file beats a dead page; load-guard.js covers what is left.
+//
 // What gets stored: same-origin GETs that answer 200, which includes the
 // shared files Rec Room loads from the folder above (../transport.js,
 // ../vendor/*). Pages under dev/ are passed straight through and not stored.
@@ -28,6 +33,7 @@ const CORE = [
   'main.js',
   'start.js',
   'start-boot.js',
+  'load-guard.js',
   'manifest.webmanifest',
   'icons/apple-touch-icon.png',
   'icons/icon-192.png',
@@ -81,19 +87,31 @@ async function networkFirst(req) {
     req.mode === 'navigate'
       ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })
       : new Request(req, { cache: 'no-cache' });
+  const ask = () => fetch(fresh.clone()).catch(() => fetch(req.clone())); // one retry, as the browser would
+  // The stored copy, and for a page the stored room.
+  const stored = async () =>
+    (await cache.match(key, { ignoreSearch: true })) ||
+    (req.mode === 'navigate' ? await cache.match(new URL('./', scope()).href) : undefined);
+  let res;
   try {
-    const res = await fetch(fresh).catch(() => fetch(req)); // one retry, as the browser would
-    if (res.ok && res.type === 'basic') cache.put(key, res.clone());
-    return res;
+    res = await ask();
+    if (hostFailed(res)) {
+      await new Promise((done) => setTimeout(done, HOST_RETRY_MS));
+      res = await ask();
+    }
   } catch (err) {
-    // Offline: the stored copy, and for a page the stored room.
-    const hit =
-      (await cache.match(key, { ignoreSearch: true })) ||
-      (req.mode === 'navigate' ? await cache.match(new URL('./', scope()).href) : undefined);
+    // Offline.
+    const hit = await stored();
     if (hit) return hit;
     throw err;
   }
+  if (hostFailed(res)) return (await stored()) || res;
+  if (res.ok && res.type === 'basic') cache.put(key, res.clone());
+  return res;
 }
+
+const HOST_RETRY_MS = 600;
+const hostFailed = (res) => res.status >= 500 && res.status <= 599;
 
 function stripQuery(href) {
   const u = new URL(href);

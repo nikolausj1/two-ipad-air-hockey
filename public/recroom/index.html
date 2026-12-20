@@ -35,6 +35,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <script src="sw-register.js" defer></script>
+  <script src="load-guard.js" defer></script>
 </head>
 <body>
   <canvas id="lane"></canvas>
@@ -425,6 +426,6 @@
 
   <script src="../vendor/qrcode.js"></script>
   <script type="module" src="./start-boot.js"></script>
-  <script type="module" src="./main.js"></script>
+  <script type="module" src="./main.js" id="main-module"></script>
 </body>
 </html>
