@@ -1300,9 +1300,10 @@ function menuLook(on) {
 function lobbyScreen(name) {
   lobbyAt = name;
   booth.setPlaying(false);
-  if (name === 'home') {
+  if (name === 'home' || name === 'who') {
     // The first Home of a page load is not a going-home (a reload keeps tonight's tally).
-    if (seenOtherScreen) booth.resetSession();
+    // Who's playing is a step on from Home, so it never starts tonight afresh itself.
+    if (name === 'home' && seenOtherScreen) booth.resetSession();
     booth.setThem(null);
     themOut(null);
     booth.show(false);

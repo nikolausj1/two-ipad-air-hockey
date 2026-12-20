@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rec Room start screen: round 3 board</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #1b1d1f; color: #e8e8e6; font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+  main { padding: 28px 32px 48px; }
+  h1 { margin: 0 0 4px; font-size: 22px; font-weight: 700; }
+  .lead { margin: 0 0 18px; color: #a9aba8; max-width: 60rem; }
+  h2 { margin: 34px 0 12px; font-size: 17px; font-weight: 700; color: #f3f3f1; }
+  .row { display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-start; }
+  figure { margin: 0; }
+  figcaption { margin-top: 8px; font-size: 14px; color: #cfd1ce; }
+  figcaption a { color: inherit; text-decoration: none; }
+  figcaption a:hover { text-decoration: underline; }
+  .frame { position: relative; overflow: hidden; background: #000; box-shadow: 0 0 0 1px #3a3d40; }
+  .frame iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; }
+  .pad .frame { width: 246px; height: 354px; border-radius: 18px; }
+  .pad .frame iframe { width: 820px; height: 1180px; transform: scale(.3); }
+  .phone .frame { width: 176px; height: 380px; border-radius: 22px; }
+  .phone .frame iframe { width: 390px; height: 844px; transform: scale(.451); }
+  h3 { margin: 18px 0 8px; font-size: 14px; font-weight: 700; color: #cfd1ce; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Rec Room start screen, round 3</h1>
+  <p class="lead">The two choices as buttons. Four button layouts, each in the four designs. Click a caption to open that screen full size. Add <code>?t=1.9</code> to this page to freeze every frame at the same moment.</p>
+  <div id="layouts"></div>
+  <section>
+    <h2>On an iPhone</h2>
+    <div id="phones"></div>
+  </section>
+</main>
+<script>
+  const DESIGNS = { 1: 'Stripe horizon', 2: 'Two tone', 3: 'Sunrise', 4: 'Supergraphic' };
+  const LAYOUTS = { tiles: 'Tiles', rows: 'Rows', hero: 'Hero', cardbtn: 'Card with a button' };
+  const t = new URLSearchParams(location.search).get('t');
+  const url = (q) => `index.html?${q}${t !== null ? `&t=${encodeURIComponent(t)}` : ''}`;
+  const fig = (cls, q, label) => `<figure class="${cls}"><div class="frame"><iframe src="${url(q)}" title="${label}" loading="lazy"></iframe></div>
+    <figcaption><a href="${url(q)}" target="_blank" rel="noopener">${label}</a></figcaption></figure>`;
+  document.getElementById('layouts').innerHTML = Object.entries(LAYOUTS).map(([l, name]) => `<section><h2>${name}</h2><div class="row">
+    ${Object.entries(DESIGNS).map(([n, d]) => fig('pad', `device=ipad&layout=${l}&design=${n}`, `${n} ${d}`)).join('')}</div></section>`).join('');
+  document.getElementById('phones').innerHTML = Object.entries(DESIGNS).map(([n, d]) => `<h3>${n} ${d}</h3><div class="row">
+    ${Object.entries(LAYOUTS).map(([l, name]) => fig('phone', `device=iphone&layout=${l}&design=${n}`, name)).join('')}</div>`).join('');
+</script>
+</body>
+</html>

@@ -2051,3 +2051,94 @@ every position through `scoreRound(geo, pucks, rule)`; a state with no rule is T
 
 **Tests:** `tools/recroom-shuffle-rules-test.mjs` (both rules, the old function as a reference copy, the match),
 `recroom-table-test.mjs` scenario 17 (the messages), `recroom-bot-test.mjs` (behaviour under both rules).
+
+## 44. The start screen in Two tone (the owner, 2026-12-20; changes sections 30 and 31's Home)
+
+The owner picked option C of the start screen mock (`public/recroom/dev/start-mock/`, Two tone,
+Tiles) and said "ship option C". On the design they had said: "make the two ipads a bit smaller.
+And use the lighter green color for both buttons. Use the white outline circle and white chevron
+on both options and move them down to the vertical middle of the container (like the mobile
+version)." The mock stays as the reference: at 820x1180, 390x844 and 1180x820 the real Home
+draws the same pixels as `index.html?layout=tiles&design=2&opt=c`.
+
+**Files.** `start.css` (the look; every class starts with `st-`, because dev pages load
+`style.css` and `hud.css` too) and `start.js` (the device words, the tile drawings and the
+switch between looks). `lobby.js` imports `start.js`; both files are in `sw.js` `CORE`.
+
+**Sizes.** The mock sized everything from the root font size. The page's root size is not
+changed: the same base size is `--b` on `#lobby`, `clamp(14px, calc(.78vw + .82vh + 2px), 22px)`
+(big iPads upright `clamp(17px, calc(1.1vw + .9vh), 24px)`, tall phones `16.5px`), and every
+length in `start.css` is a multiple of it. A big iPad on its side (1366x1024) keeps less room
+under the tiles so it fits. A page that cannot fit (a phone on its side) scrolls.
+
+**The look per screen.** `showScreen` calls `startMode(name)`:
+
+- Home and Who's playing: `#lobby.st-start`. The lobby loses its padding and the walnut; the
+  page is cream `#f6ebd0` and full width. A bottle green band `#0b2a20` runs edge to edge at the
+  top (`header.st-band`): REC in cream, ROOM in gold, the tagline in spaced caps, and three stripes
+  (red `#e0472d`, orange `#f58a2a`, gold `#ffb62e`) closing it. The band's top padding includes
+  `env(safe-area-inset-top)` and the page's bottom leaves room for `env(safe-area-inset-bottom)`.
+  The brass sign is hidden. `#lobby-message` sits between the band and the question, ink on a
+  darker cream with a red edge.
+- The pairing screen: `#lobby.st-pair`. The walnut becomes flat `#0b2a20` and the brass sign
+  becomes the small lockup (`div.st-small`: REC ROOM with three short stripes under it). The
+  pairing screen's markup and colours are otherwise as before; they read well on the green.
+- Every other screen (games, set-up, the 3D menu looks, the games): no class, exactly as before.
+- `meta[name="theme-color"]` is `#0b2a20` on those three screens and walnut `#2b1810` otherwise,
+  and while a game is up (`hideLobby` calls `startMode(null)`).
+
+**Home** (`#screen-home`). The question "How do you want to play?" (`#ways-label`), two tiles
+(`button.st-key`) in the lighter green `#1f5543` with a hard dark edge `#04150f` under them like
+an arcade key, and the Sound pill `#btn-sound` (`.st-pill`, text and `aria-pressed` set by
+`lobby.js` as before).
+
+- `#way-duo`: a drawing of two devices end to end on their sides with a cream disc with a red ring
+  on the seam, "Two iPads", "End to end, one long table.", and a gold "Recommended" tag with a red
+  star on the tile's top edge. Starts pairing, as before.
+- `#way-single` (new): one upright device with the disc, "One iPad", "On your own, or pass it."
+  Opens Who's playing.
+- Both: an outline circle with a chevron at the vertical middle of the right edge.
+- On a phone (560 px wide or less) the tiles become two full-width rows: drawing at the left,
+  text in the middle, arrow at the right; the tag sits on the row's top edge at the left.
+
+**Who's playing** (`#screen-who`, new; `showScreen('who')`). The same page as Home with other
+words, so nothing jumps: band, question "Who's playing?" (`#who-label`), two tiles of the same
+style and size, no tag.
+
+- `#way-one`: "Just me", "High score, or play the computer." Drawing: one device on its side with
+  the disc, and a player mark (head and shoulders, in the device outline's colour) at its left
+  end. `choosePick('one')`, as before.
+- `#way-pass`: "Two of us", "Pass and play, one at each end." The same device with a player mark
+  at each end. `choosePick('pass')`, as before.
+- Where Home has Sound, a Back pill `#btn-who-back` returns to Home.
+- The games screen's Back goes to Who's playing for these two ways (`gamesBack`), and to Home for
+  anything else. The two iPads' room keeps Leave table.
+- `main.js` `lobbyScreen('who')` acts as Home does (no ticket stacks, no other device's tally)
+  but never starts tonight's tally afresh; only Home does.
+
+**Words that name the device** (`start.js` `detectDevice`, `WORDS`). iPhone and iPod: iPhone.
+iPad, and a Mac that reports touch: iPad. Android: phone when the browser says Mobile, else
+tablet. Anything else: computer. `?device=ipad|iphone|phone|tablet|computer` forces one, for
+testing.
+
+| Device | Tiles | Tagline | This one / the other |
+|---|---|---|---|
+| iPad | Two iPads / One iPad | A games room for two iPads | This iPad / the other iPad |
+| iPhone | Two iPhones / One iPhone | A games room for two iPhones | This iPhone / the other iPhone |
+| Android phone | Two phones / One phone | A games room for two phones | This phone / the other phone |
+| Android tablet | Two tablets / One tablet | A games room for two tablets | This tablet / the other tablet |
+| Computer | Two iPads or iPhones / This screen | A games room for two iPads | This screen / the other screen |
+
+They are used for the tagline (the band's and the brass sign's), both Home tiles, the pairing
+screen's title, "This iPad", the list's label, the backup notes, the code field's label, its
+status lines and hints (`say` in `start.js`: "Looking for the other iPhone…", "Open Rec Room on it
+and tap Two iPhones. Lay them flat, top edge to top edge.") and its errors. The drawings follow
+the device too: a phone gets a shorter phone shape. `PICKS` and `WAYS` in `lobby.js` are only
+shown (the games and set-up titles, the menu looks' title), so they name the device as well
+("One iPhone, on your own").
+
+**Left alone.** How pairing works and its markup (only words changed), the games screen, the
+set-up screen (its "Start on both iPads" and its note still say iPads), the menu looks, the
+games and their menus, and the messages `main.js` shows (such as "The other iPad left"). The old
+way-card rules are gone from `style.css`; nothing else used them. `dev/alley-front-options.html`
+now reaches Skee Ball by `#way-single`, then `#way-one`.

@@ -223,7 +223,10 @@ function startGame(frame) {
       if (b) b.click();
     };
     await wait(400);
-    click('One iPad, on your own');
+    // One iPad, then Just me (the start screen, CONTRACT.md section 44). By id: the words follow the device.
+    d.getElementById('way-single').click();
+    await wait(200);
+    d.getElementById('way-one').click();
     await wait(300);
     click(NAME);
     await wait(1200);

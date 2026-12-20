@@ -30,6 +30,7 @@
   <meta name="twitter:image" content="https://justinnikolaus.com/recroom/icons/share.jpg" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="hud.css" />
+  <link rel="stylesheet" href="start.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
@@ -43,77 +44,96 @@
   </button>
 
   <!-- ===================== Lobby ===================== -->
-  <div id="lobby">
+  <div id="lobby" class="st-start">
     <div class="lobby-inner">
       <header class="brand">
         <div class="sign"><h1>Rec Room</h1></div>
-        <p class="tagline">A games room for two iPads</p>
+        <p class="tagline" data-w="tagline">A games room for two iPads</p>
       </header>
+
+      <!-- Home and Who's playing (start.css, start.js): a bottle green band with the lockup, edge to edge -->
+      <header class="st-band">
+        <div class="st-lk">
+          <h1 class="st-wordmark">REC <b>ROOM</b></h1>
+          <div class="st-stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+          <p class="st-tagline" data-w="tagline">A games room for two iPads</p>
+        </div>
+      </header>
+      <!-- The pairing screen: the small lockup in place of the brass sign -->
+      <div class="st-small" aria-label="Rec Room" role="img">
+        <div class="st-lk">
+          <p class="st-wordmark" aria-hidden="true">REC <b>ROOM</b></p>
+          <div class="st-stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+        </div>
+      </div>
 
       <p id="lobby-message" class="message hidden"></p>
 
       <!-- Home: how do you want to play? -->
-      <section id="screen-home" class="screen">
-        <h2 id="ways-label">How do you want to play?</h2>
-        <div class="way-cards" role="group" aria-labelledby="ways-label">
-          <button id="way-duo" class="way-card" type="button">
-            <svg class="way-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="6" y="6" width="40" height="44" rx="5" stroke="#e6c877" stroke-width="2"/>
-              <rect x="50" y="6" width="40" height="44" rx="5" stroke="#e6c877" stroke-width="2"/>
-              <path d="M12 28h72" stroke="#f3e6c8" stroke-width="1.2" stroke-dasharray="3 3" opacity=".55"/>
-              <circle cx="48" cy="28" r="6" fill="#f3e6c8" stroke="#e6c877" stroke-width="1.4"/>
-              <circle cx="24" cy="28" r="4" fill="#131316" stroke="#e6c877" stroke-width="1.2"/>
-              <circle cx="72" cy="28" r="4" fill="#131316" stroke="#e6c877" stroke-width="1.2"/>
-            </svg>
-            <span class="way-title">Two iPads</span>
-            <span class="way-desc">Top edge to top edge. One long table across both.</span>
-          </button>
-          <button id="way-one" class="way-card" type="button">
-            <svg class="way-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="26" y="6" width="44" height="44" rx="5" stroke="#e6c877" stroke-width="2"/>
-              <circle cx="48" cy="22" r="10" stroke="#f3e6c8" stroke-width="1.4" opacity=".7"/>
-              <circle cx="48" cy="22" r="3" fill="#e6c877" stroke="none"/>
-              <circle cx="48" cy="40" r="5" fill="#f3e6c8" stroke="#e6c877" stroke-width="1.4"/>
-            </svg>
-            <span class="way-title">One iPad, on your own</span>
-            <span class="way-desc">Play the computer, or go for a high score.</span>
-          </button>
-          <button id="way-pass" class="way-card" type="button">
-            <svg class="way-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="26" y="6" width="44" height="44" rx="5" stroke="#e6c877" stroke-width="2"/>
-              <path d="M26 28h44" stroke="#f3e6c8" stroke-width="1.2" stroke-dasharray="3 3" opacity=".55"/>
-              <circle cx="48" cy="16" r="6" fill="#f3e6c8" stroke="#e6c877" stroke-width="1.4"/>
-              <circle cx="48" cy="40" r="6" fill="#131316" stroke="#e6c877" stroke-width="1.4"/>
-            </svg>
-            <span class="way-title">One iPad, two players</span>
-            <span class="way-desc">Pass and play: a player at each end.</span>
-          </button>
+      <section id="screen-home" class="screen st-screen">
+        <div class="st-middle">
+          <h2 id="ways-label" class="st-ask">How do you want to play?</h2>
+          <div class="st-keys" role="group" aria-labelledby="ways-label">
+            <button id="way-duo" class="st-key" type="button">
+              <span class="st-icon" data-st-icon="two"></span>
+              <span class="st-text"><span class="st-head"><span class="st-title" data-w="two">Two iPads</span><span class="st-rec">Recommended</span></span><span class="st-line">End to end, one long table.</span></span>
+              <span class="st-go" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </button>
+            <button id="way-single" class="st-key" type="button">
+              <span class="st-icon" data-st-icon="one"></span>
+              <span class="st-text"><span class="st-head"><span class="st-title" data-w="one">One iPad</span></span><span class="st-line">On your own, or pass it.</span></span>
+              <span class="st-go" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </button>
+          </div>
         </div>
+        <div class="st-foot">
+          <button id="btn-sound" class="st-pill" type="button" aria-pressed="true">Sound: on</button>
+        </div>
+      </section>
 
-        <button id="btn-sound" class="btn quiet sound-toggle" type="button" aria-pressed="true">Sound: on</button>
+      <!-- One iPad: who's playing? The same page as Home, with other words -->
+      <section id="screen-who" class="screen st-screen hidden">
+        <div class="st-middle">
+          <h2 id="who-label" class="st-ask">Who's playing?</h2>
+          <div class="st-keys" role="group" aria-labelledby="who-label">
+            <button id="way-one" class="st-key" type="button">
+              <span class="st-icon" data-st-icon="solo"></span>
+              <span class="st-text"><span class="st-head"><span class="st-title">Just me</span></span><span class="st-line">High score, or play the computer.</span></span>
+              <span class="st-go" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </button>
+            <button id="way-pass" class="st-key" type="button">
+              <span class="st-icon" data-st-icon="duo"></span>
+              <span class="st-text"><span class="st-head"><span class="st-title">Two of us</span></span><span class="st-line">Pass and play, one at each end.</span></span>
+              <span class="st-go" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M7.5 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            </button>
+          </div>
+        </div>
+        <div class="st-foot">
+          <button id="btn-who-back" class="st-pill" type="button"><svg class="st-back" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Back</button>
+        </div>
       </section>
 
       <!-- Two iPads: each opens a table and looks for the other; one finding it connects both -->
       <section id="screen-pair" class="screen hidden">
-        <h2>Two iPads</h2>
+        <h2 data-w="two">Two iPads</h2>
         <div id="pair-me" class="pair-me hidden">
-          <div class="field-label">This iPad</div>
+          <div class="field-label" data-w="self">This iPad</div>
           <div id="pair-code" class="wait-code"></div>
         </div>
         <p id="pair-status" class="pair-status" aria-live="polite"></p>
         <p id="pair-hint" class="note"></p>
-        <ul id="pair-list" class="nearby-list hidden" aria-label="iPads nearby"></ul>
+        <ul id="pair-list" class="nearby-list hidden" aria-label="iPads nearby" data-w-label="nearby"></ul>
         <button id="btn-pair-cancel" class="btn hidden" type="button">Cancel</button>
         <button id="btn-pair-again" class="btn primary hidden" type="button">Keep looking</button>
         <div id="pair-backup" class="pair-backup hidden">
           <div class="field-label">Not finding it?</div>
-          <p class="note">Scan this with the other iPad's camera…</p>
+          <p class="note" data-w="scan">Scan this with the other iPad's camera…</p>
           <div id="wait-qr" class="wait-qr"></div>
           <div id="wait-url" class="wait-url"></div>
-          <p id="wait-local" class="note hidden">This page is open as localhost, so the link only works on this device. Open it by the computer's network address for the other iPad.</p>
-          <p class="note">…or type the code shown on the other iPad.</p>
+          <p id="wait-local" class="note hidden" data-w="local">This page is open as localhost, so the link only works on this device. Open it by the computer's network address for the other iPad.</p>
+          <p class="note" data-w="typeCode">…or type the code shown on the other iPad.</p>
           <div class="code-row">
-            <input id="code-input" type="text" inputmode="text" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD" aria-label="The other iPad's code" />
+            <input id="code-input" type="text" inputmode="text" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD" aria-label="The other iPad's code" data-w-label="codeLabel" />
             <button id="btn-join-code" class="btn primary" type="button">Join</button>
           </div>
         </div>

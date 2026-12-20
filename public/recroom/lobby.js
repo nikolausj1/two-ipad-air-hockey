@@ -1,5 +1,5 @@
-// Rec Room lobby: Home (way to play, sound), then for one iPad Games (the game for that
-// way) and Setup (match length, computer level, start). Two iPads pair first, on one
+// Rec Room lobby: Home (way to play, sound), then for one iPad Who's playing (just me, or two
+// of us), Games (the game for that way) and Setup (match length, computer level, start). Two iPads pair first, on one
 // screen: each opens its own table and looks for the other on the same network; one other
 // found connects by itself (the later code joins the earlier), and the code and QR come in
 // after a moment as the other way. Once linked both see the Room, the same Games and Setup
@@ -20,6 +20,7 @@ import { LOOKS as BOWL_LOOKS } from './games/bowling/tuning.js';
 import { LOOKS as DART_LOOKS } from './games/darts/tuning.js';
 import { LOOKS as CORN_LOOKS } from './games/cornhole/tuning.js';
 import { LOOKS as HOOPS_LOOKS } from './games/hoops/tuning.js';
+import { W, say, initStart, startMode } from './start.js';
 
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
@@ -52,16 +53,17 @@ const REJOIN_KEY = 'recRoom.rejoin.v1';
 const BACKUP_MS = 8000; // the code and QR wait this long, so finding each other can work first
 const WAIT_JOIN_MS = 15000; // the earlier code waits this long for the other iPad to join it, then offers a tap
 const GIVE_UP_MS = 120000; // nobody found: stop looking, so a forgotten iPad cannot connect later
+// Display text only (the setup and games screens' titles), so they name this device (start.js).
 const WAYS = {
-  duo: 'Two iPads',
+  duo: W.two,
   pass: 'Pass and play',
   bot: 'Play the computer',
 };
-// The three ways on Home, and the title of the games screen for each.
+// The three ways (Home, then Who's playing for one device), and the title of the games screen for each.
 const PICKS = {
-  duo: 'Two iPads',
-  one: 'One iPad, on your own',
-  pass: 'One iPad, two players',
+  duo: W.two,
+  one: `${W.one}, on your own`,
+  pass: `${W.one}, two players`,
 };
 
 // The games with styles (CONTRACT-scenes section 7): a second choice beside the scene, a different
@@ -159,6 +161,7 @@ function sanitize(s) {
 export function createLobby({ appId, settingsKey, handlers, onStart, onSettings, onPick, onRoomLeave, onScreen, onLook, tickets, features }) {
   const $ = (id) => document.getElementById(id);
   const h = handlers || {};
+  initStart(); // the device's words and the tile drawings (start.js)
   const hasBot = !!(features && features.bot);
 
   // --- settings ---------------------------------------------------------------
@@ -278,7 +281,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     } catch {
       /* a listener problem must not stop the lobby */
     }
-    for (const s of ['home', 'pair', 'games', 'setup']) $('screen-' + s).classList.toggle('hidden', s !== name);
+    for (const s of ['home', 'who', 'pair', 'games', 'setup']) $('screen-' + s).classList.toggle('hidden', s !== name);
+    startMode(name); // Home, Who's playing and pairing have the Two tone look (start.js)
     looks.setVisible(name === 'games' && !$('lobby').classList.contains('hidden'));
     syncNearby();
   }
@@ -450,17 +454,17 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (!backupOk) $('pair-backup').classList.add('hidden');
     else if (!backupTimer) $('pair-backup').classList.remove('hidden');
     const state = tr ? tr.state : 'connecting';
-    if (pairPhase === 'idle') return setPairStatus('Nobody found yet.', 'Is Rec Room open on the other iPad, on the same Wi-Fi, with Two iPads tapped?');
+    if (pairPhase === 'idle') return setPairStatus(say.idle, say.idleHint);
     if (pairPhase === 'failed') return setPairStatus('Could not open a table.', 'Check the internet connection and try again.');
     if (guest) {
       const verb = active.rejoin ? 'Rejoining' : 'Connecting to';
       return setPairStatus(state === 'reconnecting' ? 'Reconnecting…' : `${verb} ${active.code}…`, '');
     }
     if (state === 'reconnecting') return setPairStatus('Reconnecting…', '');
-    if (nearby.length > 1) return setPairStatus('More than one iPad found.', 'Tap the code shown on the other iPad.');
+    if (nearby.length > 1) return setPairStatus(say.many, say.manyHint);
     if (nearby.length === 1 && tried.has(nearby[0].code)) return setPairStatus(`Found ${nearby[0].code}.`, 'Tap it to connect.');
     if (nearby.length === 1) return setPairStatus(`Found ${nearby[0].code}. Connecting…`, '');
-    setPairStatus('Looking for the other iPad…', 'Open Rec Room on it and tap Two iPads. Lay the iPads flat, top edge to top edge.');
+    setPairStatus(say.looking, say.lookingHint);
   }
 
   function stopPairTimers() {
@@ -511,6 +515,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   // --- pairing ------------------------------------------------------------------
   function hideLobby() {
     $('lobby').classList.add('hidden');
+    startMode(null);
     looks.release(); // a game is starting: the looks' 3D goes, its memory is the game's
   }
 
@@ -769,8 +774,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       // Not tried again by itself: the list offers it, and the code and QR show at once.
       if (code) tried.add(code);
       let text;
-      if (/no table|not found|no longer/i.test(m)) text = code ? `No table with code ${code}.${auto ? '' : ' Check the code on the other iPad.'}` : 'No table found.';
-      else if (/full/i.test(m)) text = 'That table already has two iPads.';
+      if (/no table|not found|no longer/i.test(m)) text = code ? `No table with code ${code}.${auto ? '' : say.checkCode}` : 'No table found.';
+      else if (/full/i.test(m)) text = say.full;
       else text = code ? `Could not connect to ${code}. Check the internet connection and try again.` : 'Could not connect.';
       startLooking(text);
       return;
@@ -1090,11 +1095,11 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     else showScreen('setup');
   }
 
-  /** The games screen's Back (or Leave table). */
+  /** The games screen's Back (or Leave table). One device goes back to Who's playing. */
   function gamesBack() {
     if (screen !== 'games') return;
     if (room) callSafe(onRoomLeave);
-    else showScreen('home');
+    else showScreen(pick === 'one' || pick === 'pass' ? 'who' : 'home');
   }
 
   function choosePick(p) {
@@ -1109,6 +1114,11 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('code-input').value = '';
     startLooking('');
   });
+  $('way-single').addEventListener('click', () => {
+    setMessage('');
+    showScreen('who');
+  });
+  $('btn-who-back').addEventListener('click', () => showScreen('home'));
   $('way-one').addEventListener('click', () => choosePick('one'));
   $('way-pass').addEventListener('click', () => choosePick('pass'));
   $('btn-games-back').addEventListener('click', gamesBack);
@@ -1152,7 +1162,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   function submitCode() {
     const code = $('code-input').value.trim().toUpperCase();
     clearJoinError();
-    if (!/^[A-Z]{4}$/.test(code)) return showJoinError('Type the 4-letter code shown on the other iPad.');
+    if (!/^[A-Z]{4}$/.test(code)) return showJoinError(say.typeCode);
     $('code-input').blur();
     startJoining(code);
   }
