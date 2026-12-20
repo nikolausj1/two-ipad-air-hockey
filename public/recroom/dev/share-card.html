@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="robots" content="noindex" />
+  <title>Rec Room: the share picture</title>
+  <!--
+    The picture a link to Rec Room shows in Messages and other apps (icons/share.jpg, named by the
+    og:image tag in index.html). This page is its source: six strips, one per game, under the brass sign.
+    To make the picture again: put a fresh portrait capture of each game in dev/share/ (the game alone,
+    no menus), open this page at exactly 1200 by 630 and save what it shows as icons/share.jpg.
+  -->
+  <style>
+    html, body { margin: 0; background: #1a0e08; }
+    .card {
+      position: relative;
+      width: 1200px;
+      height: 630px;
+      overflow: hidden;
+      display: flex;
+      background: #1a0e08;
+      font-family: "Hoefler Text", Baskerville, "Baskerville Old Face", Georgia, serif;
+    }
+    .strip {
+      flex: 1 1 0;
+      height: 100%;
+      background-repeat: no-repeat;
+      background-size: auto 100%;
+      background-position: 50% 50%;
+      box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.75), inset -1px 0 0 rgba(0, 0, 0, 0.75), inset 3px 0 6px rgba(0, 0, 0, 0.35), inset -3px 0 6px rgba(0, 0, 0, 0.35);
+    }
+    /* Each capture is a whole portrait screen: the strip shows its middle, nudged where the subject sits off centre. */
+    .strip.shuffleboard { background-image: url(share/shuffleboard.jpg); }
+    .strip.alley { background-image: url(share/alley.jpg); }
+    .strip.bowling { background-image: url(share/bowling.jpg); }
+    .strip.darts { background-image: url(share/darts.jpg); }
+    .strip.cornhole { background-image: url(share/cornhole.jpg); }
+    .strip.hoops { background-image: url(share/hoops.jpg); }
+    .shade {
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(180deg, rgba(0, 0, 0, 0.28) 0, rgba(0, 0, 0, 0) 14%),
+        linear-gradient(180deg, rgba(10, 5, 2, 0) 44%, rgba(10, 5, 2, 0.62) 70%, rgba(10, 5, 2, 0.86) 100%);
+    }
+    .brand {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 46px;
+      text-align: center;
+    }
+    .sign {
+      position: relative;
+      display: inline-block;
+      padding: 17px 80px 13px;
+      border-radius: 14px;
+      background: linear-gradient(180deg, #f3dd90, #cba84e 46%, #9c7a2c 54%, #d9b862);
+      box-shadow: inset 0 0 0 3px rgba(90, 60, 10, 0.6), inset 0 0 0 6px rgba(255, 240, 190, 0.35), 0 10px 26px rgba(0, 0, 0, 0.75);
+    }
+    .sign::before, .sign::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 18px;
+      height: 18px;
+      margin-top: -9px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #fff2c0, #7a5a1c);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    }
+    .sign::before { left: 30px; }
+    .sign::after { right: 30px; }
+    .sign h1 {
+      margin: 0;
+      font-size: 92px;
+      line-height: 1.05;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #3b2410;
+      text-shadow: 0 2px 0 rgba(255, 240, 190, 0.75);
+    }
+    .tagline {
+      margin: 16px 0 0;
+      font-size: 44px;
+      font-style: italic;
+      color: #f6e6bd;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9), 0 0 18px rgba(0, 0, 0, 0.7);
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="strip shuffleboard"></div>
+    <div class="strip alley"></div>
+    <div class="strip bowling"></div>
+    <div class="strip darts"></div>
+    <div class="strip cornhole"></div>
+    <div class="strip hoops"></div>
+    <div class="shade"></div>
+    <div class="brand">
+      <div class="sign"><h1>Rec Room</h1></div>
+      <p class="tagline">Six games for two iPads</p>
+    </div>
+  </div>
+</body>
+</html>
