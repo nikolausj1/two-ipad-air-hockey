@@ -200,6 +200,11 @@
           <button class="btn seg-btn" type="button" data-target="15" aria-pressed="true">15</button>
           <button class="btn seg-btn" type="button" data-target="21" aria-pressed="false">21</button>
         </div>
+        <div class="field-label" id="setup-scoring-label">Scoring</div>
+        <div id="setup-scoring" class="seg" role="group" aria-labelledby="setup-scoring-label">
+          <button class="btn seg-btn" type="button" data-scoring="difference" aria-pressed="true">Difference</button>
+          <button class="btn seg-btn" type="button" data-scoring="table" aria-pressed="false">Table rules</button>
+        </div>
         <div class="field-label hidden" id="setup-frames-label">Frames</div>
         <div id="setup-frames" class="seg hidden" role="group" aria-labelledby="setup-frames-label">
           <button class="btn seg-btn" type="button" data-frames="5" aria-pressed="false">5</button>
@@ -328,6 +333,7 @@
         </div>
       </div>
       <button id="m-bounce" class="btn hidden" type="button">Bounce-outs: off</button>
+      <button id="m-scoring" class="btn hidden" type="button">Scoring: Difference</button>
       <p id="m-wake" class="note hidden"></p>
       <button id="m-gap" class="btn" type="button">Seam gap</button>
       <button id="m-best" class="btn hidden" type="button">Clear high score</button>

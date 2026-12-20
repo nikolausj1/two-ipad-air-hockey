@@ -21,6 +21,7 @@ import { createProps } from './props.js';
 import { GRASS, SCHEMES, UV_BAG, lin, PLACE_LIGHT, placeId } from './theme.js';
 import { createArcade } from './arcade.js';
 import { createBeach } from './beach.js';
+import { createBackdrop } from './backdrop.js';
 
 const MAX_BAGS = 24; // sim bags (8) + rack (4) + the other pile (4) + held + dropped, with room
 const MAX_LIGHTS = 8;
@@ -177,6 +178,49 @@ vec3 bumpN(vec3 N, vec3 P, float h, float k) {
 
 const GLSL = NOISE + LIGHTING;
 
+// The Far view's change of thrower: a dip through dark over the whole picture (see heldTurn).
+const VS_DIM = `#version 300 es
+layout(location=0) in vec3 aPos;
+void main() { gl_Position = vec4(aPos.xy, 0.0, 1.0); }`;
+const FS_DIM = `#version 300 es
+precision mediump float;
+uniform float uA;
+out vec4 o;
+void main() { o = vec4(0.0, 0.0, 0.0, uA); }`;
+
+/**
+ * The Far view's turn. The low camera sees far beyond the yard, so the Classic turn (the whole
+ * picture swinging round its middle) shows sand, sky or ceiling on its way. In Far the picture is
+ * held at the nearer of the two resting angles instead, and a dip through dark hides the moment it
+ * changes: the old picture darkens, the new one is there when it lightens. The table's own angle,
+ * its timing and the link are untouched (only what is drawn changes), so both iPads still agree.
+ * @returns {{odd: boolean, dim: number}|null} null when the table is at rest (draw as usual)
+ */
+function heldTurn(lane) {
+  const a = lane.angle;
+  const k = Math.round(a / Math.PI);
+  const f = Math.abs(a - k * Math.PI) / (Math.PI / 2); // 0 at rest, 1 half way round
+  if (f < 1e-6) return null;
+  const t = Math.min(1, Math.max(0, (f - 0.1) / 0.55));
+  return { odd: (((k % 2) + 2) % 2) === 1, dim: t * t * (3 - 2 * t) };
+}
+
+/** A lane that maps the picture as if the table rested at 0 (odd false) or pi (odd true). */
+function heldLane(lane, odd, out) {
+  const a = lane.angle, c = Math.cos(a), s = Math.sin(a);
+  const W = lane.cfg.W, L = lane.L, cx = W / 2, cy = L / 2;
+  out.cfg = lane.cfg;
+  out.L = L;
+  out.laneToScreen = (x, y, o) => {
+    // where the held picture puts this lane point in the room, then back to a lane point at the
+    // table's real angle, which the lane maps to this screen
+    const dx = (odd ? W - x : x) - cx, dy = (odd ? L - y : y) - cy;
+    return lane.laneToScreen(cx + c * dx + s * dy, cy - s * dx + c * dy, o);
+  };
+  return out;
+}
+const heldL = {};
+
 const VS_DEPTH = `${HEAD}
 layout(location=0) in vec3 aPos;
 uniform mat4 uVP;
@@ -198,9 +242,11 @@ void main() { vPos = aPos; gl_Position = uVP * vec4(aPos, 1.0); }
 // The lawn's slow fields (its patches and the worn earth) never change: baked once over the
 // area the cameras see, then fetched. Outside it the fields fall back to the edge values.
 const FIELD_RECT = [-1.6, -1.4, 3.2, 5.2]; // x0, y0, width, length (metres)
+const FIELD_RECT_FAR = [-7, -1.4, 14, 22]; // the Far view sees much more of the lawn
 const FS_FIELD = `${HEAD}
 ${NOISE}
 uniform vec4 uRect;
+uniform float uShift; // the Far view: the board's worn patch stands this much further down the yard
 in vec2 vUV;
 out vec4 o;
 float ellipse(vec2 p, vec2 c, vec2 r) { vec2 q = (p - c) / r; return dot(q, q); }
@@ -210,7 +256,7 @@ void main() {
   float mid = fbm(p * 2.4 + 9.0);
   float small = vnoise(p * 11.0 + 2.0);
   float w1 = ellipse(p, vec2(-0.04, -0.3), vec2(0.3, 0.2));
-  float w2 = ellipse(p, vec2(0.02, 0.36), vec2(0.22, 0.12));
+  float w2 = ellipse(p, vec2(0.02, 0.36 + uShift), vec2(0.22, 0.12));
   float wn = fbm(p * 9.0) - 0.5;
   float wear = max(smoothstep(1.3, 0.1, w1 + wn * 1.2) * 0.42, smoothstep(1.2, 0.1, w2 + wn * 1.2) * 0.36);
   o = vec4(big, mid, small, wear);
@@ -755,6 +801,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     const st = res && res.stage;
     if (!st) return;
     st.props.dispose();
+    if (st.backdrop) st.backdrop.dispose();
     if (st.pGround) st.pGround.dispose();
     if (st.ground) st.ground.dispose();
     if (st.grassTex) st.grassTex.dispose();
@@ -772,11 +819,14 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
       const k = kit;
       st.pGround = k.program(VS_GROUND, FS_GROUND);
       // a great square of lawn, far past the picture so a turning table never shows its edge
-      st.ground = k.mesh({ position: new Float32Array([-16, -14, 0, 16, -14, 0, -16, 18, 0, 16, 18, 0]), index: new Uint16Array([0, 1, 2, 2, 1, 3]) });
+      st.ground = k.mesh({ position: geo && geo.shift ? new Float32Array([-60, -14, 0, 60, -14, 0, -60, 80, 0, 60, 80, 0]) : new Float32Array([-16, -14, 0, 16, -14, 0, -16, 18, 0, 16, 18, 0]), index: new Uint16Array([0, 1, 2, 2, 1, 3]) });
       st.grassTex = k.texture(paintGrass(1024, 7), { mipmap: true, repeat: true, srgb: true, aniso: 16 });
       st.grassLin = grassLin();
-      st.field = k.bake(FS_FIELD, 512, 832, { mipmap: true, repeat: false }, (p) => {
-        gl.uniform4f(p.u.uRect, FIELD_RECT[0], FIELD_RECT[1], FIELD_RECT[2], FIELD_RECT[3]);
+      const fr = geo && geo.shift ? FIELD_RECT_FAR : FIELD_RECT;
+      st.fieldRect = fr;
+      st.field = k.bake(FS_FIELD, geo && geo.shift ? 1024 : 512, geo && geo.shift ? 1536 : 832, { mipmap: true, repeat: false }, (p) => {
+        gl.uniform4f(p.u.uRect, fr[0], fr[1], fr[2], fr[3]);
+        gl.uniform1f(p.u.uShift, geo ? geo.shift || 0 : 0);
       });
       st.props = createProps(kit, geo);
     } else {
@@ -785,8 +835,12 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
       st.clear = st.props.clear || YARD_CLEAR;
       st.box = st.props.shadowBox || YARD_BOX;
     }
+    // the Far view sees down the yard to the place's far end (null in Classic and in the arcade)
+    st.backdrop = createBackdrop(kit, geo, id, GLSL);
     res.stage = st;
-    fitShadow(st.box);
+    // the Far view: the board and what stands round it are further off, so the light's box reaches further
+    const sh = geo ? geo.shift || 0 : 0;
+    fitShadow(sh ? [st.box[0], st.box[1], st.box[2], st.box[3] + sh, st.box[4]] : st.box);
     lastSig = NaN;
     dirty = true;
   }
@@ -1005,8 +1059,9 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(st.clear[0], st.clear[1], st.clear[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    pictureMatrix(cam, 0.05, 40, picM);
-    screenMatrix(model.lane, cw, ch, scrM);
+    pictureMatrix(cam, 0.05, geo.shift ? 400 : 40, picM); // the Far view sees to the horizon
+    const turn = cam.far ? heldTurn(model.lane) : null;
+    screenMatrix(turn ? heldLane(model.lane, turn.odd, heldL) : model.lane, cw, ch, scrM);
     mul4(scrM, picM, vpM);
     eye[0] = cam.ex; eye[1] = cam.ey; eye[2] = cam.ez;
 
@@ -1023,7 +1078,8 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     gl.uniformMatrix4fv(g.u.uVP, false, vpM);
     kit.bindTexture(g.u.uGrass, 0, st.grassTex);
     kit.bindTexture(g.u.uField, 1, st.field);
-    gl.uniform4f(g.u.uFieldRect, FIELD_RECT[0], FIELD_RECT[1], FIELD_RECT[2], FIELD_RECT[3]);
+    const fr = st.fieldRect;
+    gl.uniform4f(g.u.uFieldRect, fr[0], fr[1], fr[2], fr[3]);
     gl.uniform4f(g.u.uBoard, geo.boardX0, geo.boardY0, geo.boardX1, geo.boardY1);
     gl.uniform3f(g.u.uHoleG, geo.holeX, geo.holeY, geo.holeR);
     gl.uniform4f(g.u.uDeckN, geo.ny, geo.nz, geo.holeZ, 0);
@@ -1075,6 +1131,21 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
 
     propsU.viewProj = vpM;
     props.draw('colour', propsU, model);
+    if (st.backdrop) st.backdrop.draw(propsU);
+    if (turn && turn.dim > 0) {
+      if (!r.pDim) {
+        r.pDim = kit.program(VS_DIM, FS_DIM);
+        r.dimQuad = kit.mesh({ position: new Float32Array([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0]), index: new Uint16Array([0, 1, 2, 2, 1, 3]) });
+      }
+      gl.disable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      r.pDim.use();
+      gl.uniform1f(r.pDim.u.uA, turn.dim);
+      r.dimQuad.draw();
+      gl.disable(gl.BLEND);
+      gl.enable(gl.DEPTH_TEST);
+    }
     gl.bindVertexArray(null);
   }
 
@@ -1099,7 +1170,8 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     },
     /** The yard and the camera (again after a tuning or size change). */
     setScene(g, c, z) {
-      const hole = !geo || geo.holeR !== g.holeR;
+      // a new hole, or a board that stands somewhere else (the Far view): the board and the place are built again
+      const hole = !geo || geo.holeR !== g.holeR || geo.boardY0 !== g.boardY0;
       geo = g; cam = c; zone = z || handZone(c);
       {
         // halfway from the rack to the foul line, its outer edge just inside the picture's right side

@@ -26,6 +26,7 @@
 
 import { createLane } from '../../lane.js';
 import { createSim, DT } from './sim.js';
+import { keepOutFor } from './keepout.js';
 import { createMatch } from './rules.js';
 import { sanitizeTuning, BAG_STYLES, LOOKS, LOOK_PLACE, startLook } from './tuning.js';
 import { makeCamera, handZone } from './camera.js';
@@ -199,7 +200,8 @@ export function createCornholeTable(o) {
     return true;
   }
   // `place` stays in the message for an older peer that reads it
-  const cfgMsg = () => ({ t: 'cfg', game: 'cornhole', W: cfg.W, H: cfg.H, G: cfg.G, tuning, wind: !!match.windOn, look, place: LOOK_PLACE[look] });
+  // `style` is the view (CONTRACT-scenes 7.1: the shell builds a guest's runner from it); the tuning carries it too.
+  const cfgMsg = () => ({ t: 'cfg', game: 'cornhole', W: cfg.W, H: cfg.H, G: cfg.G, tuning, wind: !!match.windOn, look, place: LOOK_PLACE[look], style: tuning.view });
 
   /**
    * The table as the host sees it now. `full` carries the sim; otherwise it does only when the sim
@@ -343,8 +345,11 @@ export function createCornholeTable(o) {
   }
 
   /** The bag goes into this device's sim and the count moves on. Null when the sim will not take it. */
-  function startThrow(shot, seat, local) {
+  function startThrow(shot, seat, local, koLook = look) {
     if (!validShot(shot) || !match.onThrow(seat)) return null;
+    // Far: the scene's things the bag stops against (keepout.js), from the thrower's scene so both
+    // iPads use the same boxes even if the scene changes while the message is on its way.
+    sim.setKeepOut(keepOutFor(validLook(koLook) ? koLook : look, sim.geo));
     const bag = sim.throwBag({ ...cleanShot(shot), owner: seat });
     throwSeat = seat;
     runN = match.thrown;
@@ -372,7 +377,7 @@ export function createCornholeTable(o) {
     const n = match.thrown;
     const bag = startThrow(shot, seat, true);
     if (!bag) return null;
-    send({ t: 'throw', e: epoch, n, shot: cleanShot(shot) });
+    send({ t: 'throw', e: epoch, n, shot: cleanShot(shot), look });
     return bag;
   }
 
@@ -572,7 +577,7 @@ export function createCornholeTable(o) {
       runFoul(1, false);
       restAt = clock() + tuning.restMs;
     } else {
-      startThrow(msg.shot, 1, false);
+      startThrow(msg.shot, 1, false, msg.look);
     }
   }
 
@@ -588,6 +593,12 @@ export function createCornholeTable(o) {
         hostThrow(msg, true);
         break;
       case 'style':
+        // The guest asks for a view (CONTRACT-scenes 7.1: `{ t: 'style', style }`, no seat): the
+        // runner applies it as the host's own choice, which tells both tables.
+        if (msg.seat === undefined && msg.style !== undefined) {
+          if (msg.style === 0 || msg.style === 1) emit('view', { view: msg.style, asked: true });
+          break;
+        }
         if (msg.e === epoch && phase === 'choose' && msg.seat === 1 && players === 2 && !ready[1] && Number.isInteger(msg.i)) {
           const before = match.styles[1];
           if (match.setStyle(1, msg.i) && match.styles[1] !== before) emit('style', { seat: 1, i: match.styles[1] });
@@ -665,7 +676,7 @@ export function createCornholeTable(o) {
   function runRemote(msg, isFoul, now) {
     if (msg.e === epoch && msg.n === match.thrown && phase === 'throw' && match.turn === 0 && !calibOn && match.canThrow(0)) {
       if (isFoul) runFoul(0, false);
-      else startThrow(msg.shot, 0, false);
+      else startThrow(msg.shot, 0, false, msg.look);
     } else if (msg.n > match.thrown) {
       askForSync(now);
     }
@@ -981,6 +992,26 @@ export function createCornholeTable(o) {
         emit('look', { look });
         send({ t: 'look', look });
       }
+      return true;
+    },
+    /** The view in use (tuning.js VIEWS): 0 Classic, 1 Far. */
+    get yardView() {
+      return tuning.view === 1 ? 1 : 0;
+    },
+    /**
+     * The view (0 Classic, 1 Far). The authority changes it at once and tells the guest; the board
+     * moves, so a game under way starts again (not while the bags are being picked). A guest asks
+     * the host. True when it was done or asked.
+     */
+    setYardView(v) {
+      const s = v === 1 ? 1 : 0;
+      if (!authority) return send({ t: 'style', style: s });
+      if (s === (tuning.view === 1 ? 1 : 0)) return true;
+      if (wantCfg) wantCfg = { cfg: wantCfg.cfg, tuning: { ...sanitizeTuning(wantCfg.tuning), view: s } }; // a waiting change keeps the new view
+      applyCfg(cfg, { ...tuning, view: s });
+      send(cfgMsg());
+      if (phase !== 'choose') again();
+      else sendState();
       return true;
     },
     /** Guest: ask the host for a scene. True when the asking was sent. The scene changes here when the host answers. */

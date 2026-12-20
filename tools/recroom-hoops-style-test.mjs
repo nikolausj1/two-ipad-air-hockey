@@ -12,7 +12,7 @@ import { createHoopsTable } from '../public/recroom/games/hoops/table.js';
 import { STYLES, STYLE_LABEL, STYLE_DEFAULT, styleLine, TUNING, TUNING_META, machineGeometry, sanitizeTuning, LOOKS } from '../public/recroom/games/hoops/tuning.js';
 import * as CAMERA from '../public/recroom/games/hoops/camera.js';
 import { ledLayout } from '../public/recroom/games/hoops/machine.js';
-import { createThrow } from '../public/recroom/games/hoops/throw.js';
+import { createThrow, perfectSpeed } from '../public/recroom/games/hoops/throw.js';
 
 const { viewCamera, soloCamera, makeCamera, soloWorld, project } = CAMERA;
 let failures = 0;
@@ -231,14 +231,16 @@ console.log('\ntouch: the same flick, the same shot, in both views');
     const a = shotThrough(a0, vx, vy);
     const b = shotThrough(a1, vx, vy);
     if (!a || !b) { bad += `no shot ${vx},${vy} `; continue; }
-    const sa = Math.hypot(a.vx, a.vy, a.vz);
-    const sb = Math.hypot(b.vx, b.vy, b.vz);
+    // the power: the launch speed against the perfect shot from where the ball really leaves (since 2026-12-19
+    // the shot leaves from the held ball's own place, whose height differs between the views: section 44)
+    const sa = Math.hypot(a.vx, a.vy, a.vz) / perfectSpeed(geo, TUNING, a.x, a.y, a.z);
+    const sb = Math.hypot(b.vx, b.vy, b.vz) / perfectSpeed(geo, TUNING, b.x, b.y, b.z);
     // where it crosses the rim's plane: the held ball follows the finger on the tray, so through the low camera it is
     // carried farther sideways, but the aim is toward the rim, so the shot goes to the same place
     const atRim = (q) => q.x + (q.vx / q.vy) * (geo.rimY - q.y);
-    if (Math.abs(sa - sb) > sa * 0.01 || Math.abs(atRim(a) - atRim(b)) > 0.015) bad += `[${vx},${vy}] speed ${sa.toFixed(3)} vs ${sb.toFixed(3)}, at the rim x ${atRim(a).toFixed(3)} vs ${atRim(b).toFixed(3)} `;
+    if (Math.abs(sa - sb) > sa * 0.01 || Math.abs(atRim(a) - atRim(b)) > 0.015) bad += `[${vx},${vy}] power ${sa.toFixed(3)} vs ${sb.toFixed(3)}, at the rim x ${atRim(a).toFixed(3)} vs ${atRim(b).toFixed(3)} `;
   }
-  check(bad === '', 'the same finger flick gives the same launch speed (within 1 %) and reaches the rim\'s plane at the same place (within 1.5 cm) in Classic and in 3D', bad);
+  check(bad === '', 'the same finger flick gives the same power (within 1 %) and reaches the rim\'s plane at the same place (within 1.5 cm) in Classic and in 3D', bad);
   check(a1.L === a0.L && a1.flickScale === a0.flickScale, '...because both cameras measure the flick the same way (same L and flickScale)');
 }
 

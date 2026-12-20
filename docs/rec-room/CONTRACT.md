@@ -355,8 +355,8 @@ export const TARGETS = [11, 15, 21];
 export const DEFAULT_TARGET = 15;
 
 export function puckValue(geo, puck) -> 0 | 1 | 2 | 3 | 4
-export function scoreRound(geo, pucks) -> result
-export function createMatch({ target = 15, firstSeat = 0 } = {}) -> match
+export function scoreRound(geo, pucks, rule = 'difference') -> result
+export function createMatch({ target = 15, firstSeat = 0, rule = 'difference' } = {}) -> match
 ```
 
 `puckValue` (G6): a puck counts for a zone only when it is **fully past** that
@@ -370,17 +370,20 @@ zone's line, and touching a line scores the lower value.
 | fully past the 2 line (`y + r < zone2Y`) | 2 |
 | otherwise | 1 |
 
-`scoreRound` (G6): only the player with the deepest puck scores, and they
+`scoreRound(geo, pucks, 'table')` (G6, Table rules): only the player with the deepest puck scores, and they
 score each of their pucks that lies deeper than the other player's deepest
 puck. Pucks with value 0 are ignored throughout. Falling pucks (`st` set to
-falling) are ignored.
+falling) are ignored. With rule `'difference'` (the default) every puck worth something counts for its
+owner and the side with the larger sum scores the difference; see section 43.
 
 ```js
 result = {
-  winner: 0 | 1 | null,       // null when the table is empty or the two deepest pucks are level
+  winner: 0 | 1 | null,       // null when the table is empty or the two deepest pucks are level (Table rules) or the totals are equal (Difference)
+  rule: 'difference' | 'table',   // the rule that made it (section 43)
+  totals: [number, number],   // see section 43
   points: number,             // 0 when winner is null
-  counted: [{ id, value }],   // the winner's pucks that scored, deepest first
-  cutY: number | null,        // y of the other player's deepest puck (the line the winner's pucks had to beat), null if they have none
+  counted: [{ id, value, owner }],   // the winner's pucks that scored, deepest first
+  cutY: number | null,        // Table rules only, null under Difference: y of the other player's deepest puck (the line the winner's pucks had to beat), null if they have none
 }
 ```
 
@@ -391,7 +394,7 @@ nobody scores.
 
 | Member | Meaning |
 |---|---|
-| `target`, `scores` (`[a, b]`), `round` (from 1), `first` (seat that shoots first this round), `left` (`[a, b]` pucks not yet shot), `over`, `winner` (`null` until over), `last` (the last round's `result`, or null) | state |
+| `target`, `scores` (`[a, b]`), `round` (from 1), `first` (seat that shoots first this round), `left` (`[a, b]` pucks not yet shot), `over`, `winner` (`null` until over), `last` (the last round's `result`, or null), `rule` (`'difference'` \| `'table'`) | state |
 | `hammer` | getter: `1 - first`, the seat with the last shot of this round |
 | `nextSeat()` | the seat due to shoot: `first` when an even number of shots has been taken this round, else `1 - first` |
 | `canShoot(seat)` | not over, `left[seat] > 0`, and `seat === nextSeat()` |
@@ -399,7 +402,7 @@ nobody scores.
 | `roundDone` | getter: both `left` are 0 |
 | `endRound(result)` | adds `result.points` to the winner's score, stores `last`, sets `over` and `winner` when a score has reached `target`. Returns `{ over, nextFirst }` where `nextFirst` is the round winner, or the current `first` when nobody scored (G8). Does not start the next round. |
 | `nextRound(nextFirst)` | `round += 1`, `first = nextFirst`, `left = [4, 4]`. No effect when over. |
-| `reset({ firstSeat, target })` | a new match; omitted fields keep their current values |
+| `reset({ firstSeat, target, rule })` | a new match; omitted fields keep their current values |
 | `getState()` / `setState(s)` | plain JSON of every state field above |
 
 `tools/recroom-smoke.mjs` gains checks for all of this, including the PRD's
@@ -428,7 +431,7 @@ export const INK = '#10141a';
 ```js
 {
   upright,   // radians. Rotating text by this in the lane frame makes it read upright on this screen. Default 0.
-  summary: null | { counted: [{ id, value }], winner, cutY },   // set while the round summary shows
+  summary: null | { counted: [{ id, value, owner }], winner, cutY, rule, totals },   // set while the round summary shows
   ghosts: [{ owner, x, y, ageMs }],   // pucks removed at settle (short of the foul line); fade and shrink over GHOST_MS
 }
 export const GHOST_MS = 500;
@@ -437,7 +440,8 @@ export const GHOST_MS = 500;
 While `summary` is set: counted pucks get a bright ring and their value drawn
 on a label beside or above them (upright by `upright`, large enough to read at
 arm's length); every other puck is dimmed; when `cutY` is not null a dashed
-line is drawn across the board at `cutY` (the depth the winner had to beat).
+line is drawn across the board at `cutY` (the depth the winner had to beat; under Difference both sides'
+pucks are counted and labelled, and there is no line).
 A puck worth 4 gets its label the same way. The zone numerals stay painted on
 the table as now.
 
@@ -493,14 +497,14 @@ Layout:
 - `#banner` now belongs to the HUD (the lead's `main.js` stops touching it).
 
 `lobby.js`: a three-way choice **First to 11 / 15 / 21** on the first lobby
-screen, saved as `settings.target` (default 15, only those three values) and
+screen (and, for shuffleboard, **Scoring: Difference / Table rules**: `settings.scoring`, `session.scoring`), saved as `settings.target` (default 15, only those three values) and
 passed on as `session.target`. `#m-clear` is relabelled **Restart match**.
 `#m-tune` and `#m-gap` stay.
 
 ## 16. Messages (lead)
 
 `state` and `settled` also carry `match` (`match.getState()`) and `summary`
-(the `scoreRound` result while the round summary shows, else null). `clear`
+(the `scoreRound` result while the round summary shows, else null); `match` carries `rule`. `clear`
 is replaced by `again` (either device -> host: start a new match; the host
 picks the first seat at random).
 
@@ -512,7 +516,7 @@ Decisions made while wiring M2 together. Where these differ from sections
 - `puckValue` returns 0 for a puck with `st === ST.FALLING`, as well as
   `scoreRound` ignoring falling pucks.
 - `scoreRound` returns `cutY: null` when the two deepest pucks are level
-  (nobody scores) and when only one player has a puck on the table.
+  (nobody scores) and when only one player has a puck on the table (Table rules).
 - `match.endRound` sets `match.winner` to the seat with the higher score once
   either score reaches the target. `match.reset({firstSeat, target})` keeps
   any field that is not passed.
@@ -553,10 +557,10 @@ which has no DOM and runs under plain node (`tools/recroom-table-test.mjs`).
 `main.js` keeps the screen: canvas, lobby, menus, HUD model, sound.
 
 ```js
-createTable({ mode, cfg, tuning, target, view: { w, h }, send, rtt, peerPresent,
+createTable({ mode, cfg, tuning, target, rule, view: { w, h }, send, rtt, peerPresent,
               random, now, botSeat, ghostMs, on }) -> table
 table.sim / turns / match / lane          // the parts
-table.cfg / tuning / epoch / summary / ghosts / hand / spinning / calibOn / lastTick
+table.cfg / tuning / epoch / summary / ghosts / hand / spinning / calibOn / lastTick / rule
 table.localSeat()        // the seat this device's finger may shoot for now, or -1
 table.canShoot(seat)
 table.tick(now)
@@ -566,6 +570,7 @@ table.again({ target }?) // new match; target only on the host or one iPad
 table.onMessage(msg) / onPeer(ev) / sync() / resync() / applyState(msg)
 table.requestCfg(cfg, tuning)   // host or one iPad: applied and sent once nothing moves
 table.setView(w, h) / setCalib(on)
+table.setRule(v)         // true when this device changed the rule or sent the ask (guest asks, host applies; section 43)
 ```
 
 Events through `on(type, data)`:
@@ -585,6 +590,7 @@ Events through `on(type, data)`:
 | `over` | `{ winner }` | the match is over |
 | `restart` | none | a new match began |
 | `calib` | `{ on }` | guest: the host opened or closed seam calibration |
+| `rule` | `{ rule, local }` | the scoring rule changed |
 
 ## 19. M3: style tokens (every package)
 
@@ -688,7 +694,7 @@ Rules:
 ```js
 createLobby({ appId, settingsKey, handlers, onStart, onSettings, features: { bot } }) -> lobby
 lobby.show(message?)      // back to the first screen
-lobby.settings            // { gap, target, sound, level, calibrated }
+lobby.settings            // { gap, target, scoring, sound, level, calibrated }
 lobby.saveSettings()
 lobby.refresh()           // re-draw the lobby's controls from lobby.settings
 onStart(session)          // { mode: 'host'|'guest'|'solo', transport, code, gapMm, target,
@@ -698,7 +704,7 @@ onSettings(settings)      // after the lobby changed and saved a setting
 
 Settings (key `recRoom.settings.v1`, sanitised on load): `gap` mm 0..60
 (16), `target` 11 | 15 | 21 (15), `sound` boolean (true), `level` 'easy' |
-'medium' | 'hard' ('medium'), `calibrated` boolean (false).
+'medium' | 'hard' ('medium'), `calibrated` boolean (false), `scoring` 'difference' | 'table' ('difference').
 
 Lobby flow (two iPads now pair first: see section 30):
 1. **Home**: the Rec Room sign, the game picker (four cards: Shuffleboard,
@@ -706,7 +712,7 @@ Lobby flow (two iPads now pair first: see section 30):
    and not startable), then three ways to play: **Two iPads**, **Pass and
    play**, **Play the computer** (the last only when `features.bot`), and a
    **Sound** toggle.
-2. **Setup** for the chosen way: **First to 11 / 15 / 21**; for the
+2. **Setup** for the chosen way: **First to 11 / 15 / 21** (and, for shuffleboard, **Scoring: Difference / Table rules**: `settings.scoring`, `session.scoring`); for the
    computer also **Easy / Medium / Hard**; then **Host a table** and **Join
    a table** (two iPads) or **Start** (one iPad); **Back**.
 3. **Join** and **Wait** as in M1 (nearby list, 4-letter code, QR, link).
@@ -751,7 +757,7 @@ model = {
   hammer,               // the seat with the last shot this round
   message,              // one short line
   flip,                 // solo, twoSided: the shooter sits at the top edge
-  summaryText,          // '' or the round summary line ("+3 You", "No score")
+  summaryText,          // '' or the round summary line ("+3 You", "No score"; Difference: "You 3, Them 2: +1 You", "2 each: no score")
   over: null | { title, score, canOptions, note },   // match-over card
   laneRect: { x, y, w, h },
 }
@@ -960,7 +966,7 @@ lobby.showRoom({ code, status })   // the room; the link stays open (the lead ow
 lobby.setRoomStatus(text)
 lobby.hide()
 lobby.show(message?, screen?)      // 'games': one iPad, back to its games list
-choice = { game, target, frames, darts? }   // from this iPad's settings
+choice = { game, target, scoring, frames, darts? }   // from this iPad's settings
 ```
 
 `onStart` for two iPads now fires once they are linked, with `session.game`
@@ -1074,7 +1080,7 @@ minimum, one line `"N for playing"` tops it up. Lines with n = 0 are left out.
 | game | facts | pays |
 |---|---|---|
 | alley | `{ score, hundreds, lastBall, won, ticketPoints = 30 }` | 1 per `ticketPoints` points ("6 for 187 points"); 2 per 100 pocket ("4 for two 100s"); 10 if the last ball scored 100 ("10 for a 100 on the last ball"); 3 for the win |
-| shuffleboard | `{ points, hangers, won, shutout }` | 1 per point you scored; 2 per hanger (a counted 4); 10 for a shutout (you won, they scored 0); 3 for the win |
+| shuffleboard | `{ points, hangers, won, shutout }` | 1 per point you scored; 2 per hanger (a counted 4; under Difference, each seat's own counted 4s, see section 43); 10 for a shutout (you won, they scored 0); 3 for the win |
 | bowling | `{ score, marks, won }` (`marks`: the sheet's marks per frame, `match.sheet(seat).map(f => f.marks)`) | 1 per 10 pins (floor); 1 per strike; 5 per turkey (each run of consecutive strikes across the game, in ball order, pays floor(run / 3)); 5 for a clean game (no open frame); 3 for the win |
 | darts | `{ visits, bulls, doubleBulls, tons, maxes, checkout, won }` | 1 per visit thrown; 1 per outer bull (25); 2 per bull (50); 3 per ton (a visit of 100 to 179, not bust); 20 per 180; 5 for a checkout (the winning visit in 01) plus 10 more if it was 100 or more; 3 for the win |
 
@@ -1218,7 +1224,7 @@ its own seat. One iPad alone for a high score: one strip, `won: null`. Facts per
   `bust`): visits, outer bulls (`ring === 'outer'`), bulls (`ring === 'bull'`), tons (100–179,
   not bust), 180s; `checkout` is the winner's last visit total in an 01 game, else 0.
 - **Shuffleboard (lead):** points from the match, hangers from each round summary
-  (`counted` value 4 for that seat), shutout when won and the other score is 0.
+  (`counted` value 4 for that seat; under Difference that seat's own counted 4s, not only the round winner's), shutout when won and the other score is 0.
 
 ### 32.9 Messages and session (lead)
 
@@ -1721,7 +1727,7 @@ paper physics, 60 fps on an iPad, asleep when nothing moves.
 - **Sleep.** A hand holding still lets the paper settle and go dormant, about 1–2 s; it then costs nothing. A finger moving more than 0.4 mm wakes it. In the hand, paper resting on the floor may sleep a particle at a time.
 - **Where the finger is (`strip3d.js`).** The finger moves in the upright plane through the grabbed point that faces the camera, parallel to the cabinet face. It is clamped 6 mm above the floor, 4 mm in front of the face, and 4 mm behind the glass on `'edge'` floors.
 - **The canvas widens.** From the press until the hand-off, the canvas covers the whole screen instead of its `box` (`widenCamera`: the same camera, the same screen px), so carried paper is never cut off. Its DPR is capped so that it stays under about 4.5 M device px.
-- **The callbacks.** `onTear` comes at the rip. `onFold` and `onFolded` come only after the let-go, once landed: when the pile sleeps, or at most 2.2 s later. `collect()`, the computer's timer and reduced motion are unchanged.
+- **The callbacks.** `onTear` comes at the rip. `onFold` and `onFolded` come only after the let-go, once landed: when the pile sleeps, or at most 2.2 s later. (Since section 42 the let-go paper can be taken again, falling or lying on the floor; the callbacks still come once.) `collect()`, the computer's timer and reduced motion are unchanged.
 - **The hold ends safely.** It ends, and the paper falls and is handed off as usual, on any of these: pointer up, pointer cancel, a second finger on the same paper (a touch elsewhere is left alone, for the other player), the page hidden, window blur, a mouse button released outside the window, `collect()`, or a `layout()` that changes the placement. The same `layout()` again does not end it. `clear()` and `dispose()` mid-hold remove the paper at once, and nothing fires afterwards.
 - **Additions to the API.**
   - `strip.holding`.
@@ -1785,7 +1791,7 @@ machine's front. Play again, or a restart from the other iPad, glides back up. R
 2. **The strip stays on the floor.** After the let-go (38.5), or a tear without a hold, the
    computer's own tear, `collect()` or reduced motion, the paper falls and lies where it lands, in
    front of the machine or the card, asleep, until `clear()` (Play again, leaving), which takes it
-   away. No fold into a block, no flight, no clone. The count goes up once, with the landing sound,
+   away. Until then the player can pick it up by an end and push it about (section 42). No fold into a block, no flight, no clone. The count goes up once, with the landing sound,
    when the paper has landed (`onFolded` keeps its name and its place in the order of callbacks, and
    now means "landed"; it is called with `{ count }` and no rect or clone). The paper that lies
    there must be cheap: dormant, no draw calls, and the canvas goes back from full screen to a box
@@ -1883,3 +1889,165 @@ reads it, so the game, the computer player and every earlier test play to the la
   view's pucks are lit sprites and stay as they are.
 - `main.js` also hands the first-person view `frame.round` and `frame.shots`, so it can keep fallen
   pucks lying in the gutter until the round starts over (CONTRACT-shuffle3d.md).
+
+## 42. Pick up the torn tickets again (the owner, 2026-12-19; changes 38.5 and 39.2)
+
+The owner: "I want to allow the user to pick up the tickets after they hit the ground after the rip
+them off. Before they change game or play gain let them pick up the ends of the tickets and push
+them around if it's not the ends."
+
+**What the player can do.** From the moment torn paper leaves the hand (falling or lying on the
+floor) until `clear()` or `dispose()`, a finger on it takes it again, as often as the player likes.
+
+- **An end lifts it.** A finger on the end ticket of a run (within one ticket of a free end), or
+  anywhere on a run of one or two tickets, or on paper still falling (faster than 0.2 m/s), takes
+  hold as after the rip (38.5): the point under the finger follows it anywhere on the screen, the
+  rest hangs and trails, the folds lying on the floor open as they are lifted, and let go it falls
+  and lies where it lands. A run is one piece of paper: a strip torn into several runs gives each
+  run its own two ends.
+- **Anywhere else pushes it.** The paper under the fingertip slides over the floor with the finger
+  (the horizontal plane through the point it went down on, kept between the cabinet face and the
+  glass) and drags and shoves the rest; paper against paper still works, so the pleats bunch and
+  slide. It is never lifted: the pushed point keeps its own height, pressed down a little
+  (`pushPress` 2 g), and never rises more than 2 mm above the lowest it has been (`pushRise`), so a
+  fingertip does not ride up over the paper ahead. Let go, it stays where it was pushed (the most
+  it slides on is `pushThrow` 0.25 m/s). A pleat pressed flat may pop up again by a centimetre or so
+  when the finger lifts, as real fanfold does.
+- **Lifted below the floor line.** When a lifting finger comes nearer the viewer than the paper (the
+  upright plane it moves in would put the paper under the floor), the paper is drawn along just
+  above the floor to under the finger, and the plane moves with it. This also applies to the hold
+  after the rip.
+- A touch on bare floor beside the paper is not taken (left out: it would take touches meant for
+  the game).
+
+**Buttons always win.** A pointerdown whose target is, or is inside, a control is never taken by
+the paper, even with paper lying over it or carried over it: `button`, `a[href]`, form fields,
+`label`, `summary`, the roles button, link, menuitem, tab, checkbox, radio, switch and slider, a
+`tabindex` other than -1, and anything inside the shell's `#menu`, `#confirm` and `#options`. The
+same holds for a second finger while the paper is held: on a control it is the control's and the
+hold goes on; on the same paper it ends the hold as in 38.5. A touch that is not on paper behaves as
+before. (The hanging strip before the rip is unchanged: a press on it is still taken, as in 35.3.)
+
+**Unchanged.** `onTear`, `onFold` and `onFolded` fire once each, at the first landing; picking up
+again fires none of them, and `folded`, `count`, `torn` and the booth's count keep their meaning.
+The stub left in the slot is not taken. A landed run is never torn apart (no tear reaches a run
+that is off the machine). The lock of 39.3 is untouched. `clear()` and `dispose()` in the middle of
+a pick-up or push remove the paper at once and nothing fires afterwards. Reduced motion and the
+no-WebGL fallback: no pick-up. Nothing goes over the link: each iPad's paper is its own.
+
+**Cost.** Lying still the paper is dormant: no sim steps, no draw calls. A touch wakes it; it sleeps
+again when it settles (or at most `FREEZE_MAX_S` 6 s after the let-go). While a finger is on it the
+canvas covers the whole screen, as for the hold, and afterwards goes back to a box that holds all
+the paper. Measured in Chrome on a Mac (not an iPad), 60 tickets: about 3.5 to 4.3 ms of simulation
+a frame while pushing or lifting (95th percentile under 5 ms), the same as the hold after the rip.
+
+**API additions.** `sim.hold({ push: true })` and `sim.pushing`; the strip keeps its API.
+`window.__paperStrips` (a Set of the live strips) is there for checks in the browser, like `__rr`.
+
+## 43. Shuffleboard scoring: Difference and Table rules (the owner, 2026-12-19)
+
+The owner played it and said "I expect difference - meaning if I get two points and they get three points
+then at the end of the round, they should get one point". Asked, they chose Difference as the rule, then
+asked that the player be able to choose the rule in settings.
+
+Shuffleboard can be played under two scoring rules. The setting is named **Scoring**; its values are
+**Difference** (the default, for everyone) and **Table rules**.
+
+**The rules** (`games/shuffleboard/rules.js`)
+
+```js
+export const RULES = ['difference', 'table'];
+export const DEFAULT_RULE = 'difference';
+export const RULE_NAMES = { difference: 'Difference', table: 'Table rules' };
+export const cleanRule = (v, fallback = DEFAULT_RULE) => ...;   // v if it is a rule, else fallback
+export function scoreRound(geo, pucks, rule = DEFAULT_RULE) -> result
+export function createMatch({ target = 15, firstSeat = 0, rule = 'difference' } = {}) -> match
+```
+
+- **Difference.** Every puck worth something (`puckValue` 1, 2, 3, hanger 4; 0 short of the far foul line
+  or fallen) counts for its owner. Each side adds up its pucks. The side with more scores the
+  difference. Equal totals: nobody scores. Example: 2 against 3 gives the second player 1.
+- **Table rules.** The original rule, unchanged in every detail (section 13): only the player with the
+  deepest puck scores, one value for each puck of theirs that lies deeper than the other player's deepest
+  puck; two deepest pucks within 0.5 px are level and nobody scores.
+- Everything else is the same under both: four pucks each, alternate shots, the match targets, and
+  who shoots first in the next round (the round's winner; the same seat when nobody scored).
+
+`scoreRound` result, both rules:
+
+```js
+{
+  rule: 'difference' | 'table',        // the rule that made it
+  winner: 0 | 1 | null,
+  points: number,                      // 0 when winner is null
+  counted: [{ id, value, owner }],     // deepest first. Table rules: the winner's pucks that scored.
+                                       // Difference: every puck worth something, both sides (also when the totals are equal)
+  cutY: number | null,                 // Table rules only (see section 13). Always null under Difference: no cut line is drawn
+  totals: [number, number],            // Difference: each side's sum. Table rules: the winner's points in the winner's slot, 0 in the other
+}
+```
+
+`match` gains `rule` (`'difference'` | `'table'`). `getState()` includes `rule`; `setState(s)` takes it, and a
+state with no `rule` is read as `'table'` (it came from a game scored by the table). `reset({ firstSeat, target, rule })`
+keeps the rule unless `rule` is given, so a new match is played under the same rule. `endRound(result)` is
+unchanged.
+
+**The choice**
+
+- Set-up screen (`index.html` `#setup-scoring`, label "Scoring", buttons `data-scoring="difference"` and
+  `data-scoring="table"`, texts "Difference" and "Table rules"). Shown for shuffleboard only (hidden with the
+  First to row for every other game). Saved as `settings.scoring` in the lobby settings
+  (`recRoom.settings.v1`), `'difference'` unless it is exactly `'table'`; a missing value (every iPad that
+  has played before) is Difference. Handed on like the target: `session.scoring`, and `choice.scoring` in the
+  room's start (`onPick`), cleaned by `cleanChoice` in `main.js` (`cleanRule`).
+- In-game menu: one button `#m-scoring`, shown only for shuffleboard (the table, not a runner), reading
+  "Scoring: Difference" or "Scoring: Table rules"; a press switches to the other rule.
+- Two iPads: the host is the authority. Either iPad may change it. The guest only asks (`table.setRule`
+  sends `rule`), the host applies it and tells the guest. Both always play under the same rule. A change
+  in the middle of a game does not restart it and does not touch points already given: it applies from the
+  next count (a round summary already on screen keeps the rule it was scored under). Both iPads show one
+  short toast, "Scoring: Difference" or "Scoring: Table rules" (about 2.5 s). A change is also saved to
+  the lobby settings on both iPads (a guest remembers the host's choice, as it does the view).
+- A guest that reloads or rejoins gets the rule with the rest of the game's state (`match.rule` in `state`).
+
+**Messages** (section 18 table; `table.js`)
+
+| Message | From | Fields | Meaning |
+|---|---|---|---|
+| `rule` | guest -> host | `v: 'difference' \| 'table'` | the guest asks for this rule |
+| `rule` | host -> guest | `v: 'difference' \| 'table'` | the rule in force now (the answer to an ask, or the host's own change) |
+
+`state` and `settled` carry the rule inside `match` (`match.getState().rule`) as before. A guest holds a
+`settled` until its own sim stops; a `rule` that arrives meanwhile also rewrites the rule inside that held
+`settled`, so an older message never puts the old rule back. A guest with no link to the host cannot ask:
+it gets the notice "Not connected to the other iPad yet." Asking for the rule already in force does nothing.
+
+`createTable({ ..., rule })` takes the starting rule (a guest's is replaced by the host's state).
+`table.rule` (getter), `table.setRule(v)` -> true when this device changed it or sent the ask.
+Event `rule` `{ rule, local }`: the rule changed on this device (`local` true on the host that changed it).
+
+**What the player reads** (`main.js` `summaryText`, built on each iPad for its own reader; the labels are the
+HUD's: "You" / "Them" on two iPads, "You" / "Computer" against the computer, "Player 1" / "Player 2" on one iPad
+with two players)
+
+- Table rules: unchanged: "+3 You", "+2 Them", "No score".
+- Difference: "{reader} {n}, {other} {n}: +{points} {winner}". Examples: "You 3, Them 2: +1 You",
+  "You 3, Computer 5: +2 Computer", on two iPads the other iPad reads "You 2, Them 3: +1 Them". Equal totals
+  (not 0): "3 each: no score". Nothing counted on either side: "No score". One iPad, two players (labels end in
+  a digit): "Player 1 has 3, Player 2 has 2: +1 Player 1".
+- The line shrinks to fit the screen's width when it is long (`hud.js` `fitLine`).
+- On the board at the count: under Difference every counting puck (both sides) shows its value label and no
+  cut line is drawn; under Table rules exactly as before. Both views.
+
+**Tickets.** `main.js` counts hangers for the payout from the round's counted pucks: under Table rules the
+winner's counted 4s, as before; under Difference each side's own counted 4s (`counted[i].owner`).
+The payout file `tickets/` was left unchanged. With Difference the points scored are the differences, so a
+match still ends at the target, but matches take about 45 to 50 percent more rounds (numbers in the
+report); "1 ticket per point you scored" therefore pays about the same per match, and a hanger now pays
+for the side that loses the round too.
+
+**The computer** (`bot.js`): `chooseShot` reads `match.rule` from the match state it is given and values
+every position through `scoreRound(geo, pucks, rule)`; a state with no rule is Table rules. Nothing else changed.
+
+**Tests:** `tools/recroom-shuffle-rules-test.mjs` (both rules, the old function as a reference copy, the match),
+`recroom-table-test.mjs` scenario 17 (the messages), `recroom-bot-test.mjs` (behaviour under both rules).

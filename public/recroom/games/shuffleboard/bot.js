@@ -4,7 +4,7 @@
 // on a scratch copy, so retuning friction, drag, puck size or zone depth cannot break it.
 import { laneGeometry, sanitizeTuning, playTuning, LONG } from '../../tuning.js';
 import { createSim, ST } from './sim.js';
-import { puckValue, scoreRound } from './rules.js';
+import { puckValue, scoreRound, cleanRule } from './rules.js';
 
 /** Bot levels, weakest first. */
 export const LEVELS = ['easy', 'medium', 'hard'];
@@ -215,6 +215,7 @@ function readMatch(match, seat) {
   const left = m.left || [4, 4];
   return {
     target: m.target || 15,
+    rule: cleanRule(m.rule, 'table'), // a match state with no rule is a game scored by the table
     me: scores[seat] || 0,
     opp: scores[opp] || 0,
     leftMe: left[seat] === undefined ? 4 : left[seat],
@@ -280,7 +281,7 @@ const SAMPLES = [
  * share of the match cliff (reaching the target) that shrinks while shots remain.
  */
 function tableValue(ctx, pucks, seat, mm, remaining) {
-  const res = scoreRound(ctx.geo, pucks);
+  const res = scoreRound(ctx.geo, pucks, mm.rule);
   let d = 0;
   if (res.winner === seat) d = res.points;
   else if (res.winner !== null) d = -res.points;

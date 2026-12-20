@@ -240,5 +240,37 @@ let ref;
   check(s2.hold() === -1, 'hold: with nothing grabbed there is nothing to hold');
 }
 
+// ---- the push (CONTRACT 42): the finger slides landed paper over the floor; it is not lifted ----------------------
+{
+  const sim = createPaperSim({ seed: 9, floorY: FLOOR });
+  sim.feed(12);
+  run(sim, 8);
+  sim.tearAtSlot();
+  run(sim, 6);
+  // a point lying on the floor near the middle of the torn run, from straight above
+  let pid = -1;
+  for (let i = 0; i < sim.particles; i++) if (!sim.kin[i] && sim.piece[i] !== sim.attachedPiece && sim.row[i] === 24 && i % 3 === 1) pid = i;
+  const p = [sim.x[pid * 3], sim.x[pid * 3 + 1], sim.x[pid * 3 + 2]];
+  const g = sim.grab([p[0], p[1] + 0.3, p[2]], [0, -1, 0]);
+  const held = g ? sim.hold({ push: true }) : -1;
+  check(held >= 0 && sim.pushing && sim.holding, 'push: the landed paper is taken as a push');
+  const h0 = [sim.x[held * 3], sim.x[held * 3 + 1], sim.x[held * 3 + 2]];
+  let rise = 0;
+  for (let i = 1; i <= 60; i++) {
+    // the finger's height is ignored: a push keeps the paper's own
+    sim.drag([h0[0] + 0.05 * i / 60, h0[1] + 0.2, h0[2]]);
+    sim.step(1 / 60);
+    rise = Math.max(rise, sim.x[held * 3 + 1] - h0[1]);
+  }
+  run(sim, 0.3);
+  check(Math.abs(sim.x[held * 3] - h0[0] - 0.05) < 0.002, 'push: the pushed point follows the finger over the floor (' + ((sim.x[held * 3] - h0[0]) * 1000).toFixed(1) + ' mm of 50)');
+  check(rise < 0.003, 'push: and is not lifted by a finger aimed higher (rose ' + (rise * 1000).toFixed(1) + ' mm)');
+  check(finite(sim) && bounds(sim).minY >= FLOOR - 0.0001, 'push: nothing goes through the floor');
+  sim.release();
+  check(!sim.pushing && !sim.holding && !sim.grabbing, 'push: release lets go');
+  run(sim, 8);
+  check(sim.awakeCount() === 0, 'push: let go, it settles and sleeps');
+}
+
 console.log(failures ? '\n' + failures + ' FAILED' : '\nall paper sim checks passed');
 process.exit(failures ? 1 : 0);

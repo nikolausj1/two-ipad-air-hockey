@@ -732,3 +732,85 @@ Cosmic (the bag chooser shows the cosmic bags).
 
 **Tests.** New: `tools/recroom-cornhole-cosmic-test.mjs` (names, the cosmic set and its hues, the spot in each camera's frame, the
 sound master, the breeze default). `recroom-cornhole-duo-test.mjs` S1 now expects the name Cosmic.
+
+## As built: the Far view (worker CF, 2026-12-17)
+
+**What it is.** A second view, picked on the set-up screen and in the menu: `View: Classic | Far`. Classic is the default and is
+unchanged (its pictures, numbers, tests and foul line). In Far the board stands 2.8 m past the foul line (Classic 0.55 m), and a
+lower camera sees down the yard with real depth: on two iPads the board's front edge is about a third of the far iPad's width
+(0.37 at 744x1133, 0.35 at 820x1180, 0.32 at 1024x1366) and narrows to the back; the foul line crosses the middle of the
+thrower's iPad with the bags below it. On one iPad the board is about a fifth of the width in the upper third and the line is
+0.82 down; tall phones blend to their own numbers as in Classic.
+
+**Where it lives.** `tuning.js`: `TUNING.view` (0 Classic, 1 Far; not a slider, carried in the tuning so the host's `cfg` brings
+it; `sanitizeTuning` loads anything else, and old saves without it, as 0), `VIEWS`, `VIEW_LABEL`, `FAR` (camera numbers for two
+iPads, one iPad and tall screens, and the throw's), `isFar(t)`, `farShift(t)` (2.25 m in Far, 0 in Classic). `yardGeometry` moves
+the board, the hole and the hole's height by the shift and returns `view` and `shift`. `camera.js` uses `FAR`'s numbers when
+`isFar`. `throw.js` adds the shift to the range (so the same flick lands mid-board), 6 degrees of loft, and scales the sideways aim
+by `FAR.aimScale`. `sim.js` scales the deck friction, the bounce and the breeze (`FAR.windScale`) in Far, and the line past which a
+bag is frozen on the grass moves down with the board. `bot.js` scans for the band from the moved board and uses
+`FAR_LEVEL_SPEC` (smaller errors for the three times longer throw).
+
+**The scenes.** Everything that stands round the board moves down the yard by the shift (a `uOff` uniform in the props' vertex
+shaders of `props.js`, `beach.js` and `arcade.js`, their lights in JS, and the ground's tide line, shore, surf, worn carpet and
+trampled patch in the ground shaders); the foul line and the thrower's own marks stay at the line. The ground planes are made larger
+in Far and the far plane goes to 400 m. New `backdrop.js` draws the far end, Far only: the backyard's cedar fence with posts and a cap
+rail, a hedge along its foot, trees beyond and the dusk sky; the beach's sky with clouds over the sea to the horizon. The arcade needs
+none (its own back wall closes the room).
+
+**Two iPads.** The host decides. The view is in the `cfg` message (`style`: the view, as the shell's `cleanStyle` expects) and in its
+tuning; the guest takes the host's. A guest who changes the view in its menu sends `{ t: 'style', style }` (no `seat`, so the bag
+colour messages, which carry a seat, are not touched); the host's table emits `view` and play.js changes it. A change while
+choosing bags just changes the picture; a change during a game starts a new game on both, as Bowling's lane change does. Either iPad
+remembers the last view in `recRoom.cornhole.view.v1`. The lines each iPad shows (Far as the example; while the bags are being picked
+the words " A new game starts." are left off):
+
+| Who changes it | On the iPad that changed it | On the other iPad |
+|---|---|---|
+| The host (or one iPad) | "View: Far. A new game starts." (setStyle's return, shown by the shell) | "The other iPad changed the view. View: Far. A new game starts." |
+| The guest | "The other iPad is asked to change the view." (setStyle's return), then "View: Far. A new game starts." when the host's set-up arrives | "The other iPad changed the view. View: Far. A new game starts." |
+
+**Round two (2026-12-17).** The turn: in Far the picture does not swing round its middle (the low camera would show only sand,
+sea or ceiling on the way); `view.js` holds it at the nearer resting angle and dips it through dark (`heldTurn`, `heldLane`), so
+the old picture darkens and the new one is there as it lightens. Only what is drawn changes: the table's angle, `spinMs` and the
+link are as before, and Classic's turn is untouched. The foul: the held bag stops at the line, and with the low camera the hand's
+height crosses the line about 180 px above the painted line, so a slow carry is judged where the line is painted (`groundPast`
+in `throw.js`, Far only); a flick still goes at the hand's line, as before. The Beach umbrella stands in Far at the back left,
+leaning out (`UMB_FAR` in `beach.js`), so only the edge of its canopy shows at the far iPad's top left and it is nowhere near the
+board or the flight; on one iPad it frames the top left corner. The sky: the horizon is about 11% below the far iPad's top edge,
+and that strip is a pale haze over the sea; more sky needs a higher or steeper camera, which would shrink the board, so it is
+left.
+
+**Round three (2026-12-17): keep-outs.** In Far no bag rests where a thing is drawn. Each scene module exports `FAR_KEEP_OUT`
+(boxes `[x0, x1, y0, y1, top]` round what stands there, before the Far shift): Backyard the cooler, the chair (to its seat), the
+pennant's stick and the two light posts; Beach the cooler, the sandcastle, the bucket, the ball, the pennant, the umbrella's foot,
+the gulls and the driftwood (the towel is flat, a bag may lie on it); Cosmic the cabinets and the wall as one block across the
+room, the prize counter, the token machine, the cup, the fan and the stools. `keepout.js` `keepOutFor(look, geo)` moves them by the
+shift (none in Classic). `sim.setKeepOut(list)` takes them; in the sim's environment pass a particle inside a box (grown by its
+radius) goes out on top if it came from above, else out of the side it came in by, scrubbed by the grass's friction, with the
+grass's small bounce; only + - * / and comparisons, boxes in a fixed order. The table sets them from the scene before every
+throw, and a throw message carries the thrower's `look`, so both iPads use the same boxes even if the scene changes while the
+message travels. Classic never sets any: its sim, numbers and pictures are unchanged.
+
+The reachable resting area in Far, from the sim (throws from both hand edges and the middle, aim to the cap 0.7 either way,
+range to the cap 3.2 + 2.25 m, with no breeze and the strongest either way): bags come to rest up to about 5.7 to 6.0 m past the
+line (the board's back is at 4.0 m) and out to 3.0 m either side (where the sim freezes a bag on the grass). That covers every
+thing beside and behind the board in all three scenes, so moving them out of reach would empty the picture: keep-outs it is.
+The fence (9.3 m) and the sea are beyond reach. Checked by `recroom-cornhole-far-test.mjs` (in each scene 1188 hard, wide and
+long throws, no particle of any bag rests inside a box; a long Cosmic bag stops at the cabinets the same on both tables). The
+465-flick table in Far with each scene's keep-outs: Backyard and Beach hole 12.9%, board 51.8%, ground 35.3% (as without);
+Cosmic hole 12.9%, board 52.7%, ground 34.4% (four long flicks drop back against the cabinets and lie touching the board's back).
+
+**play.js API for the shell.** `styles` (`VIEWS`), `styleLabel` (`'View'`), `style` (the view in use), `setStyle(i)` (returns the
+one plain line to show). `table.yardView` and `table.setYardView(v)` (the name avoids the table's own `view` screen size and the
+bag `setStyle`).
+
+**Numbers (Classic vs Far, measured).** The same 465 flicks (speeds 1.5 to 3.0, five slips, three curls) at 820x1180: Classic hole
+12.3%, board 53.8%, ground 34.0%; Far hole 12.9%, board 51.8%, ground 35.3%. A 0.04 slip moves the landing 9.0% of the board's
+width in Classic and 10.7% in Far. The strongest breeze moves a mid-board throw 9.3 cm in Classic and 8.6 cm in Far. The computer
+in Far (empty board, 400 throws): easy 12.0% in the hole, medium 25.8%, hard 53.3%, inside Classic's bands.
+
+**Dev and tests.** `dev/cornhole.html?...&style=1` runs Far. New `tools/recroom-cornhole-far-test.mjs` (the tuning and old saves,
+the moved board, the picture at three sizes, one iPad and a phone, the flick sweep against Classic, the slip, the breeze, a long
+throw on the grass, and two tables agreeing and changing the view from either side). `recroom-cornhole-bot-test.mjs --far` runs the
+computer's rates in Far (slow, so a separate run).

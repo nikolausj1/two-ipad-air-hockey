@@ -8,7 +8,7 @@
 
 import { waitForTickets } from '../../ticketlock.js';
 import { bindFlickPointer } from '../../flick.js';
-import { TUNING, TUNING_META, LOOKS, BAG_STYLES, COSMIC_LOOK, sanitizeTuning, startLook } from './tuning.js';
+import { TUNING, TUNING_META, LOOKS, BAG_STYLES, COSMIC_LOOK, VIEWS, VIEW_LABEL, sanitizeTuning, startLook } from './tuning.js';
 import { soloWorld, project, unproject } from './camera.js';
 import { createCornholeTable } from './table.js';
 import { createThrow, launch } from './throw.js';
@@ -23,6 +23,7 @@ import { payout } from '../../tickets/payout.js';
 const TUNING_KEY = 'recRoom.cornhole.tuning.v1';
 const BEST_KEY = 'recRoom.cornhole.best.v1'; // one iPad, one player: the best eight-round total on this device
 const LOOK_KEY = 'recRoom.cornhole.look.v1'; // the scene last used on this device (the shell's choice wins; see startLook)
+const VIEW_KEY = 'recRoom.cornhole.view.v1'; // the view (Classic, Far) last used on this device (the shell's `o.style` wins)
 // The picture's backing store: the device pixel ratio, capped, times this. Lower it (0.75, 0.6) if an
 // iPad cannot hold 60 fps; the view itself never goes past 2.
 const MAX_DPR = 2;
@@ -92,6 +93,8 @@ const ease = (t) => t * t * (3 - 2 * t);
  *   paint, the light and the ambience together. When it is in range it wins over the one saved on this
  *   device; a guest takes the host's. One for both iPads: the host decides.
  * @param {string} [o.place] the old way to say it, used only when `look` is missing: 'yard' 0, 'beach' 1, 'arcade' 2
+ * @param {number} [o.style] the view (CONTRACT-scenes 7.1; tuning.js VIEWS): 0 Classic, 1 Far. In range it wins over
+ *   the one saved on this device. A guest takes the host's, from the tuning in the host's `cfg`.
  */
 export function createPlay(o) {
   const { canvas, ctx, onLeave } = o;
@@ -107,6 +110,11 @@ export function createPlay(o) {
   let viewH = o.ch;
   let pixelRatio = o.dpr || 1;
   let saved = authority ? loadCornholeTuning() : null; // what the sliders show and store
+  if (saved) {
+    // The view: the shell's choice, else the one last used here, else Classic. It rides in the tuning.
+    const kept = loadJson(VIEW_KEY);
+    saved.view = Number.isInteger(o.style) && o.style >= 0 && o.style < VIEWS.length ? o.style : kept === 1 ? 1 : 0;
+  }
   let lookI = startLook(o, authority ? loadJson(LOOK_KEY) : null); // the scene; a guest's is the host's
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -953,6 +961,29 @@ export function createPlay(o) {
     table.again();
   }
 
+  // --- the view (Classic, Far: CONTRACT-scenes section 7) ---------------------------------------------
+  let shownView = table.yardView;
+  let askedView = -1; // a guest's ask, so the change it brings is not said as the other iPad's
+  /** The line the player reads when the view changes. */
+  function viewLine(v, choosing) {
+    return `${VIEW_LABEL}: ${VIEWS[v]}.${choosing ? '' : ' A new game starts.'}`;
+  }
+  /**
+   * The authority takes a view: the board moves, so a game under way starts again on both tables (as
+   * Bowling's lane does); while the bags are being picked nothing has started, so it only changes.
+   * Returns the line to show.
+   */
+  function changeView(v) {
+    const choosing = table.phase === 'choose';
+    if (v === table.yardView) return `${VIEW_LABEL}: ${VIEWS[v]}.`;
+    if (thrower.held) thrower.cancel();
+    botPlan = null;
+    if (!table.setYardView(v)) return '';
+    saveJson(VIEW_KEY, v);
+    if (saved) saved = { ...saved, view: v };
+    return viewLine(v, choosing);
+  }
+
   // --- the computer -------------------------------------------------------------------------------
   /** Fill the computer's cache for this tuning and breeze. About a second the first time: never mid-throw. */
   function warmNow() {
@@ -1032,7 +1063,26 @@ export function createPlay(o) {
     }
     if (!started) return; // the table's own start-up, before the rest exists
     switch (type) {
+      case 'view':
+        // The guest asked for a view: applied as this host's own choice, and said here too.
+        if (authority && data.view !== table.yardView) {
+          const line = changeView(data.view);
+          if (line && o.onNotice) o.onNotice(`The other iPad changed the view. ${line}`);
+        } else if (authority) {
+          table.sync(); // already so: the host's cfg puts the asking guest right
+        }
+        break;
       case 'cfg':
+        if (table.yardView !== shownView) {
+          // The view changed (here, or on the host): the board moved, and the game started again.
+          shownView = table.yardView;
+          if (saved) saved = { ...saved, view: shownView };
+          if (!authority && o.onNotice) {
+            const line = viewLine(shownView, table.phase === 'choose');
+            o.onNotice(askedView === shownView ? line : `The other iPad changed the view. ${line}`);
+          }
+          askedView = -1;
+        }
         view.setScene(sim.geo, table.cam, table.zone);
         thrower.setCamera(table.cam, sim.geo, table.zone, table.tuning);
         layoutRack();
@@ -1343,6 +1393,28 @@ export function createPlay(o) {
     looks: LOOKS,
     lookLabel: 'Scene',
 
+    /** The views (CONTRACT-scenes section 7): the set-up screen's and the menu's View row. */
+    styles: VIEWS,
+    styleLabel: VIEW_LABEL,
+    get style() {
+      return table.yardView;
+    },
+    /**
+     * Choose the view (0 Classic, 1 Far). One iPad or the host: at once, and a game under way starts
+     * again on both tables. A guest asks the host. Returns the line to show, or '' when `i` is no view.
+     */
+    setStyle(i) {
+      const v = Number(i);
+      if (!Number.isInteger(v) || v < 0 || v >= VIEWS.length || disposed) return '';
+      if (!authority) {
+        if (v === table.yardView) return `${VIEW_LABEL}: ${VIEWS[v]}.`;
+        if (!table.setYardView(v)) return '';
+        askedView = v;
+        return 'The other iPad is asked to change the view.';
+      }
+      return changeView(v);
+    },
+
     /** One animation frame. `blocked`: a menu or sheet is open, so the finger does nothing. */
     frame(now, blocked) {
       if (disposed) return;
@@ -1400,7 +1472,7 @@ export function createPlay(o) {
     /** A slider moved. Saved at once; the yard is rebuilt once the slider rests (and the table is idle). */
     setTuning(next) {
       if (!authority) return;
-      saved = sanitizeTuning(next);
+      saved = sanitizeTuning({ ...next, view: table.yardView }); // the panel never changes the view
       saveJson(TUNING_KEY, saved);
       clearTimeout(tuneTimer);
       tuneTimer = setTimeout(() => {

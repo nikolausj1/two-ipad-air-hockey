@@ -10,6 +10,7 @@
 //   &wind=1      the breeze on          &bare=1     no harness buttons (screenshots)
 //   &go=1       skip the bag chooser (both seats ready), for screenshots
 //   &switch=N&at=ms[&who=guest]  choose scene N after `at` ms (a guest asks the host), to see a live change
+//   &style=0|1  the view: Classic, Far (the host's in a duo page; the guest takes it)
 //   &look=0|1|2 the scene: Backyard, Beach, Cosmic (the host's in a duo page; the guest takes it). Cosmic has its own
 //        bag set in the bag chooser. Without &wind the breeze follows the runner's default (on outdoors, off in Cosmic).
 //   (the art page, cornhole-art.html, has the fixed pictures: &cosmic=1 &frame=tape&x=0.7&dist=0.45 &frame=wind &scene=styles)
@@ -30,6 +31,8 @@ const levelQ = ['easy', 'medium', 'hard'].includes(qs.get('level')) ? qs.get('le
 const windQ = qs.has('wind') ? qs.get('wind') === '1' : undefined; // absent: the runner's own default (on outdoors, off in Cosmic)
 // the scene (CONTRACT-scenes.md): &look=0|1|2, or the old &place=yard|beach|arcade
 const lookQ = qs.has('look') ? Number(qs.get('look')) : qs.has('place') ? { yard: 0, beach: 1, arcade: 2 }[qs.get('place')] : undefined;
+// the view (CONTRACT-scenes 7): &style=0 Classic, &style=1 Far (the host's in a duo page; the guest takes it)
+const styleQ = qs.has('style') ? Number(qs.get('style')) : undefined;
 if (qs.get('bare') === '1') document.body.classList.add('bare');
 
 if (modeQ === 'duo' && !role) duoPage();
@@ -110,6 +113,7 @@ function devicePage() {
       pass,
       wind: mode === 'guest' ? !!cfgFromHost.wind : windQ,
       look: mode === 'guest' ? cfgFromHost.look : lookQ,
+      style: mode === 'guest' ? cfgFromHost.style : styleQ,
     });
     window.__h.play = play;
     if (qs.get('go') === '1' && mode !== 'guest') {

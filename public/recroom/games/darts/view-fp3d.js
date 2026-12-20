@@ -1,7 +1,7 @@
-// Darts, first person: the darts and the hand as real 3D, in WebGL2 (CONTRACT-darts.md section 14).
+// Darts, first person: the darts as real 3D, in WebGL2 (CONTRACT-darts.md section 14).
 //
 // The 2D view draws the room, the board, the ring and the labels as always. This draws what has depth
-// and moves: the dart held in the hand (and the hand), the dart in the air, the darts standing in the
+// and moves: the held dart, the dart in the air, the darts standing in the
 // board with their shadows on it, the darts being pulled. It renders into one shared offscreen WebGL2
 // canvas, through a camera built from the 2D context's own transform (fpscene.js `clipMatrix`), and
 // copies only the rectangle that holds something into the 2D canvas, at the right moment of the 2D
@@ -10,32 +10,35 @@
 // A dart is one body of revolution (point, barrel, shaft: dartart.js's own profiles) and four flight
 // vanes, two-sided, cut out of a painted texture (the same shapes the 2D art draws). Lighting: one lamp
 // above the board per scene, a painted room reflected in the metal, knurled grip rings worked into the
-// barrel's shading. The hand is a set of tapered capsules in a pinch grip.
+// barrel's shading.
 
 import { createKit, latheGeometry, mergeGeometry, transformGeometry } from '../../gl/kit.js';
 import { DART_STYLES, FLIGHT_SHAPES, FLIGHT_EXTRA, dartProfile, TIP_LEN } from './dartart.js';
-import { clipMatrix, FP } from './fpscene.js';
+import { clipMatrix } from './fpscene.js';
 
 const TAU = Math.PI * 2;
 
 // ------------------------------------------------------------------ the scenes' light
 
-/** Per look: the lamp's colour, its direction (toward it), ambient, the room's colours the metal shows, skin. */
+/** Per look: the lamp's colour, its direction (toward it), ambient, the room's colours the metal shows. */
 const LIGHT = [
   // Pub: a warm lamp over the cabinet, dark wood round about
   {
     lamp: [1.0, 0.86, 0.64], lampAt: [0.15, -1.35, 1.55], dir: [0.18, -1.0, 0.62], amb: [0.2, 0.15, 0.11], up: [0.95, 0.78, 0.52], mid: [0.32, 0.2, 0.11], low: [0.1, 0.06, 0.03],
-    skin: [0.7, 0.48, 0.37], shadow: 0.5, glow: 0,
+    shadow: 0.5, glow: 0,
+    uv: 0,
   },
   // Arcade: white strip lights, a blue-black room with coloured trim
   {
     lamp: [0.95, 0.96, 1.0], lampAt: [0.0, -1.4, 1.7], dir: [0.1, -1.0, 0.75], amb: [0.16, 0.17, 0.26], up: [0.9, 0.92, 1.0], mid: [0.12, 0.16, 0.34], low: [0.03, 0.03, 0.07],
-    skin: [0.66, 0.48, 0.4], shadow: 0.42, glow: 0.25,
+    shadow: 0.42, glow: 0.25,
+    uv: 0,
   },
   // Cosmic: black light; the darts' paint glows
   {
     lamp: [0.5, 0.34, 1.0], lampAt: [0.0, -1.5, 1.6], dir: [0.0, -1.0, 0.7], amb: [0.07, 0.05, 0.14], up: [0.55, 0.35, 1.0], mid: [0.12, 0.06, 0.25], low: [0.02, 0.01, 0.05],
-    skin: [0.42, 0.3, 0.46], shadow: 0.26, glow: 1,
+    shadow: 0.26, glow: 1,
+    uv: 1,
   },
 ];
 
@@ -88,7 +91,7 @@ uniform vec3 uEye;
 uniform vec3 uLightDir;
 uniform vec3 uLampPos;
 uniform vec3 uLamp, uAmb, uEnvUp, uEnvMid, uEnvLow;
-uniform vec3 uPoint, uBarrel, uRing, uShaft, uGlowC, uSkin;
+uniform vec3 uPoint, uBarrel, uRing, uShaft, uGlowC;
 uniform int uPointKind, uBarrelKind, uShaftKind;
 uniform vec4 uGrip;      // barrel s0, s1, grip g0, g1 (shares of the length)
 uniform float uKnurl;    // ring spacing (share of the length)
@@ -119,7 +122,7 @@ void main() {
   vec3 N = normalize(vN);
   vec3 V = normalize(uEye - vW);
   if (dot(N, V) < 0.0) N = -N;
-  // the lamp hangs over the board: the darts in it are lit from above, the hand near the eye from behind
+  // the lamp hangs over the board: the darts in it are lit from above
   vec3 L = normalize(uLampPos - vW);
   vec3 H = normalize(L + V);
   float ndl = dot(N, L);
@@ -135,23 +138,6 @@ void main() {
     col = base * (uAmb * 1.4 + uLamp * (0.25 + 0.75 * d) + uLamp * through);
     col += uLamp * pow(max(dot(N, H), 0.0), 40.0) * 0.18;
     col = mix(col, base * 1.6 + base * uGlowC * 0.6, uGlow);
-  } else if (part == 4) {
-    // skin: soft wrapped light, warm where the light turns away, a dull sheen
-    // the lamp is beyond the hand: its near side is in its own shade, lit by the room behind the thrower,
-    // with the lamp's light round its edges and glowing through the thin parts
-    float wrap = clamp((ndl + 0.3) / 1.3, 0.0, 1.0);
-    float facing = max(dot(N, V), 0.0);
-    float rim = pow(1.0 - facing, 2.5) * clamp(ndl + 0.6, 0.0, 1.0);
-    float sss = clamp(1.0 - abs(ndl) * 2.5, 0.0, 1.0) * 0.3;
-    float up = clamp(0.5 - 0.5 * N.y, 0.0, 1.0); // facing the ceiling
-    float fill = 0.55 + 0.45 * facing;
-    // the arm goes down out of the lamp's reach
-    float arm = 1.0 - 0.7 * smoothstep(-9.0, -22.0, vL.y);
-    col = uSkin * (uAmb * 2.2 * fill * mix(0.55, 1.0, up) + uLamp * wrap * 0.75);
-    col += vec3(0.6, 0.12, 0.05) * sss * uLamp * 0.6;
-    col += uLamp * rim * 0.55 + uGlowC * rim * uGlow * 0.4;
-    col += uLamp * pow(max(dot(N, H), 0.0), 24.0) * 0.06;
-    col *= arm;
   } else {
     int kind = part == 0 ? uPointKind : part == 1 ? uBarrelKind : uShaftKind;
     vec3 base = part == 0 ? uPoint : part == 1 ? uBarrel : uShaft;
@@ -266,72 +252,6 @@ function vaneGeometry() {
   return { position, normal, uv, index, extra, extraSize: 1 };
 }
 
-/** A capsule from a (radius ra) to b (radius rb), as a lathe about the segment. */
-function capsule(a, b, ra, rb) {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const dz = b[2] - a[2];
-  const l = Math.hypot(dx, dy, dz) || 1e-6;
-  const prof = [];
-  const N = 5;
-  for (let i = 0; i <= N; i++) {
-    const t = -Math.PI / 2 + (i / N) * (Math.PI / 2);
-    prof.push([ra * Math.cos(t), ra * Math.sin(t)]);
-  }
-  for (let i = 1; i <= N; i++) {
-    const t = (i / N) * (Math.PI / 2);
-    prof.push([rb * Math.cos(t), l + rb * Math.sin(t)]);
-  }
-  prof[0][0] = 0;
-  prof[prof.length - 1][0] = 0;
-  const g = latheGeometry(prof, 14);
-  // +z to the segment
-  const z = [dx / l, dy / l, dz / l];
-  const ref = Math.abs(z[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
-  let x = [ref[1] * z[2] - ref[2] * z[1], ref[2] * z[0] - ref[0] * z[2], ref[0] * z[1] - ref[1] * z[0]];
-  const xl = Math.hypot(x[0], x[1], x[2]);
-  x = [x[0] / xl, x[1] / xl, x[2] / xl];
-  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
-  const m = new Float32Array([x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, a[0], a[1], a[2], 1]);
-  return transformGeometry(g, m);
-}
-
-/**
- * A right hand in a pinch grip, in centimetres in the hand's frame: x to the thrower's right, y up,
- * z forward along the dart (toward the tip); the origin is the barrel's middle, on its axis.
- */
-export const HAND_BONES = [
-  // index finger: its tip on the barrel's upper right, curling down beside it
-  [[0.85, 0.8, 0.55], [2.0, 0.9, -0.8], 0.66, 0.74],
-  [[2.0, 0.9, -0.8], [3.1, -0.9, -1.7], 0.74, 0.82],
-  [[3.1, -0.9, -1.7], [3.3, -3.8, -2.2], 0.82, 0.92],
-  // thumb, under the barrel on the left
-  [[-1.0, -0.75, 0.25], [-1.5, -2.4, -0.6], 0.78, 0.88],
-  [[-1.5, -2.4, -0.6], [-0.8, -4.6, -1.4], 0.88, 1.05],
-  [[-0.8, -4.6, -1.4], [1.0, -7.0, -2.4], 1.05, 1.4],
-  // middle finger, under the front of the barrel
-  [[0.45, -1.25, 1.35], [1.7, -2.3, 0.9], 0.68, 0.76],
-  [[1.7, -2.3, 0.9], [3.1, -3.0, -0.2], 0.76, 0.84],
-  [[3.1, -3.0, -0.2], [4.6, -4.6, -1.9], 0.84, 0.92],
-  // ring and little fingers, curled in
-  [[2.6, -3.4, 0.6], [3.9, -3.9, -0.6], 0.68, 0.78],
-  [[3.9, -3.9, -0.6], [5.5, -5.4, -2.0], 0.78, 0.86],
-  [[3.4, -4.4, 0.2], [4.6, -4.9, -0.9], 0.58, 0.68],
-  [[4.6, -4.9, -0.9], [6.0, -6.3, -2.2], 0.68, 0.76],
-  // the palm and the back of the hand, below the dart: it reaches up from under it, the flights stand clear
-  [[3.3, -3.8, -2.2], [2.8, -8.5, -3.4], 1.45, 1.95],
-  [[4.6, -4.6, -1.9], [3.8, -8.8, -3.6], 1.55, 2.05],
-  [[5.8, -5.8, -2.1], [4.6, -9.0, -3.6], 1.35, 1.85],
-  [[1.0, -7.0, -2.4], [2.4, -9.2, -3.6], 1.5, 1.9],
-  // the wrist and the arm, going down out of the picture
-  [[3.4, -9.4, -3.8], [4.0, -26.0, -9.0], 2.4, 3.2],
-];
-
-function handGeometry() {
-  const parts = HAND_BONES.map(([a, b, ra, rb]) => capsule(a, b, ra, rb));
-  return mergeGeometry(parts, parts.map(() => 4));
-}
-
 // ------------------------------------------------------------------ flight textures
 
 function flightCanvas(look, set) {
@@ -410,7 +330,7 @@ function flightCanvas(look, set) {
 
 // ------------------------------------------------------------------ the shared renderer
 
-let shared = null; // { canvas, kit, prog, bodies, vanes, hand, textures, w, h, lost }
+let shared = null; // { canvas, kit, prog, bodies, vanes, textures, w, h, lost }
 let users = 0;
 let broken = false;
 
@@ -424,7 +344,7 @@ function makeShared() {
     }
     canvas.width = 2;
     canvas.height = 2;
-    const st = { canvas, kit: null, prog: null, bodies: {}, vanes: null, hand: null, textures: {}, w: 2, h: 2, lost: false };
+    const st = { canvas, kit: null, prog: null, bodies: {}, vanes: null, textures: {}, w: 2, h: 2, lost: false };
     st.kit = createKit(canvas, {
       alpha: true,
       antialias: true,
@@ -451,7 +371,6 @@ function build(st) {
   st.bodies = {};
   st.textures = {};
   st.vanes = kit.mesh(vaneGeometry());
-  st.hand = kit.mesh(handGeometry());
 }
 
 function bodyOf(st, look, set) {
@@ -493,7 +412,6 @@ export function fp3dSupported() {
 // scratch
 const clip = new Float32Array(16);
 const model = new Float32Array(16);
-const handM = new Float32Array(16);
 const xf = { a: 1, b: 0, c: 0, d: 0, e: 0, f: 0 };
 const box = { x0: 0, y0: 0, x1: 0, y1: 0 };
 const pic = { x: 0, y: 0 };
@@ -559,39 +477,6 @@ function dartMatrix(d, out) {
   return out;
 }
 
-/** The hand's model matrix: right, up, forward (to the tip), centimetres to world, at the barrel's middle. */
-function handMatrix(d, out) {
-  const fx = -d.dir[0];
-  const fy = -d.dir[1];
-  const fz = -d.dir[2];
-  // up: the world's up (-y) made square to forward
-  let ux = 0;
-  let uy = -1;
-  let uz = 0;
-  const k = ux * fx + uy * fy + uz * fz;
-  ux -= k * fx;
-  uy -= k * fy;
-  uz -= k * fz;
-  const ul = Math.hypot(ux, uy, uz) || 1;
-  ux /= ul;
-  uy /= ul;
-  uz /= ul;
-  // right = up x forward
-  const rx = uy * fz - uz * fy;
-  const ry = uz * fx - ux * fz;
-  const rz = ux * fy - uy * fx;
-  const sc = d.len / 16.5; // a dart is about 15 cm; the hand is drawn a touch small so the dart reads
-  const grip = FP.GRIP * d.len;
-  out[0] = rx * sc; out[1] = ry * sc; out[2] = rz * sc; out[3] = 0;
-  out[4] = ux * sc; out[5] = uy * sc; out[6] = uz * sc; out[7] = 0;
-  out[8] = fx * sc; out[9] = fy * sc; out[10] = fz * sc; out[11] = 0;
-  out[12] = d.tip[0] - fx * grip;
-  out[13] = d.tip[1] - fy * grip;
-  out[14] = d.tip[2] - fz * grip;
-  out[15] = 1;
-  return out;
-}
-
 function grow(t, x, y) {
   const dx = t.a * x + t.c * y + t.e;
   const dy = t.b * x + t.d * y + t.f;
@@ -601,34 +486,23 @@ function grow(t, x, y) {
   if (dy > box.y1) box.y1 = dy;
 }
 
-/** Widen `box` by the picture of a dart (and its hand), in device px. */
+function growBall(cam, t, px, py, pz, r) {
+  const dd = Math.max(cam.near, cam.D - pz);
+  const k = cam.D / dd;
+  pic.x = cam.vx + (px - cam.vx) * k;
+  pic.y = cam.vy + (py - cam.vy) * k;
+  const rr = r * k;
+  grow(t, pic.x - rr, pic.y - rr);
+  grow(t, pic.x + rr, pic.y + rr);
+  grow(t, pic.x - rr, pic.y + rr);
+  grow(t, pic.x + rr, pic.y - rr);
+}
+
+/** Widen `box` by the picture of a dart, in device px. */
 function boundDart(cam, t, d) {
-  const pts = d.hand ? 4 : 2;
-  for (let i = 0; i < pts; i++) {
-    let px;
-    let py;
-    let pz;
-    let r;
-    if (i === 0) {
-      px = d.tip[0]; py = d.tip[1]; pz = d.tip[2]; r = 0.05 * d.len;
-    } else if (i === 1) {
-      px = d.tip[0] + d.dir[0] * d.len; py = d.tip[1] + d.dir[1] * d.len; pz = d.tip[2] + d.dir[2] * d.len; r = 0.24 * d.len;
-    } else if (i === 2) {
-      // the hand round the grip
-      px = d.tip[0] + d.dir[0] * FP.GRIP * d.len; py = d.tip[1] + d.dir[1] * FP.GRIP * d.len; pz = d.tip[2] + d.dir[2] * FP.GRIP * d.len; r = 0.75 * d.len;
-    } else {
-      // the arm, out of the bottom of the picture
-      px = d.tip[0] + d.dir[0] * 1.4 * d.len; py = d.tip[1] + d.len * 0.9; pz = d.tip[2] + d.dir[2] * 1.2 * d.len; r = 0.6 * d.len;
-    }
-    const dd = Math.max(cam.near, cam.D - pz);
-    const k = cam.D / dd;
-    pic.x = cam.vx + (px - cam.vx) * k;
-    pic.y = cam.vy + (py - cam.vy) * k;
-    const rr = r * k;
-    grow(t, pic.x - rr, pic.y - rr);
-    grow(t, pic.x + rr, pic.y + rr);
-    grow(t, pic.x - rr, pic.y + rr);
-    grow(t, pic.x + rr, pic.y - rr);
+  if (d.dart) {
+    growBall(cam, t, d.tip[0], d.tip[1], d.tip[2], 0.05 * d.len);
+    growBall(cam, t, d.tip[0] + d.dir[0] * d.len, d.tip[1] + d.dir[1] * d.len, d.tip[2] + d.dir[2] * d.len, 0.24 * d.len);
   }
   if (d.shadow > 0) {
     // the shadow on the wall lies below and to the side
@@ -735,30 +609,24 @@ export function createFp3d() {
       gl.uniform3f(u.uEnvMid, em[0], em[1], em[2]);
       const el = lin(L.low);
       gl.uniform3f(u.uEnvLow, el[0], el[1], el[2]);
-      const sk = lin(L.skin);
-      gl.uniform3f(u.uSkin, sk[0], sk[1], sk[2]);
       gl.uniform1f(u.uGlow, L.glow);
       gl.uniform1f(u.uShadowZ, -1);
       gl.uniform1f(u.uShadowA, 0);
-      // the darts and the hands
+      // the darts
       for (let i = 0; i < n; i++) {
         const d = list[i];
         if (!d || !d.on || !(d.alpha > 0.005)) continue;
+        if (!d.dart) continue;
         const set = d.set >= 0 && d.set < 3 ? d.set | 0 : 1;
         const lk = look >= 0 && look < 3 ? look | 0 : 0;
         gl.uniform1f(u.uAlpha, d.alpha);
-        if (d.dart) {
-          setStyleUniforms(gl, u, lk, set);
-          gl.uniformMatrix4fv(u.uModel, false, dartMatrix(d, model));
-          bodyOf(st, lk, set).draw();
-          const tex = flightTex(st, lk, set);
-          if (tex) kit.bindTexture(u.uFlight, 0, tex);
-          st.vanes.draw();
-        }
-        if (d.hand) {
-          gl.uniformMatrix4fv(u.uModel, false, handMatrix(d, handM));
-          st.hand.draw();
-        }
+        setStyleUniforms(gl, u, lk, set);
+        dartMatrix(d, model);
+        gl.uniformMatrix4fv(u.uModel, false, model);
+        bodyOf(st, lk, set).draw();
+        const tex = flightTex(st, lk, set);
+        if (tex) kit.bindTexture(u.uFlight, 0, tex);
+        st.vanes.draw();
       }
       // shadows on the wall: flattened along the light, each pass darkens once (the depth test keeps a pass
       // from darkening a pixel twice), three passes a little apart for a soft edge; the darts hide their own

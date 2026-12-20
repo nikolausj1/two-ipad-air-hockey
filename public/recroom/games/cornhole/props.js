@@ -38,6 +38,19 @@ const CHAIR = { x: 0.93, y: 2.4, yaw: -0.75 };
 const FLAG = { x: WIND_SPOT.x, y: WIND_SPOT.y, h: 0.27, hoist: 0.06, L: 0.16, H: 0.115 }; // stick top z = h, hoist centre z = h - hoist
 const STRING = { xe: 1.12, yMid: 1.93, yEnd: 2.45, zMid: 0.4, zEnd: 1.02, n: 8, step: 0.24, drop: 0.05, bulb: 0.85 };
 
+/**
+ * The Far view's keep-outs (keepout.js): where a bag may not come to rest, as boxes round what stands
+ * on the lawn, [x0, x1, y0, y1, top] in metres before the Far shift. A box's half sizes cover the
+ * thing turned by its yaw.
+ */
+export const FAR_KEEP_OUT = [
+  [COOLER.x - 0.29, COOLER.x + 0.29, COOLER.y - 0.21, COOLER.y + 0.21, 0.4], // the cooler
+  [CHAIR.x - 0.36, CHAIR.x + 0.36, CHAIR.y - 0.36, CHAIR.y + 0.36, 0.44], // the chair, its seat
+  [FLAG.x - 0.03, FLAG.x + 0.03, FLAG.y - 0.03, FLAG.y + 0.03, FLAG.h], // the pennant's stick
+  [-STRING.xe - 0.03, -STRING.xe + 0.03, STRING.yEnd - 0.03, STRING.yEnd + 0.03, STRING.zEnd], // the posts
+  [STRING.xe - 0.03, STRING.xe + 0.03, STRING.yEnd - 0.03, STRING.yEnd + 0.03, STRING.zEnd],
+];
+
 // ---------------------------------------------------------------------------------------------
 // small helpers
 
@@ -419,6 +432,7 @@ layout(location=1) in vec3 aNrm;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aEx;
 uniform mat4 uVP;
+uniform vec3 uOff;
 ${GLSL_SWAY}
 const vec3 FO = vec3(${FLAG.x}, ${FLAG.y - 0.008}, ${FLAG.h - FLAG.hoist});
 const float FL = ${FLAG.L};
@@ -455,6 +469,7 @@ void main() {
   } else if (mode == 2) {
     P += swayOff(aEx.z, aEx.w);
   }
+  P += uOff; // the Far view: everything round the board stands further down the yard with it
   vPos = P; vN = N; vUV = aUV; vEx = aEx;
   gl_Position = uVP * vec4(P, 1.0);
 }`;
@@ -587,6 +602,7 @@ layout(location=3) in vec4 aEx;
 uniform mat4 uVP;
 uniform vec3 uEye;
 uniform float uBill;
+uniform vec3 uOff;
 ${GLSL_SWAY}
 out vec2 vC; out float vA;
 void main() {
@@ -605,6 +621,7 @@ void main() {
     vA = aEx.w;
   }
   vC = aUV;
+  p += uOff;
   gl_Position = uVP * vec4(p, 1.0);
 }`;
 const FS_FX = `#version 300 es
@@ -635,7 +652,9 @@ void main() {
  */
 export function createProps(kit, geo) {
   const gl = kit.gl;
-  void geo; // the props stand where the yard's numbers say the board is not (see the top)
+  // The props stand where the yard's numbers say the board is not (see the top). In the Far view the
+  // board is `geo.shift` further down the yard, and they all stand that much further with it.
+  const off = geo && geo.shift ? geo.shift : 0;
 
   // ---- the string of bulbs ----
   const wire = makeWire();
@@ -645,7 +664,7 @@ export function createProps(kit, geo) {
     bulbs.push({ x, y: wire.y(x), z: wire.z(x) - STRING.drop, w: wire.w(x) });
   }
   const bulbK = 0.14; // the light a bulb gives: a 5 W festoon bulb, close
-  const lights = bulbs.map((b) => ({ x: b.x, y: b.y, z: b.z, r: LIGHT.bulbCol[0] * bulbK, g: LIGHT.bulbCol[1] * bulbK, b: LIGHT.bulbCol[2] * bulbK }));
+  const lights = bulbs.map((b) => ({ x: b.x, y: b.y + off, z: b.z, r: LIGHT.bulbCol[0] * bulbK, g: LIGHT.bulbCol[1] * bulbK, b: LIGHT.bulbCol[2] * bulbK }));
 
   // ---- the geometry: casters first (they go in the shadow map), then the wire and the bulbs ----
   const solid = [
@@ -703,7 +722,7 @@ export function createProps(kit, geo) {
       const b = bulbs[k], l = lights[k];
       const x = b.x, w = b.w;
       l.x = b.x + lean * w + sway * 0.4 * Math.sin(time * 1.3 + x * 2.1) * w;
-      l.y = b.y + sway * Math.sin(time * 0.9 + x * 1.7 + 1.0) * w + lean * 0.25 * w;
+      l.y = b.y + sway * Math.sin(time * 0.9 + x * 1.7 + 1.0) * w + lean * 0.25 * w + off;
       l.z = b.z;
     }
   }
@@ -741,6 +760,7 @@ export function createProps(kit, geo) {
         gl.uniform1f(pDepth.u.uWindS, windS);
         gl.uniform1f(pDepth.u.uSway, sway);
         gl.uniform1f(pDepth.u.uLean, lean);
+        gl.uniform3f(pDepth.u.uOff, 0, off, 0);
         mesh.draw(gl.TRIANGLES, nSolidIdx, 0);
         return;
       }
@@ -753,6 +773,7 @@ export function createProps(kit, geo) {
       gl.uniform1f(p.u.uWindS, windS);
       gl.uniform1f(p.u.uSway, sway);
       gl.uniform1f(p.u.uLean, lean);
+      gl.uniform3f(p.u.uOff, 0, off, 0);
       kit.bindTexture(p.u.uGrime, 0, grime);
       kit.bindTexture(p.u.uWeb, 1, web);
       mesh.draw();
@@ -765,6 +786,7 @@ export function createProps(kit, geo) {
       gl.uniform1f(pFx.u.uWindS, windS);
       gl.uniform1f(pFx.u.uSway, sway);
       gl.uniform1f(pFx.u.uLean, lean);
+      gl.uniform3f(pFx.u.uOff, 0, off, 0);
       gl.enable(gl.BLEND);
       gl.depthMask(false);
       gl.uniform1f(pFx.u.uBill, 0);

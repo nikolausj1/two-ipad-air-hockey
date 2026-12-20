@@ -88,10 +88,11 @@ the scene, and every style of a game must work in all of that game's scenes.
 
 | Game | `STYLES` (in order) | Row label (`styleLabel`) | Default | Where |
 | --- | --- | --- | --- | --- |
-| Pop-A-Shot (hoops) | Own hoop, Flat, One view | Style | 1 (Flat) | two iPads only |
+| Pop-A-Shot (hoops) | Classic, 3D | View | 0 | one iPad and two (two cameras on the Own hoop machine; Flat and One view were removed, CONTRACT-hoops section 43) |
 | Bowling | Classic, 3D | Lane | 0 | one iPad and two |
 | Darts | Classic, First person | View | 0 | one iPad and two |
 | Skee Ball (alley) | Classic, 3D | Machine | 0 | two iPads (one iPad keeps its menu row and `recRoom.alley.machine`) |
+| Cornhole | Classic, Far | View | 0 | one iPad and two (Far: the board stands 2.8 m out and a lower camera sees down the yard; a change in mid-game starts a new game; CONTRACT-cornhole, "As built: the Far view") |
 
 Shuffleboard has no style row: its view is the scene row, now three names, `Overhead`, `First person`,
 `Long table` (tuning `view3d`: 0, 1, 2; CONTRACT-shuffle3d.md).

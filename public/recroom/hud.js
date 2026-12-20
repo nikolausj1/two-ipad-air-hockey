@@ -44,6 +44,20 @@ function makeDot(seat) {
   return svg;
 }
 
+let measureCtx = null;
+/** Make the text of `node` (already shown) fit its width: the stylesheet's size, or smaller when the line is long. */
+function fitLine(node, text) {
+  node.style.fontSize = '';
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+  const cs = getComputedStyle(node);
+  const base = parseFloat(cs.fontSize);
+  const room = node.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 24;
+  if (!(base > 0) || !(room > 0)) return;
+  measureCtx.font = `${cs.fontWeight} ${base}px ${cs.fontFamily}`;
+  const w = measureCtx.measureText(text).width;
+  if (w > room) node.style.fontSize = `${Math.floor((base * room) / w)}px`;
+}
+
 /** One player's line: score, name, "last shot" tag, puck dots. Writes only what changed. */
 function makeRow() {
   const root = el('div', 'hud-row');
@@ -318,13 +332,18 @@ export function createHud() {
 
     // round summary; one-sided shows only the upright line
     const sum = typeof m.summaryText === 'string' ? m.summaryText : '';
-    const sumKey = (solo ? (two ? 's2' : 's1') : 'd') + sum;
+    const sumKey = (solo ? (two ? 's2' : 's1') : 'd') + window.innerWidth + '·' + sum;
     if (c.sum !== sumKey) {
       c.sum = sumKey;
       sumA.textContent = sum;
       sumB.textContent = sum;
       show(sumA, !!sum);
       show(sumB, !!sum && two);
+      // A long line (Difference reads both sides' totals) shrinks to fit the screen's width.
+      if (sum) {
+        fitLine(sumA, sum);
+        if (two) fitLine(sumB, sum);
+      }
     }
 
     // match over

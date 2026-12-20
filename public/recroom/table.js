@@ -19,7 +19,7 @@ import { createLane } from './lane.js';
 import { createTurns, PHASE } from './turns.js';
 import { sanitizeTuning, playTuning } from './tuning.js';
 import { createSim, DT } from './games/shuffleboard/sim.js';
-import { createMatch, scoreRound, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
+import { createMatch, scoreRound, cleanRule, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
 
 const HOLD_SEND_MS = 33; // at most 30 hold messages a second
 const SETTLE_WAIT_MS = 600; // guest: longest wait for its own sim before taking the host's result
@@ -40,6 +40,7 @@ const defaultNow = () => performance.now();
  * @param {{W:number,H:number,G:number}} o.cfg the world (a guest passes the host's)
  * @param {object} o.tuning
  * @param {number} [o.target] match length
+ * @param {'difference'|'table'} [o.rule] the scoring rule (a guest's is replaced by the host's state)
  * @param {{w:number,h:number}} o.view this screen, CSS px
  * @param {(msg: object) => boolean} [o.send] to the other device
  * @param {() => number|null} [o.rtt] round trip to the other device, ms
@@ -91,7 +92,7 @@ export function createTable(o) {
   const sim = createSim(cfg, tuning);
   // G8: the first round's order is random. A guest's copy is replaced by the host's state.
   const firstSeat = authority ? randomSeat() : 0;
-  const match = createMatch({ target: o.target || DEFAULT_TARGET, firstSeat });
+  const match = createMatch({ target: o.target || DEFAULT_TARGET, firstSeat, rule: o.rule });
   const turns = createTurns({ firstSeat });
   /** The table angle when `seat` shoots. */
   const faceAngle = (seat) => (still ? 0 : turns.angleFor(seat));
@@ -220,6 +221,10 @@ export function createTable(o) {
         // A second press, or one that crossed the host's own restart, is stale.
         if (msg.e === epoch) again();
         break;
+      case 'rule':
+        // The guest asks for the other scoring rule: the host applies it and tells both iPads.
+        setRule(msg.v, false);
+        break;
       case 'view':
         // The guest asks for the other view (tuning `view3d`): the shell decides and sends a `cfg`.
         emit('viewAsk', { v: viewOf(msg.v) });
@@ -256,6 +261,17 @@ export function createTable(o) {
       case 'settled':
         pending = { msg, at: clock() };
         break;
+      case 'rule': {
+        // The host changed the scoring. A `settled` still waiting for this table's sim was written
+        // under the old rule: it must not put the old rule back.
+        const r = cleanRule(msg.v, match.rule);
+        if (pending && pending.msg.match) pending.msg.match = { ...pending.msg.match, rule: r };
+        if (r !== match.rule) {
+          match.rule = r;
+          emit('rule', { rule: r, local: false });
+        }
+        break;
+      }
       case 'calib':
         calibOn = !!msg.on;
         emit('calib', { on: calibOn });
@@ -459,7 +475,7 @@ export function createTable(o) {
       turns.onSettled({ roundOver });
       if (roundOver) {
         // G6, G7: score the table as it lies and show why for a few seconds.
-        summary = scoreRound(sim.geo, sim.pucks);
+        summary = scoreRound(sim.geo, sim.pucks, match.rule);
         match.endRound(summary);
         pauseUntil = now + tuning.summaryMs;
         sendSettled(0);
@@ -542,6 +558,31 @@ export function createTable(o) {
     emit('restart');
   }
 
+  /**
+   * Change the scoring rule. The host (or the only iPad) changes it at once, from the next count on:
+   * points already given, the pucks and whose turn it is stay as they are, and a round summary
+   * already on screen keeps the rule it was scored under. Both iPads are told and both say so
+   * (event `rule`). A guest only asks; the answer comes back as the host's `rule`. Returns true
+   * when this device changed it or sent the ask.
+   */
+  function setRule(v, local = true) {
+    if (!authority) {
+      if (!local) return false;
+      if (v !== 'difference' && v !== 'table') return false;
+      if (typeof o.peerPresent === 'function' && !o.peerPresent()) {
+        emit('notice', { text: 'Not connected to the other iPad yet.' });
+        return false;
+      }
+      return send({ t: 'rule', v });
+    }
+    const r = cleanRule(v, match.rule);
+    if (r === match.rule) return false;
+    match.rule = r;
+    send({ t: 'rule', v: r });
+    emit('rule', { rule: r, local });
+    return true;
+  }
+
   // -------------------------------------------------------------------------
   // Loop
 
@@ -611,6 +652,11 @@ export function createTable(o) {
     get epoch() {
       return epoch;
     },
+    /** The scoring rule in force. */
+    get rule() {
+      return match.rule;
+    },
+    setRule,
     get summary() {
       return summary;
     },

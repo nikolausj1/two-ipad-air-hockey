@@ -261,7 +261,9 @@ const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
   check(f.ok && shot, 'a fast flick up the picture is a shot');
   const pr = rim(shot);
   check(pr && missBy(pr) < 0.004, `powerSpeed straight up gives power 1: the path goes through the rim's centre (off by ${(pr ? missBy(pr) * 1000 : NaN).toFixed(2)} mm)`);
-  check(f.ev[0][0] === 'hold' && near(f.ev[0][2], 0.1, 0.005) && f.ev[0][3] === geo.handZ, 'the hold is where the finger is, at hand height');
+  // the hold's depth is where the finger's sight line meets hand height; the ball is drawn on that sight line (section 44)
+  const hp0 = f.ev[0][0] === 'hold' ? project(cam, f.ev[0][1], f.ev[0][2], f.ev[0][3], {}) : null;
+  check(hp0 && near(f.ev[0][2], 0.1, 0.005) && near(f.ev[0][3], geo.handZ, 1e-9) && Math.hypot(hp0.u - p.u, hp0.v - p.v) < 0.01, 'the hold is where the finger is, at hand height');
   const faster = shotOf(flick(p.u, p.v, 0, -speed * 1.03).ev);
   const slower = shotOf(flick(p.u, p.v, 0, -speed * 0.98).ev);
   const reach = (sh) => { const q = rim(sh); return q ? q.y : -Infinity; }; // a shot that never gets up to the rim is shorter than any
@@ -276,7 +278,7 @@ const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
   const huge = shotOf(flick(p.u, p.v, 0, -speed * 10).ev);
   const tiny = shotOf(flick(p.u, p.v, 0, -T.minShotSpeed * cam.L * 1.05).ev);
   const sp = (s) => Math.hypot(s.vx, s.vy, s.vz);
-  check(near(sp(huge) / perfectSpeed(geo, T, huge.x, huge.y), 1.9, 1e-6) && near(sp(tiny) / perfectSpeed(geo, T, tiny.x, tiny.y), 0.4, 1e-6), 'power is clamped to 0.4 .. 1.9');
+  check(near(sp(huge) / perfectSpeed(geo, T, huge.x, huge.y, huge.z), 1.9, 1e-6) && near(sp(tiny) / perfectSpeed(geo, T, tiny.x, tiny.y, tiny.z), 0.4, 1e-6), 'power is clamped to 0.4 .. 1.9');
   check(near(sp(shotOf(flick(p.u, p.v, 0, -speed * 1.5).ev)) / sp(shot), 1.5, 0.02), 'speed is linear in finger speed (powerCurve 1)');
 }
 {
@@ -368,7 +370,7 @@ const shotOf = (ev) => (ev.find((e) => e[0] === 'shot') || [])[1];
   for (let i = 1; i <= 15; i++) { t += 8; pt.move(hp.u, hp.v - (pxs * i * 8) / 1000, t); }
   pt.up(t + 4);
   const shot = shots[0];
-  const sp = shot && Math.hypot(shot.vx, shot.vy, shot.vz) / perfectSpeed(geo, T, shot.x, shot.y);
+  const sp = shot && Math.hypot(shot.vx, shot.vy, shot.vz) / perfectSpeed(geo, T, shot.x, shot.y, shot.z);
   check(pc.flickScale > 1.2 && near(sp, 1, 0.01), `a phone: powerSpeed x flickScale screen heights a second is power 1 (${(sp || 0).toFixed(3)})`);
   check(pxs > 2300 && pxs < 3100, `a phone's perfect flick is ${Math.round(pxs)} px/s: a 300-400 px thumb flick in 110-150 ms`);
 }

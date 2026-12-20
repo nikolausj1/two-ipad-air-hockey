@@ -282,21 +282,6 @@ export function createPlay(o) {
     return out;
   }
 
-  const ray = { x: 0, z: 0 };
-  /** The point at depth y on the sight line through picture point (u, v), or null. */
-  function onRay(u, v, y) {
-    if (!cam) return null;
-    const rx = (u - cam.cx) / cam.F;
-    const ru = (cam.cy - v) / cam.F;
-    const dy = cam.f[1] + ru * cam.u[1];
-    if (!(dy > 1e-6)) return null;
-    const k = (y - cam.ey) / dy;
-    if (!(k > 0)) return null;
-    ray.x = Math.max(-(geo.halfW - geo.ballR), Math.min(geo.halfW - geo.ballR, cam.ex + rx * k));
-    ray.z = Math.max(geo.ballR, Math.min(geo.handZ + 0.25, cam.ez + (cam.f[2] + ru * cam.u[2]) * k));
-    return ray;
-  }
-
   // --- the HUD --------------------------------------------------------------------------------
   const hud = createHoopsHud({ onCoin: () => dropCoin(), reducedMotion });
   hud.setLook(scene);
@@ -436,24 +421,19 @@ export function createPlay(o) {
     const id = view.pick(modelForPick, sx, sy);
     if (id < 0) return false;
     if (!ctl.grab(id)) return false;
-    const rec = { id, thrower: null, u: 0, v: 0 };
+    const rec = { id, thrower: null };
     rec.thrower = createThrow({
       cam,
       geo,
       tuning: tune,
-      onHold: (x, y, z) => {
-        // The shot leaves from (x, y, handZ), clamped to the hold area. The ball is drawn on the
-        // finger's own sight line at that depth, so it stays under the finger near the rail too.
-        const q = onRay(rec.u, rec.v, y);
-        if (q) ctl.hold(id, q.x, y, q.z);
-        else ctl.hold(id, x, y, z);
-      },
+      // The ball is drawn where throw.js holds it (on the finger's sight line), and a shot leaves from exactly there.
+      onHold: (x, y, z) => ctl.hold(id, x, y, z),
       onShot: (shot) => {
         const res = ctl.shoot(id, shot);
         if (res === 'shot') {
           shotsTaken += 1;
           const sp = Math.hypot(shot.vx, shot.vy, shot.vz);
-          sfx.shot(Math.min(1, sp / (perfectSpeed(geo, tune, shot.x, shot.y) * 1.6)));
+          sfx.shot(Math.min(1, sp / (perfectSpeed(geo, tune, shot.x, shot.y, shot.z) * 1.6)));
         }
       },
       onLift: (x, y) => ctl.drop(id, x, y),
@@ -463,10 +443,8 @@ export function createPlay(o) {
       },
     });
     const p = toLane(e);
-    rec.u = p.x;
-    rec.v = p.y;
-    if (!rec.thrower.down(p.x, p.y, e.timeStamp)) {
-      const b = mach.sim.balls.find((q) => q.id === id);
+    const b = mach.sim.balls.find((q) => q.id === id);
+    if (!rec.thrower.down(p.x, p.y, e.timeStamp, b)) {
       ctl.drop(id, b ? b.x : 0, b ? b.y : geo.ballR);
       return false;
     }
@@ -494,8 +472,6 @@ export function createPlay(o) {
     const list = co && co.length ? co : [e];
     for (const c of list) {
       const p = toLane(c);
-      rec.u = p.x;
-      rec.v = p.y;
       rec.thrower.move(p.x, p.y, c.timeStamp || e.timeStamp);
     }
   };
@@ -505,8 +481,6 @@ export function createPlay(o) {
     e.preventDefault();
     pointers.delete(e.pointerId);
     const p = toLane(e);
-    rec.u = p.x;
-    rec.v = p.y;
     rec.thrower.move(p.x, p.y, e.timeStamp);
     rec.thrower.up(e.timeStamp);
     syncHelp();

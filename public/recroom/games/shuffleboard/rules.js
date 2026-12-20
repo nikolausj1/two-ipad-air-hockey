@@ -10,6 +10,15 @@ export const TARGETS = [11, 15, 21];
 /** Default match target. */
 export const DEFAULT_TARGET = 15;
 
+/** The scoring rules a match can be played under. */
+export const RULES = ['difference', 'table'];
+/** The default rule, for everyone. */
+export const DEFAULT_RULE = 'difference';
+/** What the player reads for each rule. */
+export const RULE_NAMES = { difference: 'Difference', table: 'Table rules' };
+/** `v` if it is a rule, else `fallback`. */
+export const cleanRule = (v, fallback = DEFAULT_RULE) => (RULES.includes(v) ? v : fallback);
+
 /** Pucks closer than this (px) are level: two deepest that level score nothing, and a puck level with the other player's best does not count. */
 const LEVEL_PX = 0.5;
 
@@ -32,20 +41,41 @@ export function puckValue(geo, puck) {
 }
 
 /**
- * Score a round: only the player with the deepest puck scores, one value per
- * puck of theirs that lies deeper than the other player's deepest puck.
- * Pucks worth 0 and falling pucks are ignored.
+ * Score a round under `rule`. Pucks worth 0 and falling pucks are ignored under both.
+ *
+ * 'table' (bar shuffleboard): only the player with the deepest puck scores, one value per puck of
+ * theirs that lies deeper than the other player's deepest puck. `cutY` is that puck's depth.
+ *
+ * 'difference': every puck worth something counts for its owner. Each side adds its pucks up; the
+ * side with more scores the difference, equal totals score nothing. No `cutY`.
+ *
  * @param {object} geo laneGeometry(...)
  * @param {{id:number,owner:number,x:number,y:number,st?:number}[]} pucks
- * @returns {{winner: 0|1|null, points: number, counted: {id:number,value:number}[], cutY: number|null}}
+ * @param {'difference'|'table'} [rule]
+ * @returns {{rule: string, winner: 0|1|null, points: number, counted: {id:number,value:number,owner:number}[], cutY: number|null, totals: [number, number]}}
  */
-export function scoreRound(geo, pucks) {
+export function scoreRound(geo, pucks, rule = DEFAULT_RULE) {
   const live = [];
   for (const p of pucks) {
     const value = puckValue(geo, p);
     if (value > 0) live.push({ id: p.id, owner: p.owner, y: p.y, value });
   }
-  const none = { winner: null, points: 0, counted: [], cutY: null };
+  if (rule === 'difference') return scoreDifference(live);
+  return scoreTable(live);
+}
+
+function scoreDifference(live) {
+  const totals = [0, 0];
+  for (const p of live) totals[p.owner] += p.value;
+  const counted = live.slice().sort((a, b) => a.y - b.y).map((p) => ({ id: p.id, value: p.value, owner: p.owner }));
+  const winner = totals[0] === totals[1] ? null : totals[0] > totals[1] ? 0 : 1;
+  const points = winner === null ? 0 : Math.abs(totals[0] - totals[1]);
+  return { rule: 'difference', winner, points, counted, cutY: null, totals };
+}
+
+function scoreTable(live) {
+  const totals = [0, 0];
+  const none = { rule: 'table', winner: null, points: 0, counted: [], cutY: null, totals };
   if (!live.length) return none;
   const deepest = [Infinity, Infinity];
   for (const p of live) if (p.y < deepest[p.owner]) deepest[p.owner] = p.y;
@@ -63,19 +93,22 @@ export function scoreRound(geo, pucks) {
   const counted = live
     .filter((p) => p.owner === winner && (cutY === null || p.y < cutY - LEVEL_PX))
     .sort((a, b) => a.y - b.y)
-    .map((p) => ({ id: p.id, value: p.value }));
+    .map((p) => ({ id: p.id, value: p.value, owner: p.owner }));
   let points = 0;
   for (const c of counted) points += c.value;
-  return { winner, points, counted, cutY };
+  totals[winner] = points;
+  return { rule: 'table', winner, points, counted, cutY, totals };
 }
 
 /**
  * Match state: score, round, who shoots, pucks left.
- * @param {{target?: number, firstSeat?: number}} [opts]
+ * @param {{target?: number, firstSeat?: number, rule?: 'difference'|'table'}} [opts]
  */
-export function createMatch({ target = DEFAULT_TARGET, firstSeat = 0 } = {}) {
+export function createMatch({ target = DEFAULT_TARGET, firstSeat = 0, rule = DEFAULT_RULE } = {}) {
   const match = {
     target,
+    /** The scoring rule the match is played under; it may change between counts and is kept by reset. */
+    rule: cleanRule(rule),
     scores: [0, 0],
     round: 1,
     first: firstSeat,
@@ -138,9 +171,10 @@ export function createMatch({ target = DEFAULT_TARGET, firstSeat = 0 } = {}) {
       match.left = [PUCKS_EACH, PUCKS_EACH];
     },
     /** A new match; omitted fields keep their current values. */
-    reset({ firstSeat: seat, target: t } = {}) {
+    reset({ firstSeat: seat, target: t, rule: r } = {}) {
       if (seat !== undefined) match.first = seat;
       if (t !== undefined) match.target = t;
+      if (r !== undefined) match.rule = cleanRule(r, match.rule);
       match.scores = [0, 0];
       match.round = 1;
       match.left = [PUCKS_EACH, PUCKS_EACH];
@@ -151,6 +185,7 @@ export function createMatch({ target = DEFAULT_TARGET, firstSeat = 0 } = {}) {
     getState() {
       return {
         target: match.target,
+        rule: match.rule,
         scores: [match.scores[0], match.scores[1]],
         round: match.round,
         first: match.first,
@@ -162,6 +197,7 @@ export function createMatch({ target = DEFAULT_TARGET, firstSeat = 0 } = {}) {
     },
     setState(s) {
       match.target = s.target;
+      match.rule = cleanRule(s.rule, 'table'); // a state with no rule comes from a game that scored by the table
       match.scores = [s.scores[0], s.scores[1]];
       match.round = s.round;
       match.first = s.first;

@@ -4,6 +4,8 @@ import { TUNING, TUNING_META, sanitizeTuning, laneGeometry } from '../public/rec
 import { createSim, DT, FALL_S, ST } from '../public/recroom/games/shuffleboard/sim.js';
 import { createTurns, PHASE } from '../public/recroom/turns.js';
 import { PUCKS_EACH, TARGETS, DEFAULT_TARGET, puckValue, scoreRound, createMatch } from '../public/recroom/games/shuffleboard/rules.js';
+// These checks are the Table rules (the original scoring); the Difference rule has its own test, tools/recroom-shuffle-rules-test.mjs.
+const scoreTable = (geo, pucks) => scoreRound(geo, pucks, 'table');
 
 const cfg = { W: 810, H: 1080, G: 100 };
 let failures = 0;
@@ -309,37 +311,37 @@ function rest(sim, owner, x, y) {
   check(val(deep3) === 3 && val(mid2) === 2 && val(low1) === 1, 'examples: the named depths below are worth 3, 2 and 1');
   const ids = (res) => res.counted.map((c) => c.id).join(',');
 
-  let res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2, 2), at(0, low1, 3), at(1, geo.farFoulY - r - 1, 4)]);
+  let res = scoreTable(geo, [at(0, deep3, 1), at(0, mid2, 2), at(0, low1, 3), at(1, geo.farFoulY - r - 1, 4)]);
   check(res.winner === 0 && res.points === 6 && ids(res) === '1,2,3' && res.cutY === geo.farFoulY - r - 1, 'one player with all the deep pucks: seat 0 has 3, 2, 1 and seat 1 only a 1 behind them, so all of seat 0 scores 6');
 
-  res = scoreRound(geo, [at(0, deep3, 1), at(1, mid2 - 30, 2), at(0, mid2, 3), at(1, low1, 4), at(0, low1 - 10, 5)]);
+  res = scoreTable(geo, [at(0, deep3, 1), at(1, mid2 - 30, 2), at(0, mid2, 3), at(1, low1, 4), at(0, low1 - 10, 5)]);
   check(res.winner === 0 && ids(res) === '1' && res.points === 3 && res.cutY === mid2 - 30, 'interleaved: only seat 0 pucks deeper than seat 1 best puck count (3 only; the 2 and the 1 are shallower)');
 
-  res = scoreRound(geo, [at(0, deep3, 1), at(0, deep3 + 60, 2), at(1, deep3 + 120, 3), at(1, low1, 4)]);
+  res = scoreTable(geo, [at(0, deep3, 1), at(0, deep3 + 60, 2), at(1, deep3 + 120, 3), at(1, low1, 4)]);
   check(res.winner === 0 && res.points === 6 && ids(res) === '1,2', 'interleaved: seat 0 two pucks both beat the best of seat 1, so both score (3 + 3)');
 
-  res = scoreRound(geo, [at(1, geo.y0 - 2, 1), at(0, deep3, 2), at(1, low1, 3)]);
+  res = scoreTable(geo, [at(1, geo.y0 - 2, 1), at(0, deep3, 2), at(1, low1, 3)]);
   check(res.winner === 1 && res.points === 4 && ids(res) === '1' && res.cutY === deep3, 'a hanger: seat 1 puck hanging off the far edge (4) wins the round; their 1 is shallower than the 3 of seat 0, so only the hanger scores 4');
-  res = scoreRound(geo, [at(1, geo.y0 - 2, 1), at(0, deep3, 2), at(1, deep3 - 5, 3)]);
+  res = scoreTable(geo, [at(1, geo.y0 - 2, 1), at(0, deep3, 2), at(1, deep3 - 5, 3)]);
   check(res.winner === 1 && res.points === 7 && ids(res) === '1,3', 'a hanger: hanger (4) plus a second seat 1 puck deeper than the opponent (3) scores 7');
 
-  res = scoreRound(geo, []);
+  res = scoreTable(geo, []);
   check(res.winner === null && res.points === 0 && res.counted.length === 0 && res.cutY === null, 'empty table: nobody scores');
-  res = scoreRound(geo, [at(0, geo.farFoulY + 20, 1), { id: 2, owner: 1, x: 405, y: 100, st: ST.FALLING }]);
+  res = scoreTable(geo, [at(0, geo.farFoulY + 20, 1), { id: 2, owner: 1, x: 405, y: 100, st: ST.FALLING }]);
   check(res.winner === null && res.points === 0, 'only worthless pucks (short of the foul line, or falling): nobody scores');
 
-  res = scoreRound(geo, [at(1, mid2, 1), at(1, low1, 2)]);
+  res = scoreTable(geo, [at(1, mid2, 1), at(1, low1, 2)]);
   check(res.winner === 1 && res.points === 3 && res.cutY === null && ids(res) === '1,2', 'only one player on the table: all of their pucks score (2 + 1) and there is no cut line');
 
-  res = scoreRound(geo, [at(0, deep3, 1), at(1, deep3 + 0.3, 2)]);
+  res = scoreTable(geo, [at(0, deep3, 1), at(1, deep3 + 0.3, 2)]);
   check(res.winner === null && res.points === 0, 'level deepest pucks (0.3 px apart): nobody scores');
-  res = scoreRound(geo, [at(0, deep3, 1), at(1, deep3 + 0.6, 2)]);
+  res = scoreTable(geo, [at(0, deep3, 1), at(1, deep3 + 0.6, 2)]);
   check(res.winner === 0 && res.points === 3, 'deepest pucks 0.6 px apart are not level: the deeper puck wins');
   // Seat 0 wins on its 3; its second puck sits level with seat 1's best (0.06 px deeper, as two pucks
   // that came to rest side by side do). Level is not deeper, so it does not count.
-  res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2 - 0.06, 2), at(1, mid2, 3)]);
+  res = scoreTable(geo, [at(0, deep3, 1), at(0, mid2 - 0.06, 2), at(1, mid2, 3)]);
   check(res.winner === 0 && res.points === 3 && ids(res) === '1', 'a puck level with the other player\'s best (0.06 px deeper) does not count');
-  res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2 - 0.6, 2), at(1, mid2, 3)]);
+  res = scoreTable(geo, [at(0, deep3, 1), at(0, mid2 - 0.6, 2), at(1, mid2, 3)]);
   check(res.winner === 0 && res.points === 5 && ids(res) === '1,2', '...but 0.6 px deeper it does (3 + 2)');
 
   // A landscape screen: the puck follows the height, so a 3 is still a fair target.
@@ -351,11 +353,11 @@ function rest(sim, owner, x, y) {
     check(room(land) > 0.4 && room(portrait) > 0.4, `landscape: a puck still fits well inside the 3 zone (room ${room(land).toFixed(2)}, portrait ${room(portrait).toFixed(2)})`);
   }
 
-  res = scoreRound(geo, [at(0, deep3, 1), at(0, mid2, 2), at(1, deep3 + 400, 3)]);
+  res = scoreTable(geo, [at(0, deep3, 1), at(0, mid2, 2), at(1, deep3 + 400, 3)]);
   check(res.winner === 0 && res.counted[0].id === 1 && res.counted[1].id === 2, 'counted is listed deepest first');
   const before = JSON.stringify([at(0, deep3, 1), at(1, mid2, 2)]);
   const pk = [at(0, deep3, 1), at(1, mid2, 2)];
-  scoreRound(geo, pk);
+  scoreTable(geo, pk);
   check(JSON.stringify(pk) === before, 'scoreRound does not modify the pucks');
 }
 
@@ -439,7 +441,7 @@ function rest(sim, owner, x, y) {
   }
   check(ok && seats.join('') === '01010101', 'full round: seats alternate 0 1 0 1 0 1 0 1 through match and turns together');
   check(lastSettle === true && turns.phase === PHASE.PAUSE && match.roundDone && turns.turn === 1, 'full round: the eighth shot settles into PAUSE with the table still facing seat 1');
-  const result = scoreRound(geo, sim.pucks);
+  const result = scoreTable(geo, sim.pucks);
   const { over, nextFirst } = match.endRound(result);
   check(!over && nextFirst === (result.winner === null ? 0 : result.winner), 'full round: next first shooter follows the hammer rule (winner, or unchanged when nobody scored)');
   turns.onPauseDone({ nextSeat: nextFirst, over });

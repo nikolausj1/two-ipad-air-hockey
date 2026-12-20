@@ -839,10 +839,10 @@ names, never in the repo.
   edge, so its ends lie on the floor's own lines.
 - The aim mat is a touch surface and stays a flat square (a glass plate with the look's piping, the same ghost of the
   board on it): the finger maps to the board exactly as in Classic. The dart stand and the three chips are drawn as before.
-- The dart in the hand is seen from behind and a little above (pitch 1.1, 1.18 times the classic length): tail toward the
+- The held dart is seen from behind and a little above (pitch 1.1, 1.18 times the classic length): tail toward the
   eye, tip toward the vanishing point. It follows the finger exactly (the tip stands up the picture on the line from the
   finger to the vanishing point).
-- The flight is real perspective: the dart goes in a straight line in space from the hand (at 0.6 of the wall's distance) to
+- The flight is real perspective: the dart goes in a straight line in space from the held dart (at 0.6 of the wall's distance) to
   the landing point on the wall, plus a slight arc (80 px at the wall's scale), and the picture is the eye's, so it
   shrinks and climbs toward the vanishing point, slowing as it nears the wall. It lands at the same moment as the classic
   flight, the size and pose of a dart in the board (the same `seed` lean and roll).
@@ -863,9 +863,9 @@ value ignored), the same throws landing in the same bed in both views, classic u
 without NaN in every look and geometry, one vanishing point (floor rows, held dart's axis, flight path and size).
 `recroom-darts-view-check.mjs` also draws first person in every look, geometry and scale.
 
-### Round two: the dart in your hand, in real 3D (2026-12-17)
+### Round two: the held dart, in real 3D (2026-12-17)
 
-The near iPad is now the thrower's own view from the throw line. With WebGL2 the darts and the hand are real 3D; without
+The near iPad is now the thrower's own view from the throw line. With WebGL2 the darts are real 3D; without
 it the runner shows Classic and says so (below). Everything in the list above about the wall, floor, throw line and
 vanishing point still holds; what changed:
 
@@ -874,21 +874,20 @@ vanishing point still holds; what changed:
 - `fpscene.js` (pure, tested in node): the camera and every pose. The wall is the plane z = 0 in lane units; the eye is at
   (`geo.cx`, `geo.by`, `D = FP.EYE * Rd`); the picture is a shift lens on the wall, so a point on the wall is drawn exactly
   where the lane puts it and the 3D picture sits on the 2D one. `clipMatrix(cam, ctx.getTransform(), cw, ch)` folds in
-  the canvas transform (turned table, guest offset, one iPad's half scale). Poses: `handPose` (grip drawn
-  `FP.GRIP_UP * Rd` above the finger at depth `FP.HAND_Z * D`, the dart pointing at the aim), `stuckPose` (point in the
-  board, tail toward the eye and a little up, from the same `seed` lean), `flightPose` (from the hand's pose to the
+  the canvas transform (turned table, guest offset, one iPad's half scale). Poses: `heldPose` (grip drawn
+  `FP.GRIP_UP * Rd` above the finger at depth `FP.HELD_Z * D`, the dart pointing at the aim), `stuckPose` (point in the
+  board, tail toward the eye and a little up, from the same `seed` lean), `flightPose` (from the held pose to the
   stuck pose on a small arc; it only gets smaller), `pullPose` (out of the board, carried down across the seam to the
-  thrower's hand, then gone), `shelfPose` (a bounce-out lying on the shelf).
+  thrower's side, then gone), `shelfPose` (a bounce-out lying on the shelf).
 - `view-fp3d.js`: one shared offscreen WebGL2 canvas (`gl/kit.js`, no stencil) for every view. Each dart is lathed from
   `dartart.js`'s own profiles and colours (barrel kind and knurl, shaft, point, the set's flight shape painted onto
-  four vanes), so the 22 g brass Pub dart is the same dart as the classic drawing. The hand is tapered capsules
-  (`HAND_BONES`, cm) reaching up from below the dart, lit from behind by the scene's lamp. Shadows fall on the board
+  four vanes), so the 22 g brass Pub dart is the same dart as the classic drawing. Shadows fall on the board
   (three soft passes). The picture is drawn into a scissored box and copied into the 2D canvas at two points of the
-  draw order: darts in the board after the far layer (before label and ring), the hand, the flight and pulled darts
+  draw order: darts in the board after the far layer (before label and ring), the held dart, the flight and pulled darts
   after the near layer, chips and stand.
-- The hand rests at the pad's centre holding the next dart when you may throw; a finger moves it and the dart turns to
-  point at the ring; a flick lets the dart go and the empty hand follows through and drops away; it comes back up with
-  the next dart. When this iPad may not throw (`canThrow` false and no finger down) the hand stays down out of the picture.
+- The next dart rests at the pad's centre when you may throw; a finger moves it and the dart turns to
+  point at the ring; a flick lets the dart go; the next one comes back up after the visit's pull. When this iPad may not
+  throw (`canThrow` false and no finger down) the dart stays down out of the picture.
 - The far iPad: the board as Classic plus the 3D darts standing out of it with their shadows. The dart stand (darts
   left), the three weight chips, the label, the calls and the ring are the classic 2D pieces in their usual places.
 - `dartart.js` exports `FLIGHT_SHAPES`, `FLIGHT_EXTRA`, `dartProfile`, `TIP_LEN`, `FLIGHT_FROM`, `SHAFT_END` (append only).
@@ -896,13 +895,13 @@ vanishing point still holds; what changed:
   Classic, `play.style` reads 0, `play.setStyle(1)` returns the notice and changes nothing, and the notice is shown once:
   `First person needs WebGL2, which this iPad does not have: the Classic view is shown.` Under node (tests) `has3d()` is
   false and the 2D first-person drawing above is used.
-- Help line in first person: `Rest a finger on the dart in your hand and move it to aim: the ring on the board follows.
+- Help line in first person (the words "in your hand" were dropped on 2026-12-17, section 16): `Rest a finger on the dart and move it to aim: the ring on the board follows.
   Then flick toward the board.`
-- Dev page: `scene=rest` (the hand holding the next dart), `scene=pull&t=0..2400`, `hx=`, `hy=` (the finger, lane px) in
+- Dev page: `scene=rest` (the held dart at rest), `scene=pull&t=0..2400`, `hx=`, `hy=` (the finger, lane px) in
   `scene=empty` and `scene=full`.
 - Test: `tools/recroom-darts-fp3d-test.mjs` (the clip matrix matches the 2D picture in every transform, wall points
-  exactly on the lane, hand points at the aim, flight starts in the hand and ends in the stuck pose and only shrinks,
-  pull comes to the thrower, bounce on the shelf, hand bones sane).
+  exactly on the lane, the held dart points at the aim, flight starts at the held dart and ends in the stuck pose and only shrinks,
+  pull comes to the thrower, bounce on the shelf).
 
 ## 15. As built: the Arcade landing and silent counting (2026-12-17)
 
@@ -923,3 +922,39 @@ not liked; the landing should be "like hard plastic going into hard plastic".
   with no look, so a plastic version needs a one-line change there. Left as is.
 - The new kits use their own noise stream, so the noise grain of the other baked sounds (wall,
   wire, floor and so on) differs slightly from before; the sounds are the same.
+
+## 16. As built: no hand in first-person darts (2026-12-19)
+
+The owner, 2026-12-19, on the sculpted hand: "The hand looks bad. Let's remove the hand."
+
+There is no hand. First-person darts shows the dart alone: the held dart under the finger, the dart in the air and the
+darts in the board. There is no switch and no saved choice. Nothing about where a dart lands, scoring, the flick, the
+help lines or what the two iPads send changed.
+
+History, in two lines: on 2026-12-17 a sculpted hand with a sleeve and a show/hide switch were built, over the capsule
+hand of section 14, and on 2026-12-19 they were removed. Do not bring a hand back unless the owner asks.
+
+What is true now:
+
+- The held dart (`view-fp.js`, `fpscene.js` `heldPose`) sits where the finger is, the same place, tilt and size it had
+  with the hand hidden. It comes up at once: nothing waits for a mesh. The names left are about the dart:
+  `FP.HELD_Z`, `FP.HELD_ROLL`, `heldPose`, `drawHeldDart` (the 2D drawing used where there is no WebGL2).
+- The dart comes up only for the person at this screen. `play.js` sends `m.mine` (false on the computer's turn) and
+  `view-fp.js` brings a dart up only when it is true, or when this iPad may throw. During the computer's visit no dart
+  waits at the bottom of the lane while the help line reads "The computer is throwing." `play.offered` (read only, for
+  checks) says whether the view is offered a dart at the last frame. The model's `m.hand` keeps its name: it is the
+  held dart's place, and the Classic view draws from it too.
+- Help lines in first person: "Put a finger on the dart and flick toward the board. A harder flick lands higher." and
+  "Rest a finger on the dart and move it to aim: the ring on the board follows. Then flick toward the board."
+- Gone: `handmesh.js`, `handworker.js`, `dev/darts-hand.html` and `dev/darts-hand.js`,
+  `tools/recroom-darts-hand-test.mjs`; in `view-fp3d.js` the hand and sleeve shaders, the mesh build, the bones, the
+  fingers' shade on the barrel (`uPads`) and the per-room fill light for the hand; in `fpscene.js` the hand's motion,
+  its top and the elbow; in `view-fp.js` the lean, the elbow, the hold for the mesh and the lowering below the score
+  chip; in `play.js` `play.hand`, `play.setHand` and the saved choice `recRoom.darts.hand.v1` (an old value left in
+  storage is never read), and `m.chipFloor`. The menu button for it is gone from `index.html` and `main.js`.
+- Tests: `recroom-darts-style-test.mjs` checks that `play.hand` and `play.setHand` do not exist in either view,
+  that nothing about a hand is saved, that a dart is offered to the view on the person's turn and not on the
+  computer's, and that no module in `games/darts/` exports a name with "hand" in it. `recroom-darts-fp3d-test.mjs`
+  checks that `fpscene.js` and `view-fp3d.js` export nothing for a hand, an elbow, a sleeve or skin and that a dart to
+  draw carries no hand pose.
+- The Classic view is untouched.

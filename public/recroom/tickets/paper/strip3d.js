@@ -14,7 +14,16 @@
 // 39.2): no fold into a block, no flight. `onFold` then `onFolded({ count })` come once, when it has landed
 // (asleep, or at most SETTLE_MAX_S / SETTLE_HELD_S after the let-go); `folded` is true from then. Lying
 // there the sim is dormant, nothing is drawn, and the canvas (full screen during a hold) goes back to a box
-// that holds all the fallen paper. It is not picked up again (it would take touches meant for buttons).
+// that holds all the fallen paper.
+//
+// Picked up again (CONTRACT 42): from the moment torn paper leaves the hand (falling or landed) until clear()
+// or dispose(), a finger on it takes it again, as often as the player likes. A finger on an end of a run
+// (the end ticket, or anywhere on a run of one or two tickets), or on paper still in the air, lifts it as the
+// hold after the rip does. A finger anywhere else on paper lying on the floor pushes it: the paper under the
+// fingertip slides over the floor with the finger and drags and shoves the rest, and stays where it is left.
+// A touch that starts on a control (a button, a link, anything with a role a player presses), or inside the
+// shell's menu and dialogs, is never taken, even with paper lying over it. None of the callbacks fire again;
+// the stub left in the slot is not taken; reduced motion and no WebGL: no pick-up.
 //
 // Headless: with no document or no WebGL it still runs the sim and calls every callback;
 // `_tick(seconds)` advances it by hand for tests, and `opts.renderer` / `opts.reducedMotion` replace the
@@ -50,6 +59,14 @@ const FREEZE_SPEED = 0.06; // m/s: ... if nothing moves faster than this
 const FREEZE_MAX_S = 6; // ... and whatever it is doing after this
 const REST_MARGIN = 16; // px around the fallen paper kept in the canvas (its shadow and a ticket's thickness)
 const RUSTLE_MS = 110; // at most one rustle call this often
+// Picking the torn paper up again (CONTRACT 42)
+const END_TICKETS = 1; // a finger this many tickets or less from a free end of a run lifts it
+const SHORT_RUN = 2; // a run of this many tickets or fewer is all end
+const AIR_SPEED = 0.2; // m/s: paper under the finger moving faster than this is still falling, and any touch catches it
+const PUSH_REACH = 0.25; // m: a push target is never farther than this from where the finger went down (a ray near the horizon)
+// What a player presses: a touch that starts on one of these is never taken by the paper. The shell's menu
+// and dialogs sit above everything, so a touch anywhere in them is theirs too.
+const CONTROL = 'button, a[href], input, select, textarea, summary, label, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [contenteditable="true"], [tabindex]:not([tabindex="-1"]), #menu, #confirm, #options';
 
 // ---- the camera ---------------------------------------------------------------------------
 // W5's fitCamera when render.js has it; otherwise this one, which does the same (35.2): the slot
@@ -708,8 +725,21 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       const tt = (drag.d - (ray.o[0] * drag.n[0] + ray.o[1] * drag.n[1] + ray.o[2] * drag.n[2])) / den;
       if (tt > 0.05 && tt < drag.t * 4) t = tt;
     }
-    const p = [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t, ray.o[2] + ray.d[2] * t];
-    p[1] = Math.max(P.floorY + HOLD_FLOOR, p[1]);
+    let p = [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t, ray.o[2] + ray.d[2] * t];
+    const low = P.floorY + HOLD_FLOOR;
+    if (p[1] < low && ray.d[1] < -1e-3) {
+      // below the floor in that plane: the finger has come nearer than the paper. It carries it along just above
+      // the floor to under the finger, and the upright plane moves with it (lifted again, it rises from there)
+      const t2 = (low - ray.o[1]) / ray.d[1];
+      if (t2 > 0.05) {
+        p = [ray.o[0] + ray.d[0] * t2, low, ray.o[2] + ray.d[2] * t2];
+        p[2] = Math.max(P.faceZ + HOLD_WALL, p[2]);
+        if (Number.isFinite(P.frontZ)) p[2] = Math.min(P.frontZ - HOLD_WALL, p[2]);
+        drag.d = p[0] * drag.n[0] + p[1] * drag.n[1] + p[2] * drag.n[2];
+        drag.t = t2;
+      }
+    }
+    p[1] = Math.max(low, p[1]);
     p[2] = Math.max(P.faceZ + HOLD_WALL, p[2]);
     if (Number.isFinite(P.frontZ)) p[2] = Math.min(P.frontZ - HOLD_WALL, p[2]);
     return p;
@@ -722,7 +752,88 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     drag = null;
     if (sim.grabbing) sim.release();
     if (isTorn && !handing) settleFrom = sim.time;
+    if (isFolded) landedAt = sim.time; // picked up again after the landing: it is given its time to settle afresh
     start();
+  }
+
+  // Where a pushing finger is: on the level of the paper it pushes (the horizontal plane through the point it
+  // went down on), between the cabinet face and the glass. Its height is the paper's own (the sim ignores it).
+  function pushAt(e) {
+    const ray = rayAt(e);
+    if (!ray) return null;
+    const P = sim.params;
+    const py = drag.p0[1];
+    let p = null;
+    if (ray.d[1] < -1e-3) {
+      const t = (py - ray.o[1]) / ray.d[1];
+      if (t > 0.05) p = [ray.o[0] + ray.d[0] * t, py, ray.o[2] + ray.d[2] * t];
+    }
+    if (!p) return drag.last || null; // the ray runs above the paper's level: stay where it was
+    const ox = p[0] - drag.p0[0], oz = p[2] - drag.p0[2];
+    const r = Math.hypot(ox, oz);
+    if (r > PUSH_REACH) { p[0] = drag.p0[0] + (ox * PUSH_REACH) / r; p[2] = drag.p0[2] + (oz * PUSH_REACH) / r; }
+    p[2] = Math.max(P.faceZ + HOLD_WALL, p[2]);
+    if (Number.isFinite(P.frontZ)) p[2] = Math.min(P.frontZ - HOLD_WALL, p[2]);
+    drag.last = p;
+    return p;
+  }
+
+  // Does this touch start on something a player presses (or in the shell's menu)? Then it is never the paper's.
+  function onControl(e) {
+    let t = e && e.target;
+    if (t && t.nodeType === 3) t = t.parentElement; // a text node
+    try {
+      return !!(t && typeof t.closest === 'function' && t.closest(CONTROL));
+    } catch {
+      return false;
+    }
+  }
+
+  // The torn paper, falling or lying on the floor, under a new finger: the end of a run lifts it, anywhere else
+  // on the floor pushes it (CONTRACT 42). Returns true if the touch was taken.
+  function retouch(e) {
+    if (calm || !rend || !place || !isTorn || sim.particles === 0) return false;
+    if (onControl(e)) return false;
+    const ray = rayAt(e);
+    if (!ray) return false;
+    const o = [ray.o[0], ray.o[1], ray.o[2]];
+    const pk = sim.pick(o, ray.d);
+    if (!pk) return false;
+    const piece = sim.piece;
+    const pc = piece[pk.particle];
+    if (pc === sim.attachedPiece) return false; // the stub still in the slot stays there
+    // the run's ends: its first and last rows (a run is one piece: it was cut loose by a tear at each end)
+    let rMin = Infinity, rMax = -Infinity;
+    const row = sim.row, kin = sim.kin;
+    for (let i = 0; i < sim.particles; i++) {
+      if (piece[i] !== pc || kin[i]) continue;
+      if (row[i] < rMin) rMin = row[i];
+      if (row[i] > rMax) rMax = row[i];
+    }
+    const R = sim.dims.R;
+    const hit = sim.grab(o, ray.d);
+    if (!hit) return false;
+    if (piece[hit.particle] !== pc) { sim.release(); return false; }
+    const r = row[hit.particle];
+    const atEnd = rMax - rMin <= SHORT_RUN * R || r - rMin <= END_TICKETS * R || rMax - r <= END_TICKETS * R;
+    const vv = sim.v, h3 = hit.particle * 3;
+    const inAir = Math.hypot(vv[h3], vv[h3 + 1], vv[h3 + 2]) > AIR_SPEED;
+    const lift = atEnd || inAir;
+    if (sim.hold({ push: !lift }) < 0) {
+      sim.release();
+      return false;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation(); // one strip takes the touch: another strip's listener on `document` must not also get it
+    const cam = view.cam;
+    const f3 = sub(cam.target, cam.eye);
+    const fwd = norm([f3[0], 0, f3[2]]);
+    const hp = hit.point;
+    drag = { id: e.pointerId, t: hit.t, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: 0, n: fwd, d: dot(fwd, hp), mode: lift ? 'lift' : 'push', p0: hp.slice(), last: null, again: true };
+    if (lift) wasHeld = true; // let go before it has landed, it falls further: it is given longer to land
+    setView(true); // carried or pushed, the paper may go anywhere on the screen
+    start();
+    return true;
   }
 
   function rayAt(e) {
@@ -736,7 +847,9 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
 
   function onDown(e) {
     if (drag && e.pointerId !== drag.id && !gone && rend) {
-      // a second finger on this paper: the hand lets go (a second touch elsewhere is someone else's)
+      // a second finger on this paper: the hand lets go (a second touch elsewhere is someone else's, and a touch
+      // on a button is the button's even with the carried paper over it: CONTRACT 42)
+      if (onControl(e)) return;
       const r2 = rayAt(e);
       if (r2 && paperUnder(r2)) {
         e.preventDefault();
@@ -745,8 +858,10 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       }
       return;
     }
-    if (gone || drag || !rend || !place || phase === 'idle' || isFolded || handing) return;
+    if (gone || drag || !rend || !place || phase === 'idle') return;
     if (e.button !== undefined && e.button > 0) return;
+    if (isTorn) { retouch(e); return; } // torn off: falling or lying on the floor (CONTRACT 42)
+    if (isFolded || handing) return;
     const ray = rayAt(e);
     if (!ray) return;
     const hit = sim.grab([ray.o[0], ray.o[1], ray.o[2]], ray.d);
@@ -773,7 +888,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
       return;
     }
     drag.moved = Math.max(drag.moved, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
-    const at = fingerAt(e);
+    const at = drag.mode === 'push' ? pushAt(e) : fingerAt(e);
     if (at) sim.drag(at);
     // Pulled far enough: rip it off at the slot, and keep hold of the torn run.
     if (!isTorn && drag.moved >= RIP_PX) {
@@ -858,6 +973,7 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     }
     rend = null;
     if (el.parentNode) el.parentNode.removeChild(el);
+    if (live) live.delete(api);
   }
 
   const api = {
@@ -882,5 +998,8 @@ export function createPaperStrip({ title = HOUSE_TITLE, paper = 'buff', seed = 1
     get _renderer() { return rend; },
     get _placement() { return place; },
   };
+  // for checks in the browser, like window.__rr: the strips alive on the page
+  const live = typeof window !== 'undefined' ? (window.__paperStrips = window.__paperStrips || new Set()) : null;
+  if (live) live.add(api);
   return api;
 }

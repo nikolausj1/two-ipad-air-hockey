@@ -455,6 +455,20 @@ function fxGeometry(spill) {
 
 const STOOLS = [[1.05, 1.25], [1.2, 0.55], [-1.05, 2.95]];
 
+/**
+ * The Far view's keep-outs (keepout.js): where a bag may not come to rest, as boxes round what stands
+ * on the carpet, [x0, x1, y0, y1, top] in metres before the Far shift. The row of cabinets and the
+ * wall behind it are one block across the room: a long bag thumps into the cabinets' fronts and drops.
+ */
+export const FAR_KEEP_OUT = [
+  [-12, 12, ROW_Y, WALL_Y + 0.3, 2.2], // the cabinets and the wall
+  [COUNTER.x - COUNTER.d, COUNTER.x, COUNTER.y0, COUNTER.y1, COUNTER.h], // the prize counter
+  [CHANGE.x, CHANGE.x + 0.42, CHANGE.y - 0.25, CHANGE.y + 0.25, 1.5], // the token machine
+  [CUP.x - 0.07, CUP.x + 0.07, CUP.y - 0.07, CUP.y + 0.07, 0.1], // the cup on the floor
+  [WIND_SPOT.x - 0.15, WIND_SPOT.x + 0.15, WIND_SPOT.y - 0.15, WIND_SPOT.y + 0.15, 0.35], // the fan
+  ...STOOLS.map(([x, y]) => [x - 0.19, x + 0.19, y - 0.19, y + 0.19, 0.65]),
+];
+
 // the cabinets' colours (sRGB): body laminate; their lights
 const CAB = [[0.55, 0.1, 0.32], [0.08, 0.3, 0.45], [0.62, 0.36, 0.06], [0.12, 0.38, 0.16], [0.2, 0.16, 0.5], [0.58, 0.12, 0.1], [0.3, 0.12, 0.42]];
 const GLOW = [[1.0, 0.22, 0.65], [0.15, 0.95, 0.9], [1.0, 0.75, 0.15], [0.3, 1.0, 0.45], [0.45, 0.45, 1.0], [1.0, 0.35, 0.15], [0.75, 0.3, 1.0]];
@@ -494,6 +508,7 @@ layout(location=1) in vec3 aNrm;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aEx;
 uniform mat4 uVP;
+uniform vec3 uOff; // the Far view: the room beyond the line stands this much further off, as the board does
 ${GLSL_FAN}
 out vec3 vPos; out vec3 vN; out vec2 vUV; out vec4 vEx;
 void main() {
@@ -514,6 +529,7 @@ void main() {
     P = q;
   }
   if (mode >= 1) { P = FANP + yawed(P); N = yawed(N); }
+  P += uOff;
   vPos = P; vN = N; vUV = aUV; vEx = aEx;
   gl_Position = uVP * vec4(P, 1.0);
 }`;
@@ -710,7 +726,8 @@ uniform mat4 uVP;
 out vec3 vPos;
 void main() { vPos = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
 
-const FS_FLOOR = (glsl) => `#version 300 es
+// `sh`: the Far view's shift (geo.shift): the worn carpet in front of the cabinets moves with them.
+const FS_FLOOR = (glsl, sh = 0) => `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2DShadow;
@@ -866,7 +883,7 @@ void main() {
   vec3 alb = c * (0.62 + 0.35 * fib);
   // worn paths: the thrower's spot behind the line, the stretch to the board, the row's fronts
   float wearT = exp(-pow((p.x) / 0.5, 2.0) - pow((p.y + 0.35) / 0.4, 2.0));
-  float wearR = exp(-pow((p.y - ${(ROW_Y - 0.35).toFixed(2)}) / 0.3, 2.0)) * (0.6 + 0.4 * vnoise(vec2(p.x * 2.0, 1.0)));
+  float wearR = exp(-pow((p.y - ${(ROW_Y + sh - 0.35).toFixed(2)}) / 0.3, 2.0)) * (0.6 + 0.4 * vnoise(vec2(p.x * 2.0, 1.0)));
   float wear = clamp(wearT * 0.8 + wearR * 0.6, 0.0, 1.0) * (0.6 + 0.4 * fbm(p * 5.0));
   alb = mix(alb, vec3(dot(alb, vec3(0.3, 0.5, 0.2))) * 1.05 + 0.004, wear * 0.4);
   conf *= 1.0 - 0.45 * wear;
@@ -915,11 +932,12 @@ layout(location=1) in vec3 aNrm;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aEx;
 uniform mat4 uVP;
+uniform vec3 uOff;
 out vec2 vC; out float vA; out vec3 vCol;
 void main() {
   float cs = cos(aEx.z), sn = sin(aEx.z);
   vec2 q = aUV * aEx.xy;
-  vec3 p = aPos + vec3(q.x * cs - q.y * sn, q.x * sn + q.y * cs, 0.0);
+  vec3 p = aPos + vec3(q.x * cs - q.y * sn, q.x * sn + q.y * cs, 0.0) + uOff;
   vC = aUV; vA = aEx.w; vCol = aNrm;
   gl_Position = uVP * vec4(p, 1.0);
 }`;
@@ -941,8 +959,9 @@ layout(location=0) in vec3 aPos;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aEx;
 uniform mat4 uVP;
+uniform vec3 uOff;
 out vec2 vUV; out vec4 vEx;
-void main() { vUV = aUV; vEx = aEx; gl_Position = uVP * vec4(aPos, 1.0); }`;
+void main() { vUV = aUV; vEx = aEx; gl_Position = uVP * vec4(aPos + uOff, 1.0); }`;
 const FS_SIGN = `#version 300 es
 precision highp float;
 uniform sampler2D uNeon;
@@ -966,7 +985,7 @@ void main() {
  */
 export function createArcade(kit, geo, o) {
   const gl = kit.gl;
-  void geo;
+  const off = geo && geo.shift ? geo.shift : 0; // the Far view: the room beyond the line moves down with the board
   const R = rng(5150);
 
   // ---- the lights: the screens' and the neon's spill (the key and the room come from theme.js) ----
@@ -978,18 +997,18 @@ export function createArcade(kit, geo, o) {
     const i = Math.round((x - ROW_X0) / ROW_STEP);
     const g = GLOW[i % 6];
     const k = 0.32;
-    lights.push({ x, y: ROW_Y - 0.35, z: 1.15, r: g[0] * k, g: g[1] * k, b: g[2] * k });
+    lights.push({ x, y: ROW_Y - 0.35 + off, z: 1.15, r: g[0] * k, g: g[1] * k, b: g[2] * k });
     lightBase.push([g[0] * k, g[1] * k, g[2] * k]);
     lightGroup.push(-1);
   });
   {
     // the counter's neon (flicker group 2) and the token machine's panel
     const g = GLOW[0], k = 0.22;
-    lights.push({ x: COUNTER.x + 0.35, y: 0.1, z: 0.6, r: g[0] * k, g: g[1] * k, b: g[2] * k });
+    lights.push({ x: COUNTER.x + 0.35, y: 0.1 + off, z: 0.6, r: g[0] * k, g: g[1] * k, b: g[2] * k });
     lightBase.push([g[0] * k, g[1] * k, g[2] * k]);
     lightGroup.push(2);
     const h = GLOW[1], kk = 0.16;
-    lights.push({ x: CHANGE.x - 0.3, y: CHANGE.y, z: 0.9, r: h[0] * kk, g: h[1] * kk, b: h[2] * kk });
+    lights.push({ x: CHANGE.x - 0.3, y: CHANGE.y + off, z: 0.9, r: h[0] * kk, g: h[1] * kk, b: h[2] * kk });
     lightBase.push([h[0] * kk, h[1] * kk, h[2] * kk]);
     lightGroup.push(-1);
   }
@@ -1055,7 +1074,7 @@ export function createArcade(kit, geo, o) {
   const neon = kit.texture(paintNeon(), { mipmap: true, repeat: false, srgb: false, aniso: 4 });
   const pDepth = kit.program(VS, FS_DEPTH);
   const pColour = kit.program(VS, FS(o.glsl));
-  const pFloor = kit.program(VS_FLOOR, FS_FLOOR(o.glsl));
+  const pFloor = kit.program(VS_FLOOR, FS_FLOOR(o.glsl, off));
   const pFx = kit.program(VS_FX, FS_FX);
   const pSign = kit.program(VS_SIGN, FS_SIGN);
 
@@ -1150,6 +1169,7 @@ export function createArcade(kit, geo, o) {
       if (pass === 'shadow') {
         pDepth.use();
         gl.uniformMatrix4fv(pDepth.u.uVP, false, u.viewProj);
+        gl.uniform3f(pDepth.u.uOff, 0, off, 0);
         setFan(pDepth);
         mesh.draw(gl.TRIANGLES, nCast, 0);
         return;
@@ -1158,6 +1178,7 @@ export function createArcade(kit, geo, o) {
       p.use();
       u.bindLighting(p);
       gl.uniformMatrix4fv(p.u.uVP, false, u.viewProj);
+      gl.uniform3f(p.u.uOff, 0, off, 0);
       setFan(p);
       gl.uniform4fv(p.u.uFlick, flick);
       gl.uniform1f(p.u.uUV, UV_ROOM);
@@ -1168,6 +1189,7 @@ export function createArcade(kit, geo, o) {
       gl.depthMask(false);
       pFx.use();
       gl.uniformMatrix4fv(pFx.u.uVP, false, u.viewProj);
+      gl.uniform3f(pFx.u.uOff, 0, off, 0);
       gl.uniform1f(pFx.u.uAdd, 0);
       gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
       fx.draw(gl.TRIANGLES, fxg.nPatch * 6, 0);
@@ -1176,6 +1198,7 @@ export function createArcade(kit, geo, o) {
       fx.draw(gl.TRIANGLES, (fxg.nq - fxg.nPatch) * 6, fxg.nPatch * 6);
       pSign.use();
       gl.uniformMatrix4fv(pSign.u.uVP, false, u.viewProj);
+      gl.uniform3f(pSign.u.uOff, 0, off, 0);
       gl.uniform4fv(pSign.u.uFlick, flick);
       kit.bindTexture(pSign.u.uNeon, 0, neon);
       signMesh.draw();

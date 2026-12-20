@@ -22,6 +22,9 @@ const WRACK = 2.14; // the last high tide's line of seaweed and shells
 const PERIOD = 7.4; // seconds from one wave's swash to the next
 const FLAG = { x: WIND_SPOT.x, y: WIND_SPOT.y, h: 0.28, hoist: 0.06, L: 0.16, H: 0.115 };
 const UMB = { x: -1.55, y: 2.0, tilt: [0.3, 0.22, 1], len: 1.38, r: 0.95 };
+// The Far view's low camera would see the umbrella over the board and the flight: there it stands
+// out at the left edge, leaning away, so it frames the beach (before the Far shift, as the rest).
+const UMB_FAR = { x: -1.3, y: 3.1, tilt: [-0.34, 0.1, 1], len: 1.38, r: 0.95 };
 const TOWEL = { x: -0.92, y: 1.32, yaw: 0.1, w: 0.68, l: 1.4 };
 const COOLER = { x: 0.95, y: 2.25, yaw: -0.35 };
 const CASTLE = { x: 0.7, y: 2.72 };
@@ -29,6 +32,25 @@ const BUCKET = { x: 0.45, y: 2.6 };
 const BALL = { x: -0.58, y: 2.55, r: 0.13 };
 const GULLS = [[1.75, 3.55, 2.3], [-2.3, 4.7, 0.6], [-1.15, 3.2, 1.2], [2.9, 6.2, 2.9]];
 const DRIFT = [[[1.05, 1.0], [1.3, 1.45], [1.42, 1.9]], [[-1.75, 2.45], [-1.45, 2.75]]];
+
+const box = (x, y, hx, hy, top) => [x - hx, x + hx, y - hy, y + hy, top];
+/**
+ * The Far view's keep-outs (keepout.js): where a bag may not come to rest, as boxes round what stands
+ * on the sand, [x0, x1, y0, y1, top] in metres before the Far shift. The towel is flat: a bag may lie on it.
+ */
+export const FAR_KEEP_OUT = [
+  box(COOLER.x, COOLER.y, 0.3, 0.24, 0.4), // the cooler, turned
+  box(CASTLE.x + 0.05, CASTLE.y + 0.07, 0.25, 0.2, 0.15), // the sandcastle and its moat's rim
+  box(BUCKET.x, BUCKET.y, 0.11, 0.11, 0.17),
+  box(BALL.x, BALL.y, BALL.r, BALL.r, 2 * BALL.r),
+  box(FLAG.x, FLAG.y, 0.03, 0.03, FLAG.h),
+  box(UMB_FAR.x, UMB_FAR.y, 0.04, 0.04, 0.5), // the umbrella's pole, where it goes into the sand
+  ...GULLS.map(([x, y]) => box(x, y, 0.12, 0.12, 0.22)),
+  ...DRIFT.flatMap((pts) => pts.slice(1).map((q, i) => {
+    const p = pts[i];
+    return [Math.min(p[0], q[0]) - 0.06, Math.max(p[0], q[0]) + 0.06, Math.min(p[1], q[1]) - 0.06, Math.max(p[1], q[1]) + 0.06, 0.1];
+  })),
+];
 const MAX_PUFF = 48; // sand grains in the air at once
 
 // ---------------------------------------------------------------------------------------------
@@ -38,7 +60,7 @@ const M = {
   CLOTH: 10, STICK: 11, GULL: 12, WING: 13, TIP: 14, BEAK: 15, LEG: 16, EYE: 17, BALL: 18, SOLE: 19, STRAP: 20,
 };
 
-function umbrellaParts() {
+function umbrellaParts(UMB) {
   const parts = [];
   const d = UMB.tilt, l = Math.hypot(d[0], d[1], d[2]);
   const D = [d[0] / l, d[1] / l, d[2] / l];
@@ -202,7 +224,7 @@ function flagParts() {
 }
 
 /** Soft dark patches on the sand under things (multiplied). */
-function patchGeometry() {
+function patchGeometry(UMB) {
   const quads = [];
   const patch = (x, y, rx, ry, yaw, a) => quads.push([x, y, rx, ry, yaw, a]);
   patch(COOLER.x, COOLER.y, 0.32, 0.22, COOLER.yaw, 0.45);
@@ -256,6 +278,7 @@ layout(location=1) in vec3 aNrm;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aEx;
 uniform mat4 uVP;
+uniform vec3 uOff; // the Far view: everything on the beach stands this much further down it, as the board does
 ${GLSL_FLAG}
 out vec3 vPos; out vec3 vN; out vec2 vUV; out vec4 vEx;
 void main() {
@@ -266,6 +289,7 @@ void main() {
     float sn = clamp(s, 0.03, 0.9);
     N = normalize(cross(flagPos(sn + 0.02, t) - flagPos(sn - 0.02, t), flagPos(sn, t + 0.05) - flagPos(sn, t - 0.05)));
   }
+  P += uOff;
   vPos = P; vN = N; vUV = aUV; vEx = aEx;
   gl_Position = uVP * vec4(P, 1.0);
 }`;
@@ -397,7 +421,9 @@ uniform mat4 uVP;
 out vec3 vPos;
 void main() { vPos = aPos; gl_Position = uVP * vec4(aPos, 1.0); }`;
 
-const FS_GROUND = (glsl) => `#version 300 es
+// `sh`: the Far view's shift (geo.shift): the tide line, the shore and the surf stand that much further
+// down the beach, as the board does; the thrower's own marks stay at the line.
+const FS_GROUND = (glsl, sh = 0) => `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2DShadow;
@@ -454,8 +480,8 @@ void main() {
   float ry = reachY(p.x);
   // ---- the sand ----
   // where it is wet: dry up the beach, damp past the tide line, wet where the swash runs
-  float damp = smoothstep(${(WRACK - 0.05).toFixed(3)}, ${(WRACK + 0.35).toFixed(3)}, p.y + 0.06 * (vnoise(p * 3.0) - 0.5));
-  float wet = smoothstep(${(SHORE - 0.75).toFixed(3)}, ${(SHORE - 0.45).toFixed(3)}, p.y + 0.05 * (vnoise(p * 4.0) - 0.5));
+  float damp = smoothstep(${(WRACK + sh - 0.05).toFixed(3)}, ${(WRACK + sh + 0.35).toFixed(3)}, p.y + 0.06 * (vnoise(p * 3.0) - 0.5));
+  float wet = smoothstep(${(SHORE + sh - 0.75).toFixed(3)}, ${(SHORE + sh - 0.45).toFixed(3)}, p.y + 0.05 * (vnoise(p * 4.0) - 0.5));
   // the sheen left as the water slides back, drying into the sand
   float sheen = step(ey, p.y) * 0.0 + (1.0 - step(ey, p.y)) * smoothstep(ry - 0.03, ry + 0.02, p.y) * (1.0 - 0.6 * uSwash.z);
   vec3 dry = S(vec3(0.86, 0.75, 0.58));
@@ -479,7 +505,7 @@ void main() {
     float amp = 0.0035 * smoothstep(0.3, 0.6, fbm(p * 0.45 + 2.0)) * (1.0 - damp);
     amp *= 1.0 - smoothstep(0.15, 0.6, fwidth(ph));
     // trampled behind the line and in front of the board
-    float tramp = exp(-pow(p.x / 0.6, 2.0) - pow((p.y + 0.3) / 0.45, 2.0)) + 0.7 * exp(-pow(p.x / 0.35, 2.0) - pow((p.y - 0.35) / 0.25, 2.0));
+    float tramp = exp(-pow(p.x / 0.6, 2.0) - pow((p.y + 0.3) / 0.45, 2.0)) + 0.7 * exp(-pow(p.x / 0.35, 2.0) - pow((p.y - ${(0.35 + sh).toFixed(2)}) / 0.25, 2.0));
     amp *= 1.0 - clamp(tramp, 0.0, 1.0);
     h += amp * r;
     float soft = mix(0.35, 0.05, damp);
@@ -513,7 +539,7 @@ void main() {
   }
   // the tide line: seaweed and broken shells; shells scattered over the dry sand
   {
-    float wy = ${WRACK.toFixed(3)} + 0.08 * sin(p.x * 1.3) + 0.05 * vnoise(vec2(p.x * 2.0, 3.0));
+    float wy = ${(WRACK + sh).toFixed(3)} + 0.08 * sin(p.x * 1.3) + 0.05 * vnoise(vec2(p.x * 2.0, 3.0));
     float band = exp(-pow((p.y - wy) / 0.07, 2.0));
     float weed = smoothstep(0.55, 0.62, fbm(p * 22.0)) * band;
     weed *= 1.0 - smoothstep(0.004, 0.02, fw);
@@ -589,14 +615,14 @@ void main() {
     float br = 0.0;
     for (int k = 0; k < 2; k++) {
       float f = fract(uPhase + float(k) * 0.5);
-      float by = ${SHORE.toFixed(2)} + 0.3 + (1.0 - f) * 6.5 + 0.25 * sin(p.x * 0.5 + float(k) * 2.0);
-      float on = smoothstep(6.6, 5.6, by - ${SHORE.toFixed(2)}) * (1.0 - smoothstep(0.85, 1.0, f));
+      float by = ${(SHORE + sh).toFixed(2)} + 0.3 + (1.0 - f) * 6.5 + 0.25 * sin(p.x * 0.5 + float(k) * 2.0);
+      float on = smoothstep(6.6, 5.6, by - ${(SHORE + sh).toFixed(2)}) * (1.0 - smoothstep(0.85, 1.0, f));
       float crest = exp(-pow((p.y - by) / 0.12, 2.0));
       float trailF = smoothstep(by, by + 0.15, p.y) * (1.0 - smoothstep(by + 0.2, by + 1.6, p.y));
       float n = vnoise(p * vec2(2.2, 12.0) + vec2(float(k) * 5.0, f * 3.0)) * 0.6 + vnoise(p * vec2(9.0, 30.0) + float(k)) * 0.4;
       br = max(br, on * (crest * smoothstep(0.2, 0.5, n + 0.2) + trailF * smoothstep(0.55, 0.7, n) * 0.7));
       // the swell's dark face before it breaks
-      wcol *= 1.0 - 0.18 * exp(-pow((p.y - by + 0.2) / 0.3, 2.0)) * smoothstep(7.5, 6.0, by - ${SHORE.toFixed(2)});
+      wcol *= 1.0 - 0.18 * exp(-pow((p.y - by + 0.2) / 0.3, 2.0)) * smoothstep(7.5, 6.0, by - ${(SHORE + sh).toFixed(2)});
     }
     float foam = max(max(lead, lace * 0.55), br);
     vec3 foamC = vec3(0.92, 0.92, 0.9) * (uKSky * 1.6 + uKCol * sh * max(uKDir.z, 0.0) * 1.1);
@@ -615,11 +641,12 @@ layout(location=0) in vec3 aPos;
 layout(location=2) in vec2 aUV;
 layout(location=3) in vec4 aEx;
 uniform mat4 uVP;
+uniform vec3 uOff;
 out vec2 vC; out float vA;
 void main() {
   float cs = cos(aEx.z), sn = sin(aEx.z);
   vec2 q = aUV * aEx.xy;
-  vec3 p = aPos + vec3(q.x * cs - q.y * sn, q.x * sn + q.y * cs, 0.0);
+  vec3 p = aPos + vec3(q.x * cs - q.y * sn, q.x * sn + q.y * cs, 0.0) + uOff;
   vC = aUV; vA = aEx.w;
   gl_Position = uVP * vec4(p, 1.0);
 }`;
@@ -670,18 +697,20 @@ void main() {
  */
 export function createBeach(kit, geo, o) {
   const gl = kit.gl;
+  const off = geo && geo.shift ? geo.shift : 0; // the Far view: the beach moves down with the board
 
   const solid = [
-    ...umbrellaParts(), ...coolerParts(), ...bucketParts(), ...castleParts(), ...driftParts(), ...ballParts(), ...flagParts(),
+    ...umbrellaParts(off ? UMB_FAR : UMB), ...coolerParts(), ...bucketParts(), ...castleParts(), ...driftParts(), ...ballParts(), ...flagParts(),
   ];
   for (const [x, y, yaw] of GULLS) for (const g of gullParts()) solid.push(place(g, at(x, y, 0, yaw)));
   const nCast = indexCount(solid);
   const flat = [...towelParts()];
   const merged = mergeGeometry([...solid, ...flat]);
   const mesh = kit.mesh({ position: merged.position, normal: merged.normal, uv: merged.uv, extra: merged.extra, extraSize: 4, index: merged.index });
-  const pg = patchGeometry();
+  const pg = patchGeometry(off ? UMB_FAR : UMB);
   const patches = kit.mesh({ position: pg.position, uv: pg.uv, extra: pg.extra, extraSize: 4, index: pg.index });
-  const ground = kit.mesh({ position: new Float32Array([-30, -16, 0, 30, -16, 0, -30, 40, 0, 30, 40, 0]), index: new Uint16Array([0, 1, 2, 2, 1, 3]) });
+  // the Far view sees out to the horizon: the sea goes on much further
+  const ground = kit.mesh({ position: off ? new Float32Array([-300, -16, 0, 300, -16, 0, -300, 390, 0, 300, 390, 0]) : new Float32Array([-30, -16, 0, 30, -16, 0, -30, 40, 0, 30, 40, 0]), index: new Uint16Array([0, 1, 2, 2, 1, 3]) });
 
   // the puffs: MAX_PUFF billboards, rewritten while any is in the air
   const puffPos = new Float32Array(MAX_PUFF * 12);
@@ -698,13 +727,13 @@ export function createBeach(kit, geo, o) {
 
   const pDepth = kit.program(VS, FS_DEPTH);
   const pColour = kit.program(VS, FS(o.glsl));
-  const pGround = kit.program(VS_GROUND, FS_GROUND(o.glsl));
+  const pGround = kit.program(VS_GROUND, FS_GROUND(o.glsl, off));
   const pPatch = kit.program(VS_PATCH, FS_PATCH);
   const pPuff = kit.program(VS_PUFF, FS_PUFF);
 
   // ---- motion: the breeze on the flag, the surf, the puffs ----
   let windS = 0, last = NaN, time = 0, drawnWind = NaN;
-  const swash = new Float32Array([SHORE, SHORE - 0.5, 0, 0]);
+  const swash = new Float32Array([SHORE + off, SHORE + off - 0.5, 0, 0]);
   let phase = 0;
   const tick = throttle(20);
   const tickPuff = throttle(60);
@@ -725,8 +754,8 @@ export function createBeach(kit, geo, o) {
     let back = 0;
     if (f < up) { const u = f / up; e = 1 - (1 - u) * (1 - u); }
     else { const u = (f - up) / (1 - up); back = u; e = 1 - u * u * (3 - 2 * u); }
-    swash[0] = SHORE - reach * e;
-    swash[1] = SHORE - reach;
+    swash[0] = SHORE + off - reach * e;
+    swash[1] = SHORE + off - reach;
     swash[2] = back;
     swash[3] = n % 97;
     phase = w;
@@ -850,6 +879,7 @@ export function createBeach(kit, geo, o) {
         gl.uniformMatrix4fv(pDepth.u.uVP, false, u.viewProj);
         gl.uniform1f(pDepth.u.uTime, time);
         gl.uniform1f(pDepth.u.uWindS, windS);
+        gl.uniform3f(pDepth.u.uOff, 0, off, 0);
         mesh.draw(gl.TRIANGLES, nCast, 0);
         return;
       }
@@ -859,11 +889,13 @@ export function createBeach(kit, geo, o) {
       gl.uniformMatrix4fv(p.u.uVP, false, u.viewProj);
       gl.uniform1f(p.u.uTime, time);
       gl.uniform1f(p.u.uWindS, windS);
+      gl.uniform3f(p.u.uOff, 0, off, 0);
       mesh.draw();
       gl.enable(gl.BLEND);
       gl.depthMask(false);
       pPatch.use();
       gl.uniformMatrix4fv(pPatch.u.uVP, false, u.viewProj);
+      gl.uniform3f(pPatch.u.uOff, 0, off, 0);
       gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
       patches.draw();
       if (nLive) {

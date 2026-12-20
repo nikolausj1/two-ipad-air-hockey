@@ -1988,3 +1988,57 @@ Nothing clips. The new roll is made of separate knocks: 42 % of its 5 ms windows
 - `recroom-hoops-style-test.mjs` was rewritten for Classic and 3D. `recroom-hoops-duocam-test.mjs` (the name is kept) now tests both cameras and freezes them. `recroom-hoops-shots-test.mjs` is new. The frozen values in the duo, sound, main and rules tests were updated.
 - `dev/hoops.html?skipcoin=1&auto=1&ff=6&style=0|1&look=0|1|2` gives a fixed state of either view in any scene. `dev/hoops-duo.html` has Classic and 3D buttons for the host and the guest. `dev/hoops-sounds.html` has no hush switch and has a slider for the number of balls rolling.
 - The marquee's word (`paintSign` in `machine.js`) is shrunk until it fits between the two stars with a gap, so "POP-A-SHOT" is whole in every scene.
+
+## 44. The ball leaves from under the finger (as built, 2026-12-19)
+
+The owner, after playing the 3D view on real iPads, one and two: "Also in 3d basketball make sure the basket ball is being thrown from the finger of the user", then "Sometimes it looks like it's being thrown from the right of the screen instead of right from where the finger throws thrown".
+
+### 44.1 What was wrong (measured with real PointerEvents 16 ms apart in the real runner, 820 x 1180)
+Until now `throw.js` put the held ball on the level plane z = handZ (0.3 m) under the finger, clamped to `y <= holdMaxY` (0.2 m), and `launch()` sent the shot from that plane point at handZ. `play.js` drew the ball somewhere else: on the finger's sight line at that depth, its height clamped to 0.55 m. Three causes came out of that, the last one shared with Classic:
+
+| cause | where | what the player saw |
+|---|---|---|
+| 1. The hold plane is nearly edge on from the low 3D camera. Its depth limit (0.2 m) is reached at screen y 730; its horizon is at screen y 446 | `throw.js place()` | above y 730 the ball stops going up the machine and only rises on the sight line; above y 446 it stops rising at all (drawn height capped at 0.55 m) and stops following the finger sideways (`place()` fails and nothing moves). With the finger at the hoop's height (y 342) the ball sat 1.0 to 2.9 drawn radii below the finger |
+| 2. Near and past that horizon the plane point runs off to tens of metres, so its x is clamped to a side wall; above the horizon the last such point stays | `throw.js place()` | every long flick (24 of 24 in the measurement) started its flight at the side wall on the hold row, screen (126, 730) or (694, 730): 3.9 to 5.6 radii from the lift point, left or right by which side of the middle the finger crossed the horizon. A flick straight up the middle (lift at 427, 342) flew from (694, 730): "from the right of the screen". Even short fast flicks lifted above y 730 started 0.4 to 1.0 radii aside |
+| 3. The shot left from the plane point at handZ, never from where the ball was drawn | `throw.js launch()`, `play.js onHold` | in both views the ball jumped at release. Classic: every shot left from screen y 856 (the hold row at handZ): short flicks 0.5 to 1.4 radii from the lift point, long ones 8.4 to 8.7 radii (the ball was drawn at y 648, the shot left from y 856) |
+
+Two iPads add no cause of their own: each seat's machine is drawn by the same one-screen camera, centred on its own screen. Measured on a real pair of tabs before the change, both seats: the same wall starts as on one iPad (host and guest each 6 of 6 long flicks, 3.9 to 4.7 radii, from (126, 730) or (694, 730)). Pick-up was always exact under the finger in both views (the ball snapped there, up to 1.3 radii, when the touch was beside its centre). A resting palm or second finger, a touch beside a ball, a flick while balls roll back and quick flicks in a row added nothing.
+
+### 44.2 What changed
+- `throw.js` now owns the held ball's whole place, `(x, y, z)`, and the shot leaves from exactly there: `onHold(x, y, z)` is where the ball is drawn, `launch({ x, y, z, power, aim })` and `perfectSpeed(geo, tuning, x, y, z)` take the real height (z left out is handZ, so the dev robot, the duo test's frozen script and the shots test are unchanged to the bit). `play.js` only passes the grabbed ball's resting place to `down(u, v, tMs, ball)` and draws what `onHold` gives (its `onRay` is gone).
+- Classic: the carry is what it was (depth from the plane at handZ up to 0.2 m, the ball drawn on the sight line, its height clamped to 0.55 m); only the shot now leaves from the drawn ball.
+- 3D (`cam.view === 1`): the ball is always on the finger's sight line. Its depth is where it lay while the finger is low, and goes smoothly (smoothstep of the screen row, from the ball's own row to the rim's row) up the machine to `HOLD_FAR_Y` 0.5 m as the finger rises to the rim's row: the ball rises with the finger to the top of the screen, gets smaller as an arm pushes a shot out and leaves the hoop in sight (drawn radius 110 px in the rack, 87 px at mid screen, 79 px at the hoop's height, at 820 x 1180). It comes nearer the camera along the same sight line only to stay inside the side walls (`|x| <= halfW - ballR - 0.001`), over the floor, over the rail where it would overlap it, and never in front of the rail's front face (y >= -0.04). At pick-up it eases from where it lay to under the fingertip over the first ball radius of travel, so a touch beside the centre makes no jump. Release heights run from 0.09 m (a flick from the rack) to about 0.9 m (the top of the screen).
+- `loftAt(geo, tuning, x, y, z)`: from handZ the loft is `loftDeg` exactly. From higher, the same 57 degrees would send the arc into the net roof (wall z 1.45 m: from 0.75 m nothing went in) and the make window would shrink, so `tan(phi) = tan(loftDeg) - 1.5 (z - handZ) / R`, clamped to 25..80 degrees (2 would keep the perfect shot's angle into the rim; 1.5 was measured to keep the make rate flat: 46.2 / 46.2 / 47.3 / 47.6 / 47.3 % from 0.30 / 0.45 / 0.60 / 0.75 / 0.88 m, for flicks 0.8 to 1.2 of the perfect speed and -6 to 6 degrees).
+- Two iPads: the shot message already carried the whole shot (`{ x, y, z, vx, ... }`); the guest's sim takes it as the host's does. Nothing in `table.js`, `cab.js` or `sim.js` changed.
+
+### 44.3 Numbers
+Harness (in the page, real PointerEvents 16 ms apart; flicks from each rack ball, straight up, up-left, up-right, short (0.22 screen) and long (to the hoop's row), at 0.8 and 1.3 of the perfect flick speed, plus a slow carry then a flick; distance from the lift point to the ball as drawn at the lift and to the shot's start, in drawn radii):
+
+| | before | after |
+|---|---|---|
+| 3D 820 x 1180, 39 flicks | long flicks 3.9 to 5.6 R from a side wall; short 0 to 1.0 R | 0.00 R for every lift point on the screen; 4 lifts past the screen's edge 0.2 to 0.95 R (the ball stops at the side wall, itself at the screen's edge) |
+| 3D 744 x 1133 | (old rule, node) up to 4.5 R | 33 at 0.00 R; 6 lifts past the screen's edge 0.37 to 0.80 R |
+| 3D 1024 x 1366 | (old rule, node) up to 4.5 R | 37 at 0.00 R; 2 lifts past the edge 0.52, 0.54 R |
+| 3D 390 x 844 | (old rule, node) up to 4.35 R | 35 at 0.00 R; 4 lifts past the edge 0.49 to 0.75 R |
+| 3D, a real pair, host and guest, 9 long flicks each | 3.9 to 4.7 R from a side wall (6 each) | 0.00 R (one guest lift past the edge 0.52 R); final scores the same on both tabs, twice (one game went to three overtimes) |
+| 3D specials: palm resting on the rack or mid screen, touch 0.9 R beside the centre, three quick flicks, a flick while balls roll back | | 0.00 R; the beside touch makes no jump; a touch 1.6 R beside takes no ball |
+| Classic 820 x 1180 | start 0.5 to 1.4 R (short), 8.4 to 8.7 R (long) | start is the drawn ball, 0.00 R from it; short 0.00 R from the lift; long 5.2 to 6.6 R (Classic's own carry still stops the ball at screen y 648) |
+
+Fair (`tools/recroom-hoops-hand-test.mjs`, 945 flicks a row: from the three rack balls, three directions, speed 0.8 to 1.2 of the perfect flick, angle -6 to 6 degrees; the shots test's three hand spots at handZ make 48.3 %):
+
+| | before | after |
+|---|---|---|
+| 3D, short flicks | 48.1 % | 45.6 % (release 0.27 m) |
+| 3D, to the hoop's height | 45.8 % (from the walls) | 47.3 % (release 0.60 to 0.64 m) |
+| Classic, short | 46.9 % | 47.1 % |
+| Classic, to the hoop's height | 46.0 % | 50.6 % (release 0.55 m) |
+
+The perfect-speed flick goes in from every one of these places. `recroom-hoops-shots-test.mjs` is unchanged (26 % made, 78 % at the right speed): it shoots from handZ. Pop-A-Shot has no computer opponent (`LEVELS` in `tuning.js` is not used), so there is no per-level make rate to compare; the dev robot (`dev/hoops.js`) shoots from handZ as before.
+
+### 44.4 Tests
+- New `tools/recroom-hoops-hand-test.mjs`: the carry through the real thrower and the real cameras at 820 x 1180, 744 x 1133, 1024 x 1366 and 390 x 844 (3D: no jump at pick-up, under the finger from the rack to the top of the screen across the machine, a touch beside the centre eases in); every flick leaves from under its lift point; `launch` without z is unchanged; the make rates above.
+- `recroom-hoops-rules-test.mjs`: the hold's height is read on the sight line; the power checks pass the shot's z to `perfectSpeed`. `recroom-hoops-style-test.mjs`: "the same flick, the same shot" now compares power (speed against the perfect shot from the shot's own place) and where it crosses the rim's plane, since the two views let go at different heights.
+
+### 44.5 Not done
+- Classic's carry still leaves the ball behind a finger that goes higher than screen y 648 (5 to 7 radii at the hoop's row), as it always did; the order was to keep Classic's look. The 3D hold would fix it if wanted (`place3d` for both views).
+- Nothing here was tried on a real iPad.

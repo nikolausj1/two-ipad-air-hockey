@@ -8,6 +8,7 @@
 // calls `launch` too, so a person and the computer throw through one door.
 
 import { unproject } from './camera.js';
+import { FAR, isFar, farShift } from './tuning.js';
 
 const MIN_SPAN_MS = 8; // a fit over less time than this is just noise (as in flick.js)
 const STILL_MS = 60; // finger still for this long before lift: velocity zero (flick.js)
@@ -38,9 +39,9 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  *   wz:number, c:number, s:number, spin:number}} no `owner`: the table adds it
  */
 export function launch(t, geo, tuning) {
-  const g = num(tuning.gravity, 6.5);
-  const phi = (num(tuning.loftDeg, 42) * Math.PI) / 180;
-  const R = clamp(num(t.range, 1), LAND_Z, num(tuning.maxRange, 3.2));
+  const g = num(tuning.gravity, 6.5) * (isFar(tuning) ? FAR.gravity : 1); // as the sim's
+  const phi = ((num(tuning.loftDeg, 42) + (isFar(tuning) ? FAR.loftAdd : 0)) * Math.PI) / 180; // Far: a higher lob for the longer throw
+  const R = clamp(num(t.range, 1), LAND_Z, num(tuning.maxRange, 3.2) + farShift(tuning));
   const aim = num(t.aim, 0);
   const spin = clamp(num(t.spin, 0), -1, 1);
   const roll = clamp(num(t.roll, 0.5), 0, 1);
@@ -177,6 +178,13 @@ export function createThrow({ cam, geo, zone, tuning, solo, onHold, onShot, onFo
     return p.y;
   }
 
+  /** Is the finger past the foul line as painted on the ground? */
+  function groundPast(u, v) {
+    const p = unproject(c, u, v, 0, tmpG);
+    return p.ok && p.y > 0;
+  }
+  const tmpG = { x: 0, y: 0, z: 0, ok: false };
+
   /** Spin from the change of direction between an earlier stretch and the last `flickWindowMs` (as bowling). */
   function spinFor(vx, vy, tMs) {
     const win = num(tu.flickWindowMs, 80);
@@ -254,8 +262,13 @@ export function createThrow({ cam, geo, zone, tuning, solo, onHold, onShot, onFo
     const curve = num(tu.powerCurve, 1.4) + (num(tu.soloTallCurve, num(tu.powerCurve, 1.4)) - num(tu.powerCurve, 1.4)) * tall;
     let range = num(tu.powerRange, 1.45) * Math.pow(sp / speed0, curve);
     if (solo1) range *= num(tu.soloFlick, 0.6);
-    range = Math.min(range, num(tu.maxRange, 3.2));
-    const aim = clamp(num(tu.aimGain, 1) * (vx / -vy), -AIM_MAX, AIM_MAX);
+    // Far: the board stands `farShift` further off, so every throw is that much longer and the
+    // same flick lands on the same part of the board; a sideways slip turns it less, so it misses
+    // by about the same share of the board as in Classic.
+    const shift = farShift(tu);
+    range = Math.min(range + shift, num(tu.maxRange, 3.2) + shift);
+    const aimK = isFar(tu) ? FAR.aimScale : 1;
+    const aim = clamp(num(tu.aimGain, 1) * aimK * (vx / -vy), -AIM_MAX, AIM_MAX);
     if (onShot) onShot(launch({ x, y, range, aim, spin, roll }, g, tu));
     return true;
   }
@@ -295,7 +308,11 @@ export function createThrow({ cam, geo, zone, tuning, solo, onHold, onShot, onFo
       push(u, v, tMs);
       const rawY = place(u, v);
       if (rawY === null) return;
-      if (rawY > 0) {
+      // Far: the low camera puts the hand's height well above the painted line on the glass, and the
+      // held bag stops at the line; a slow carry is judged where the player sees the line (the
+      // ground), so carrying the bag over it is a foul there. A flick still goes at the hand's line.
+      const overLine = rawY > 0 || (isFar(tu) && !fastEnough(tMs) && groundPast(u, v));
+      if (overLine) {
         // The finger is past the foul line. A flick that is still on the glass as it crosses
         // is a throw let go at the line (there is little room behind it, least of all on one
         // iPad, and a real arm follows through). Carrying the bag over slowly is the foul;
@@ -305,8 +322,10 @@ export function createThrow({ cam, geo, zone, tuning, solo, onHold, onShot, onFo
           const y = hy;
           drop();
           if (onFoul) onFoul(x, y);
-        } else {
+        } else if (rawY > 0) {
           release(tMs);
+        } else {
+          if (onHold) onHold(hx, hy, g.handZ);
         }
         return;
       }

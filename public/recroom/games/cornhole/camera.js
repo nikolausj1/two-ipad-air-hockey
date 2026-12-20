@@ -10,7 +10,7 @@
 // things are pinned in the picture (where the foul line is and where the board's front edge
 // is). The fit is closed form, so both iPads get the same camera from the same cfg.
 
-import { TUNING, WORLD, REF_W, REF_H } from './tuning.js';
+import { TUNING, WORLD, REF_W, REF_H, FAR, isFar } from './tuning.js';
 
 /**
  * The world on one device: one screen is the whole picture (so H is half of it and G is 0).
@@ -48,7 +48,11 @@ export function tallness(aspect, tuning) {
  *   direction, right is +x; F the focal length in picture px; (cx, cy) the principal point.
  */
 export function makeCamera(cfg, tuning, kind) {
-  const t = tuning || TUNING;
+  const t0 = tuning || TUNING;
+  // Far: the board stands farther down the yard and the camera is lower, from FAR's numbers.
+  const far = isFar(t0);
+  const t = far ? { ...t0, ...FAR } : t0;
+  const frontY = far ? FAR.boardFrontY : WORLD.boardFrontY;
   const W = cfg.W;
   const L = 2 * cfg.H + cfg.G;
   const solo = kind === 'solo';
@@ -66,8 +70,8 @@ export function makeCamera(cfg, tuning, kind) {
   // A point's depth is a(P) + D and its height in the camera is b(P) + K, with
   // a = y cos - z sin, b = y sin + z cos, D = back cos + height sin, K = back sin - height cos.
   // The foul line gives F K = (cy - v0) D; the front edge then gives F.
-  const a1 = WORLD.boardFrontY * c - WORLD.boardFrontZ * s;
-  const b1 = WORLD.boardFrontY * s + WORLD.boardFrontZ * c;
+  const a1 = frontY * c - WORLD.boardFrontZ * s;
+  const b1 = frontY * s + WORLD.boardFrontZ * c;
   const FK = (cy - v0) * D;
   const F = ((cy - v1) * (a1 + D) - FK) / b1;
   const K = FK / F;
@@ -75,6 +79,7 @@ export function makeCamera(cfg, tuning, kind) {
   const height = D * s - K * c;
   return {
     kind: solo ? 'solo' : 'duo',
+    far: far ? 1 : 0,
     tall, // 0 on the reference picture, 1 on a phone's
     W,
     L,

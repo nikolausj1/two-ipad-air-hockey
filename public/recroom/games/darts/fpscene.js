@@ -7,8 +7,8 @@
 // at (g.cx, g.by, D), level with the bull and looking straight at it, so the picture is a camera whose
 // film is parallel to the wall (a shift lens): a point at (x, y, z) is drawn at
 //   V + (p - V) * D / (D - z),  V = (g.cx, g.by).
-// The thrower's iPad is the lower part of the same picture: there the hand holds the dart a short way
-// in front of the eye, below it, and a finger on the glass is the hand's place in the picture.
+// The thrower's iPad is the lower part of the same picture: there the held dart stands a short way
+// in front of the eye, below it, and a finger on the glass is where the dart is held.
 //
 // Nothing here changes where a dart lands: the flight ends at the landing point the table gives.
 
@@ -25,9 +25,9 @@ function smooth(a, b, x) {
 export const FP = {
   /** The eye's distance from the wall, in face radii. A real oche is about 14; less shows the depth on two iPads. */
   EYE: 4.2,
-  /** The hand's distance from the eye, as a share of the eye's distance from the wall. */
-  HAND_Z: 0.34,
-  /** A dart's length, in face radii (the same dart in the hand, in the air and in the board). */
+  /** The held dart's distance from the eye, as a share of the eye's distance from the wall. */
+  HELD_Z: 0.34,
+  /** A dart's length, in face radii (the same dart held, in the air and in the board). */
   LEN: 0.52,
   /** Where the fingers hold it: the middle of the barrel, as a share of its length from the tip. */
   GRIP: 0.33,
@@ -37,8 +37,8 @@ export const FP = {
   ARC: 0.075,
   /** The point goes into the board this deep (share of the length). */
   SINK: 0.045,
-  /** The dart in the hand is turned a little about its axis, so the flights read as a cross. */
-  HAND_ROLL: 0.42,
+  /** The held dart is turned a little about its axis, so the flights read as a cross. */
+  HELD_ROLL: 0.42,
 };
 
 /**
@@ -52,7 +52,7 @@ export function fpCamera(g, out = {}) {
   out.Rd = Rd;
   out.D = FP.EYE * Rd;
   out.Ld = FP.LEN * Rd;
-  out.Dh = FP.HAND_Z * out.D;
+  out.Dh = FP.HELD_Z * out.D;
   out.near = 0.06 * out.D;
   out.far = 1.6 * out.D;
   return out;
@@ -112,7 +112,9 @@ function norm3(v) {
 
 /** A dart to draw: its tip, the way its tail points from the tip (unit), its turn about its axis. */
 export function makeDart() {
-  return { tip: [0, 0, 0], dir: [0, 0, 1], roll: 0, len: 1, alpha: 1, set: 1, shadow: 0, hand: 0, dart: 1, on: false };
+  return {
+    tip: [0, 0, 0], dir: [0, 0, 1], roll: 0, len: 1, alpha: 1, set: 1, shadow: 0, dart: 1, on: false,
+  };
 }
 
 /** The 3D point of the grip for a finger at (fx, fy) on the thrower's screen (lane px). */
@@ -127,10 +129,10 @@ export function gripAt(cam, fx, fy, out = [0, 0, 0]) {
 
 const tmpG = [0, 0, 0];
 /**
- * The dart in the hand: held at the finger, pointing at (ax, ay) on the wall (the aim ring, or the bull).
- * `lower` (0..1) drops the hand out of the bottom of the picture (it comes up with the next dart).
+ * The held dart: held at the finger, pointing at (ax, ay) on the wall (the aim ring, or the bull).
+ * `lower` (0..1) drops it out of the bottom of the picture (it comes up with the next dart).
  */
-export function handPose(cam, fx, fy, ax, ay, out, lower = 0) {
+export function heldPose(cam, fx, fy, ax, ay, out, lower = 0) {
   const G = gripAt(cam, num(fx, cam.vx), num(fy, cam.vy) + lower * 1.4 * cam.D, tmpG);
   const fx3 = num(ax, cam.vx) - G[0];
   const fy3 = num(ay, cam.vy) - G[1];
@@ -144,7 +146,7 @@ export function handPose(cam, fx, fy, ax, ay, out, lower = 0) {
   out.tip[1] = G[1] + (fy3 / m) * back;
   out.tip[2] = G[2] + (fz3 / m) * back;
   out.len = cam.Ld;
-  out.roll = FP.HAND_ROLL;
+  out.roll = FP.HELD_ROLL;
   out.alpha = 1;
   out.shadow = 0;
   out.on = true;
@@ -202,7 +204,7 @@ const P0 = [0, 0, 0];
 const P1 = [0, 0, 0];
 const RD = [0, 0, 1];
 /**
- * A dart in the air at p (0..1) of its flight: from the tip in the hand (the release point `x0, y0`, aimed
+ * A dart in the air at p (0..1) of its flight: from the tip of the held dart (the release point `x0, y0`, aimed
  * at the landing point) to the landing point `x, y` on the wall, on a slight arc, its tail behind it, turning
  * to the pose it keeps in the board. Speed is even in space, so in the picture it rushes away and slows.
  */
@@ -210,7 +212,7 @@ export function flightPose(cam, f, p, lean, out) {
   const q = clamp(num(p, 0), 0, 1);
   const x1 = num(f.x, cam.vx);
   const y1 = num(f.y, cam.vy);
-  handPose(cam, num(f.x0, cam.vx), num(f.y0, cam.vy), x1, y1, fa);
+  heldPose(cam, num(f.x0, cam.vx), num(f.y0, cam.vy), x1, y1, fa);
   P0[0] = fa.tip[0];
   P0[1] = fa.tip[1];
   P0[2] = fa.tip[2];
@@ -233,7 +235,7 @@ export function flightPose(cam, f, p, lean, out) {
   vx = -vx / vm;
   vy = -vy / vm;
   vz = -vz / vm;
-  // from the hand's way of pointing, to its flight's, to the board's
+  // from the way the held dart points, to its flight's, to the board's
   const a = smooth(0, 0.18, q);
   const b = smooth(0.78, 1, q);
   let dx = lerp(fa.dir[0], vx, a);
@@ -247,8 +249,8 @@ export function flightPose(cam, f, p, lean, out) {
   out.dir[2] = dz;
   norm3(out.dir);
   const rest = num(lean.h3, 0) * TAU;
-  const turns = rest + TAU * Math.round((FP.HAND_ROLL + 9 - rest) / TAU);
-  out.roll = lerp(FP.HAND_ROLL, turns, q);
+  const turns = rest + TAU * Math.round((FP.HELD_ROLL + 9 - rest) / TAU);
+  out.roll = lerp(FP.HELD_ROLL, turns, q);
   out.len = cam.Ld;
   out.alpha = 1;
   out.shadow = smooth(0.55, 1, q);
@@ -260,7 +262,7 @@ export function flightPose(cam, f, p, lean, out) {
  * A dart being pulled (k of n), `pull = { t, dur }` as the classic view takes it, from the pose `out` holds
  * (stuckPose or shelfPose): it wobbles in the board,
  * comes straight out toward the thrower and is carried back past the eye to the bottom of the picture,
- * one after another. `homeX, homeY` is where the hand rests on the thrower's screen. Returns false when it
+ * one after another. `homeX, homeY` is where the held dart rests on the thrower's screen. Returns false when it
  * is gone.
  */
 export function pullPose(cam, k, n, pull, homeX, homeY, out) {
@@ -277,7 +279,7 @@ export function pullPose(cam, k, n, pull, homeX, homeY, out) {
     return true;
   }
   const u = (q - 0.3) / 0.7;
-  // out of the board a hand's width first, then carried down and back toward the thrower's hand
+  // out of the board a little first, then carried down and back toward the thrower's side
   const out1 = smooth(0, 0.2, u);
   const xy = smooth(0.12, 0.85, u);
   const z = smooth(0.25, 1, u);

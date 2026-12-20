@@ -89,7 +89,51 @@ export const TUNING = {
   restMs: 350, // after the last bag rests, before the turn or the count
   countMs: 3200, // the round's count stays up this long
   maxFlightS: 7, // a bag that has not come to rest by now is frozen where it is
+
+  // The view (CONTRACT-cornhole "As built: the Far view"): 0 Classic, 1 Far. One for both iPads,
+  // carried in the tuning so the host's `cfg` brings it to the guest. Not a slider.
+  view: 0,
 };
+
+/** The views a player can pick (the set-up screen's and the menu's View row). */
+export const VIEWS = ['Classic', 'Far'];
+export const VIEW_LABEL = 'View';
+
+/**
+ * The Far view: the board stands farther down the yard and a lower camera sees it with real depth.
+ * These numbers replace the camera's and the yard's in Far; Classic never reads them. The throw's
+ * length grows by the extra distance (`farShift`), so the same flick still lands mid-board.
+ */
+export const FAR = {
+  boardFrontY: 2.8, // the board's front edge, metres past the foul line (Classic: WORLD.boardFrontY)
+  // Two iPads: fractions of one screen's height, as the Classic numbers.
+  duoPitchDeg: 28,
+  duoDist: 1.9,
+  duoFoulFrac: 0.5, // the foul line crosses the middle of the thrower's iPad
+  duoFrontFrac: 0.3, // the board's front edge, this far up the far iPad from the seam
+  // One iPad: fractions of the whole picture.
+  soloPitchDeg: 26,
+  soloDist: 1.6,
+  soloFoulFrac: 0.82,
+  soloFrontFrac: 0.3,
+  soloTallPitchDeg: 26,
+  soloTallDist: 1.6,
+  soloTallFoulFrac: 0.82,
+  soloTallFrontFrac: 0.34,
+  // The throw and the landing (throw.js, sim.js): a longer, harder throw, tuned to land as Classic's.
+  aimScale: 0.41, // a sideways slip turns the throw this much as in Classic (the longer throw carries it further)
+  windScale: 0.28, // the breeze's push: a full throw drifts about the same share of the board
+  loftAdd: 6, // degrees more loft: the longer throw comes down steeper, so it lands as softly as Classic's
+  boardFriction: 1.1, // multiplies the deck's friction
+  bounce: 1.0, // multiplies the bounce
+  gravity: 1.0, // multiplies gravity
+};
+
+/** Is this tuning the Far view? */
+export const isFar = (t) => !!t && t.view === 1;
+
+/** How much farther the board is in this tuning's view than in Classic (metres; 0 in Classic). */
+export const farShift = (t) => (isFar(t) ? FAR.boardFrontY - WORLD.boardFrontY : 0);
 
 const LABELS = {
   flickGain: ['Flick gain', 0.4, 2.5, 0.05],
@@ -133,6 +177,10 @@ export function sanitizeTuning(obj) {
   for (const key of Object.keys(TUNING)) {
     const v = Number(obj[key]);
     if (!Number.isFinite(v)) continue;
+    if (key === 'view') {
+      out.view = v === 1 ? 1 : 0;
+      continue;
+    }
     const m = LABELS[key];
     out[key] = m ? Math.min(m[2], Math.max(m[1], v)) : v;
   }
@@ -149,12 +197,16 @@ export function yardGeometry(tuning) {
   const rise = w.boardBackZ - w.boardFrontZ;
   const len = Math.sqrt(w.boardLen * w.boardLen + rise * rise); // along the deck
   const slope = rise / w.boardLen; // dz / dy on the deck
-  const holeY = w.boardFrontY + w.boardLen - w.holeFromBack;
+  const shift = farShift(t);
+  const frontY = w.boardFrontY + shift;
+  const holeY = frontY + w.boardLen - w.holeFromBack;
   return {
+    view: isFar(t) ? 1 : 0,
+    shift, // how much farther than Classic the board stands (0 in Classic): the scenes move what stands round it
     boardX0: -w.boardW / 2,
     boardX1: w.boardW / 2,
-    boardY0: w.boardFrontY,
-    boardY1: w.boardFrontY + w.boardLen,
+    boardY0: frontY,
+    boardY1: frontY + w.boardLen,
     boardZ0: w.boardFrontZ,
     boardZ1: w.boardBackZ,
     boardThick: w.boardThick,
@@ -166,7 +218,7 @@ export function yardGeometry(tuning) {
     tz: rise / len,
     holeX: 0,
     holeY,
-    holeZ: w.boardFrontZ + slope * (holeY - w.boardFrontY),
+    holeZ: w.boardFrontZ + slope * (holeY - frontY),
     holeR: t.holeR,
     bagSide: w.bagSide,
     bagN: w.bagN,

@@ -80,7 +80,7 @@ function layout() {
   const st = $('stage');
   st.style.width = vw + 'px';
   st.style.height = vh + 'px';
-  const slotW = Math.round(Math.min(vw * 0.17, 150));
+  const slotW = Number(qs.get('slot')) || Math.round(Math.min(vw * 0.17, 150)); // ?slot=68: the games' paper size
   const slot = { x: Math.round(vw / 2), y: Math.round(vh * 0.2), w: slotW };
   const floorPx = floor === 'edge' ? vh : Math.round(vh * 0.74);
   const kick = Math.round(vh * 0.045);

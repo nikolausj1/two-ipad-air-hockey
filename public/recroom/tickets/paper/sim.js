@@ -22,6 +22,8 @@
 //   sim.step(dt);            // advance by real time; fixed steps inside
 //   sim.grab(origin, dir)    // ray (arrays of 3): picks the paper under the finger -> {t, row, ...} | null
 //   sim.drag([x, y, z]);     // the finger's target; sim.release()
+//   sim.hold()               // torn off: the grab becomes a hold, the finger carries the paper (CONTRACT 38.5)
+//   sim.hold({ push: true }) // a push instead: the finger slides the paper over the floor (CONTRACT 42)
 //   sim.tearAtSlot();        // tear at the perforation nearest the slot
 //   sim.fillMesh(pos, nrm)   // per render-vertex positions and normals (Float32Array)
 //   sim.tris, sim.slotPart ... see the returned object.
@@ -82,6 +84,10 @@ export const DEFAULTS = {
   maxSpeed: Infinity, // m/s: no paper moves faster than this (air: a dropped strip does not plummet through its own pile)
   tethers: true, // the held piece cannot stretch away from the hand (long-range attachments)
   holdHinge: 0.6, // the hinge's compliance in the held piece, times this: a creased strip in the hand keeps a loose zigzag
+  // the push (CONTRACT 42): a fingertip on landed paper away from an end slides it over the floor, it does not lift it
+  pushPress: 2, // extra g on the pushed point: the fingertip presses it onto the paper under it, so that paper is dragged too
+  pushThrow: 0.25, // m/s: the most a lifted fingertip leaves the pushed paper sliding at
+  pushRise: 0.002, // m: the pushed point rises at most this above the lowest it has been (it goes down onto what is under it)
   bendIters: 2, // passes of the in-ticket bending per substep
   stretchIters: 2,
   restDamp: 0.05, // per substep drag on slow particles that touch something: a pile grips and stops creeping
@@ -200,6 +206,8 @@ export function createPaperSim(options = {}) {
   const holdPos = [0, 0, 0];
   let holdQuiet = 0; // fixed steps since the finger last moved
   let holdCol = 0;
+  let holdPush = false; // the hold is a push: the finger moves its point over the floor (x, z); the paper keeps its own height
+  let pushTop = 0; // the highest a pushed point may be: a fingertip pressing paper down does not ride up over the paper ahead
   let fastUntil = -1; // fine steps for a while after a let-go (the strip falls onto its own pile)
 
   // compliances (from the sliders)
@@ -644,7 +652,7 @@ export function createPaperSim(options = {}) {
   function drag(target) {
     if (!grabbing) return;
     if (holdId >= 0) {
-      const mv = hyp(target[0] - grabT[0], target[1] - grabT[1], target[2] - grabT[2]);
+      const mv = holdPush ? hyp(target[0] - grabT[0], target[2] - grabT[2]) : hyp(target[0] - grabT[0], target[1] - grabT[1], target[2] - grabT[2]);
       grabT[0] = target[0]; grabT[1] = target[1]; grabT[2] = target[2];
       if (mv > P.holdQuietMove) {
         // the hand moves: its particle wakes, and the paper wakes from there as it is pulled (not the whole pile)
@@ -671,17 +679,20 @@ export function createPaperSim(options = {}) {
     if (holdId >= 0) {
       const h = holdId, h3 = h * 3;
       w[h] = 1;
-      // let go: it keeps the hand's motion, but a flick does not throw it across the room
+      // let go: it keeps the hand's motion, but a flick does not throw it across the room (and pushed paper
+      // stops almost where the fingertip left it)
+      const cap = holdPush ? P.pushThrow : P.holdThrow;
       const sp = hyp(v[h3], v[h3 + 1], v[h3 + 2]);
-      if (sp > P.holdThrow) { const k = P.holdThrow / sp; v[h3] *= k; v[h3 + 1] *= k; v[h3 + 2] *= k; }
+      if (sp > cap) { const k = cap / sp; v[h3] *= k; v[h3 + 1] *= k; v[h3 + 2] *= k; }
       const pc = piece[h];
       for (let i = 0; i < nPart; i++) {
         if (piece[i] !== pc || kin[i]) continue;
         const i3 = i * 3;
         const s2 = hyp(v[i3], v[i3 + 1], v[i3 + 2]);
-        if (s2 > P.holdThrow) { const k = P.holdThrow / s2; v[i3] *= k; v[i3 + 1] *= k; v[i3 + 2] *= k; }
+        if (s2 > cap) { const k = cap / s2; v[i3] *= k; v[i3 + 1] *= k; v[i3 + 2] *= k; }
       }
       holdId = -1;
+      holdPush = false;
       fastUntil = time + 3;
       wakeAll();
     }
@@ -693,9 +704,13 @@ export function createPaperSim(options = {}) {
   // finger has (or, if that is still on the stub in the slot, the torn end of the newest free piece
   // nearest to it) gets infinite mass and follows the finger; the rest of its piece hangs from it.
   // Returns the held particle, or -1.
-  function hold() {
+  // hold({ push: true }): a push instead (CONTRACT 42). The finger moves its particle over the floor in x and z
+  // only; the particle keeps its mass and its own height (it rests on the floor or on the paper under it,
+  // pressed down a little), so the paper slides and bunches with the fingertip instead of being lifted.
+  function hold(o) {
     if (!grabbing) return -1;
     if (holdId >= 0) return holdId;
+    const push = !!(o && o.push);
     let best = grabP[0];
     let bw = -1;
     for (let k = 0; k < 3; k++) if (grabW[k] > bw) { bw = grabW[k]; best = grabP[k]; }
@@ -715,7 +730,9 @@ export function createPaperSim(options = {}) {
     }
     holdId = best;
     holdCol = best % C;
-    w[best] = 0;
+    holdPush = push;
+    w[best] = push ? 1 : 0;
+    pushTop = x[best * 3 + 1] + P.pushRise;
     const b3 = best * 3;
     holdPos[0] = x[b3]; holdPos[1] = x[b3 + 1]; holdPos[2] = x[b3 + 2];
     grabRow = row[best];
@@ -735,7 +752,7 @@ export function createPaperSim(options = {}) {
 
   // the held point has caught up with a finger that is holding still
   function holdStill() {
-    return holdId >= 0 && holdQuiet > P.sleepSteps && hyp(grabT[0] - holdPos[0], grabT[1] - holdPos[1], grabT[2] - holdPos[2]) < 1e-4;
+    return holdId >= 0 && holdQuiet > P.sleepSteps && hyp(grabT[0] - holdPos[0], holdPush ? 0 : grabT[1] - holdPos[1], grabT[2] - holdPos[2]) < 1e-4;
   }
 
   // No point of the held piece can be farther from the hand than the paper between them is long
@@ -758,6 +775,15 @@ export function createPaperSim(options = {}) {
       const k = r / Math.sqrt(d2);
       x[i3] = hx + ex * k; x[i3 + 1] = hy + ey * k; x[i3 + 2] = hz + ez * k;
     }
+  }
+
+  // a push: the fingertip's point is where the finger has it across the floor; its height is the paper's own
+  function pushSnap() {
+    const h3 = holdId * 3;
+    x[h3] = holdPos[0]; x[h3 + 2] = holdPos[2];
+    if (x[h3 + 1] > pushTop) x[h3 + 1] = pushTop;
+    if (x[h3 + 1] + P.pushRise < pushTop) pushTop = x[h3 + 1] + P.pushRise;
+    holdPos[1] = x[h3 + 1];
   }
 
   function grabPoint() {
@@ -941,7 +967,7 @@ export function createPaperSim(options = {}) {
     const s1 = w[a] * (g1x * g1x + g1y * g1y + g1z * g1z) + w[b] * (g2x * g2x + g2y * g2y + g2z * g2z) +
       w[c3] * (g3x * g3x + g3y * g3y + g3z * g3z) + w[c4] * (g4x * g4x + g4y * g4y + g4z * g4z);
     // a creased perforation in the hand keeps a little more of its fold (the held strip hangs in a loose zigzag)
-    const at = (kind === 1 && holdId >= 0 && piece[a] === piece[holdId] ? alphaD[1] * P.holdHinge : alphaD[kind]) * invdt2;
+    const at = (kind === 1 && holdId >= 0 && !holdPush && piece[a] === piece[holdId] ? alphaD[1] * P.holdHinge : alphaD[kind]) * invdt2;
     const dl = (-C0 - at * dLam[k]) / (s1 + at);
     dLam[k] += dl;
     x[a3] += w[a] * g1x * dl; x[a3 + 1] += w[a] * g1y * dl; x[a3 + 2] += w[a] * g1z * dl;
@@ -1130,14 +1156,17 @@ export function createPaperSim(options = {}) {
     // the finger: a hold carries its particle; a grab on paper still in the machine pulls softly
     if (holdId >= 0 && !(asleep[holdId] && holdStill())) {
       const k = 1 - Math.exp(-ds / P.holdTau);
+      const h3 = holdId * 3;
+      if (holdPush) holdPos[1] = grabT[1] = x[h3 + 1]; // a push: the paper's own height, not the finger's
       let ddx = (grabT[0] - holdPos[0]) * k, ddy = (grabT[1] - holdPos[1]) * k, ddz = (grabT[2] - holdPos[2]) * k;
       const dl = hyp(ddx, ddy, ddz);
       const maxStep = P.holdSpeed * ds;
       if (dl > maxStep) { const s = maxStep / dl; ddx *= s; ddy *= s; ddz *= s; }
       holdPos[0] += ddx; holdPos[1] += ddy; holdPos[2] += ddz;
       if (dl < 2e-6) { holdPos[0] = grabT[0]; holdPos[1] = grabT[1]; holdPos[2] = grabT[2]; }
-      const h3 = holdId * 3;
-      x[h3] = holdPos[0]; x[h3 + 1] = holdPos[1]; x[h3 + 2] = holdPos[2];
+      x[h3] = holdPos[0]; x[h3 + 2] = holdPos[2];
+      if (holdPush) x[h3 + 1] -= P.pushPress * g * ds * ds; // the fingertip presses down
+      else x[h3 + 1] = holdPos[1];
       asleep[holdId] = 0;
     } else if (grabbing) {
       let cx = 0, cy = 0, cz = 0, wEff = 0;
@@ -1165,13 +1194,16 @@ export function createPaperSim(options = {}) {
     const muP = P.frictionPaper;
     if (!P.noPaperContact) for (let k = 0; k < nCand; k++) contactPt(candP[k], candQ[k], candT[k], muP);
     collideWorld();
-    for (let it = 0; it < P.stretchIters; it++) solveStretch(invdt2);
+    for (let it = 0; it < P.stretchIters; it++) { solveStretch(invdt2); if (holdPush) pushSnap(); }
     // the hand's tethers: the hanging paper does not stretch like rubber under its own weight
     if (holdId >= 0 && P.tethers) solveTethers();
     // card stock bends little inside a ticket: a second pass of the in-ticket bending after the stretch and contacts
     for (let it = 1; it < P.bendIters; it++) if (!P.noBend) for (let k = 0; k < nD; k++) if (dLive[k] && dKind[k] !== 1) solveDihedral(k, invdt2);
     collideWorld();
-    if (holdId >= 0 && !asleep[holdId]) { const h3 = holdId * 3; x[h3] = holdPos[0]; x[h3 + 1] = holdPos[1]; x[h3 + 2] = holdPos[2]; }
+    if (holdId >= 0 && !asleep[holdId]) {
+      if (holdPush) pushSnap();
+      else { const h3 = holdId * 3; x[h3] = holdPos[0]; x[h3 + 1] = holdPos[1]; x[h3 + 2] = holdPos[2]; }
+    }
     // velocities, sleeping and waking
     const inv = 1 / ds;
     let maxV = 0;
@@ -1441,7 +1473,7 @@ export function createPaperSim(options = {}) {
 
   function reset() {
     nMid = 0; nPart = 0; nS = 0; nD = 0; nTri = 0; rowsCreated = 0; tickets = 0; u = 0; guidedFrom = 0; nPieces = 1; attached = 0;
-    tears = 0; acc = 0; time = 0; version++; feeding = false; grabbing = false; holdId = -1; holdQuiet = 0; dormant = false; fastUntil = -1;
+    tears = 0; acc = 0; time = 0; version++; feeding = false; grabbing = false; holdId = -1; holdPush = false; holdQuiet = 0; dormant = false; fastUntil = -1;
     rnd = mulberry32(P.seed >>> 0 || 1);
     rowPart.fill(-1); vEdge.fill(-1); slotPart.fill(-1); torn.fill(0);
     stats.steps = 0; stats.tornAuto = 0; stats.maxSpeed = 0;
@@ -1488,6 +1520,7 @@ export function createPaperSim(options = {}) {
     get tears() { return tears; },
     get grabbing() { return grabbing; },
     get holding() { return holdId >= 0; },
+    get pushing() { return holdId >= 0 && holdPush; },
     get held() { return holdId; },
     get holdPoint() { return holdId >= 0 ? [holdPos[0], holdPos[1], holdPos[2]] : null; },
     get dormant() { return dormant; },

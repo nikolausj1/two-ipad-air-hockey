@@ -190,6 +190,54 @@ function pair(extra = {}) {
   check('runner: a saved style out of range is Classic', solo().style === 0);
   store.clear();
 
+  // no hand (the owner's verdict of 2026-12-19): the dart is drawn alone, and there is no switch for a hand
+  const h = solo({ style: 1 });
+  const NAMES = ['hand', `set${'Hand'}`];
+  check('no hand: play has no hand getter and no hand switch, in First person', NAMES.every((k) => !(k in h) && h[k] === undefined));
+  h.setStyle(0);
+  check('no hand: nor in the Classic view', NAMES.every((k) => !(k in h)));
+  h.dispose();
+  check('no hand: nothing is saved about one', ![...store.keys()].some((k) => /hand/i.test(k)));
+  // the held dart is offered to the view on the person's turn, not on the computer's
+  {
+    globalThis.Path2D ||= class { moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} closePath() {} arc() {} arcTo() {} rect() {} ellipse() {} addPath() {} };
+    const gp = solo({ style: 1, bot: 'easy' });
+    let t = 0;
+    const run = (n) => { for (let i = 0; i < n; i++) gp.frame((t += 50)); };
+    run(80);
+    check('held dart: against the computer, on the person\'s turn a dart is offered to the view', gp.match.turn === 0 && gp.offered === true);
+    let offeredOnBot = false;
+    let botTurns = 0;
+    let dartsThrown = 0;
+    for (let k = 0; k < 4000 && dartsThrown < 3 + 3; k++) {
+      run(1);
+      if (gp.match.turn === 0 && gp.table.phase === 'throw' && gp.table.canThrow() && dartsThrown < 3) {
+        if (gp.throwAt('T20', 10 + dartsThrown)) dartsThrown++;
+      }
+      if (gp.match.turn === 1) {
+        botTurns++;
+        if (gp.offered) offeredOnBot = true;
+      }
+    }
+    check('held dart: the person threw three, then the computer\'s visit ran', dartsThrown === 3 && botTurns > 0, `${dartsThrown} darts, ${botTurns} frames`);
+    check('held dart: during the computer\'s visit no dart is offered to the view', !offeredOnBot);
+    gp.dispose();
+  }
+  // no module in games/darts/ exports a name with "hand" in it
+  {
+    const { readdirSync } = await import('node:fs');
+    const dir = new URL('../public/recroom/games/darts/', import.meta.url);
+    const found = [];
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.js'))) {
+      const mod = await import(new URL(f, dir).href);
+      for (const k of Object.keys(mod)) if (/hand/i.test(k)) found.push(`${f}:${k}`);
+    }
+    check('no module in games/darts/ exports a name with "hand" in it', found.length === 0, found.join(' '));
+    const fpv = await import('../public/recroom/games/darts/view-fp.js');
+    check('view-fp.js offers no hand drawing', !Object.keys(fpv).some((k) => /hand/i.test(k)));
+  }
+  store.clear();
+
   const q = solo();
   check('bounce-outs: off by default', q.bounceOuts === false && q.table.tuning.bounceOuts === 0);
   check('bounce-outs: setBounceOuts(true) returns the line and the value follows', q.setBounceOuts(true) === 'Bounce-outs: on' && q.bounceOuts === true);
@@ -223,6 +271,10 @@ function pair(extra = {}) {
   check('duo: the host applied it and both follow', w.host.style === 1 && w.guest.style === 1);
   check('duo: the host\'s own change reaches the guest', w.host.setStyle(0) === 'View: Classic' && (w.tick(40), w.guest.style === 0 && w.host.style === 0));
   check('duo: a guest\'s setStyle of a non-style asks nothing', w.guest.setStyle(3) === '' && w.q.toHost.length === 0);
+  w.host.setStyle(1);
+  w.tick(40);
+  w.host.setStyle(0);
+  w.tick(40);
   check('duo: a guest asks for bounce-outs and gets the line', w.guest.setBounceOuts(true) === 'Bounce-outs: on');
   w.tick(40);
   w.tick(40);

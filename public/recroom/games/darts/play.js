@@ -143,14 +143,14 @@ export function createPlay(o) {
   let saved = authority ? loadDartsTuning() : null; // what the sliders show and store
   let throwMode = loadThrowMode();
   const askedStyle = Number.isInteger(o.style) && o.style >= 0 && o.style < STYLES.length ? o.style : authority && STYLES[loadJson(STYLE_KEY)] ? loadJson(STYLE_KEY) : 0;
-  // First person draws its darts and the hand in WebGL2. A device without it plays the classic view and says so
+  // First person draws its darts in WebGL2. A device without it plays the classic view and says so
   // (the host or the only iPad stays in Classic; a guest shows Classic while the host plays first person).
   const fpOk = canWebGL2();
   const NO_FP = 'First person needs WebGL2, which this iPad does not have: the Classic view is shown.';
   let fpToldNo = false;
   const startStyle = askedStyle === 1 && !fpOk && authority ? 0 : askedStyle;
 
-  let hand = null; // { x, y, set } while a dart is under a finger (or in the computer's hand)
+  let hand = null; // { x, y, set }: the dart held under a finger (or the computer's, held)
   let call = null; // { kind, text, t0, spots } while a call is up
   let label = null; // { x, y, text, t0 } the last dart's score beside it
   let intro = null; // { t0 } while the match opens
@@ -753,8 +753,8 @@ export function createPlay(o) {
       const lead = who !== '' ? `Player ${Number(who) + 1}: ` : '';
       if (fpShown()) {
         return how === 'flick'
-          ? `${lead}Put a finger on the dart in your hand and flick toward the board. A harder flick lands higher.`
-          : `${lead}Rest a finger on the dart in your hand and move it to aim: the ring on the board follows. Then flick toward the board.`;
+          ? `${lead}Put a finger on the dart and flick toward the board. A harder flick lands higher.`
+          : `${lead}Rest a finger on the dart and move it to aim: the ring on the board follows. Then flick toward the board.`;
       }
       return how === 'flick'
         ? `${lead}Touch the floor behind the line and flick toward the board. A harder flick lands higher.`
@@ -998,7 +998,7 @@ export function createPlay(o) {
   const chipsModel = { pick: 1, on: false };
   const frameModel = {
     nowMs: 0, darts: null, flight: null, hand: null, aim: null, mat: '', holder: holderModel, chips: chipsModel,
-    pull: null, intro: null, canThrow: false, label: null, scorer: scorerModel,
+    pull: null, intro: null, canThrow: false, mine: true, label: null, scorer: scorerModel,
   };
 
   function fillScorer(now) {
@@ -1078,6 +1078,9 @@ export function createPlay(o) {
       m.flight = null;
     }
     m.hand = hand;
+    // whether the dart held or in the air is the person's at this screen, not the computer's: first person
+    // brings a dart up only for them (the classic view draws the computer's held dart as before)
+    m.mine = !isBotTurn();
     // The ring: this device's own aim while its finger is down, else the other device's.
     let aim = null;
     if (thrower.held && throwMode === 'aim') aim = thrower.aimAt(now);
@@ -1189,7 +1192,7 @@ export function createPlay(o) {
     } else if (overShown || overAt) {
       hideOver(); // a new match started from the other iPad
     }
-    // Watchdog: a dart in a hand belongs to a thrower's turn at a table facing them.
+    // Watchdog: a held dart belongs to a thrower's turn at a table facing them.
     if (hand && !botPlan && !takeContext()) {
       if (thrower.held) thrower.cancel();
       dropHand();
@@ -1278,6 +1281,11 @@ export function createPlay(o) {
       return throwMode;
     },
     throwModes: THROW_MODES,
+
+    /** Whether first person is offered a dart to show at the last frame: the person's own, never the computer's. For checks. */
+    get offered() {
+      return !!frameModel.canThrow || (frameModel.mine !== false && !!(frameModel.hand || frameModel.flight));
+    },
 
     /** One animation frame. `blocked`: a menu or sheet is open, so the finger does nothing. */
     frame(now, blocked) {

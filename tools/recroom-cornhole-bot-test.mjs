@@ -1,6 +1,7 @@
 // Headless test for the Cornhole computer player: determinism, limits, speed, the cache, and the
 // rates per level through the real sim (an empty board, full rounds, and a breeze).
-// Run: node tools/recroom-cornhole-bot-test.mjs [--n N]   (N throws per level, default 400)
+// Run: node tools/recroom-cornhole-bot-test.mjs [--n N] [--far]   (N throws per level, default 400;
+// --far runs it all in the Far view, where the same bands must hold)
 import { TUNING, sanitizeTuning } from '../public/recroom/games/cornhole/tuning.js';
 import { createSim } from '../public/recroom/games/cornhole/sim.js';
 import { launch } from '../public/recroom/games/cornhole/throw.js';
@@ -9,7 +10,9 @@ import { chooseThrow, warm, cacheStats, clearCache, LEVELS, LEVEL_SPEC } from '.
 
 const ni = process.argv.indexOf('--n');
 const N = ni > 0 ? Number(process.argv[ni + 1]) : 400;
-const tune = sanitizeTuning(TUNING);
+const FARV = process.argv.includes('--far') ? 1 : 0;
+const tune = sanitizeTuning({ ...TUNING, view: FARV });
+if (FARV) console.log('info the Far view');
 const CFG = { W: 820, H: 1180, G: 0 };
 const BANDS = { easy: [8, 15], medium: [22, 32], hard: [45, 55] };
 
@@ -202,7 +205,7 @@ for (const wind of [W, -W]) {
 
 // ---- a changed tuning rebuilds the cache and the rates roughly hold ------------
 {
-  const t2 = sanitizeTuning({ ...TUNING, gravity: 7.8 });
+  const t2 = sanitizeTuning({ ...TUNING, gravity: 7.8, view: FARV });
   const before = cacheStats();
   const s = performance.now();
   warm({ geo: yardOf(t2), tuning: t2, zone, wind: 0 });

@@ -13,7 +13,7 @@
 // added, like a person's: a bit long or short, a bit left or right, a bit less flat.
 // The search is a few dozen sim runs per entry (about 10 ms each); `warm` does it up front.
 
-import { TUNING } from './tuning.js';
+import { TUNING, isFar } from './tuning.js';
 import { createSim } from './sim.js';
 import { launch } from './throw.js';
 
@@ -33,6 +33,15 @@ export const LEVEL_SPEC = {
   easy: { range: 0.17, bias: -0.28, aim: 0.075, wild: 0.1, wildK: 1.6, spin: 0.25, spinErr: 0.3, lean: 0.35 },
   medium: { range: 0.22, bias: -0.11, aim: 0.062, wild: 0.08, wildK: 1.6, spin: 0.6, spinErr: 0.2, lean: 0.7 },
   hard: { range: 0.14, bias: -0.13, aim: 0.04, wild: 0.02, wildK: 1.6, spin: 0.95, spinErr: 0.05, lean: 1 },
+};
+
+// The Far view's levels: the throw is three times as long, so the same share of it would miss
+// by more and the board is harder to stay on; these are tuned until the empty-board rates sit in
+// the same bands as Classic's (node tools/recroom-cornhole-bot-test.mjs --far).
+export const FAR_LEVEL_SPEC = {
+  easy: { range: 0.07, bias: -0.13, aim: 0.03, wild: 0.1, wildK: 1.6, spin: 0.25, spinErr: 0.3, lean: 0.35 },
+  medium: { range: 0.07, bias: -0.075, aim: 0.035, wild: 0.08, wildK: 1.6, spin: 0.6, spinErr: 0.2, lean: 0.7 },
+  hard: { range: 0.035, bias: -0.08, aim: 0.02, wild: 0.02, wildK: 1.6, spin: 0.95, spinErr: 0.05, lean: 1 },
 };
 
 const HAND_X = 0.03; // the hand's sideways spread, metres (1 sigma)
@@ -154,7 +163,7 @@ function buildEntry(slot, tuning, bucket) {
   let aim = straight;
   let band = null;
   if (bucket === 0) {
-    band = findBand(slot, tuning, 0, aim, SCAN_FROM, SCAN_TO, SCAN_STEP);
+    band = findBand(slot, tuning, 0, aim, SCAN_FROM + (geo.shift || 0), SCAN_TO + (geo.shift || 0), SCAN_STEP);
   } else {
     const calm = getEntry(slot, tuning, 0);
     // Lean: throw at the middle of the calm band and see how far across the breeze has carried
@@ -167,7 +176,7 @@ function buildEntry(slot, tuning, bucket) {
     }
     band = findBand(slot, tuning, wind, aim, calm.mid - REF_Y - 0.4, calm.mid - REF_Y + 0.4, SCAN_STEP);
   }
-  if (!band) band = findBand(slot, tuning, wind, aim, SCAN_FROM, SCAN_TO, SCAN_STEP / 2.5);
+  if (!band) band = findBand(slot, tuning, wind, aim, SCAN_FROM + (geo.shift || 0), SCAN_TO + (geo.shift || 0), SCAN_STEP / 2.5);
   if (!band) {
     // No way into the hole at all (a tiny hole with a hard breeze): aim for the middle of the board.
     const mid = (geo.boardY0 + geo.holeY) / 2 - REF_Y;
@@ -226,7 +235,8 @@ export function clearCache() {
  * @returns {{x:number, y:number, range:number, aim:number, spin:number, roll:number}}
  */
 export function chooseThrow({ geo, tuning, zone, level, random, wind = 0 }) {
-  const lv = LEVEL_SPEC[level] || LEVEL_SPEC.medium;
+  const spec = isFar(tuning) ? FAR_LEVEL_SPEC : LEVEL_SPEC;
+  const lv = spec[level] || spec.medium;
   const rnd = typeof random === 'function' ? random : Math.random;
   const slot = slotFor(tuning);
   const e = getEntry(slot, tuning, bucketOf(tuning, wind));

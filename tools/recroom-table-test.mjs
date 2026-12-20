@@ -39,7 +39,7 @@ function mulberry32(seed) {
 
 /**
  * Two tables (or one, in solo) on a fake clock and a fake link.
- * opt: { mode, latHG, latGH, spinMs, summaryMs, target, seed, rtt, guestPeer, botSeat }
+ * opt: { rule, mode, latHG, latGH, spinMs, summaryMs, target, seed, rtt, guestPeer, botSeat }
  */
 function makeWorld(opt = {}) {
   const w = {
@@ -64,6 +64,7 @@ function makeWorld(opt = {}) {
       cfg: { ...CFG },
       tuning: w.tuning,
       target: opt.target,
+      rule: opt.rule,
       view: VIEW,
       botSeat: opt.botSeat,
       random: mulberry32((opt.seed ?? 1) + (role === 'host' ? 0 : 99)),
@@ -574,6 +575,74 @@ function scenarioCalib() {
   check('16 calib: a guest cannot switch it on', w.guest.calibOn === false);
 }
 
+function scenarioRule() {
+  // The scoring rule: Difference by default, changed by either iPad, the same on both, and it never restarts the game.
+  const w = makeWorld({ seed: 21, summaryMs: 1500 });
+  check('17 rule: both start under Difference', w.host.rule === 'difference' && w.guest.rule === 'difference');
+  const opts = makeWorld({ seed: 21, rule: 'table' });
+  check('17 rule: a table can start under Table rules', opts.host.rule === 'table' && opts.host.match.getState().rule === 'table');
+  const play = autoplay(w, roundShots(['deep0', 'deep0', 'deep1']));
+  // Part of round one first: three shots, then change the rule mid-round.
+  let fired = 0;
+  w.run(60000, () => { if (w.host.match.left[0] + w.host.match.left[1] > 5) play(); }, () => w.host.match.left[0] + w.host.match.left[1] <= 5 && idle(w));
+  settleAll(w);
+  check('17 rule: three shots in, mid-round', w.host.match.left[0] + w.host.match.left[1] === 5 && w.host.turns.phase !== 'pause', J(w.host.match.left));
+  const before = J([w.host.sim.getState().pucks, w.host.match.scores, w.host.match.round, w.host.match.left, w.host.turns.getState()]);
+  const g0 = evs(w, 'guest', 'rule').length;
+  check('17 rule: the guest can ask', w.guest.setRule('table') === true);
+  check('17 rule: the guest does not change it itself', w.guest.rule === 'difference');
+  settleAll(w);
+  w.advance(300);
+  check('17 rule: after the ask both play under Table rules', w.host.rule === 'table' && w.guest.rule === 'table', `${w.host.rule}/${w.guest.rule}`);
+  check('17 rule: both said so once', evs(w, 'host', 'rule').length === 1 && evs(w, 'guest', 'rule').length === g0 + 1);
+  check('17 rule: the event names the rule', evs(w, 'guest', 'rule').at(-1)[1].rule === 'table' && evs(w, 'host', 'rule').at(-1)[1].rule === 'table');
+  check('17 rule: the change did not touch pucks, scores, round, shots left or the turn', before === J([w.host.sim.getState().pucks, w.host.match.scores, w.host.match.round, w.host.match.left, w.host.turns.getState()]));
+  check('17 rule: tables agree', diffs(w).length === 0, J(diffs(w)));
+  check('17 rule: asking for the rule already in force says nothing', w.host.setRule('table') === false && evs(w, 'host', 'rule').length === 1);
+  // Finish round one under Table rules.
+  w.run(120000, play, () => w.host.turns.phase === 'pause' && w.guest.turns.phase === 'pause' && idle(w));
+  check('17 rule: round one was counted under Table rules, the same on both', w.host.summary && w.host.summary.rule === 'table' && J(w.host.summary) === J(w.guest.summary), J(w.host.summary));
+  // Change during the summary: it keeps its rule, the next count follows the new one.
+  const sumBefore = J(w.host.summary);
+  check('17 rule: the host can change it', w.host.setRule('difference') === true);
+  w.advance(100);
+  check('17 rule: the host reached the guest', w.guest.rule === 'difference' && evs(w, 'guest', 'rule').length === g0 + 2);
+  check('17 rule: the summary on screen was not rescored', J(w.host.summary) === sumBefore && J(w.guest.summary) === sumBefore);
+  w.advance(1500 + 200);
+  settleAll(w);
+  w.run(120000, play, () => w.host.turns.phase === 'pause' && w.guest.turns.phase === 'pause' && idle(w));
+  check('17 rule: the next count is under Difference, the same on both', w.host.summary && w.host.summary.rule === 'difference' && J(w.host.summary) === J(w.guest.summary), J(w.host.summary));
+  check('17 rule: the summary carries each side\'s total', Array.isArray(w.host.summary.totals) && w.host.summary.totals.length === 2);
+  // A new match keeps the rule.
+  w.host.again();
+  settleAll(w);
+  check('17 rule: a new match keeps the rule on both', w.host.rule === 'difference' && w.guest.rule === 'difference' && diffs(w).length === 0);
+  // A guest that comes back gets the rule with the rest of the state.
+  w.host.setRule('table');
+  settleAll(w);
+  const g2 = w.newGuest();
+  g2.onPeer('joined');
+  w.host.onPeer('joined');
+  settleAll(w);
+  check('17 rule: a guest that rejoins is under the host\'s rule', g2.rule === 'table' && J(diffs(w)) === '[]', `${g2.rule} ${J(diffs(w))}`);
+  // An old `settled` waiting on the guest must not put the old rule back.
+  const w2 = makeWorld({ seed: 22 });
+  settleAll(w2); // the join's own `state` first
+  const old = JSON.parse(J({ t: 'settled', epoch: 0, turns: w2.host.turns.getState(), sim: w2.host.sim.getState(), match: w2.host.match.getState(), summary: null, delay: 0 }));
+  w2.guest.onMessage(old); // written under Difference, waiting for the guest's sim
+  w2.guest.onMessage({ t: 'rule', v: 'table' });
+  w2.advance(300);
+  check('17 rule: a settled written under the old rule does not undo a newer change', w2.guest.rule === 'table', w2.guest.rule);
+  // A guest with no link says so and changes nothing.
+  const w3 = makeWorld({ seed: 23, guestPeer: false });
+  check('17 rule: a guest with no link cannot ask', w3.guest.setRule('table') === false && evs(w3, 'guest', 'notice').length === 1 && w3.guest.rule === 'difference');
+  // One iPad.
+  const s1 = makeWorld({ mode: 'solo', seed: 24 });
+  check('17 rule: one iPad changes it at once', s1.host.setRule('table') === true && s1.host.rule === 'table' && evs(s1, 'host', 'rule').length === 1);
+  check('17 rule: nonsense is ignored', s1.host.setRule('nope') === false && s1.host.rule === 'table');
+  void fired;
+}
+
 shotLibrary();
 scenarioFullMatch();
 scenarioSolo();
@@ -591,6 +660,7 @@ scenarioNoPeer();
 scenarioBot();
 scenarioEvents();
 scenarioCalib();
+scenarioRule();
 
 console.log(failures ? `${failures} of ${checks} checks FAILED` : `All ${checks} checks passed`);
 process.exit(failures ? 1 : 0);

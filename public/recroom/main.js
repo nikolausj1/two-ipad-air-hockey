@@ -48,7 +48,7 @@ import { createWake } from './wake.js';
 import { TUNING, TUNING_META, sanitizeTuning, migrateTuning, VIEWS, viewOfChoice, choiceOfView } from './tuning.js';
 import { createView, GHOST_MS } from './games/shuffleboard/view.js';
 import { ST, spawnAngle } from './games/shuffleboard/sim.js';
-import { PUCKS_EACH, DEFAULT_TARGET } from './games/shuffleboard/rules.js';
+import { PUCKS_EACH, DEFAULT_TARGET, DEFAULT_RULE, RULE_NAMES, cleanRule } from './games/shuffleboard/rules.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
 import { chooseShot } from './games/shuffleboard/bot.js';
@@ -93,6 +93,7 @@ const el = {
   mWake: $('m-wake'),
   mView: $('m-view'),
   mBounce: $('m-bounce'),
+  mScoring: $('m-scoring'),
   mBest: $('m-best'),
   mChange: $('m-change'),
   mLeave: $('m-leave'),
@@ -385,7 +386,7 @@ function cleanChoice(c) {
     const kind = ['x01', 'cricket', 'clock', 'countup'].includes(d.game) ? d.game : 'x01';
     darts = { game: kind, opts: d.opts && typeof d.opts === 'object' ? { ...d.opts } : {} };
   }
-  return { game, target, frames, darts, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
+  return { game, target, scoring: cleanRule(c.scoring), frames, darts, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
@@ -441,7 +442,7 @@ function hostStartGame(choice, by) {
   endGame();
   inRoom = false;
   lobby.hide();
-  Object.assign(session, { game: c.game, target: c.target, frames: c.frames, darts: c.darts, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
+  Object.assign(session, { game: c.game, target: c.target, scoring: c.scoring, frames: c.frames, darts: c.darts, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
   session.what = describeChoice(c);
   gameSeq += 1;
   // Ahead of the game's own `cfg` and `state`, which carry its number.
@@ -618,6 +619,7 @@ function startRunner(s, cfgMsg) {
   markThrow();
   markView();
   markBounce();
+  markScoring();
   if (el.mClear) el.mClear.textContent = 'New game';
   markMenu();
   cancelAnimationFrame(raf);
@@ -647,6 +649,7 @@ function build(newCfg, newTuning) {
     cfg: newCfg,
     tuning,
     target: session.target || DEFAULT_TARGET,
+    rule: cleanRule(session.scoring),
     botSeat: hasBot() ? 1 : null,
     view: { w: cw, h: ch },
     send,
@@ -736,6 +739,7 @@ function endGame() {
   show(el.mMachine, false);
   show(el.mView, false);
   show(el.mBounce, false);
+  show(el.mScoring, false);
   closeMenu();
   closeOptions();
   closeConfirm();
@@ -782,6 +786,18 @@ function onTableEvent(type, data) {
       rememberLook();
       measureLane();
       break;
+    case 'rule': {
+      // The scoring changed (here, or the other iPad's say, or the host answering a guest's ask).
+      session.scoring = data.rule;
+      if (lobby.settings.scoring !== data.rule) {
+        lobby.settings.scoring = data.rule;
+        lobby.saveSettings();
+        lobby.refresh();
+      }
+      markScoring();
+      toast(`Scoring: ${RULE_NAMES[data.rule]}`, 2500);
+      break;
+    }
     case 'viewAsk':
       // The guest asked for the other view: the host's tuning changes and goes to both.
       setShuffleView(data.v);
@@ -810,9 +826,14 @@ function onTableEvent(type, data) {
     case 'round': {
       const sum = data.summary;
       audio.score(sum && sum.winner != null ? sum.points : 0);
-      // A hanger (a counted 4) pays tickets at the end of the match.
-      if (sum && (sum.winner === 0 || sum.winner === 1) && Array.isArray(sum.counted)) {
-        for (const c of sum.counted) if (c && c.value === 4) shuffleFacts.hangers[sum.winner] += 1;
+      // A hanger (a counted 4) pays tickets at the end of the match: under Table rules the winner's,
+      // under Difference each side's own (every counting puck carries its owner).
+      if (sum && Array.isArray(sum.counted)) {
+        if (sum.rule === 'difference') {
+          for (const c of sum.counted) if (c && c.value === 4 && (c.owner === 0 || c.owner === 1)) shuffleFacts.hangers[c.owner] += 1;
+        } else if (sum.winner === 0 || sum.winner === 1) {
+          for (const c of sum.counted) if (c && c.value === 4) shuffleFacts.hangers[sum.winner] += 1;
+        }
       }
       break;
     }
@@ -1180,6 +1201,15 @@ function messageText() {
 
 function summaryText() {
   const s = table.summary;
+  if (s && s.rule === 'difference' && Array.isArray(s.totals) && (s.totals[0] || s.totals[1])) {
+    // Difference: both sides' totals, then what the bigger one scores ("You 3, Them 2: +1 You").
+    const labels = seatLabels();
+    const side = (seat) => (/\d$/.test(labels[seat]) ? `${labels[seat]} has ${s.totals[seat]}` : `${labels[seat]} ${s.totals[seat]}`);
+    if (s.winner == null) return `${s.totals[0]} each: no score`;
+    // The reader's own side first; pass and play reads in seat order.
+    const first = isSolo() && !hasBot() ? 0 : mySeat();
+    return `${side(first)}, ${side(1 - first)}: +${s.points} ${labels[s.winner]}`;
+  }
   if (!s || s.winner == null || !s.points) return 'No score';
   return `+${s.points} ${seatLabels()[s.winner]}`;
 }
@@ -1404,6 +1434,7 @@ function openMenu() {
   markThrow();
   markView();
   markBounce();
+  markScoring();
   if (flick && flick.held) flick.cancel();
   show(el.menu, true);
 }
@@ -1728,6 +1759,22 @@ if (el.mBounce) {
     const line = play.setBounceOuts(!play.bounceOuts);
     if (line) toast(line);
     markBounce();
+  });
+}
+
+/** Shuffleboard: the scoring rule, one button that shows it and switches it (one setting for both iPads; a guest asks the host). */
+function markScoring() {
+  if (!el.mScoring) return;
+  const has = !!(running && table && !play);
+  show(el.mScoring, has);
+  if (has) el.mScoring.textContent = `Scoring: ${RULE_NAMES[table.rule] || RULE_NAMES[DEFAULT_RULE]}`;
+}
+if (el.mScoring) {
+  el.mScoring.addEventListener('click', () => {
+    closeMenu();
+    if (!running || !table || play) return;
+    const to = table.rule === 'difference' ? 'table' : 'difference';
+    if (table.setRule(to) && !isAuthority()) toast('The other iPad is asked to change the scoring.');
   });
 }
 

@@ -2988,7 +2988,7 @@ export function createView(opts) {
     if (fp3) {
       fp.drawLive3d(ctx, m);
     } else if (fpOn) {
-      fp.drawHand(ctx, m.hand);
+      fp.drawHeldDart(ctx, m.hand);
       fp.drawFlight(ctx, m.flight);
     } else {
       drawHandDart(ctx, m.hand);

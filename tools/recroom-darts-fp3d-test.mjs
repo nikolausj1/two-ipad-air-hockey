@@ -4,9 +4,9 @@
 
 import { dartsGeometry, TUNING } from '../public/recroom/games/darts/tuning.js';
 import {
-  FP, fpCamera, project, clipMatrix, makeDart, gripAt, handPose, restDir, stuckPose, shelfPose, flightPose, pullPose,
+  FP, fpCamera, project, clipMatrix, makeDart, gripAt, heldPose, restDir, stuckPose, shelfPose, flightPose, pullPose,
 } from '../public/recroom/games/darts/fpscene.js';
-import { HAND_BONES } from '../public/recroom/games/darts/view-fp3d.js';
+import '../public/recroom/games/darts/view-fp3d.js';
 
 let failed = 0;
 let total = 0;
@@ -70,14 +70,14 @@ for (const [name, cfg] of GEOS) {
     check(`${name}, ${xn}: depth runs from the eye to the wall inside the clip range`, order, `${zn.toFixed(3)} < ${zf.toFixed(3)}`);
   }
 
-  // The hand: the finger is the hand's place in the picture; the dart points at the aim.
+  // The held dart: the finger is where it is held in the picture; the dart points at the aim.
   const d = makeDart();
   let ptsOk = true;
   let aimOk = true;
   let lowOk = true;
   for (const [fx, fy] of [[g.pad.cx, g.pad.cy], [g.pad.cx - 250, g.pad.cy - 200], [g.pad.cx + 300, g.L - 30], [40, g.H + g.G + 200]]) {
     for (const [ax, ay] of [[g.bx, g.by], [g.bx, g.by - 0.62 * g.Rd], [g.bx + 0.9 * g.Rd, g.by + 0.4 * g.Rd]]) {
-      handPose(cam, fx, fy, ax, ay, d);
+      heldPose(cam, fx, fy, ax, ay, d);
       if (!fin3(d.tip) || !fin3(d.dir)) ptsOk = false;
       // the tip lies on the line from the grip to the aim; the tail points back from it
       const G = gripAt(cam, fx, fy);
@@ -90,14 +90,14 @@ for (const [name, cfg] of GEOS) {
       // the grip is drawn just above the finger
       const pg = project(cam, G);
       if (!near(pg.x, fx, 1e-6) || !near(pg.y, fy - FP.GRIP_UP * g.Rd, 1e-6)) ptsOk = false;
-      handPose(cam, fx, fy, ax, ay, d, 1);
+      heldPose(cam, fx, fy, ax, ay, d, 1);
       if (!(project(cam, d.tip).y > g.L)) lowOk = false;
     }
   }
-  check(`${name}: the hand's grip is drawn at the finger (a little above it), every number finite`, ptsOk);
-  check(`${name}: the dart in the hand points at the aim`, aimOk);
-  check(`${name}: a lowered hand is below the picture`, lowOk);
-  handPose(cam, g.pad.cx, g.pad.cy, g.bx, g.by, d);
+  check(`${name}: the held dart's grip is drawn at the finger (a little above it), every number finite`, ptsOk);
+  check(`${name}: the held dart points at the aim`, aimOk);
+  check(`${name}: a lowered held dart is below the picture`, lowOk);
+  heldPose(cam, g.pad.cx, g.pad.cy, g.bx, g.by, d);
   const ph = project(cam, d.tip);
   const tail = [d.tip[0] + d.dir[0] * d.len, d.tip[1] + d.dir[1] * d.len, d.tip[2] + d.dir[2] * d.len];
   const pt = project(cam, tail);
@@ -114,13 +114,13 @@ for (const [name, cfg] of GEOS) {
   }
   check(`${name}: a dart in the board points out toward the eye, its tail a little up, its point in the board`, stuckOk);
 
-  // The flight: from the hand's tip to the landing point, ending in the stuck pose, shrinking with distance.
+  // The flight: from the held dart's tip to the landing point, ending in the stuck pose, shrinking with distance.
   const f = { x0: g.pad.cx + 40, y0: g.pad.cy - 60, x: g.bx + 70, y: g.by - 120 };
   const lean = { h1: 0.3, h2: 0.7, h3: 0.45 };
   const a = makeDart();
   const b = makeDart();
   flightPose(cam, f, 0, lean, a);
-  handPose(cam, f.x0, f.y0, f.x, f.y, b);
+  heldPose(cam, f.x0, f.y0, f.x, f.y, b);
   check(`${name}: the flight starts where the dart was held`, Math.hypot(a.tip[0] - b.tip[0], a.tip[1] - b.tip[1], a.tip[2] - b.tip[2]) < 1e-6 && Math.hypot(a.dir[0] - b.dir[0], a.dir[1] - b.dir[1], a.dir[2] - b.dir[2]) < 1e-6);
   flightPose(cam, f, 1, lean, a);
   stuckPose(cam, f, lean, b);
@@ -162,9 +162,16 @@ for (const [name, cfg] of GEOS) {
   check(`${name}: a bounced dart lies on the shelf, inside the screen`, fin3(pl.tip) && near(pl.dir[1], 0, 1e-9) && pl.tip[0] >= 0 && pl.tip[0] <= g.W);
 }
 
-// the hand's bones
-check('the hand: every bone is finite with a positive radius', HAND_BONES.every(([a, b, ra, rb]) => fin3(a) && fin3(b) && ra > 0 && rb > 0));
-check('the hand: the finger tips that hold the dart touch the barrel (within 1.6 cm of its axis)', [0, 3, 6].every((i) => Math.hypot(HAND_BONES[i][0][0], HAND_BONES[i][0][1]) < 1.6));
+// No hand is drawn (the owner's verdict of 2026-12-19): nothing in fpscene.js or view-fp3d.js offers one
+{
+  const fs = await import('../public/recroom/games/darts/fpscene.js');
+  const v3 = await import('../public/recroom/games/darts/view-fp3d.js');
+  const bad = (m) => Object.keys(m).filter((k) => /hand|elbow|sle{2}ve|skin/i.test(k));
+  check('no hand in fpscene.js or view-fp3d.js: no export named for a hand or its parts', bad(fs).length === 0 && bad(v3).length === 0, [...bad(fs), ...bad(v3)].join(','));
+  const d0 = fs.makeDart();
+  check('a dart to draw carries no hand pose (no hand, open, snap, tilt, curl or elbow)', !['hand', 'open', 'snap', 'tilt', 'curl', 'elbow'].some((k) => k in d0));
+  check('FP names no hand number', !Object.keys(fs.FP).some((k) => /hand/i.test(k)));
+}
 check('restDir is a unit vector', (() => {
   const v = restDir({ h1: 0.9, h2: 0.1, h3: 0 });
   return near(Math.hypot(v[0], v[1], v[2]), 1, 1e-12);

@@ -13,13 +13,13 @@
 //   - the lamp's pool of light on the floor;
 //   - a plate for the aim mat (a touch surface, so it stays a flat square: the finger maps to the
 //     board exactly as in the classic view), the dart stand and the three chips;
-//   - live: the dart in the hand seen from behind, and the flight, a real perspective path from the
-//     hand to where the throw lands, the same moment as the classic flight.
+//   - live: the held dart seen from behind, and the flight, a real perspective path from the
+//     held dart to where the throw lands, the same moment as the classic flight.
 // Nothing here changes where a dart lands or what it scores.
 //
 // The view hands in what it owns (`env`); everything baked goes into the thrower's layer of the view.
 
-import { fpCamera, makeDart, handPose, stuckPose, shelfPose, flightPose, pullPose } from './fpscene.js';
+import { fpCamera, makeDart, heldPose, stuckPose, shelfPose, flightPose, pullPose } from './fpscene.js';
 import { createFp3d } from './view-fp3d.js';
 
 const TAU = Math.PI * 2;
@@ -37,11 +37,11 @@ const FOOT = [0.2, 0.06, 0.14];
 const OCHE_UP = 0.075;
 /** How squashed the floor is at the bottom row: a world px of depth is this many rows there (under 1: a floor seen at a slant). */
 const NEAR_SQUASH = 0.9;
-/** The hand's depth as a share of the wall's: the dart starts this much nearer than the board. */
-const HAND_Z = 0.6;
-/** The dart in the hand, from behind: its pitch (more is more end on) and its length as a share of the classic hand dart. */
-const HAND_PITCH = 1.1;
-const HAND_LEN = 1.18;
+/** The held dart's depth as a share of the wall's: the dart starts this much nearer than the board. */
+const HELD_Z = 0.6;
+/** The held dart, from behind: its pitch (more is more end on) and its length as a share of the classic held dart. */
+const HELD_PITCH = 1.1;
+const HELD_LEN = 1.18;
 /** The highest point of the flight's arc, wall px. */
 const ARC = 80;
 /** Most source pixels for the floor texture (about 24 MB). */
@@ -509,14 +509,14 @@ export function createFirstPerson(env) {
     c.fillRect(0, L.ys, W, L.yb - L.ys);
     // the thrower's score strip goes on the wall or the floor near the seam: keep it calm
     env.softPatch(c, g.hudNear.x, g.hudNear.y, 190, 56, look === 0 ? '10,18,12' : '2,3,10', 0.55);
-    // With the 3D hand there is no mat: the dart in the hand is what a finger takes hold of.
+    // In 3D there is no mat: the held dart is what a finger takes hold of.
     if (!has3d()) paintPad(c);
     env.paintHolder(c);
     env.paintChips(c);
     void th;
   }
 
-  // ------------------------------------------------------------ live: the dart in the hand and in the air
+  // ------------------------------------------------------------ live: the held dart and the dart in the air
 
   const tip = { x: 0, y: 0, yaw: 0 };
 
@@ -528,26 +528,26 @@ export function createFirstPerson(env) {
     const m = Math.hypot(dx, dy) || 1;
     dx /= m;
     dy /= m;
-    const off = 0.3 * len * Math.cos(HAND_PITCH);
+    const off = 0.3 * len * Math.cos(HELD_PITCH);
     tip.x = x + dx * off;
     tip.y = y + dy * off;
     tip.yaw = Math.atan2(-dy, -dx);
     return tip;
   }
 
-  const handLenFp = () => env.handLen() * HAND_LEN;
+  const heldLenFp = () => env.handLen() * HELD_LEN;
 
-  function drawHand(ctx, hand) {
-    if (!hand) return;
+  function drawHeldDart(ctx, held) {
+    if (!held) return;
     const g = env.g();
     const { pose, art, style } = env;
-    const len = handLenFp();
-    env.setStyle(hand.set);
-    const hx = num(hand.x, 0);
-    const hy = num(hand.y, 0);
+    const len = heldLenFp();
+    env.setStyle(held.set);
+    const hx = num(held.x, 0);
+    const hy = num(held.y, 0);
     const t = heldTip(hx, hy, len);
     pose.len = len;
-    pose.pitch = HAND_PITCH;
+    pose.pitch = HELD_PITCH;
     pose.yaw = t.yaw;
     pose.roll = 0.4;
     pose.alpha = 1;
@@ -565,19 +565,19 @@ export function createFirstPerson(env) {
   const at = { x: 0, y: 0 };
 
   /**
-   * The point of the dart at p (0..1) of its flight. Real perspective: the dart goes from the hand's
+   * The point of the dart at p (0..1) of its flight. Real perspective: the dart goes from the held dart's
    * depth to the wall's in a straight line in space plus a slight arc, and the picture is the eye's.
-   * `a` is the hand's tip, `b` where it lands.
+   * `a` is the held dart's tip, `b` where it lands.
    */
   function flightAt(p, ax, ay, bx, by) {
     const L = layout();
     const g = env.g();
-    const k0 = 1 / HAND_Z;
+    const k0 = 1 / HELD_Z;
     const X0 = (ax - L.vx) / k0;
     const Y0 = -(ay - L.vy) / k0;
     const X1 = bx - L.vx;
     const Y1 = -(by - L.vy);
-    const z = lerp(HAND_Z, 1, p);
+    const z = lerp(HELD_Z, 1, p);
     const X = lerp(X0, X1, p);
     const Y = lerp(Y0, Y1, p) + ARC * g.s * 4 * p * (1 - p);
     at.x = L.vx + X / z;
@@ -591,12 +591,12 @@ export function createFirstPerson(env) {
     const { pose, art, style } = env;
     const dur = Math.max(1, num(f.dur, 1));
     const p = clamp(num(f.t, 0) / dur, 0, 1);
-    const len0 = handLenFp();
+    const len0 = heldLenFp();
     const Lb = env.stuckLen();
     const t0 = heldTip(num(f.x0, 0), num(f.y0, 0), len0);
     const ax = t0.x;
     const ay = t0.y;
-    const yawHand = t0.yaw;
+    const yawHeld = t0.yaw;
     const bx = num(f.x, 0);
     const by = num(f.y, 0);
     const z = flightAt(p, ax, ay, bx, by);
@@ -610,7 +610,7 @@ export function createFirstPerson(env) {
     const velYaw = Math.atan2(-(ny - at.y), -(nx - at.x));
     env.setStyle(f.set);
     // size follows the distance; it lands the size a dart in the board has
-    pose.len = ((len0 * HAND_Z) / z) * lerp(1, Lb / (len0 * HAND_Z), smooth(0.5, 1, p));
+    pose.len = ((len0 * HELD_Z) / z) * lerp(1, Lb / (len0 * HELD_Z), smooth(0.5, 1, p));
     const seeded = f.seed != null && Number.isFinite(Number(f.seed));
     let endPitch = 1.12;
     let leanYaw = 0;
@@ -622,8 +622,8 @@ export function createFirstPerson(env) {
       const rest = h3 * TAU;
       spin = rest + TAU * Math.round((9.5 - rest) / TAU);
     }
-    pose.pitch = lerp(HAND_PITCH, endPitch, smooth(0, 0.95, p));
-    let yaw = lerp(yawHand, velYaw, smooth(0, 0.2, p));
+    pose.pitch = lerp(HELD_PITCH, endPitch, smooth(0, 0.95, p));
+    let yaw = lerp(yawHeld, velYaw, smooth(0, 0.2, p));
     // wrap the difference so the blend takes the short way round
     let d = Math.PI / 2 + leanYaw - yaw;
     while (d > Math.PI) d -= TAU;
@@ -652,9 +652,10 @@ export function createFirstPerson(env) {
   const MAX = 10;
   const list = [];
   for (let i = 0; i < MAX; i++) list.push(makeDart());
-  // The hand on the thrower's screen: where it is drawn, how far up it is (0 out of the picture, 1 in it),
-  // whether it holds a dart. It follows the finger; between darts it rests at the middle of the old mat.
-  const hs = { x: 0, y: 0, up: 0, t: -1, dart: true, set: 1, ax: 0, ay: 0 };
+  // The held dart on the thrower's screen: where it is drawn, how far up it is (0 out of the picture, 1 in it),
+  // whether there is a dart to show. It follows the finger; between darts it rests at the middle of the old mat.
+  // `rel` is how long ago the dart left the fingers (ms, -1 while one is held).
+  const hs = { x: 0, y: 0, up: 0, t: -1, dart: true, set: 1, ax: 0, ay: 0, rel: -1 };
 
   function camera() {
     return fpCamera(env.g(), cam);
@@ -673,14 +674,13 @@ export function createFirstPerson(env) {
       if (d.bounce) shelfPose(c, d, lean, g.floorY, g.W, o);
       else stuckPose(c, d, lean, o);
       o.set = Number.isInteger(d.set) ? d.set : 1;
-      o.hand = 0;
       o.dart = 1;
     }
     if (n) gl3.draw(ctx, c, env.look(), list, n);
     return true;
   }
 
-  function updateHand(m) {
+  function updateHeld(m) {
     const g = env.g();
     const now = num(m.nowMs, 0);
     const dt = hs.t < 0 ? 0 : clamp(now - hs.t, 0, 100);
@@ -689,25 +689,33 @@ export function createFirstPerson(env) {
     let tx = hs.x;
     let ty = hs.y;
     let tc = 90;
-    if (m.hand) {
+    // the computer's dart (held or in the air) never brings a dart up on this screen
+    const mine = m.mine !== false;
+    if (m.hand && mine) {
       want = 1;
       tx = num(m.hand.x, g.pad.cx);
       ty = num(m.hand.y, g.pad.cy);
       hs.dart = true;
+      hs.rel = -1;
       hs.set = num(m.hand.set, 1);
       tc = 14;
-    } else if (m.flight) {
-      // the dart has gone: the empty hand follows through and drops away
+    } else if (m.flight && mine) {
+      // the dart has gone: its place is empty for a moment, then it drops away
       hs.dart = false;
-      tx = num(m.flight.x0, hs.x) + 0.12 * (num(m.flight.x, g.bx) - num(m.flight.x0, hs.x));
-      ty = num(m.flight.y0, hs.y) - 0.3 * g.H; // the arm follows through toward the board
-      tc = 70;
+      hs.rel = Math.max(0, num(m.flight.t, 0));
+      want = hs.rel < 110 ? 1 : 0; // a short follow-through, then down and out by about 150 ms
+      tx = num(m.flight.x0, hs.x) + 0.1 * (num(m.flight.x, g.bx) - num(m.flight.x0, hs.x));
+      ty = num(m.flight.y0, hs.y) - 0.04 * g.H;
+      tc = 60;
     } else if (m.canThrow) {
       want = 1;
       tx = g.pad.cx;
       ty = g.pad.cy;
       hs.dart = true;
+      hs.rel = -1;
       hs.set = m.holder ? num(m.holder.set, 1) : 1;
+    } else if (hs.rel >= 0) {
+      hs.rel += dt;
     }
     const k = dt > 0 ? 1 - Math.exp(-dt / tc) : 1;
     if (want && hs.up < 0.03) {
@@ -717,7 +725,7 @@ export function createFirstPerson(env) {
       hs.x += (tx - hs.x) * k;
       hs.y += (ty - hs.y) * k;
     }
-    const ku = dt > 0 ? 1 - Math.exp(-dt / (want ? 95 : 150)) : 1;
+    const ku = dt > 0 ? 1 - Math.exp(-dt / (want ? 95 : hs.rel >= 0 ? 45 : 150)) : 1;
     hs.up += (want - hs.up) * ku;
     if (hs.up < 0.002) hs.up = 0;
     const ax = m.aim ? num(m.aim.x, g.bx) : g.bx;
@@ -727,14 +735,14 @@ export function createFirstPerson(env) {
   }
 
   /**
-   * What moves: the hand (with its dart, or empty after the throw), the dart in the air, the darts being
+   * What moves: the held dart, the dart in the air, the darts being
    * pulled. Drawn last, over the thrower's floor. False when the 3D renderer is not there (the caller draws 2D).
    */
   function drawLive3d(ctx, m) {
     if (!has3d()) return false;
     const c = camera();
     const g = env.g();
-    updateHand(m);
+    updateHeld(m);
     let n = 0;
     const pull = m.pull && m.pull.dur > 0 ? m.pull : null;
     if (pull && m.darts && m.darts.length) {
@@ -747,7 +755,6 @@ export function createFirstPerson(env) {
         else stuckPose(c, d, lean, o);
         if (!pullPose(c, k, darts.length, pull, g.pad.cx, g.pad.cy, o)) continue;
         o.set = Number.isInteger(d.set) ? d.set : 1;
-        o.hand = 0;
         o.dart = 1;
         n++;
       }
@@ -759,14 +766,13 @@ export function createFirstPerson(env) {
       const seeded = f.seed != null && Number.isFinite(Number(f.seed));
       flightPose(c, f, num(f.t, 0) / dur, seeded ? env.leanOf(f.seed) : { h1: 0.5, h2: 0.4, h3: 0 }, o);
       o.set = num(f.set, 1) | 0;
-      o.hand = 0;
       o.dart = 1;
     }
     if (hs.up > 0) {
       const o = list[n++];
-      handPose(c, hs.x, hs.y, hs.ax, hs.ay, o, 1 - hs.up * hs.up * (3 - 2 * hs.up));
+      const lower = 1 - hs.up * hs.up * (3 - 2 * hs.up);
+      heldPose(c, hs.x, hs.y, hs.ax, hs.ay, o, lower);
       o.set = hs.set | 0;
-      o.hand = 1;
       o.dart = hs.dart ? 1 : 0;
     }
     if (n) gl3.draw(ctx, c, env.look(), list, n);
@@ -778,5 +784,5 @@ export function createFirstPerson(env) {
     gl3 = null;
   }
 
-  return { layout, vanishing, paintNear, drawHand, drawFlight, drop, heldTip, flightAt, at, has3d, drawStuck3d, drawLive3d, dispose3d, camera, hand: hs };
+  return { layout, vanishing, paintNear, drawHeldDart, drawFlight, drop, heldTip, flightAt, at, has3d, drawStuck3d, drawLive3d, dispose3d, camera, held: hs };
 }

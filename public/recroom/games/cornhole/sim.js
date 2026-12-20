@@ -37,7 +37,7 @@
 // (c, s) in (x, y): particle k = row * n + col sits at (col - mid) * sp along (c, s) and
 // (row - mid) * sp along (-s, c). A straight throw up the yard is c = 0, s = 1.
 
-import { WORLD, yardGeometry, sanitizeTuning } from './tuning.js';
+import { WORLD, FAR, isFar, yardGeometry, sanitizeTuning } from './tuning.js';
 
 export const DT = 1 / 120; // one step, seconds
 export const ST = { AIR: 1, LIVE: 2, REST: 3, HOLE: 4 };
@@ -65,7 +65,7 @@ const STRETCH_ALPHA = 1e-8; // compliance against lengthening (cloth: almost non
 const TOUCH_EPS = 0.002; // m: within this of a surface counts as touching it (results)
 const FAR_X = 3;
 const FAR_Y0 = -1.5;
-const FAR_Y1 = 5;
+const FAR_Y1 = 5; // in the Far view this moves down the yard with the board (farY1)
 
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 
@@ -184,6 +184,7 @@ export function createSim(tuning) {
   let muBag = 0;
   let muGrass = 0;
   let bounce = 0;
+  let windK = 1; // the breeze's push per unit of `wind` (Far: less, as its throw is longer)
   let spinEffect = 0;
   let spinRef = 9;
   let slopeExtra = 0; // extra down-slope acceleration on particles on the deck
@@ -206,6 +207,8 @@ export function createSim(tuning) {
   let hs = 0;
   let R = 0;
   let R2 = 0;
+  let farY1 = FAR_Y1;
+  let keep = []; // the Far view's keep-out boxes (setKeepOut); none in Classic
 
   function applyTuning() {
     r = geo.bagR;
@@ -215,6 +218,15 @@ export function createSim(tuning) {
     muBag = num(t.bagFriction, 0.55);
     muGrass = num(t.grassFriction, 1.3);
     bounce = num(t.bounce, 0.12);
+    windK = 1;
+    farY1 = FAR_Y1 + (geo.shift || 0);
+    if (isFar(t)) {
+      // Far: the longer throw comes down harder; these keep its landing like Classic's.
+      g *= FAR.gravity;
+      muBoard *= FAR.boardFriction;
+      bounce *= FAR.bounce;
+      windK = FAR.windScale;
+    }
     spinEffect = num(t.spinEffect, 1);
     spinRef = num(t.spinRate, 9) > 0.5 ? num(t.spinRate, 9) : 9;
     slopeExtra = (num(t.slopePull, 1) - 1) * g * geo.tz;
@@ -711,7 +723,7 @@ export function createSim(tuning) {
       q[k + 2] += (uz - q[k + 2]) * RIGID_PULL;
     }
     // Gravity; the breeze on a bag in the air; the extra slope pull on particles on the deck.
-    const windA = b.st === ST.AIR ? wind : 0;
+    const windA = b.st === ST.AIR ? wind * windK : 0;
     for (let k = 0, i = 0; i < N; k += 3, i++) {
       let ax = windA;
       let ay = 0;
@@ -967,6 +979,40 @@ export function createSim(tuning) {
         if (vn > 0) noteImpact(b, vn, p[k], p[k + 1], p[k + 2], 'grass');
         b.contact = true;
       }
+      // The Far view's keep-outs: a particle in a box (grown by its radius) goes out on top when it
+      // came from above, else out of the side it came in by, and the side scrubs it as the grass does.
+      for (let j = 0; j < keep.length; j++) {
+        const kb = keep[j];
+        const ax0 = kb[0] - r, ax1 = kb[1] + r, ay0 = kb[2] - r, ay1 = kb[3] + r, az1 = kb[4] + r;
+        const px = p[k], py = p[k + 1], pz = p[k + 2];
+        if (px <= ax0 || px >= ax1 || py <= ay0 || py >= ay1 || pz >= az1) continue;
+        const qx = x0[k], qy = x0[k + 1], qz = x0[k + 2];
+        let nx = 0, ny2 = 0, nz2 = 0, depth = 0;
+        if (qz >= az1 - 1e-9) { nz2 = 1; depth = az1 - pz; }
+        else if (qx <= ax0) { nx = -1; depth = px - ax0; }
+        else if (qx >= ax1) { nx = 1; depth = ax1 - px; }
+        else if (qy <= ay0) { ny2 = -1; depth = py - ay0; }
+        else if (qy >= ay1) { ny2 = 1; depth = ay1 - py; }
+        else {
+          // started inside (it should not): the shallowest way out
+          depth = az1 - pz; nz2 = 1;
+          if (px - ax0 < depth) { depth = px - ax0; nz2 = 0; nx = -1; }
+          if (ax1 - px < depth) { depth = ax1 - px; nz2 = 0; nx = 1; ny2 = 0; }
+          if (py - ay0 < depth) { depth = py - ay0; nz2 = 0; nx = 0; ny2 = -1; }
+          if (ay1 - py < depth) { depth = ay1 - py; nz2 = 0; nx = 0; ny2 = 1; }
+        }
+        p[k] += nx * depth;
+        p[k + 1] += ny2 * depth;
+        p[k + 2] += nz2 * depth;
+        friction(p, x0, k, nx, ny2, nz2, depth, muGrass);
+        cn[k] = nx;
+        cn[k + 1] = ny2;
+        cn[k + 2] = nz2;
+        ce[i] = GRASS_BOUNCE;
+        const vn = -(b.vp[k] * nx + b.vp[k + 1] * ny2 + b.vp[k + 2] * nz2);
+        if (vn > 0) noteImpact(b, vn, p[k], p[k + 1], p[k + 2], 'grass');
+        b.contact = true;
+      }
       // Down through the hole: from above the underside to below it, inside the hole's column.
       if (!b.thru) {
         const h1 = deckH(p[k], p[k + 1], p[k + 2]);
@@ -1193,7 +1239,7 @@ export function createSim(tuning) {
       if (b.restS >= REST_HOLD_S) sleep(b);
       // Far out in the yard: frozen on the grass.
       rigidFit(b);
-      if (rcx > FAR_X || rcx < -FAR_X || rcy < FAR_Y0 || rcy > FAR_Y1) {
+      if (rcx > FAR_X || rcx < -FAR_X || rcy < FAR_Y0 || rcy > farY1) {
         let zmin = p[2];
         for (let k = 5; k < 3 * N; k += 3) if (p[k] < zmin) zmin = p[k];
         for (let k = 2; k < 3 * N; k += 3) p[k] += r - zmin;
@@ -1385,6 +1431,18 @@ export function createSim(tuning) {
     wind = num(ax, 0);
   }
 
+  /**
+   * The Far view's keep-outs (keepout.js): boxes [x0, x1, y0, y1, top] a bag may not rest in. Set by
+   * the table before each throw, from the scene, on both iPads alike; empty in Classic.
+   */
+  function setKeepOut(list) {
+    keep = [];
+    if (!Array.isArray(list)) return;
+    for (const b of list) {
+      if (Array.isArray(b) && b.length >= 5 && b.every((v) => Number.isFinite(v)) && b[0] < b[1] && b[2] < b[3] && b[4] > 0) keep.push([b[0], b[1], b[2], b[3], b[4]]);
+    }
+  }
+
   const sim = {
     geo,
     bags,
@@ -1399,6 +1457,7 @@ export function createSim(tuning) {
       return wind;
     },
     setWind,
+    setKeepOut,
     throwBag,
     step,
     result,

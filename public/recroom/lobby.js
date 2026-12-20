@@ -24,6 +24,8 @@ import { LOOKS as HOOPS_LOOKS } from './games/hoops/tuning.js';
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
 const DEFAULT_TARGET = 15;
+const SCORINGS = ['difference', 'table']; // shuffleboard's scoring rule (games/shuffleboard/rules.js RULES)
+const DEFAULT_SCORING = 'difference';
 const FRAME_COUNTS = [5, 10];
 const DEFAULT_FRAMES = 10;
 const GAMES = ['shuffleboard', 'alley', 'bowling', 'darts', 'cornhole', 'hoops'];
@@ -70,6 +72,7 @@ const STYLES = {
   bowling: { label: 'Lane', names: ['Classic', '3D'], def: 0, duo: true, one: true },
   darts: { label: 'View', names: ['Classic', 'First person'], def: 0, duo: true, one: true },
   alley: { label: 'Machine', names: ['Classic', '3D'], def: 0, duo: true, one: false },
+  cornhole: { label: 'View', names: ['Classic', 'Far'], def: 0, duo: true, one: true },
 };
 
 /** Which meaning the saved style numbers have (see cleanStyles). */
@@ -114,6 +117,7 @@ function sanitize(s) {
   return {
     gap: Math.max(0, Math.min(60, gap)),
     target,
+    scoring: SCORINGS.includes(src.scoring) ? src.scoring : DEFAULT_SCORING,
     sound: typeof src.sound === 'boolean' ? src.sound : true,
     level: LEVELS.includes(src.level) ? src.level : DEFAULT_LEVEL,
     calibrated: src.calibrated === true,
@@ -577,6 +581,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       code,
       gapMm: settings.gap,
       target: settings.target,
+      scoring: settings.scoring,
       game: game || null, // two iPads: none yet, the room picks it
       // Bowling: the computer only when asked for on your own; the others keep their old rule.
       bot: bowling || darts || corn
@@ -595,7 +600,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   /** The game and its options as set on this iPad, for a start from the room. */
   function roomChoice() {
     way = 'duo';
-    const choice = { game: settings.game, target: settings.target, frames: settings.frames, wind: settings.game === 'cornhole' && windOn(), look: lookOf(settings.game), style: styleOf(settings.game, true) };
+    const choice = { game: settings.game, target: settings.target, scoring: settings.scoring, frames: settings.frames, wind: settings.game === 'cornhole' && windOn(), look: lookOf(settings.game), style: styleOf(settings.game, true) };
     if (settings.game === 'darts') choice.darts = dartsConfig();
     return choice;
   }
@@ -879,6 +884,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     const clean = sanitize(settings);
     Object.assign(settings, clean);
     markSeg('setup-target', 'target', settings.target);
+    markSeg('setup-scoring', 'scoring', settings.scoring);
     markSeg('setup-level', 'level', settings.level);
     markSeg('setup-frames', 'frames', settings.frames);
     markSeg('setup-dgame', 'dgame', settings.dartGame);
@@ -948,6 +954,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     // Darts has its own rows instead: game, then finish and length (x01) or scoring (cricket).
     $('setup-target-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
     $('setup-target').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
+    $('setup-scoring-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
+    $('setup-scoring').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
     $('setup-frames-label').classList.toggle('hidden', !bowl);
     $('setup-frames').classList.toggle('hidden', !bowl);
     $('setup-wind-row').classList.toggle('hidden', !corn);
@@ -980,6 +988,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   for (const b of document.querySelectorAll('#setup-target .seg-btn')) {
     b.addEventListener('click', () => {
       settings.target = Number(b.dataset.target);
+      changed();
+    });
+  }
+  for (const b of document.querySelectorAll('#setup-scoring .seg-btn')) {
+    b.addEventListener('click', () => {
+      settings.scoring = b.dataset.scoring;
       changed();
     });
   }
