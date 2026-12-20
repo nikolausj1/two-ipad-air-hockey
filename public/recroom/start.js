@@ -108,7 +108,10 @@ function disc(size) {
 }
 const discSize = (d) => d.w * (d.w < 100 ? 0.56 : 0.32) * 1.15;
 
-/** Two iPads: two devices end to end on their sides, the disc on the seam. */
+/**
+ * Two iPads: two devices end to end on their sides. The disc is slid from one screen across the seam
+ * to the other, rests, and is slid back (start.css, st-run); with reduced motion it rests on the seam.
+ */
 function iconTwo(kind) {
   const d = DEV[kind];
   const m = d.w * 0.07;
@@ -117,9 +120,12 @@ function iconTwo(kind) {
   const Hd = d.w + 2 * m;
   const seamX = Wd / 2;
   const cy = Hd / 2;
+  const size = discSize(d);
+  // how far the disc runs each way from the seam: it stops short of the far end of each screen
+  const run = d.h + gap / 2 - d.bz - size * 0.75;
   return `<svg class="st-ico" viewBox="0 0 ${f(Wd)} ${f(Hd)}" aria-hidden="true">
     ${deviceSVG(kind, seamX - gap / 2 - d.h / 2, cy, 'right')}${deviceSVG(kind, seamX + gap / 2 + d.h / 2, cy, 'left')}
-    <g transform="translate(${f(seamX)} ${f(cy)})">${disc(discSize(d))}</g></svg>`;
+    <g transform="translate(${f(seamX)} ${f(cy)})"><g class="st-run" style="--st-run:${f(run)}px">${disc(size)}</g></g></svg>`;
 }
 
 /** One iPad: one device upright with the disc on it, at the same height as the pair. */

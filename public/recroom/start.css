@@ -270,6 +270,17 @@
 .st-disc { fill: var(--st-cream); }
 .st-disc-ring { stroke: var(--st-red); }
 
+/* Two iPads: the disc is slid from one screen across the seam to the other, rests, and is slid back.
+   --st-run (start.js) is how far it goes each way from the seam, in the drawing's own units. */
+.st-run { animation: st-run 4.6s infinite both; }
+@keyframes st-run {
+  0%, 6% { transform: translateX(calc(var(--st-run) * -1)); animation-timing-function: cubic-bezier(.22, .7, .25, 1); }
+  44%, 56% { transform: translateX(var(--st-run)); animation-timing-function: cubic-bezier(.22, .7, .25, 1); }
+  94%, 100% { transform: translateX(calc(var(--st-run) * -1)); }
+}
+/* no motion asked for: the disc rests on the seam */
+@media (prefers-reduced-motion: reduce) { .st-run { animation: none; } }
+
 /* ---------- sizes ---------- */
 /* tablets and wider: the arrow sits at the middle of the tile's right edge, the drawings a little smaller */
 @media (min-width: 561px) {

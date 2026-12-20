@@ -2098,7 +2098,11 @@ an arcade key, and the Sound pill `#btn-sound` (`.st-pill`, text and `aria-press
 
 - `#way-duo`: a drawing of two devices end to end on their sides with a cream disc with a red ring
   on the seam, "Two iPads", "End to end, one long table.", and a gold "Recommended" tag with a red
-  star on the tile's top edge. Starts pairing, as before.
+  star on the tile's top edge. Starts pairing, as before. Since later the same day (the owner:
+  "lets have the puck animate across both ipads") the disc is slid from one screen across the seam
+  to the far end of the other, rests, and is slid back: `.st-run` in `start.css`, a 4.6 s loop, the
+  distance set by `iconTwo()` as `--st-run`. With reduced motion it rests on the seam as before.
+  Only this drawing moves.
 - `#way-single` (new): one upright device with the disc, "One iPad", "On your own, or pass it."
   Opens Who's playing.
 - Both: an outline circle with a chevron at the vertical middle of the right edge.
