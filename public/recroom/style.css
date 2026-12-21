@@ -194,6 +194,8 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
 
 /* Game picker */
 .game-picker { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* An odd last card (Air Hockey, the seventh) sits in the middle of its row. */
+.game-card:last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; width: calc(50% - 6px); }
 .game-card {
   position: relative;
   display: flex;
@@ -434,7 +436,8 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   .brand { margin-bottom: 14px; }
   .sign { padding: 10px 56px; }
   .tagline { margin-top: 8px; }
-  .game-picker { grid-template-columns: repeat(6, 1fr); }
+  .game-picker { grid-template-columns: repeat(4, 1fr); }
+  .game-card:last-child:nth-child(odd) { grid-column: auto; justify-self: stretch; width: auto; }
   .game-card { min-height: 128px; }
   .game-art { height: 52px; }
 }
@@ -456,6 +459,8 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   .game-card { min-height: 128px; }
   .game-art { height: 52px; }
   .game-name { font-size: 19px; }
+  #setup-ahlevel { gap: 6px; }
+  #setup-ahlevel .btn { font-size: 15px; padding-left: 2px; padding-right: 2px; }
   .game-sub { font-size: 13px; }
   .stamp { top: 6px; right: 4px; font-size: 10px; padding: 2px 6px; }
   .wait-code { font-size: 46px; }

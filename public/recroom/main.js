@@ -176,7 +176,43 @@ const hasBot = () => !!(session && session.mode === 'solo' && session.bot);
 const mySeat = () => (session && session.mode === 'guest' ? 1 : 0);
 
 /** The games that bring their own runner, and how each is made. */
-const RUNNERS = { alley: createAlleyPlay, bowling: createBowlingPlay, darts: createDartsPlay, cornhole: createCornholePlay, hoops: createHoopsPlay };
+const RUNNERS = {
+  alley: createAlleyPlay,
+  bowling: createBowlingPlay,
+  darts: createDartsPlay,
+  cornhole: createCornholePlay,
+  hoops: createHoopsPlay,
+  // Air Hockey's code is loaded when it is wanted (below): it counts as a runner before then, and
+  // startRunner fetches it first, so this is only called once `airhockey` is set.
+  airhockey: (o) => airhockey.createPlay(o),
+};
+
+// Air Hockey (CONTRACT section 46) is brought in on demand, as the 3D Skee Ball machine is: the fetch
+// starts when it is the game being set up or chosen for the table, and startRunner waits for it.
+let airhockey = null; // games/airhockey/play.js, once loaded
+let airhockeyLoad = null; // the fetch under way
+function loadAirhockey() {
+  if (airhockey) return Promise.resolve(airhockey);
+  if (!airhockeyLoad) {
+    airhockeyLoad = import('./games/airhockey/play.js').then(
+      (m) => {
+        airhockey = m;
+        return m;
+      },
+      (err) => {
+        airhockeyLoad = null; // a later try may work
+        throw err;
+      },
+    );
+  }
+  return airhockeyLoad;
+}
+/** Start the fetch without waiting on it (a failure shows when the game is started). */
+function prefetchAirhockey() {
+  loadAirhockey().catch(() => {});
+}
+/** The modes of Air Hockey a choice may name (only the classic table for now). */
+const AH_MODES = ['classic'];
 
 // Skee Ball has two machines (CONTRACT-skee3d 0): the classic one, and one in real 3D. On one device a
 // person tries it from the game's menu (kept on this device). On two iPads it is the game's style
@@ -278,6 +314,7 @@ window.__menu = lobby.looks; // for checks, like __rr
 
 /** Sound on or off, from the lobby or the pause menu. */
 function applySettings() {
+  if (lobby.settings.game === 'airhockey') prefetchAirhockey();
   const on = lobby.settings.sound !== false;
   audio.setEnabled(on);
   if (el.mSound) el.mSound.textContent = on ? 'Sound: on' : 'Sound: off';
@@ -386,7 +423,12 @@ function cleanChoice(c) {
     const kind = ['x01', 'cricket', 'clock', 'countup'].includes(d.game) ? d.game : 'x01';
     darts = { game: kind, opts: d.opts && typeof d.opts === 'object' ? { ...d.opts } : {} };
   }
-  return { game, target, scoring: cleanRule(c.scoring), frames, darts, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
+  let ah;
+  if (game === 'airhockey') {
+    const a = c.ah && typeof c.ah === 'object' ? c.ah : {};
+    ah = { target: [5, 7, 11].includes(Number(a.target)) ? Number(a.target) : 7, comeback: a.comeback !== false, mode: AH_MODES.includes(a.mode) ? a.mode : AH_MODES[0] };
+  }
+  return { game, target, scoring: cleanRule(c.scoring), frames, darts, ah, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
@@ -396,6 +438,7 @@ function describeChoice(c) {
   if (c.game === 'alley') return c.style === 1 ? `${ALLEY_NAME}, the 3D machine` : ALLEY_NAME;
   if (c.game === 'cornhole') return `Cornhole${c.wind ? ', with a breeze' : ''}`;
   if (c.game === 'hoops') return HOOPS_NAME;
+  if (c.game === 'airhockey') return `Air Hockey, first to ${c.ah.target}`;
   const d = c.darts || {};
   const o = d.opts || {};
   if (d.game === 'cricket') return o.points === false ? 'Darts: Cricket, no points' : 'Darts: Cricket';
@@ -442,7 +485,8 @@ function hostStartGame(choice, by) {
   endGame();
   inRoom = false;
   lobby.hide();
-  Object.assign(session, { game: c.game, target: c.target, scoring: c.scoring, frames: c.frames, darts: c.darts, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
+  Object.assign(session, { game: c.game, target: c.target, scoring: c.scoring, frames: c.frames, darts: c.darts, ah: c.ah, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
+  if (c.game === 'airhockey') prefetchAirhockey();
   session.what = describeChoice(c);
   gameSeq += 1;
   // Ahead of the game's own `cfg` and `state`, which carry its number.
@@ -463,6 +507,7 @@ function guestGame(msg) {
   gameSeq = n;
   gameLive = true;
   session.game = typeof msg.game === 'string' ? msg.game : 'shuffleboard';
+  if (session.game === 'airhockey') prefetchAirhockey();
   pendingNote = msg.by === 'host' && typeof msg.what === 'string' ? `The other iPad picked ${msg.what}.` : '';
   toast('Starting…', 0);
   // A way out if the host never sends the game.
@@ -514,6 +559,34 @@ function buildGuest(msg) {
  * host builds the world from its own screen, a guest from the host's `cfg` message.
  */
 function startRunner(s, cfgMsg) {
+  // Air Hockey's code is fetched first, if it has not come yet.
+  if (s.game === 'airhockey' && !airhockey) {
+    const note = pendingNote; // buildGuest clears it before the fetch is over
+    loadAirhockey()
+      .then(
+        () => true,
+        (err) => {
+          console.error(err);
+          return false;
+        },
+      )
+      .then((ok) => {
+        if (session !== s || running) return;
+        if (!ok) {
+          // The way out of a game: one iPad goes to the games screen, two iPads back to the room.
+          changeGame();
+          return toast('Air Hockey could not load. Check the connection and try again.', 4000);
+        }
+        startRunner(s, cfgMsg);
+        // A guest: the host's state that came while the game was loading.
+        if (play && lastStateMsg) {
+          play.applyState(lastStateMsg);
+          lastStateMsg = null;
+        }
+        if (note && running) toast(note, 4000);
+      });
+    return;
+  }
   // The 3D Skee Ball machine is fetched first; if it cannot be had, the classic one plays.
   if (wants3d(s, cfgMsg) && !skee3d) {
     loadSkee3d()
@@ -574,6 +647,8 @@ function startRunner(s, cfgMsg) {
       pass: s.mode === 'solo' && !!s.pass,
       // Darts: which game and its options (the host's or the only iPad's; a guest takes the host's).
       darts: s.darts,
+      // Air Hockey: the match length, comeback goals and mode (the host's or the only iPad's; a guest takes the host's from its `cfg`).
+      ah: guest ? cfgMsg.ah : s.ah,
       // Cornhole: the breeze (the host's or the only iPad's; a guest takes the host's from its `cfg`).
       wind: guest ? !!cfgMsg.wind : !!s.wind,
       // The scene (CONTRACT-scenes): the lobby's choice here, the host's on a guest.
@@ -602,7 +677,8 @@ function startRunner(s, cfgMsg) {
   show(el.btnMenu, true);
   show(el.mClear, true);
   // The 3D machine is built once from its numbers: its tuning is the dev page's business.
-  show(el.mTune, isAuthority() && !in3d);
+  // A game with nothing to tune (Air Hockey: its numbers are the standalone game's) shows no Tuning row.
+  show(el.mTune, isAuthority() && !in3d && Array.isArray(play.tuningMeta) && play.tuningMeta.length > 0);
   playIs3d = in3d;
   // Skee Ball's machine: alone it is this device's own choice; on two iPads either may choose (a guest asks the host).
   show(el.mMachine, s.game === 'alley' && !s.bot && !s.pass && !skee3dBroken);

@@ -224,6 +224,20 @@
             <span class="game-sub"></span>
             <span class="stamp hidden"></span>
           </button>
+          <button class="game-card" type="button" data-game="airhockey" aria-pressed="false">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="6" width="84" height="44" rx="10" stroke="#e6c877" stroke-width="2"/>
+              <path d="M48 6v44" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
+              <circle cx="48" cy="28" r="8" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
+              <path d="M6 22v12M90 22v12" stroke="#d9482b" stroke-width="3"/>
+              <circle cx="24" cy="28" r="7" fill="#39b7e6" stroke="#f3e6c8" stroke-width="1.4"/>
+              <circle cx="72" cy="22" r="7" fill="#d9482b" stroke="#f3e6c8" stroke-width="1.4"/>
+              <circle cx="52" cy="32" r="3.500" fill="#131316" stroke="#f3e6c8" stroke-width="1.2"/>
+            </svg>
+            <span class="game-name">Air Hockey</span>
+            <span class="game-sub">Mallets, a puck and a fast table</span>
+            <span class="stamp hidden"></span>
+          </button>
         </div>
 
         <button id="btn-games-back" class="btn quiet" type="button">Back</button>
@@ -317,6 +331,31 @@
             <button class="btn seg-btn" type="button" data-level="easy" aria-pressed="false">Easy</button>
             <button class="btn seg-btn" type="button" data-level="medium" aria-pressed="true">Medium</button>
             <button class="btn seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
+          </div>
+        </div>
+        <div id="setup-ahtarget-row" class="setup-row hidden">
+          <div class="field-label" id="setup-ahtarget-label">First to</div>
+          <div id="setup-ahtarget" class="seg" role="group" aria-labelledby="setup-ahtarget-label">
+            <button class="btn seg-btn" type="button" data-ahtarget="5" aria-pressed="false">5</button>
+            <button class="btn seg-btn" type="button" data-ahtarget="7" aria-pressed="true">7</button>
+            <button class="btn seg-btn" type="button" data-ahtarget="11" aria-pressed="false">11</button>
+          </div>
+        </div>
+        <div id="setup-ahcomeback-row" class="setup-row hidden">
+          <div class="field-label" id="setup-ahcomeback-label">Comeback goals</div>
+          <div id="setup-ahcomeback" class="seg" role="group" aria-labelledby="setup-ahcomeback-label">
+            <button class="btn seg-btn" type="button" data-ahcomeback="on" aria-pressed="true">On</button>
+            <button class="btn seg-btn" type="button" data-ahcomeback="off" aria-pressed="false">Off</button>
+          </div>
+          <p class="note">Keeps games close: a player who falls behind gets a helping hand.</p>
+        </div>
+        <div id="setup-ahlevel-row" class="setup-row hidden">
+          <div class="field-label" id="setup-ahlevel-label">The computer plays</div>
+          <div id="setup-ahlevel" class="seg" role="group" aria-labelledby="setup-ahlevel-label">
+            <button class="btn seg-btn" type="button" data-ahlevel="easy" aria-pressed="false">Easy</button>
+            <button class="btn seg-btn" type="button" data-ahlevel="medium" aria-pressed="true">Medium</button>
+            <button class="btn seg-btn" type="button" data-ahlevel="hard" aria-pressed="false">Hard</button>
+            <button class="btn seg-btn" type="button" data-ahlevel="impossible" aria-pressed="false">Impossible</button>
           </div>
         </div>
         <div id="setup-duo" class="setup-actions hidden">

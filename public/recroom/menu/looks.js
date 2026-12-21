@@ -31,6 +31,7 @@ export const ACCENTS = {
   cornhole: '#2f62d6',
   alley: '#b78916',
   hoops: '#d8261c',
+  airhockey: '#39b7e6',
 };
 
 const CSS = `

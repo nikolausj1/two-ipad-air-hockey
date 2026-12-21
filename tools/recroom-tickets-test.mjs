@@ -170,7 +170,27 @@ check(RATES.hoops.pointsPer === 6 && RATES.hoops.basketsPer === 5 && RATES.hoops
 check(PAPER_OF.hoops === 'yellow' && PAPERS.yellow && paperOf('yellow') === PAPERS.yellow, 'hoops prints on yellow paper');
 check(['face', 'faceDark', 'edge', 'ink', 'accent', 'band'].every((k) => /^#[0-9a-f]{6}$/i.test(PAPERS.yellow[k])) && eq(Object.keys(PAPERS.yellow).sort(), Object.keys(PAPERS.buff).sort()), 'yellow paper has the same fields as the others, all #rrggbb');
 
-for (const g of ['alley', 'shuffleboard', 'bowling', 'darts', 'cornhole', 'hoops']) {
+// ---- air hockey --------------------------------------------------------------
+{
+  const r = payout('airhockey', { goals: 7, against: 3, won: true });
+  check(eq(texts(r), ['14 for seven goals', '3 for the win']) && r.total === 17, 'air hockey 7 to 3 win = 17');
+  check(sums(r) && short(r), 'air hockey lines sum and are short');
+}
+{
+  const r = payout('airhockey', { goals: 7, against: 0, won: true });
+  check(eq(texts(r), ['14 for seven goals', '5 for a shutout', '3 for the win']) && r.total === 22, 'air hockey 7 to 0 shutout = 22');
+  check(sums(r) && short(r), 'air hockey shutout lines sum and are short');
+}
+check(eq(texts(payout('airhockey', { goals: 4, against: 7, won: false })), ['8 for four goals']), 'air hockey: a loss pays the goals only');
+check(eq(texts(payout('airhockey', { goals: 0, against: 0, won: false })), ['2 for playing']), 'air hockey: a draw-like 0 to 0 without a win is no shutout');
+check(eq(texts(payout('airhockey', { goals: 5, against: 0 })), ['10 for five goals']), 'air hockey: no shutout line unless won is true');
+check(eq(texts(payout('airhockey', { goals: 1, against: 5, won: false })), ['2 for a goal']), 'air hockey: one goal, singular');
+check(eq(texts(payout('airhockey', { goals: 12, against: 11, won: true })), ['24 for 12 goals', '3 for the win']), 'air hockey: counts above nine in digits');
+check(RATES.airhockey.perGoal === 2 && RATES.airhockey.shutout === 5 && RATES.airhockey.win === 3, 'air hockey rates');
+check(PAPER_OF.airhockey === 'lilac' && PAPERS.lilac && paperOf('lilac') === PAPERS.lilac, 'air hockey prints on lilac paper');
+check(['face', 'faceDark', 'edge', 'ink', 'accent', 'band'].every((k) => /^#[0-9a-f]{6}$/i.test(PAPERS.lilac[k])) && eq(Object.keys(PAPERS.lilac).sort(), Object.keys(PAPERS.buff).sort()), 'lilac paper has the same fields as the others, all #rrggbb');
+
+for (const g of ['alley', 'shuffleboard', 'bowling', 'darts', 'cornhole', 'hoops', 'airhockey']) {
   for (const f of [undefined, null, {}, 5, 'x', [], { score: 'abc', points: NaN, visits: -4, marks: 'no', hundreds: Infinity, holes: -2, airmails: 'x' }]) {
     const r = payout(g, f);
     check(r.total === 2 && eq(texts(r), ['2 for playing']) && sums(r), `${g} with ${JSON.stringify(f)} pays the minimum, 2 for playing`);

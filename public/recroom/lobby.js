@@ -29,7 +29,7 @@ const SCORINGS = ['difference', 'table']; // shuffleboard's scoring rule (games/
 const DEFAULT_SCORING = 'difference';
 const FRAME_COUNTS = [5, 10];
 const DEFAULT_FRAMES = 10;
-const GAMES = ['shuffleboard', 'alley', 'bowling', 'darts', 'cornhole', 'hoops'];
+const GAMES = ['shuffleboard', 'alley', 'bowling', 'darts', 'cornhole', 'hoops', 'airhockey'];
 const DEFAULT_GAME = 'shuffleboard';
 const DART_GAMES = ['301', '501', '701', 'cricket', 'clock', 'countup'];
 const DEFAULT_DART_GAME = '501';
@@ -47,6 +47,9 @@ const SCENES = {
   hoops: { label: 'Scene', names: HOOPS_LOOKS },
 };
 const DEFAULT_LEVEL = 'medium';
+// Air Hockey's own choices (CONTRACT section 46): its match length, comeback goals and computer level are not shared with the other games.
+const AH_TARGETS = [5, 7, 11];
+const AH_LEVELS = ['easy', 'medium', 'hard', 'impossible'];
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const REJOIN_KEY = 'recRoom.rejoin.v1';
 // Two iPads: each opens a table and looks for the other on the same network (CONTRACT.md section 31).
@@ -142,6 +145,9 @@ function sanitize(s) {
     styles: cleanStyles(src.styles, src.stylesRev), // the style of each game that has styles
     stylesRev: STYLES_REV,
     cornSolo: src.cornSolo === 'score' ? 'score' : 'bot',
+    ahTarget: AH_TARGETS.includes(Math.round(Number(src.ahTarget))) ? Math.round(Number(src.ahTarget)) : 7,
+    ahComeback: src.ahComeback !== false,
+    ahLevel: AH_LEVELS.includes(src.ahLevel) ? src.ahLevel : 'medium',
   };
 }
 
@@ -580,6 +586,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     const bowling = game === 'bowling';
     const darts = game === 'darts';
     const corn = game === 'cornhole';
+    const ah = game === 'airhockey';
     const session = {
       mode,
       transport,
@@ -589,17 +596,25 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       scoring: settings.scoring,
       game: game || null, // two iPads: none yet, the room picks it
       // Bowling: the computer only when asked for on your own; the others keep their old rule.
-      bot: bowling || darts || corn
+      bot: ah
+        ? (mode === 'solo' && way === 'bot' ? settings.ahLevel : null)
+        : bowling || darts || corn
         ? (mode === 'solo' && way === 'bot' && (bowling ? settings.bowlSolo : corn ? settings.cornSolo : settings.dartSolo) === 'bot' ? settings.level : null)
         : (mode === 'solo' && way === 'bot' && hasBot ? settings.level : null),
-      pass: (bowling || darts || corn) && mode === 'solo' && way === 'pass', // bowling, darts or cornhole, one iPad, two players
+      pass: (bowling || darts || corn || ah) && mode === 'solo' && way === 'pass', // bowling, darts, cornhole or air hockey, one iPad, two players
       frames: settings.frames, // a guest's is ignored: the host's cfg decides
       wind: corn && windOn(), // cornhole's breeze
       style: styleOf(game, mode !== 'solo'), // the style, for a game that has styles here
       look: lookOf(game || (mode === 'solo' ? 'shuffleboard' : null)), // the scene (shuffleboard: its view), for a game that has scenes
     };
     if (darts) session.darts = dartsConfig();
+    if (ah) session.ah = ahConfig();
     return session;
+  }
+
+  /** Air Hockey's choices as set on this iPad (the only mode for now is the classic table). */
+  function ahConfig() {
+    return { target: settings.ahTarget, comeback: settings.ahComeback, mode: 'classic' };
   }
 
   /** The game and its options as set on this iPad, for a start from the room. */
@@ -607,13 +622,14 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     way = 'duo';
     const choice = { game: settings.game, target: settings.target, scoring: settings.scoring, frames: settings.frames, wind: settings.game === 'cornhole' && windOn(), look: lookOf(settings.game), style: styleOf(settings.game, true) };
     if (settings.game === 'darts') choice.darts = dartsConfig();
+    if (settings.game === 'airhockey') choice.ah = ahConfig();
     return choice;
   }
 
   function startSolo() {
     if (settings.game === 'hoops') return startHoops();
     cancelPairing();
-    finish(makeSession('solo', null, null, settings.game === 'bowling' || settings.game === 'darts' || settings.game === 'cornhole' ? settings.game : undefined));
+    finish(makeSession('solo', null, null, settings.game === 'bowling' || settings.game === 'darts' || settings.game === 'cornhole' || settings.game === 'airhockey' ? settings.game : undefined));
   }
 
   /** Alley: one iPad, no setup screen. */
@@ -844,7 +860,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (g === 'shuffleboard') return pick === 'one' ? hasBot : true;
     if (g === 'alley') return pick !== 'pass';
     if (g === 'hoops') return pick !== 'pass'; // two iPads (both at once) or one; not pass and play
-    if (g === 'bowling' || g === 'darts' || g === 'cornhole') return true;
+    if (g === 'bowling' || g === 'darts' || g === 'cornhole' || g === 'airhockey') return true;
     return false;
   }
   function gameName(g) {
@@ -852,6 +868,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (g === 'darts') return 'Darts';
     if (g === 'cornhole') return 'Cornhole';
     if (g === 'hoops') return HOOPS_NAME;
+    if (g === 'airhockey') return 'Air Hockey';
     return g === 'alley' ? NAME : 'Shuffleboard';
   }
 
@@ -929,6 +946,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     const dart = settings.game === 'darts';
     const corn = settings.game === 'cornhole';
     const hoops = settings.game === 'hoops';
+    const ah = settings.game === 'airhockey';
     // The scene row, in the game's own words (CONTRACT-scenes section 3).
     const scene = SCENES[settings.game] || null;
     $('setup-look-row').classList.toggle('hidden', !scene);
@@ -957,13 +975,19 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     // The alley has no match length and no computer: its setup is just Host / Join.
     // Bowling counts frames instead of points, and on your own asks who to play.
     // Darts has its own rows instead: game, then finish and length (x01) or scoring (cricket).
-    $('setup-target-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
-    $('setup-target').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
-    $('setup-scoring-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
-    $('setup-scoring').classList.toggle('hidden', alley || bowl || dart || corn || hoops);
+    $('setup-target-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
+    $('setup-target').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
+    $('setup-scoring-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
+    $('setup-scoring').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
     $('setup-frames-label').classList.toggle('hidden', !bowl);
     $('setup-frames').classList.toggle('hidden', !bowl);
     $('setup-wind-row').classList.toggle('hidden', !corn);
+    $('setup-ahtarget-row').classList.toggle('hidden', !ah);
+    $('setup-ahcomeback-row').classList.toggle('hidden', !ah);
+    $('setup-ahlevel-row').classList.toggle('hidden', !(ah && way === 'bot'));
+    markSeg('setup-ahtarget', 'ahtarget', settings.ahTarget);
+    markSeg('setup-ahcomeback', 'ahcomeback', settings.ahComeback ? 'on' : 'off');
+    markSeg('setup-ahlevel', 'ahlevel', settings.ahLevel);
     $('setup-dgame-row').classList.toggle('hidden', !dart);
     $('setup-dout-row').classList.toggle('hidden', !(dart && x01));
     // Alone there is nobody to win a second leg from: a solo game is one leg, so the row goes.
@@ -978,7 +1002,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     t.textContent = `${gameName(settings.game)} · ${wayName}`;
     $('setup-level-row').classList.toggle(
       'hidden',
-      bowl || dart || corn ? !(way === 'bot' && (bowl ? settings.bowlSolo : corn ? settings.cornSolo : settings.dartSolo) === 'bot') : way !== 'bot' || alley || hoops,
+      ah ? true : bowl || dart || corn ? !(way === 'bot' && (bowl ? settings.bowlSolo : corn ? settings.cornSolo : settings.dartSolo) === 'bot') : way !== 'bot' || alley || hoops,
     );
     $('setup-duo').classList.toggle('hidden', !room);
     $('setup-one').classList.toggle('hidden', room);
@@ -1007,6 +1031,19 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       settings.level = b.dataset.level;
       changed();
     });
+  }
+  for (const [id, attr, key] of [
+    ['setup-ahtarget', 'ahtarget', 'ahTarget'],
+    ['setup-ahcomeback', 'ahcomeback', 'ahComeback'],
+    ['setup-ahlevel', 'ahlevel', 'ahLevel'],
+  ]) {
+    for (const b of document.querySelectorAll(`#${id} .seg-btn`)) {
+      b.addEventListener('click', () => {
+        const v = b.dataset[attr];
+        settings[key] = key === 'ahTarget' ? Number(v) : key === 'ahComeback' ? v === 'on' : v;
+        changed();
+      });
+    }
   }
   for (const b of document.querySelectorAll('#setup-frames .seg-btn')) {
     b.addEventListener('click', () => {

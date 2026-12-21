@@ -1083,6 +1083,7 @@ minimum, one line `"N for playing"` tops it up. Lines with n = 0 are left out.
 | shuffleboard | `{ points, hangers, won, shutout }` | 1 per point you scored; 2 per hanger (a counted 4; under Difference, each seat's own counted 4s, see section 43); 10 for a shutout (you won, they scored 0); 3 for the win |
 | bowling | `{ score, marks, won }` (`marks`: the sheet's marks per frame, `match.sheet(seat).map(f => f.marks)`) | 1 per 10 pins (floor); 1 per strike; 5 per turkey (each run of consecutive strikes across the game, in ball order, pays floor(run / 3)); 5 for a clean game (no open frame); 3 for the win |
 | darts | `{ visits, bulls, doubleBulls, tons, maxes, checkout, won }` | 1 per visit thrown; 1 per outer bull (25); 2 per bull (50); 3 per ton (a visit of 100 to 179, not bust); 20 per 180; 5 for a checkout (the winning visit in 01) plus 10 more if it was 100 or more; 3 for the win |
+| airhockey | `{ goals, against, won }` | 2 per goal you scored ("14 for seven goals"); 5 for a shutout (you won and `against` is 0); 3 for the win. Prints on lilac paper |
 
 Words: "1 ticket" / "N tickets" is not used in lines; a line is `"<n> for <reason>"`,
 numbers as digits, counts in words up to nine ("two 100s", "a turkey", "3 turkeys" is
@@ -2175,3 +2176,47 @@ element, `#main-module`:
 
 It does not cover the two files loaded on demand later (shuffleboard's first-person view, 3D
 Skee Ball's play module); those are as they were.
+
+## 46. Air Hockey comes into the shell (the owner, 2026-12-20)
+
+The owner: "Start air hockey". And of the game itself: "I expect no changes to the game play,
+physics, etc from the existing air hockey as its being brought in to rec room". This section is
+only what the shell (`lobby.js`, `main.js`, `index.html`, `tickets/`) does to carry a seventh game,
+id `airhockey`, whose code is `games/airhockey/play.js` (`createPlay(o)`, the same runner
+interface as the others; the engine files in its `core/` are checked against the standalone's by
+`tools/airhockey-core-check.mjs`).
+
+1. **A card and the room.** `GAMES` ends with `'airhockey'`; the card (last, a table seen from
+   above with two mallets and a puck) is "Air Hockey", "Mallets, a puck and a fast table". It is
+   offered in all three ways (two iPads, one device, pass and play), so the 3D games menu's table
+   (`menu/room7.js`) stops saying "Coming soon" and can be picked. `menu/looks.js` `ACCENTS.airhockey`
+   is `#39b7e6`. On a landscape tablet the plain cards screen is four columns wide (it was six).
+2. **Settings** (their own, not `target` or `level`): `ahTarget` 5, 7 or 11 (default 7);
+   `ahComeback` boolean (default true); `ahLevel` `'easy' | 'medium' | 'hard' | 'impossible'`
+   (default `'medium'`). All three are clamped when loaded.
+3. **Set-up screen.** For Air Hockey the shuffleboard target and scoring rows, the shared level
+   row and the solo row are hidden, and three rows show: "First to" 5 / 7 / 11
+   (`#setup-ahtarget`), "Comeback goals" On / Off (`#setup-ahcomeback`, with the hint of the
+   standalone's own switch: "Keeps games close: a player who falls behind gets a helping hand."),
+   and, only against the computer, "The computer plays" Easy / Medium / Hard / Impossible
+   (`#setup-ahlevel`). There is no high-score mode: "Just me" on one device is the computer.
+4. **Session fields.** `makeSession` for Air Hockey: `bot` is `settings.ahLevel` when solo against
+   the computer, else null; `pass` is true for two people on one screen; `ah` is
+   `{ target, comeback, mode: 'classic' }`. `roomChoice` carries the same `ah`.
+5. **Two iPads.** `cleanChoice` keeps `ah` cleaned: `target` one of 5, 7, 11 (else 7); `comeback`
+   false only when it is exactly `false`; `mode` one of `AH_MODES` (only `'classic'` now; add to
+   that constant for more). The other iPad's notice reads "Air Hockey, first to 7". The host puts
+   `ah` into its session; a guest's session has no `ah` (the `game` message names only the
+   game), so a guest's runner gets `ah` from the host's `cfg` message (`cfgMsg.ah`), which the
+   game's own host side must put there.
+6. **Loaded on demand.** As for 3D Skee Ball, the code is fetched the first time it is wanted: as
+   soon as Air Hockey is the game being set up, or is picked for the table (host or guest), without
+   waiting. `RUNNERS.airhockey` is a stub that calls the loaded module, so every test of
+   `RUNNERS[game]` counts Air Hockey before its code has come. `startRunner` fetches first if it
+   must, then starts, and on a guest applies the host's state that arrived meanwhile. If the file
+   cannot be had: a toast says "Air Hockey could not load. Check the connection and try again.",
+   and one iPad goes to the games screen, two iPads back to the room (the way `changeGame` goes).
+7. **`startRunner` argument** `ah` is added to the runner's options. No other game starts any
+   differently.
+8. **Tickets.** `RATES.airhockey = { perGoal: 2, shutout: 5, win: 3 }`, facts
+   `{ goals, against, won }` (the table in 32.2); paper `lilac` (`PAPER_OF.airhockey`).
