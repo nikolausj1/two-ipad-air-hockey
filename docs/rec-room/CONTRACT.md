@@ -2264,7 +2264,8 @@ away with the rows, and the foot sticks to the bottom of the screen.
   `alt=""`; the tile's name is its text.
 - Plain rows: arcade keys (`button.su-key.seg-btn`) in an even grid, as many to a line as the row
   has choices (`--n` on the group), three to a line for darts' Game. Air
-  Hockey's four computer levels are two by two on a phone narrower than 431 px. The chosen key is
+  Hockey's four computer levels are two by two on a phone narrower than 431 px, and in the
+  right-hand column of the two-column layout (a screen on its side), where its mode tiles take the left. The chosen key is
   gold with a dark inset border and a check mark before its words. The check, the tick and the
   Start button's chevron are drawn by CSS, so `lobby.js` still writes the buttons' words.
 - The foot (`footer.su-foot`): three thin stripes on its top edge, and the Start button

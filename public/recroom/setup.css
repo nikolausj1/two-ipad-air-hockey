@@ -396,6 +396,8 @@ html:has(#lobby.st-setup:not(.hidden)) .rr-stack-them { color: #3c5a4f; font-wei
     align-items: start;
   }
   #lobby.st-setup .su-page.su-one { grid-template-columns: minmax(0, 1fr); max-width: calc(var(--b) * 36 + var(--safe-l) + var(--safe-r)); }
+  /* Air Hockey's modes take the left column, so its four levels sit in the narrower right one: two by two, as on a phone */
+  #lobby.st-setup .su-page:not(.su-one) #setup-ahlevel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #lobby.st-setup .su-head { padding: 10px 0 14px; }
   #lobby.st-setup .su-head h2 { font-size: calc(var(--b) * 1.9); }
 }
