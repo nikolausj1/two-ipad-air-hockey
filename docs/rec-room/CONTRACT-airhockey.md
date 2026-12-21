@@ -9,13 +9,14 @@ and a result card with tickets.
 
 | File | What it is |
 | --- | --- |
-| `public/recroom/games/airhockey/core/sim.js`, `bot.js`, `fx.js`, `twists-view.js`, `view.js`, `audio.js` | Byte-for-byte copies of the files of the same name in `public/`. Never edited. `node tools/airhockey-core-check.mjs` fails when one differs. |
+| `public/recroom/games/airhockey/core/sim.js`, `bot.js`, `fx.js`, `twists-view.js`, `view.js`, `audio.js` | Copies of the files of the same name in `public/`. All are byte for byte the same except `twists-view.js`, which carries one declared patch (section 13.4). `node tools/airhockey-core-check.mjs` fails on any other difference. |
+| `public/recroom/games/airhockey/core/patches/twists-view.js.patch` | The declared patch: a unified diff with what and why at the top (section 13.4). |
 | `public/recroom/games/airhockey/play.js` | `createPlay(o)`: the runner. The game runtime of `public/main.js`, ported. |
 | `public/recroom/games/airhockey/result.js` | `createResult(o)`: the result card with the ticket strips. |
 | `public/recroom/dev/airhockey.html`, `airhockey.js` | One device (`?play=bot|pass`), or one iPad of two (`?mode=host|guest`, BroadcastChannel link). |
 | `public/recroom/dev/airhockey-duo.html`, `airhockey-duo.js` | Host and guest in two iframes head to toe, `?lat=<ms>` delay each way, cut and restore the link. |
 
-The core copies were not edited: none needed it. `view.js` gets its own full-window canvas (section 4),
+The core copies were not edited for the first batch; the second batch patched `twists-view.js` only (section 13.4). `view.js` gets its own full-window canvas (section 4),
 `audio.js` its own AudioContext (section 7), `sim.js` is DOM-free.
 
 ## 2. Ways to play
@@ -30,9 +31,9 @@ The core copies were not edited: none needed it. `view.js` gets its own full-win
 
 `createPlay(o)` reads: `canvas`, `ctx` (cleared once and left alone), `mode`, `cfg` (`{W, H, G}`:
 host its own `ownCfg()`, guest the host's from its `cfg` message), `ah` (`{target: 5|7|11, comeback,
-mode}`; a missing or odd value becomes `{target: 7, comeback: true, mode: 'classic'}`; any mode of
-the sim's list passes through, so other modes can be switched on later with no change here; `twist`
-with mode 'random' is a dev aid), `bot`, `pass`, `send`, `rtt`, `peerPresent`, `onNotice`, `onLeave`,
+mode}`; a missing or odd value becomes `{target: 7, comeback: true, mode: 'classic'}`; a mode
+outside Rec Room's eleven (section 13.1) becomes 'classic'; `twist` with mode 'random' is a dev aid,
+kept only when it is one of Random's five), `bot`, `pass`, `send`, `rtt`, `peerPresent`, `onNotice`, `onLeave`,
 `audio` (only `audio.enabled` is read), `tickets`, and two optional extras: `bufferedAmount()` (the
 link's send buffer; see section 6) and `diag` (dev pages: the standalone's diagnostics panel).
 `cw`, `ch`, `dpr` and `tuning` are not used.
@@ -87,7 +88,7 @@ where Rec Room's shell owns the name; the others got a short prefix so they can 
 | --- | --- | --- | --- |
 | `s` | `s` | host to guest | the sim snapshot plus `ev` (events since the last send) and `sk`, unchanged |
 | `input` | `input` | guest to host | `{x, y, ts, j?}`, unchanged |
-| `config` | `cfg` | host to guest | `{game: 'airhockey', W, H, G, ah: {target, comeback, mode, twist?}}`. main.js builds the guest's runner from the first (`buildGuest`, `o.cfg` from W, H, G and `o.ah` from `ah`); later ones (gap changes, resume) reach `onMessage`. The guest computes the rest of the cfg with the same `buildCfg` formulas, so it equals the host's. |
+| `config` | `cfg` | host to guest | `{game: 'airhockey', W, H, G, ah: {target, comeback, mode, twist?}}` (`twist` only for the dev aid; Random's twist of the match is never in it, it rides on the snapshots' `tw`). main.js builds the guest's runner from the first (`buildGuest`, `o.cfg` from W, H, G and `o.ah` from `ah`); later ones (gap changes, resume) reach `onMessage`. The guest computes the rest of the cfg with the same `buildCfg` formulas, so it equals the host's. |
 | `ready` | `ahready` | guest to host | |
 | `calib` | `ahcalib` | host to guest | `{on: 0|1}` |
 | `restart` | `ahrestart` | guest to host | |
@@ -221,3 +222,97 @@ which Rec Room's other runners use; the runner adds no overlay of its own. The s
   from the host's `cfg` with `ah`), snapshots reached the guest over the real link at 50 a second, the
   guest's ready press (`ahready`) reached the host and the match began. Only one tab can be in front, so
   the guest's mallet over the real link was not driven (the iframe page covers that path).
+
+## 13. The modes (second batch, 2026-12-20)
+
+The owner chose which of the standalone's sixteen modes come to Rec Room, and of Blackout: "I dont
+want the puck to be the source of light (its too easy). It needs to be the paddles and maybe when
+the puck hits the walls." Otherwise no change to play or physics, and nothing at the top of
+`public/` is touched.
+
+### 13.1 The eleven
+
+Classic, Bumpers, Bombs, Glitch, Battle, Twin Puck, Moving Goals, Blackout, Shrinking Rink, Turbo,
+Random (ids `classic bumpers bombs glitch battle twinpuck movinggoals blackout shrinking turbo
+random`). Left out: Hot Potato, Mines, Ice, Gravity Well, Wind. The same list is in play.js `MODES`,
+main.js `AH_MODES` and lobby.js `AH_MODE_NOTES`. Every mode is the standalone's own, unchanged,
+except Blackout's lighting (13.3) and Random's pool (13.2).
+
+### 13.2 Random
+
+The standalone's rhythm: a new twist at the start of each match (the first, and each Play again or
+New game), drawn uniformly from the twists other than the current one. In Rec Room it draws only
+from twinpuck, movinggoals, blackout, shrinking and turbo (play.js `RANDOM_POOL`).
+
+This is done from outside the sim, so `core/sim.js` stays the standalone's file. The sim already
+takes a forced twist (`cfg.twist`, the standalone's `?twist=` dev aid, which its `pickTwist` returns
+as is). For Random, play.js `newSim()` hands the sim its own copy of the cfg with
+`twist: nextTwist(null)`, and `restartSim()` sets `sim.cfg.twist = nextTwist(current)` before every
+`sim.restart()`. The view's cfg, and so the guest's, carries no twist: every screen learns the twist
+from the snapshots' `tw`, as in the standalone. With the dev aid (`ah.twist`, one of the five) the
+twist stays fixed, as in the standalone.
+
+### 13.3 Blackout's light
+
+`core/twists-view.js` `drawDark`, as patched:
+- No light at the puck, and no gold glow on it. Away from the lights the puck shows only through the
+  standalone's 93 percent dark, which is next to nothing.
+- Each mallet is a lantern of `MALLET_LIGHT_K` = 3.5 mallet radii (it was 1.6; 3.5 is the size the
+  puck's light had). The guest's own mallet light follows its finger, as before.
+- A wall hit lights `WALL_LIGHT_K` = 3 mallet radii around the hit point, fading out over
+  `WALL_LIGHT_MS` = 500 ms and shrinking to three quarters as it fades; up to `WALL_LIGHT_N` = 8 at
+  once.
+- The goal mouths stay faintly lit as before.
+- The rule line on the twist's announce card reads "Lights out. The mallets glow, and the puck
+  flashes where it hits a wall."
+
+The wall hits are the sim's own `'wall'` events (a rail bounce above the tick threshold, at the
+puck's centre, from either puck). `view.js` already hands every snapshot event to the twist layer's
+`onEvent`, on the host, on one device, and on the guest (whose events ride on the snapshots), so
+the patch only adds a `'wall'` case there and `view.js` and `play.js` needed nothing. Both screens
+light the same world spots; the guest's light starts one link delay later. Blackout inside Random is
+the same code.
+
+### 13.4 Declared patches and the drift check
+
+`tools/airhockey-core-check.mjs`: a core file with no patch must be byte for byte the standalone's.
+A file with `core/patches/<file>.patch` (a unified diff, `#` lines at the top saying what and why)
+must equal the standalone's file with the patch applied strictly (each hunk at its stated line, every
+context and removed line exact). So an undeclared change to a copy fails, and so does a change to
+the standalone that the patch no longer fits. To change a patch: edit the copy, then regenerate with
+`diff -u --label a/public/twists-view.js --label b/public/recroom/games/airhockey/core/twists-view.js
+public/twists-view.js public/recroom/games/airhockey/core/twists-view.js`, keeping the `#` header.
+
+The only patch is `twists-view.js.patch` (13.3). `sim.js`, `bot.js`, `fx.js`, `view.js` and
+`audio.js` are unpatched.
+
+### 13.5 The Mode row
+
+On Air Hockey's set-up screen, for all three ways to play, first of its rows: "Mode", eleven buttons
+in the wrapping three-a-row grid the darts game row uses (`#setup-ahmode-row`, `#setup-ahmode`,
+`data-ahmode`, `.seg.seg-wrap`), Classic first and chosen by default, Random last; under it one line
+(`#setup-ahmode-note`) with the chosen mode's description, the standalone's own words from its mode
+cards except Blackout's and Random's, which say what they do here. Kept as `ahMode`.
+
+### 13.6 Checked (2026-12-20, desktop Chrome in the Browser pane, no real iPads)
+
+- `node tools/airhockey-core-check.mjs` passes (five "same", `twists-view.js` "patched"); it failed
+  (exit 1) on a changed constant in the patched copy, on an extra line in `sim.js`, and on a changed
+  line outside the patch, each undone afterwards.
+- Each of the eleven on the dev page against Easy, a scripted finger, at least two goals, no console
+  errors, and the mode's own things in the snapshots: bumpers (bumper bounces), bombs (the finger
+  touched two, two goals to the computer), glitch (glitch warnings and skips), battle (boxes
+  collected; a tap on the item button used a freeze), two pucks, goal mouths moving 142 px each way,
+  rails in by up to 177 px, turbo up to 3.8 times.
+- Random: 300 restarts on one device gave blackout 61, movinggoals 60, shrinking 62, turbo 62,
+  twinpuck 55, never the same twice running, none of the other three. On the two-frame page, 60
+  restarts gave the guest the host's twist every time (blackout 9, movinggoals 14, shrinking 12, turbo
+  12, twinpuck 13).
+- Two frames: Bumpers, Battle (the guest's tap used its item), Twin Puck, Blackout and Random each
+  played with the guest seeing the host's mode, pucks, obstacles and score. In Blackout both frames
+  showed the mallet lights; wall-hit lights showed on the host and on the guest, and the guest drew
+  as many wall events as the host sent.
+- The real shell: the Mode row shows for the computer, for two on one screen and for two devices,
+  with no sideways scroll at 390 x 844; Bumpers started on one device with its bumpers; in a paired
+  room (two tabs) the host's Moving Goals reached the guest and its notice read "The other iPad
+  picked Air Hockey, Moving Goals, first to 5." The other games' set-up rows show no Mode row.

@@ -1,0 +1,111 @@
+# Declared change to Rec Room's copy of twists-view.js (checked by tools/airhockey-core-check.mjs).
+# What: Blackout's light comes from the mallets (3.5 mallet radii each, the size the puck's light
+#   had) and from the puck's wall hits (3 mallet radii, fading over 0.5 s). The puck gives no light
+#   and no gold glow. The goal mouths stay faintly lit as before. The rule line on the announce card
+#   says so.
+# Why: the owner, on Air Hockey joining Rec Room: "I dont want the puck to be the source of light
+#   (its too easy). It needs to be the paddles and maybe when the puck hits the walls."
+# The wall hits arrive as the sim's 'wall' events, which view.js already hands to onEvent on every
+# screen (a guest's ride on the snapshots), so view.js stays as it is.
+--- a/public/twists-view.js
++++ b/public/recroom/games/airhockey/core/twists-view.js
+@@ -21,7 +21,7 @@
+   twinpuck: { name: 'Twin Puck', rule: 'Two pucks in play. Score with either.' },
+   movinggoals: { name: 'Moving Goals', rule: 'The goals slide from side to side. Aim for where they will be.' },
+   gravity: { name: 'Gravity Well', rule: 'The centre pulls the puck in. Slow pucks get swallowed and spat back out.' },
+-  blackout: { name: 'Blackout', rule: 'Lights out. The puck is the lantern.' },
++  blackout: { name: 'Blackout', rule: 'Lights out. The mallets glow, and the puck flashes where it hits a wall.' },
+   wind: { name: 'Wind', rule: 'A wind pushes the puck. It turns every 8 seconds.' },
+   hotpotato: { name: 'Hot Potato', rule: 'The puck has a fuse. If it blows in your half, they score.' },
+   shrinking: { name: 'Shrinking Rink', rule: 'The rails creep inward during a rally. A goal resets them.' },
+@@ -43,6 +43,12 @@
+ const SPIRAL_MS = 480; // the swallowed puck spirals in over this long
+ const DARK_IN_MS = 400; // blackout fades in when play starts
+ const DARK_OUT_MS = 300; // and out when play / goal ends
++// Rec Room's Blackout: the light comes from the mallets and from the puck's wall hits, never
++// from the puck itself (a lit puck made it too easy). Radii are in mallet radii.
++const MALLET_LIGHT_K = 3.5; // the size the puck's own light had, so a mallet lights as much rink
++const WALL_LIGHT_K = 3; // a wall hit lights this much rink around the hit point
++const WALL_LIGHT_MS = 500; // and fades out over this long
++const WALL_LIGHT_N = 8; // hits remembered at once (older ones have faded by then)
+ const SPIT_MS = 360;
+ const WIND_TURN_MS = 400;
+ const WIND_N = 24;
+@@ -90,6 +96,12 @@
+   let darkOn = false;
+   let darkT = -1e9;
+   let darkLeaveA = 0; // overlay alpha at the moment it started fading out
++  // Wall hits (world x, y and local time), a ring of WALL_LIGHT_N; they reach every screen as
++  // 'wall' events (the guest's ride on the snapshots), so both screens light the same spots.
++  const wlX = new Float32Array(WALL_LIGHT_N);
++  const wlY = new Float32Array(WALL_LIGHT_N);
++  const wlT = new Float64Array(WALL_LIGHT_N).fill(-1e9);
++  let wlHead = 0;
+ 
+   // Hot potato fuse, smoothed between snapshots.
+   let fSnap = 0;
+@@ -306,6 +318,12 @@
+         break;
+       case 'wind':
+         wFlashT = now;
++        break;
++      case 'wall':
++        wlX[wlHead] = num(e.x, 0);
++        wlY[wlHead] = num(e.y, 0);
++        wlT[wlHead] = now;
++        wlHead = (wlHead + 1) % WALL_LIGHT_N;
+         break;
+       default:
+         break;
+@@ -802,22 +820,18 @@
+     // Draw in screen CSS px: shift by the rink origin.
+     s.setTransform(1, 0, 0, 1, -rx, -ry);
+ 
+-    // The puck is the lantern (radius flickers by about 3 percent).
+-    const p = snap.p;
+-    let psx = 0;
+-    let psy = 0;
+-    let lit = false;
+-    if (p && p.length >= 2) {
+-      psx = env.sxw(num(p[0], 0));
+-      psy = env.syw(num(p[1], 0));
+-      lit = true;
+-      const flick = 1 + 0.03 * (0.6 * Math.sin(now * 0.0123) + 0.4 * Math.sin(now * 0.0371 + 1.3));
+-      holeAt(s, gHole, psx, psy, 3.5 * mR * sc * flick, 3.5 * mR * sc * flick, 1);
++    // No light at the puck: it shows only inside a mallet's light or a wall hit's.
++    // Each wall hit, shrinking a little as it fades.
++    for (let i = 0; i < WALL_LIGHT_N; i++) {
++      const q = (now - wlT[i]) / WALL_LIGHT_MS;
++      if (!(q >= 0 && q < 1)) continue;
++      const r = WALL_LIGHT_K * mR * sc * (1 - 0.25 * q);
++      holeAt(s, gHole, env.sxw(wlX[i]), env.syw(wlY[i]), r, r, 1 - q);
+     }
+-    // Each mallet.
++    // Each mallet is a lantern.
+     const m = snap.m;
+     if (m && m.length >= 4) {
+-      const r = 1.6 * mR * sc;
++      const r = MALLET_LIGHT_K * mR * sc;
+       // The guest draws its own mallet at the finger (env.localM), ahead of snap.m.
+       const lm = env.localM;
+       const mi = env.myIdx;
+@@ -848,11 +862,6 @@
+     c.drawImage(cv, 0, 0, w, h, rx, ry, w, h);
+     c.restore();
+     c.globalAlpha = 1;
+-    // A warm core so the lantern reads as a flame.
+-    if (lit) {
+-      c.globalCompositeOperation = 'lighter';
+-      env.drawGlow('gold', psx, psy, mR * sc * 1.6, (0.16 + 0.03 * Math.sin(now * 0.017)) * da);
+-    }
+     done(c);
+   }
+ 
+@@ -1079,6 +1088,7 @@
+     darkOn = false;
+     darkT = -1e9;
+     darkLeaveA = 0;
++    wlT.fill(-1e9);
+     fSnap = 0;
+     fmSnap = 0;
+     fT = -1e9;

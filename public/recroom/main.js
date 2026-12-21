@@ -211,8 +211,10 @@ function loadAirhockey() {
 function prefetchAirhockey() {
   loadAirhockey().catch(() => {});
 }
-/** The modes of Air Hockey a choice may name (only the classic table for now). */
-const AH_MODES = ['classic'];
+/** The modes of Air Hockey a choice may name (the owner's eleven; lobby.js and the runner list the same). */
+const AH_MODES = ['classic', 'bumpers', 'bombs', 'glitch', 'battle', 'twinpuck', 'movinggoals', 'blackout', 'shrinking', 'turbo', 'random'];
+/** Their names, as the standalone's MODE_NAMES gives them (public/main.js). */
+const AH_MODE_NAMES = { classic: 'Classic', bumpers: 'Bumpers', bombs: 'Bombs', glitch: 'Glitch', battle: 'Battle', twinpuck: 'Twin Puck', movinggoals: 'Moving Goals', blackout: 'Blackout', shrinking: 'Shrinking Rink', turbo: 'Turbo', random: 'Random' };
 
 // Skee Ball has two machines (CONTRACT-skee3d 0): the classic one, and one in real 3D. On one device a
 // person tries it from the game's menu (kept on this device). On two iPads it is the game's style
@@ -438,7 +440,10 @@ function describeChoice(c) {
   if (c.game === 'alley') return c.style === 1 ? `${ALLEY_NAME}, the 3D machine` : ALLEY_NAME;
   if (c.game === 'cornhole') return `Cornhole${c.wind ? ', with a breeze' : ''}`;
   if (c.game === 'hoops') return HOOPS_NAME;
-  if (c.game === 'airhockey') return `Air Hockey, first to ${c.ah.target}`;
+  if (c.game === 'airhockey') {
+    const m = c.ah.mode !== 'classic' && AH_MODE_NAMES[c.ah.mode];
+    return `Air Hockey, ${m ? `${m}, ` : ''}first to ${c.ah.target}`;
+  }
   const d = c.darts || {};
   const o = d.opts || {};
   if (d.game === 'cricket') return o.points === false ? 'Darts: Cricket, no points' : 'Darts: Cricket';

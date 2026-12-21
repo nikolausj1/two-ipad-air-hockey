@@ -50,6 +50,23 @@ const DEFAULT_LEVEL = 'medium';
 // Air Hockey's own choices (CONTRACT section 46): its match length, comeback goals and computer level are not shared with the other games.
 const AH_TARGETS = [5, 7, 11];
 const AH_LEVELS = ['easy', 'medium', 'hard', 'impossible'];
+// Its modes (the owner's eleven of the standalone's sixteen; main.js's AH_MODES is the same list), each
+// with the standalone's one-line description (public/index.html's mode cards), copied. Blackout and
+// Random say what they do here: the mallets carry the light, and Random leaves out the dropped twists.
+const AH_MODE_NOTES = {
+  classic: 'Pure air hockey, nothing else.',
+  bumpers: 'Bumpers in the middle bounce the puck around.',
+  bombs: 'Three bombs a side. The puck knocks them about. Touch one and the other player scores.',
+  glitch: 'The puck flickers, then skips to somewhere nearby. Read the flicker.',
+  battle: 'Item boxes on the rink. Shoot the puck through a box on their side to collect, fire with a thumb tap.',
+  twinpuck: 'Two pucks in play from the serve. Score with either.',
+  movinggoals: 'Both goals slide from side to side. Aim for where the mouth will be.',
+  blackout: 'Lights out. The mallets glow, and the puck flashes where it hits a wall.',
+  shrinking: 'The side rails close in fast during a rally. A goal opens them again.',
+  turbo: 'Every hit makes the puck faster and nothing slows it down. It gets out of control.',
+  random: 'A surprise twist every game: twin pucks, moving goals, blackout, a shrinking rink or turbo.',
+};
+const AH_MODES = Object.keys(AH_MODE_NOTES);
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const REJOIN_KEY = 'recRoom.rejoin.v1';
 // Two iPads: each opens a table and looks for the other on the same network (CONTRACT.md section 31).
@@ -148,6 +165,7 @@ function sanitize(s) {
     ahTarget: AH_TARGETS.includes(Math.round(Number(src.ahTarget))) ? Math.round(Number(src.ahTarget)) : 7,
     ahComeback: src.ahComeback !== false,
     ahLevel: AH_LEVELS.includes(src.ahLevel) ? src.ahLevel : 'medium',
+    ahMode: AH_MODES.includes(src.ahMode) ? src.ahMode : 'classic',
   };
 }
 
@@ -612,9 +630,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     return session;
   }
 
-  /** Air Hockey's choices as set on this iPad (the only mode for now is the classic table). */
+  /** Air Hockey's choices as set on this iPad. */
   function ahConfig() {
-    return { target: settings.ahTarget, comeback: settings.ahComeback, mode: 'classic' };
+    return { target: settings.ahTarget, comeback: settings.ahComeback, mode: settings.ahMode };
   }
 
   /** The game and its options as set on this iPad, for a start from the room. */
@@ -982,6 +1000,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('setup-frames-label').classList.toggle('hidden', !bowl);
     $('setup-frames').classList.toggle('hidden', !bowl);
     $('setup-wind-row').classList.toggle('hidden', !corn);
+    $('setup-ahmode-row').classList.toggle('hidden', !ah);
+    markSeg('setup-ahmode', 'ahmode', settings.ahMode);
+    $('setup-ahmode-note').textContent = AH_MODE_NOTES[settings.ahMode];
     $('setup-ahtarget-row').classList.toggle('hidden', !ah);
     $('setup-ahcomeback-row').classList.toggle('hidden', !ah);
     $('setup-ahlevel-row').classList.toggle('hidden', !(ah && way === 'bot'));
@@ -1033,6 +1054,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     });
   }
   for (const [id, attr, key] of [
+    ['setup-ahmode', 'ahmode', 'ahMode'],
     ['setup-ahtarget', 'ahtarget', 'ahTarget'],
     ['setup-ahcomeback', 'ahcomeback', 'ahComeback'],
     ['setup-ahlevel', 'ahlevel', 'ahLevel'],

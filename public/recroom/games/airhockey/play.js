@@ -32,8 +32,11 @@ import { createResult } from './result.js';
 // Rough CSS px per millimetre on an iPad (about 132 CSS px per inch). Rec Room's main.js uses the same.
 const PX_PER_MM = 132 / 25.4;
 
-const TWIST_IDS = ['twinpuck', 'movinggoals', 'gravity', 'blackout', 'wind', 'hotpotato', 'shrinking', 'turbo'];
-const MODES = ['classic', 'bumpers', 'ice', 'bombs', 'mines', 'glitch', 'battle', ...TWIST_IDS, 'random'];
+// The modes Rec Room offers (the owner's pick of the standalone's sixteen; main.js's AH_MODES is
+// the same list). Hot Potato, Mines, Ice, Gravity Well and Wind stay in the standalone only.
+const MODES = ['classic', 'bumpers', 'bombs', 'glitch', 'battle', 'twinpuck', 'movinggoals', 'blackout', 'shrinking', 'turbo', 'random'];
+// The twists Random rotates through here: the allowed ones among the sim's eight (sim.js TWISTS).
+const RANDOM_POOL = ['twinpuck', 'movinggoals', 'blackout', 'shrinking', 'turbo'];
 const BOT_LEVELS = ['easy', 'medium', 'hard', 'impossible'];
 const TARGETS = [5, 7, 11];
 
@@ -98,8 +101,17 @@ function cleanAh(a) {
     mode: MODES.includes(ah.mode) ? ah.mode : 'classic',
   };
   // Dev aid (the standalone's ?twist=<id>): one twist forced in Random.
-  if (out.mode === 'random' && TWIST_IDS.includes(ah.twist)) out.twist = ah.twist;
+  if (out.mode === 'random' && RANDOM_POOL.includes(ah.twist)) out.twist = ah.twist;
   return out;
+}
+
+/**
+ * Random's next twist, with the standalone's rhythm (sim.js pickTwist: uniform over the twists
+ * other than the current one, a new pick each match) but only from RANDOM_POOL.
+ */
+function nextTwist(cur) {
+  const pool = RANDOM_POOL.filter((t) => t !== cur);
+  return pool[Math.floor(Math.random() * pool.length) % pool.length];
 }
 
 /**
@@ -274,7 +286,7 @@ export function createPlay(o) {
 
   function startAsHost(world) {
     cfg = buildCfg('duo', ah, 'medium', world);
-    sim = createSim(cfg);
+    sim = newSim();
     role = 'host';
     lastSnapshot = null;
     guestTs = null;
@@ -306,10 +318,28 @@ export function createPlay(o) {
 
   function startLocal() {
     cfg = buildCfg(gamePlay, ah, botLevel, null);
-    sim = createSim(cfg);
+    sim = newSim();
     role = 'solo';
     lastSnapshot = null;
     beginPlay();
+  }
+
+  /**
+   * The sim for `cfg`. In Random the sim is handed its twist the way the standalone's ?twist= forces
+   * one (cfg.twist, which its pickTwist returns as is), picked here from RANDOM_POOL, so the sim's
+   * own pool of eight is never drawn from and core/sim.js stays the standalone's file. The sim gets
+   * its own copy of cfg so the view's cfg (and the guest's, built from the `cfg` message) carries no
+   * twist: every screen learns the twist from the snapshots' `tw`, as in the standalone.
+   */
+  function newSim() {
+    if (cfg.mode !== 'random' || cfg.twist) return createSim(cfg);
+    return createSim({ ...cfg, twist: nextTwist(null) });
+  }
+
+  /** sim.restart(), with Random's next twist chosen first (newSim). */
+  function restartSim() {
+    if (sim.cfg !== cfg) sim.cfg.twist = nextTwist(sim.state.twist);
+    sim.restart();
   }
 
   /** (Re)create the view when role or cfg changed; cheap no-op otherwise. */
@@ -413,7 +443,7 @@ export function createPlay(o) {
   }
 
   function requestRestart() {
-    if (sim) sim.restart();
+    if (sim) restartSim();
     else send({ t: MSG.restart });
     calibSent = false;
     // A guest's ask with the other iPad away waits for it (as cornhole's Play again says).
@@ -1444,7 +1474,7 @@ export function createPlay(o) {
           break;
 
         case MSG.restart:
-          if (sim && role === 'host') sim.restart();
+          if (sim && role === 'host') restartSim();
           break;
 
         case MSG.use: // guest tapped its item button (Battle mode)

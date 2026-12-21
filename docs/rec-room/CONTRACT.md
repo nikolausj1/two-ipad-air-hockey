@@ -2193,19 +2193,21 @@ interface as the others; the engine files in its `core/` are checked against the
    is `#39b7e6`. On a landscape tablet the plain cards screen is four columns wide (it was six).
 2. **Settings** (their own, not `target` or `level`): `ahTarget` 5, 7 or 11 (default 7);
    `ahComeback` boolean (default true); `ahLevel` `'easy' | 'medium' | 'hard' | 'impossible'`
-   (default `'medium'`). All three are clamped when loaded.
+   (default `'medium'`); `ahMode`, one of the eleven modes (default `'classic'`, see 9). All four
+   are clamped when loaded.
 3. **Set-up screen.** For Air Hockey the shuffleboard target and scoring rows, the shared level
-   row and the solo row are hidden, and three rows show: "First to" 5 / 7 / 11
+   row and the solo row are hidden, and these rows show: "Mode" (see 9), "First to" 5 / 7 / 11
    (`#setup-ahtarget`), "Comeback goals" On / Off (`#setup-ahcomeback`, with the hint of the
    standalone's own switch: "Keeps games close: a player who falls behind gets a helping hand."),
    and, only against the computer, "The computer plays" Easy / Medium / Hard / Impossible
    (`#setup-ahlevel`). There is no high-score mode: "Just me" on one device is the computer.
 4. **Session fields.** `makeSession` for Air Hockey: `bot` is `settings.ahLevel` when solo against
    the computer, else null; `pass` is true for two people on one screen; `ah` is
-   `{ target, comeback, mode: 'classic' }`. `roomChoice` carries the same `ah`.
+   `{ target, comeback, mode }` with `mode` from `settings.ahMode`. `roomChoice` carries the same `ah`.
 5. **Two iPads.** `cleanChoice` keeps `ah` cleaned: `target` one of 5, 7, 11 (else 7); `comeback`
-   false only when it is exactly `false`; `mode` one of `AH_MODES` (only `'classic'` now; add to
-   that constant for more). The other iPad's notice reads "Air Hockey, first to 7". The host puts
+   false only when it is exactly `false`; `mode` one of `AH_MODES` (the eleven, else `'classic'`).
+   The other iPad's notice reads "Air Hockey, first to 7", and names any other mode: "Air Hockey,
+   Bumpers, first to 7" (`AH_MODE_NAMES`, the standalone's names). The host puts
    `ah` into its session; a guest's session has no `ah` (the `game` message names only the
    game), so a guest's runner gets `ah` from the host's `cfg` message (`cfgMsg.ah`), which the
    game's own host side must put there.
@@ -2220,3 +2222,11 @@ interface as the others; the engine files in its `core/` are checked against the
    differently.
 8. **Tickets.** `RATES.airhockey = { perGoal: 2, shutout: 5, win: 3 }`, facts
    `{ goals, against, won }` (the table in 32.2); paper `lilac` (`PAPER_OF.airhockey`).
+9. **Modes** (the owner, 2026-12-20, the second batch). Eleven of the standalone's sixteen:
+   Classic, Bumpers, Bombs, Glitch, Battle, Twin Puck, Moving Goals, Blackout, Shrinking Rink, Turbo
+   and Random; Hot Potato, Mines, Ice, Gravity Well and Wind stay out. The set-up screen's "Mode" row
+   (`#setup-ahmode-row`, `#setup-ahmode` with `data-ahmode` buttons in a wrapping grid, and the
+   chosen mode's line in `#setup-ahmode-note`) shows for all three ways to play, first of Air
+   Hockey's rows. Random rotates only among Twin Puck, Moving Goals, Blackout, Shrinking Rink and
+   Turbo; Blackout is lit by the mallets and the puck's wall hits, not by the puck. How, and the one
+   declared patch to the engine copy, are in CONTRACT-airhockey.md section 13.
