@@ -1,0 +1,387 @@
+/* Rec Room set-up screen in the Two tone look, with real pictures (CONTRACT.md section 47).
+   Ported from the approved mock (dev/setup-mock, option C "Real pictures"). start.js startMode
+   sets #lobby.st-setup while the set-up screen shows, and every rule here is scoped under it, so
+   the pause menu and the other overlays keep style.css's buttons. The colours (--st-*) come from
+   start.css; the base size --b is this screen's own, as in the mock. Every class starts with su-.
+
+   The lobby scrolls as one page: the green band scrolls away with the rows, as in the mock, and the
+   foot with Start sticks to the bottom of the screen. The set-up section is display: contents, so
+   its band, page and foot sit in the lobby's own column and #lobby-message can come under the band. */
+
+#lobby.st-setup {
+  --b: clamp(14px, calc(.78vw + .82vh + 2px), 22px);
+  --su-paper: #efe2c2;
+  --su-pop-edge: #9a6400;
+  --su-red-edge: #7d1f10;
+  --su-gap: calc(var(--b) * 1.2);
+  --su-side-l: calc(var(--safe-l) + var(--b) * 1.1);
+  --su-side-r: calc(var(--safe-r) + var(--b) * 1.1);
+  display: block;
+  padding: 0;
+  overflow-x: hidden;
+  background: var(--st-cream);
+}
+#lobby.st-setup .lobby-inner {
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--st-font);
+  font-variant-numeric: normal;
+  line-height: normal;
+  color: var(--st-ink);
+}
+#lobby.st-setup .brand { display: none; }
+#lobby.st-setup #screen-setup { display: contents; }
+#lobby.st-setup #screen-setup button { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+#lobby.st-setup #screen-setup button:focus-visible { outline: 3px solid var(--st-pop); outline-offset: 3px; }
+
+/* ---------- the band: Back, the small lockup, the game and the way, three stripes closing it ---------- */
+#lobby.st-setup .su-band {
+  order: -1; /* above the lobby's message */
+  flex: none;
+  padding: calc(var(--safe-t) + var(--b) * .8) var(--su-side-r) 0 var(--su-side-l);
+  background: var(--st-bottle);
+  color: var(--st-cream);
+}
+#lobby.st-setup .su-band-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#lobby.st-setup .su-back {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: 0 0 3px;
+  padding: 0 calc(var(--b) * .9) 0 calc(var(--b) * .55);
+  border: 2px solid rgba(246, 235, 208, .6);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, .04);
+  color: var(--st-cream);
+  font-size: calc(var(--b) * .9);
+  font-weight: 800;
+  letter-spacing: .02em;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+  transition: transform .06s ease-out, box-shadow .06s ease-out;
+}
+#lobby.st-setup .su-back svg { width: 1.2em; height: 1.2em; flex: none; }
+#lobby.st-setup .su-back:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, .35); }
+#lobby.st-setup .su-lk { display: inline-flex; align-items: stretch; font-size: calc(var(--b) * 1.25); }
+#lobby.st-setup .su-lk .st-stripes { gap: .05em; margin-top: .16em; }
+#lobby.st-setup .su-lk .st-stripes i { height: .08em; border-radius: .05em; }
+#lobby.st-setup .su-head { padding: calc(var(--b) * .9) 0 calc(var(--b) * 1.05); text-align: center; }
+#lobby.st-setup .su-head h2 {
+  margin: 0;
+  font-family: var(--st-font);
+  font-size: calc(var(--b) * 2.2);
+  font-weight: 900;
+  letter-spacing: .01em;
+  line-height: 1.05;
+  color: var(--st-cream);
+  text-shadow: none;
+  overflow-wrap: anywhere;
+}
+#lobby.st-setup .su-way {
+  margin: calc(var(--b) * .35) 0 0;
+  font-size: calc(var(--b) * .74);
+  font-weight: 800;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--st-pop);
+}
+#lobby.st-setup .su-band-st { gap: 3px; margin: 0 calc(var(--su-side-r) * -1) 0 calc(var(--su-side-l) * -1); }
+#lobby.st-setup .su-band-st i { height: 5px; }
+
+/* ---------- the lobby's message, under the band ---------- */
+#lobby.st-setup #lobby-message {
+  align-self: center;
+  max-width: min(calc(var(--b) * 30), calc(100% - var(--b) * 2.2));
+  margin: var(--su-gap) calc(var(--b) * 1.1) 0;
+  padding: calc(var(--b) * .6) calc(var(--b) * 1);
+  border: 0;
+  border-left: 4px solid var(--st-red);
+  border-radius: 12px;
+  background: #ecdfbd;
+  color: var(--st-ink);
+  font: 700 calc(var(--b) * .95)/1.35 var(--st-font);
+  text-align: center;
+}
+
+/* ---------- the page under the band ---------- */
+#lobby.st-setup .su-page {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: calc(var(--b) * 42 + var(--safe-l) + var(--safe-r));
+  margin: 0 auto;
+  padding: calc(var(--b) * 1.1) var(--su-side-r) calc(var(--b) * 1.4) var(--su-side-l);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--su-gap);
+  align-content: start;
+}
+#lobby.st-setup .su-col { display: grid; gap: var(--su-gap); align-content: start; min-width: 0; }
+#lobby.st-setup .su-row { min-width: 0; }
+#lobby.st-setup .su-lab {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  margin: 0 0 calc(var(--b) * .55);
+  font-size: calc(var(--b) * .74);
+  font-weight: 900;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--st-ink);
+}
+/* the tiny three-stripe mark before each label */
+#lobby.st-setup .su-lab::before {
+  content: "";
+  flex: none;
+  width: 1.5em;
+  height: .62em;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--st-red) 0 26%, transparent 26% 37%, var(--st-orange) 37% 63%, transparent 63% 74%, var(--st-pop) 74%);
+}
+#lobby.st-setup .su-note {
+  margin: calc(var(--b) * .5) 0 0;
+  font-size: calc(var(--b) * .82);
+  font-weight: 600;
+  font-style: normal;
+  line-height: 1.35;
+  text-align: left;
+  color: #3c5a4f;
+}
+
+/* ---------- plain rows: arcade keys, an even grid, three to a line where there are many ---------- */
+#lobby.st-setup .su-keys { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: calc(var(--b) * .55); padding-bottom: 5px; }
+#lobby.st-setup .su-key {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35em;
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 6px calc(var(--b) * .5);
+  border: 0;
+  border-radius: 14px;
+  background: var(--st-tile);
+  color: var(--st-cream);
+  font-size: calc(var(--b) * .92);
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 5px 0 var(--st-tile-edge);
+  transition: transform .06s ease-out, box-shadow .06s ease-out;
+}
+#lobby.st-setup .su-key:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--st-tile-edge); }
+#lobby.st-setup .su-key[aria-pressed="true"] {
+  background: var(--st-pop);
+  color: var(--st-ink);
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 var(--su-pop-edge), inset 0 0 0 2.5px var(--st-ink);
+}
+/* the chosen key's check mark, drawn by CSS so lobby.js can keep writing the key's words */
+#lobby.st-setup .su-key[aria-pressed="true"]::before {
+  content: "";
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.8' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.8' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ---------- picture rows: a dark green framed tile, a 4:3 picture, the name on a band under it ---------- */
+#lobby.st-setup .su-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--b) * .75); padding-bottom: 6px; }
+#lobby.st-setup .su-tile {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 5px 5px 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--st-tile);
+  color: var(--st-cream);
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 5px 0 var(--st-tile-edge);
+  transition: transform .06s ease-out, box-shadow .06s ease-out;
+}
+/* The picture's box keeps its shape before the picture arrives, and stays a dark placeholder if it never does. */
+#lobby.st-setup .su-pic { position: relative; display: block; aspect-ratio: 4 / 3; border-radius: 11px; overflow: hidden; background: #0a1a14; }
+#lobby.st-setup .su-pic img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+#lobby.st-setup .su-pic img:not([src]), #lobby.st-setup .su-pic img.su-broken { visibility: hidden; }
+#lobby.st-setup .su-name {
+  display: block;
+  padding: calc(var(--b) * .5) 4px calc(var(--b) * .55);
+  font-size: calc(var(--b) * .95);
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: .01em;
+  overflow-wrap: anywhere;
+}
+#lobby.st-setup .su-tile:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--st-tile-edge); }
+#lobby.st-setup .su-tile[aria-pressed="false"] .su-pic { opacity: .88; }
+#lobby.st-setup .su-tile[aria-pressed="true"] {
+  background: var(--st-pop);
+  color: var(--st-ink);
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 var(--su-pop-edge), inset 0 0 0 3px var(--st-ink);
+}
+#lobby.st-setup .su-tile[aria-pressed="true"] .su-pic { box-shadow: 0 0 0 2px var(--st-ink); }
+/* the tick on the chosen tile's top right corner: a shape, not only a colour */
+#lobby.st-setup .su-tile[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: -9px;
+  right: -9px;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  border: 2.5px solid var(--st-cream);
+  border-radius: 50%;
+  background: var(--st-ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.8' fill='none' stroke='%23f6ebd0' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+}
+
+/* ---------- the foot: Start, always on screen ---------- */
+#lobby.st-setup .su-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: none;
+  margin-top: auto;
+  padding: calc(var(--b) * .75) var(--su-side-r) calc(var(--safe-b) + var(--b) * .8) var(--su-side-l);
+  background: var(--su-paper);
+  box-shadow: 0 -6px 14px rgba(15, 51, 40, .12);
+}
+#lobby.st-setup .su-foot::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 9px;
+  background: linear-gradient(180deg, var(--st-red) 0 3px, transparent 3px 4px, var(--st-orange) 4px 6px, transparent 6px 7px, var(--st-pop) 7px 9px);
+}
+#lobby.st-setup .su-foot-in { width: 100%; max-width: calc(var(--b) * 30); margin: 0 auto; padding-top: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+#lobby.st-setup .su-start {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: max(48px, calc(var(--b) * 3.4));
+  margin: 0 0 6px;
+  padding: 0 calc(var(--b) * 3.6);
+  border: 0;
+  border-radius: 999px;
+  background: var(--st-red);
+  color: var(--st-cream);
+  font-size: calc(var(--b) * 1.35);
+  font-weight: 900;
+  letter-spacing: .02em;
+  line-height: 1.1;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 6px 0 var(--su-red-edge);
+  transition: transform .06s ease-out, box-shadow .06s ease-out;
+}
+#lobby.st-setup .su-start:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--su-red-edge); }
+/* the circled chevron at its right end, drawn by CSS so the button's words stay lobby.js's */
+#lobby.st-setup .su-start::after {
+  content: "";
+  position: absolute;
+  right: calc(var(--b) * .7);
+  top: 50%;
+  width: calc(var(--b) * 2.1);
+  height: calc(var(--b) * 2.1);
+  box-sizing: border-box;
+  transform: translateY(-50%);
+  border: 2.5px solid currentColor;
+  border-radius: 50%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M2 2l6 6-6 6' fill='none' stroke='%23f6ebd0' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 55% 50% / 46% 46% no-repeat;
+}
+#lobby.st-setup .su-foot .su-note { margin: 0; text-align: center; }
+
+/* ---------- sizes ---------- */
+/* big iPads, upright */
+@media (min-width: 700px) and (min-height: 1000px) {
+  #lobby.st-setup { --b: clamp(17px, calc(1.05vw + .85vh), 23px); --su-gap: calc(var(--b) * 1.5); }
+  #lobby.st-setup .su-head h2 { font-size: calc(var(--b) * 2.4); }
+  #lobby.st-setup .su-name { font-size: calc(var(--b) * 1.05); }
+  #lobby.st-setup .su-key { min-height: 58px; font-size: var(--b); }
+  #lobby.st-setup .su-tiles { max-width: calc(var(--b) * 33); }
+}
+/* phones: three pictures still share a row, a little tighter */
+@media (max-width: 560px) {
+  #lobby.st-setup { --b: 15px; --su-gap: 18px; }
+  #lobby.st-setup .su-band { padding-top: calc(var(--safe-t) + 10px); }
+  #lobby.st-setup .su-lk { font-size: 17px; }
+  #lobby.st-setup .su-head { padding: 10px 0 14px; }
+  #lobby.st-setup .su-head h2 { font-size: 30px; }
+  #lobby.st-setup .su-tiles { gap: 9px; }
+  #lobby.st-setup .su-name { font-size: 14px; }
+  #lobby.st-setup .su-key { font-size: 14px; border-radius: 12px; }
+  #lobby.st-setup .su-start { font-size: 19px; min-height: 54px; }
+}
+/* The ticket tag's line for the other iPad's count (tickets/stack.js) is pale, for the walnut: on the cream
+   page it takes the page's dark green, on one line. */
+html:has(#lobby.st-setup:not(.hidden)) .rr-stack-them { color: #3c5a4f; font-weight: 600; white-space: nowrap; }
+
+/* Narrow screens, upright: the Start button would fill the foot, so it leaves room on its right for
+   the ticket tag that main.js keeps in the bottom right corner (tickets/stack.js), and the tag is
+   lifted to the button's middle. The button's middle is 44 px under the foot's top, and --su-foot-h
+   (set by lobby.js) is the foot's height. With the other device's count under the tag ("Them 12")
+   the pair is wider and taller, so the button gives up more room and keeps its words on one line. */
+@media (max-width: 600px) and (orientation: portrait) {
+  #lobby.st-setup .su-foot-in { padding-right: 38px; }
+  html:has(#lobby.st-setup:not(.hidden)) .rr-stack.is-bottom-right { bottom: calc(var(--su-foot-h, 89px) - 57px); }
+  html:has(.rr-stack.is-bottom-right .rr-stack-them:not([hidden])) #lobby.st-setup .su-foot-in { padding-right: 68px; }
+  html:has(#lobby.st-setup:not(.hidden)):has(.rr-stack.is-bottom-right .rr-stack-them:not([hidden])) .rr-stack.is-bottom-right { bottom: calc(var(--su-foot-h, 112px) - 65px); }
+  #lobby.st-setup #btn-room-start { padding: 0 50px 0 18px; }
+}
+/* narrow phones: the computer's four levels in Air Hockey do not fit four to a line ("Impossible"), so two by two */
+@media (max-width: 430px) {
+  #lobby.st-setup #setup-ahlevel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* iPad on its side and wider: pictures in the left column, plain rows in the right. A phone on its
+   side (wider than 700) gets the two columns too, so a row of pictures is not taller than the room left
+   between the band and the foot (the mock's rule starts at 900). */
+@media (min-width: 700px) and (orientation: landscape) {
+  #lobby.st-setup .su-page {
+    max-width: calc(var(--b) * 60 + var(--safe-l) + var(--safe-r));
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    column-gap: calc(var(--b) * 2);
+    align-items: start;
+  }
+  #lobby.st-setup .su-page.su-one { grid-template-columns: minmax(0, 1fr); max-width: calc(var(--b) * 36 + var(--safe-l) + var(--safe-r)); }
+  #lobby.st-setup .su-head { padding: 10px 0 14px; }
+  #lobby.st-setup .su-head h2 { font-size: calc(var(--b) * 1.9); }
+}
+/* short screens (a phone on its side): a smaller band and foot, so the rows keep room to scroll */
+@media (max-height: 500px) {
+  #lobby.st-setup .su-band { padding-top: calc(var(--safe-t) + 8px); }
+  #lobby.st-setup .su-head { padding: 4px 0 10px; }
+  #lobby.st-setup .su-head h2 { font-size: calc(var(--b) * 1.8); }
+  #lobby.st-setup .su-foot { padding-top: 10px; padding-bottom: calc(var(--safe-b) + 8px); }
+  #lobby.st-setup .su-start { min-height: 48px; font-size: calc(var(--b) * 1.2); margin-bottom: 4px; }
+  #lobby.st-setup .su-start::after { width: 32px; height: 32px; }
+}

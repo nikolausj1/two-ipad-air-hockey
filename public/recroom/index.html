@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="hud.css" />
   <link rel="stylesheet" href="start.css" />
+  <link rel="stylesheet" href="setup.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
@@ -244,145 +245,176 @@
       </section>
 
       <!-- Setup for the chosen way -->
+      <!-- The set-up screen in the Two tone look with real pictures (setup.css; CONTRACT.md section 47).
+           lobby.js fills the title, the way line, the picture rows' names and pictures, and which rows show. -->
       <section id="screen-setup" class="screen hidden">
-        <h2 id="setup-title">Two iPads</h2>
-        <div class="field-label" id="setup-target-label">First to</div>
-        <div id="setup-target" class="seg" role="group" aria-labelledby="setup-target-label">
-          <button class="btn seg-btn" type="button" data-target="11" aria-pressed="false">11</button>
-          <button class="btn seg-btn" type="button" data-target="15" aria-pressed="true">15</button>
-          <button class="btn seg-btn" type="button" data-target="21" aria-pressed="false">21</button>
-        </div>
-        <div class="field-label" id="setup-scoring-label">Scoring</div>
-        <div id="setup-scoring" class="seg" role="group" aria-labelledby="setup-scoring-label">
-          <button class="btn seg-btn" type="button" data-scoring="difference" aria-pressed="true">Difference</button>
-          <button class="btn seg-btn" type="button" data-scoring="table" aria-pressed="false">Table rules</button>
-        </div>
-        <div class="field-label hidden" id="setup-frames-label">Frames</div>
-        <div id="setup-frames" class="seg hidden" role="group" aria-labelledby="setup-frames-label">
-          <button class="btn seg-btn" type="button" data-frames="5" aria-pressed="false">5</button>
-          <button class="btn seg-btn" type="button" data-frames="10" aria-pressed="true">10</button>
-        </div>
-        <div id="setup-look-row" class="setup-row hidden">
-          <div class="field-label" id="setup-look-label">Scene</div>
-          <div id="setup-look" class="seg" role="group" aria-labelledby="setup-look-label">
-            <button class="btn seg-btn" type="button" data-look="0" aria-pressed="true"></button>
-            <button class="btn seg-btn" type="button" data-look="1" aria-pressed="false"></button>
-            <button class="btn seg-btn" type="button" data-look="2" aria-pressed="false"></button>
+        <header class="su-band">
+          <div class="su-band-top">
+            <button id="btn-setup-back" class="su-back" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Back</button>
+            <div class="st-lk su-lk" role="img" aria-label="Rec Room">
+              <span class="st-wordmark" aria-hidden="true">REC <b>ROOM</b></span>
+              <span class="st-stripes" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+          </div>
+          <div class="su-head">
+            <h2 id="setup-title">Shuffleboard</h2>
+            <p id="setup-way" class="su-way"></p>
+          </div>
+          <div class="st-stripes su-band-st" aria-hidden="true"><i></i><i></i><i></i></div>
+        </header>
+        <div id="setup-page" class="su-page">
+          <!-- picture rows: the scene and the style -->
+          <div id="setup-pics" class="su-col">
+            <div id="setup-look-row" class="su-row hidden">
+              <div class="su-lab" id="setup-look-label">Scene</div>
+              <div id="setup-look" class="su-tiles" role="group" aria-labelledby="setup-look-label">
+                <button class="su-tile seg-btn" type="button" data-look="0" aria-pressed="true"><span class="su-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="su-name"></span></button>
+                <button class="su-tile seg-btn" type="button" data-look="1" aria-pressed="false"><span class="su-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="su-name"></span></button>
+                <button class="su-tile seg-btn" type="button" data-look="2" aria-pressed="false"><span class="su-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="su-name"></span></button>
+              </div>
+            </div>
+            <div id="setup-style-row" class="su-row hidden">
+              <div class="su-lab" id="setup-style-label">Style</div>
+              <div id="setup-style" class="su-tiles" role="group" aria-labelledby="setup-style-label">
+                <button class="su-tile seg-btn" type="button" data-style="0" aria-pressed="false"><span class="su-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="su-name"></span></button>
+                <button class="su-tile seg-btn" type="button" data-style="1" aria-pressed="false"><span class="su-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="su-name"></span></button>
+                <button class="su-tile seg-btn" type="button" data-style="2" aria-pressed="false"><span class="su-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="su-name"></span></button>
+              </div>
+            </div>
+          </div>
+          <!-- plain rows: arcade keys -->
+          <div id="setup-plain" class="su-col">
+            <div id="setup-target-row" class="su-row">
+              <div class="su-lab" id="setup-target-label">First to</div>
+              <div id="setup-target" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-target-label">
+                <button class="su-key seg-btn" type="button" data-target="11" aria-pressed="false">11</button>
+                <button class="su-key seg-btn" type="button" data-target="15" aria-pressed="true">15</button>
+                <button class="su-key seg-btn" type="button" data-target="21" aria-pressed="false">21</button>
+              </div>
+            </div>
+            <div id="setup-scoring-row" class="su-row">
+              <div class="su-lab" id="setup-scoring-label">Scoring</div>
+              <div id="setup-scoring" class="su-keys" style="--n:2" role="group" aria-labelledby="setup-scoring-label">
+                <button class="su-key seg-btn" type="button" data-scoring="difference" aria-pressed="true">Difference</button>
+                <button class="su-key seg-btn" type="button" data-scoring="table" aria-pressed="false">Table rules</button>
+              </div>
+            </div>
+            <div id="setup-frames-row" class="su-row hidden">
+              <div class="su-lab" id="setup-frames-label">Frames</div>
+              <div id="setup-frames" class="su-keys" style="--n:2" role="group" aria-labelledby="setup-frames-label">
+                <button class="su-key seg-btn" type="button" data-frames="5" aria-pressed="false">5</button>
+                <button class="su-key seg-btn" type="button" data-frames="10" aria-pressed="true">10</button>
+              </div>
+            </div>
+            <div id="setup-wind-row" class="su-row hidden">
+              <div class="su-lab" id="setup-wind-label">Breeze</div>
+              <div id="setup-wind" class="su-keys" style="--n:2" role="group" aria-labelledby="setup-wind-label">
+                <button class="su-key seg-btn" type="button" data-wind="off" aria-pressed="true">Off</button>
+                <button class="su-key seg-btn" type="button" data-wind="on" aria-pressed="false">On</button>
+              </div>
+              <p class="su-note">A breeze drifts the bags a little.</p>
+            </div>
+            <div id="setup-dgame-row" class="su-row hidden">
+              <div class="su-lab" id="setup-dgame-label">Game</div>
+              <div id="setup-dgame" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-dgame-label">
+                <button class="su-key seg-btn" type="button" data-dgame="301" aria-pressed="false">301</button>
+                <button class="su-key seg-btn" type="button" data-dgame="501" aria-pressed="true">501</button>
+                <button class="su-key seg-btn" type="button" data-dgame="701" aria-pressed="false">701</button>
+                <button class="su-key seg-btn" type="button" data-dgame="cricket" aria-pressed="false">Cricket</button>
+                <button class="su-key seg-btn" type="button" data-dgame="clock" aria-pressed="false">Round the Clock</button>
+                <button class="su-key seg-btn" type="button" data-dgame="countup" aria-pressed="false">Count-Up</button>
+              </div>
+            </div>
+            <div id="setup-dout-row" class="su-row hidden">
+              <div class="su-lab" id="setup-dout-label">Finish</div>
+              <div id="setup-dout" class="su-keys" style="--n:2" role="group" aria-labelledby="setup-dout-label">
+                <button class="su-key seg-btn" type="button" data-dout="straight" aria-pressed="true">Straight out</button>
+                <button class="su-key seg-btn" type="button" data-dout="double" aria-pressed="false">Double out</button>
+              </div>
+            </div>
+            <div id="setup-dlegs-row" class="su-row hidden">
+              <div class="su-lab" id="setup-dlegs-label">Length</div>
+              <div id="setup-dlegs" class="su-keys" style="--n:2" role="group" aria-labelledby="setup-dlegs-label">
+                <button class="su-key seg-btn" type="button" data-dlegs="1" aria-pressed="true">One leg</button>
+                <button class="su-key seg-btn" type="button" data-dlegs="3" aria-pressed="false">Best of 3</button>
+              </div>
+            </div>
+            <div id="setup-dcricket-row" class="su-row hidden">
+              <div class="su-lab" id="setup-dcricket-label">Scoring</div>
+              <div id="setup-dcricket" class="su-keys" style="--n:2" role="group" aria-labelledby="setup-dcricket-label">
+                <button class="su-key seg-btn" type="button" data-dcricket="points" aria-pressed="true">With points</button>
+                <button class="su-key seg-btn" type="button" data-dcricket="quick" aria-pressed="false">Quick: no points</button>
+              </div>
+            </div>
+            <div id="setup-solo-row" class="su-row hidden">
+              <div class="su-lab" id="setup-solo-label">Play</div>
+              <div id="setup-solo" class="su-keys" style="--n:2" role="group" aria-labelledby="setup-solo-label">
+                <button class="su-key seg-btn" type="button" data-solo="score" aria-pressed="true">For a high score</button>
+                <button class="su-key seg-btn" type="button" data-solo="bot" aria-pressed="false">The computer</button>
+              </div>
+            </div>
+            <div id="setup-level-row" class="su-row hidden">
+              <div class="su-lab" id="setup-level-label">The computer plays</div>
+              <div id="setup-level" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-level-label">
+                <button class="su-key seg-btn" type="button" data-level="easy" aria-pressed="false">Easy</button>
+                <button class="su-key seg-btn" type="button" data-level="medium" aria-pressed="true">Medium</button>
+                <button class="su-key seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
+              </div>
+            </div>
+            <div id="setup-ahmode-row" class="su-row hidden">
+              <div class="su-lab" id="setup-ahmode-label">Mode</div>
+              <div id="setup-ahmode" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-ahmode-label">
+                <button class="su-key seg-btn" type="button" data-ahmode="classic" aria-pressed="true">Classic</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="bumpers" aria-pressed="false">Bumpers</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="bombs" aria-pressed="false">Bombs</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="glitch" aria-pressed="false">Glitch</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="battle" aria-pressed="false">Battle</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="twinpuck" aria-pressed="false">Twin Puck</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="movinggoals" aria-pressed="false">Moving Goals</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="blackout" aria-pressed="false">Blackout</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="shrinking" aria-pressed="false">Shrinking Rink</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="turbo" aria-pressed="false">Turbo</button>
+                <button class="su-key seg-btn" type="button" data-ahmode="random" aria-pressed="false">Random</button>
+              </div>
+              <p class="su-note" id="setup-ahmode-note">Pure air hockey, nothing else.</p>
+            </div>
+            <div id="setup-ahtarget-row" class="su-row hidden">
+              <div class="su-lab" id="setup-ahtarget-label">First to</div>
+              <div id="setup-ahtarget" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-ahtarget-label">
+                <button class="su-key seg-btn" type="button" data-ahtarget="5" aria-pressed="false">5</button>
+                <button class="su-key seg-btn" type="button" data-ahtarget="7" aria-pressed="true">7</button>
+                <button class="su-key seg-btn" type="button" data-ahtarget="11" aria-pressed="false">11</button>
+              </div>
+            </div>
+            <div id="setup-ahcomeback-row" class="su-row hidden">
+              <div class="su-lab" id="setup-ahcomeback-label">Comeback goals</div>
+              <div id="setup-ahcomeback" class="su-keys" style="--n:2" role="group" aria-labelledby="setup-ahcomeback-label">
+                <button class="su-key seg-btn" type="button" data-ahcomeback="on" aria-pressed="true">On</button>
+                <button class="su-key seg-btn" type="button" data-ahcomeback="off" aria-pressed="false">Off</button>
+              </div>
+              <p class="su-note">Keeps games close: a player who falls behind gets a helping hand.</p>
+            </div>
+            <div id="setup-ahlevel-row" class="su-row hidden">
+              <div class="su-lab" id="setup-ahlevel-label">The computer plays</div>
+              <div id="setup-ahlevel" class="su-keys" style="--n:4" role="group" aria-labelledby="setup-ahlevel-label">
+                <button class="su-key seg-btn" type="button" data-ahlevel="easy" aria-pressed="false">Easy</button>
+                <button class="su-key seg-btn" type="button" data-ahlevel="medium" aria-pressed="true">Medium</button>
+                <button class="su-key seg-btn" type="button" data-ahlevel="hard" aria-pressed="false">Hard</button>
+                <button class="su-key seg-btn" type="button" data-ahlevel="impossible" aria-pressed="false">Impossible</button>
+              </div>
+            </div>
           </div>
         </div>
-        <div id="setup-style-row" class="setup-row hidden">
-          <div class="field-label" id="setup-style-label">Style</div>
-          <div id="setup-style" class="seg" role="group" aria-labelledby="setup-style-label">
-            <button class="btn seg-btn" type="button" data-style="0" aria-pressed="false"></button>
-            <button class="btn seg-btn" type="button" data-style="1" aria-pressed="false"></button>
-            <button class="btn seg-btn" type="button" data-style="2" aria-pressed="false"></button>
+        <!-- Start stays on screen while the rows scroll -->
+        <footer class="su-foot">
+          <div id="setup-duo" class="su-foot-in hidden">
+            <button id="btn-room-start" class="su-start" type="button">Start on both iPads</button>
+            <p class="su-note">These choices are the ones used on both iPads.</p>
           </div>
-        </div>
-        <div id="setup-wind-row" class="setup-row hidden">
-          <div class="field-label" id="setup-wind-label">Breeze</div>
-          <div id="setup-wind" class="seg" role="group" aria-labelledby="setup-wind-label">
-            <button class="btn seg-btn" type="button" data-wind="off" aria-pressed="true">Off</button>
-            <button class="btn seg-btn" type="button" data-wind="on" aria-pressed="false">On</button>
+          <div id="setup-one" class="su-foot-in">
+            <button id="btn-start" class="su-start" type="button">Start</button>
           </div>
-          <p class="note">A breeze drifts the bags a little.</p>
-        </div>
-        <div id="setup-dgame-row" class="setup-row hidden">
-          <div class="field-label" id="setup-dgame-label">Game</div>
-          <div id="setup-dgame" class="seg seg-wrap" role="group" aria-labelledby="setup-dgame-label">
-            <button class="btn seg-btn" type="button" data-dgame="301" aria-pressed="false">301</button>
-            <button class="btn seg-btn" type="button" data-dgame="501" aria-pressed="true">501</button>
-            <button class="btn seg-btn" type="button" data-dgame="701" aria-pressed="false">701</button>
-            <button class="btn seg-btn" type="button" data-dgame="cricket" aria-pressed="false">Cricket</button>
-            <button class="btn seg-btn" type="button" data-dgame="clock" aria-pressed="false">Round the Clock</button>
-            <button class="btn seg-btn" type="button" data-dgame="countup" aria-pressed="false">Count-Up</button>
-          </div>
-        </div>
-        <div id="setup-dout-row" class="setup-row hidden">
-          <div class="field-label" id="setup-dout-label">Finish</div>
-          <div id="setup-dout" class="seg" role="group" aria-labelledby="setup-dout-label">
-            <button class="btn seg-btn" type="button" data-dout="straight" aria-pressed="true">Straight out</button>
-            <button class="btn seg-btn" type="button" data-dout="double" aria-pressed="false">Double out</button>
-          </div>
-        </div>
-        <div id="setup-dlegs-row" class="setup-row hidden">
-          <div class="field-label" id="setup-dlegs-label">Length</div>
-          <div id="setup-dlegs" class="seg" role="group" aria-labelledby="setup-dlegs-label">
-            <button class="btn seg-btn" type="button" data-dlegs="1" aria-pressed="true">One leg</button>
-            <button class="btn seg-btn" type="button" data-dlegs="3" aria-pressed="false">Best of 3</button>
-          </div>
-        </div>
-        <div id="setup-dcricket-row" class="setup-row hidden">
-          <div class="field-label" id="setup-dcricket-label">Scoring</div>
-          <div id="setup-dcricket" class="seg" role="group" aria-labelledby="setup-dcricket-label">
-            <button class="btn seg-btn" type="button" data-dcricket="points" aria-pressed="true">With points</button>
-            <button class="btn seg-btn" type="button" data-dcricket="quick" aria-pressed="false">Quick: no points</button>
-          </div>
-        </div>
-        <div id="setup-solo-row" class="setup-row hidden">
-          <div class="field-label" id="setup-solo-label">Play</div>
-          <div id="setup-solo" class="seg" role="group" aria-labelledby="setup-solo-label">
-            <button class="btn seg-btn" type="button" data-solo="score" aria-pressed="true">For a high score</button>
-            <button class="btn seg-btn" type="button" data-solo="bot" aria-pressed="false">The computer</button>
-          </div>
-        </div>
-        <div id="setup-level-row" class="setup-row hidden">
-          <div class="field-label" id="setup-level-label">The computer plays</div>
-          <div id="setup-level" class="seg" role="group" aria-labelledby="setup-level-label">
-            <button class="btn seg-btn" type="button" data-level="easy" aria-pressed="false">Easy</button>
-            <button class="btn seg-btn" type="button" data-level="medium" aria-pressed="true">Medium</button>
-            <button class="btn seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
-          </div>
-        </div>
-        <div id="setup-ahmode-row" class="setup-row hidden">
-          <div class="field-label" id="setup-ahmode-label">Mode</div>
-          <div id="setup-ahmode" class="seg seg-wrap" role="group" aria-labelledby="setup-ahmode-label">
-            <button class="btn seg-btn" type="button" data-ahmode="classic" aria-pressed="true">Classic</button>
-            <button class="btn seg-btn" type="button" data-ahmode="bumpers" aria-pressed="false">Bumpers</button>
-            <button class="btn seg-btn" type="button" data-ahmode="bombs" aria-pressed="false">Bombs</button>
-            <button class="btn seg-btn" type="button" data-ahmode="glitch" aria-pressed="false">Glitch</button>
-            <button class="btn seg-btn" type="button" data-ahmode="battle" aria-pressed="false">Battle</button>
-            <button class="btn seg-btn" type="button" data-ahmode="twinpuck" aria-pressed="false">Twin Puck</button>
-            <button class="btn seg-btn" type="button" data-ahmode="movinggoals" aria-pressed="false">Moving Goals</button>
-            <button class="btn seg-btn" type="button" data-ahmode="blackout" aria-pressed="false">Blackout</button>
-            <button class="btn seg-btn" type="button" data-ahmode="shrinking" aria-pressed="false">Shrinking Rink</button>
-            <button class="btn seg-btn" type="button" data-ahmode="turbo" aria-pressed="false">Turbo</button>
-            <button class="btn seg-btn" type="button" data-ahmode="random" aria-pressed="false">Random</button>
-          </div>
-          <p class="note" id="setup-ahmode-note">Pure air hockey, nothing else.</p>
-        </div>
-        <div id="setup-ahtarget-row" class="setup-row hidden">
-          <div class="field-label" id="setup-ahtarget-label">First to</div>
-          <div id="setup-ahtarget" class="seg" role="group" aria-labelledby="setup-ahtarget-label">
-            <button class="btn seg-btn" type="button" data-ahtarget="5" aria-pressed="false">5</button>
-            <button class="btn seg-btn" type="button" data-ahtarget="7" aria-pressed="true">7</button>
-            <button class="btn seg-btn" type="button" data-ahtarget="11" aria-pressed="false">11</button>
-          </div>
-        </div>
-        <div id="setup-ahcomeback-row" class="setup-row hidden">
-          <div class="field-label" id="setup-ahcomeback-label">Comeback goals</div>
-          <div id="setup-ahcomeback" class="seg" role="group" aria-labelledby="setup-ahcomeback-label">
-            <button class="btn seg-btn" type="button" data-ahcomeback="on" aria-pressed="true">On</button>
-            <button class="btn seg-btn" type="button" data-ahcomeback="off" aria-pressed="false">Off</button>
-          </div>
-          <p class="note">Keeps games close: a player who falls behind gets a helping hand.</p>
-        </div>
-        <div id="setup-ahlevel-row" class="setup-row hidden">
-          <div class="field-label" id="setup-ahlevel-label">The computer plays</div>
-          <div id="setup-ahlevel" class="seg" role="group" aria-labelledby="setup-ahlevel-label">
-            <button class="btn seg-btn" type="button" data-ahlevel="easy" aria-pressed="false">Easy</button>
-            <button class="btn seg-btn" type="button" data-ahlevel="medium" aria-pressed="true">Medium</button>
-            <button class="btn seg-btn" type="button" data-ahlevel="hard" aria-pressed="false">Hard</button>
-            <button class="btn seg-btn" type="button" data-ahlevel="impossible" aria-pressed="false">Impossible</button>
-          </div>
-        </div>
-        <div id="setup-duo" class="setup-actions hidden">
-          <button id="btn-room-start" class="btn primary" type="button">Start on both iPads</button>
-          <p class="note">These choices are the ones used on both iPads.</p>
-        </div>
-        <div id="setup-one" class="setup-actions">
-          <button id="btn-start" class="btn primary" type="button">Start</button>
-        </div>
-        <button id="btn-setup-back" class="btn quiet" type="button">Back</button>
+        </footer>
       </section>
 
     </div>

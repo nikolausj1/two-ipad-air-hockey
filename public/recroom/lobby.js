@@ -39,13 +39,16 @@ export const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller puc
 // The games with scenes (CONTRACT-scenes): the row's label, the names, and for the games that keep
 // their scene in their own saved tuning, where to read it (`saved`, and `field` when it is not `look`)
 // before this iPad has chosen here. Shuffleboard's "scene" is its view: overhead, first person, or the long table (First person; a saved 2 is choice 1).
+// `art`: the set-up screen's picture for each name, in the same order (setup-art/, CONTRACT.md section 47).
 const SCENES = {
-  shuffleboard: { label: 'View', names: ['Overhead', 'First person'], saved: TUNING_KEY, field: 'view3d' },
-  bowling: { label: 'Lane theme', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1' },
-  darts: { label: 'Room', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1' },
-  cornhole: { label: 'Scene', names: CORN_LOOKS },
-  hoops: { label: 'Scene', names: HOOPS_LOOKS },
+  shuffleboard: { label: 'View', names: ['Overhead', 'First person'], saved: TUNING_KEY, field: 'view3d', art: ['shuffle-overhead', 'shuffle-fp'] },
+  bowling: { label: 'Lane theme', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1', art: ['bowl-fifties', 'bowl-seventies', 'bowl-cosmic'] },
+  darts: { label: 'Room', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1', art: ['darts-pub', 'darts-arcade', 'darts-cosmic'] },
+  cornhole: { label: 'Scene', names: CORN_LOOKS, art: ['corn-backyard', 'corn-beach', 'corn-cosmic'] },
+  hoops: { label: 'Scene', names: HOOPS_LOOKS, art: ['hoops-classic', 'hoops-retro', 'hoops-cosmic'] },
 };
+// The set-up screen's pictures (CONTRACT.md section 47): one small JPEG per picture, in this folder.
+const ART_DIR = 'setup-art/';
 const DEFAULT_LEVEL = 'medium';
 // Air Hockey's own choices (CONTRACT section 46): its match length, comeback goals and computer level are not shared with the other games.
 const AH_TARGETS = [5, 7, 11];
@@ -73,12 +76,14 @@ const REJOIN_KEY = 'recRoom.rejoin.v1';
 const BACKUP_MS = 8000; // the code and QR wait this long, so finding each other can work first
 const WAIT_JOIN_MS = 15000; // the earlier code waits this long for the other iPad to join it, then offers a tap
 const GIVE_UP_MS = 120000; // nobody found: stop looking, so a forgotten iPad cannot connect later
-// Display text only (the setup and games screens' titles), so they name this device (start.js).
-const WAYS = {
-  duo: W.two,
-  pass: 'Pass and play',
-  bot: 'Play the computer',
+// The line under the set-up screen's title: how this game is being played (CONTRACT.md section 47).
+// On your own is "Against the computer" for the games where the computer is always the other player.
+const WAY_LINE = {
+  duo: 'Two screens, end to end',
+  pass: 'Two players, one screen',
+  bot: 'On your own',
 };
+const AGAINST_BOT = ['shuffleboard', 'airhockey'];
 // The three ways (Home, then Who's playing for one device), and the title of the games screen for each.
 const PICKS = {
   duo: W.two,
@@ -89,12 +94,13 @@ const PICKS = {
 // The games with styles (CONTRACT-scenes section 7): a second choice beside the scene, a different
 // machine, camera or physics for the same game. `def` is the one a game starts in until somebody
 // chooses; `duo` and `one` say where the row is offered (two iPads, one iPad).
+// `art`: the set-up screen's pictures, as for SCENES. A Classic view shares the first scene's picture where it is the same one.
 const STYLES = {
-  hoops: { label: 'View', names: ['Classic', '3D'], def: 0, duo: true, one: true },
-  bowling: { label: 'Lane', names: ['Classic', '3D'], def: 0, duo: true, one: true },
-  darts: { label: 'View', names: ['Classic', 'First person'], def: 0, duo: true, one: true },
-  alley: { label: 'Machine', names: ['Classic', '3D'], def: 0, duo: true, one: false },
-  cornhole: { label: 'View', names: ['Classic', 'Far'], def: 0, duo: true, one: true },
+  hoops: { label: 'View', names: ['Classic', '3D'], def: 0, duo: true, one: true, art: ['hoops-classic', 'hoops-3d'] },
+  bowling: { label: 'Lane', names: ['Classic', '3D'], def: 0, duo: true, one: true, art: ['bowl-fifties', 'bowl-3d'] },
+  darts: { label: 'View', names: ['Classic', 'First person'], def: 0, duo: true, one: true, art: ['darts-pub', 'darts-fp'] },
+  alley: { label: 'Machine', names: ['Classic', '3D'], def: 0, duo: true, one: false, art: ['skee-classic', 'skee-3d'] },
+  cornhole: { label: 'View', names: ['Classic', 'Far'], def: 0, duo: true, one: true, art: ['corn-classic', 'corn-far'] },
 };
 
 /** Which meaning the saved style numbers have (see cleanStyles). */
@@ -865,6 +871,33 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   }
 
   // --- wiring -------------------------------------------------------------------
+  /** One picture tile on the set-up screen: its name and picture, or hidden when the row has no such choice. */
+  function setTile(b, name, art) {
+    const label = b.querySelector('.su-name');
+    if (label) label.textContent = name || '';
+    const img = b.querySelector('img');
+    if (img) {
+      const src = name && art ? ART_DIR + art + '.jpg' : '';
+      if (!src) img.removeAttribute('src');
+      else if (img.getAttribute('src') !== src) {
+        img.classList.remove('su-broken');
+        img.setAttribute('src', src);
+      }
+    }
+    b.classList.toggle('hidden', !name);
+  }
+  // A picture that does not load leaves the tile's dark frame and its name (setup.css .su-broken).
+  for (const img of document.querySelectorAll('#screen-setup .su-pic img')) {
+    img.addEventListener('error', () => img.classList.add('su-broken'));
+    img.addEventListener('load', () => img.classList.remove('su-broken'));
+  }
+  // The foot's height, for setup.css: on a phone the Start button fills the foot, so the ticket tag
+  // in the bottom right corner (main.js's booth) is lifted above it.
+  const setupFoot = document.querySelector('#screen-setup .su-foot');
+  if (setupFoot && typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => document.documentElement.style.setProperty('--su-foot-h', `${setupFoot.offsetHeight}px`)).observe(setupFoot);
+  }
+
   function markSeg(root, attr, value) {
     for (const b of document.querySelectorAll(`#${root} .seg-btn`)) {
       const on = String(b.dataset[attr]) === String(value);
@@ -971,9 +1004,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (scene) {
       $('setup-look-label').textContent = scene.label;
       for (const b of document.querySelectorAll('#setup-look .seg-btn')) {
-        const name = scene.names[Number(b.dataset.look)];
-        b.textContent = name || '';
-        b.classList.toggle('hidden', !name);
+        const i = Number(b.dataset.look);
+        setTile(b, scene.names[i], scene.art && scene.art[i]);
       }
       markSeg('setup-look', 'look', lookOf(settings.game));
     }
@@ -983,9 +1015,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (style) {
       $('setup-style-label').textContent = style.label;
       for (const b of document.querySelectorAll('#setup-style .seg-btn')) {
-        const name = style.names[Number(b.dataset.style)];
-        b.textContent = name || '';
-        b.classList.toggle('hidden', !name);
+        const i = Number(b.dataset.style);
+        setTile(b, style.names[i], style.art && style.art[i]);
       }
       markSeg('setup-style', 'style', styleOf(settings.game, !!room));
     }
@@ -993,12 +1024,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     // The alley has no match length and no computer: its setup is just Host / Join.
     // Bowling counts frames instead of points, and on your own asks who to play.
     // Darts has its own rows instead: game, then finish and length (x01) or scoring (cricket).
-    $('setup-target-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
-    $('setup-target').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
-    $('setup-scoring-label').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
-    $('setup-scoring').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
-    $('setup-frames-label').classList.toggle('hidden', !bowl);
-    $('setup-frames').classList.toggle('hidden', !bowl);
+    $('setup-target-row').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
+    $('setup-scoring-row').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
+    $('setup-frames-row').classList.toggle('hidden', !bowl);
     $('setup-wind-row').classList.toggle('hidden', !corn);
     $('setup-ahmode-row').classList.toggle('hidden', !ah);
     markSeg('setup-ahmode', 'ahmode', settings.ahMode);
@@ -1018,15 +1046,22 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('setup-solo-row').classList.toggle('hidden', !((bowl || dart || corn) && way === 'bot'));
     $('setup-solo').querySelector('[data-solo="score"]').textContent = dart ? 'On my own' : 'For a high score';
     $('btn-start').textContent = bowl ? 'Start bowling' : 'Start';
-    const t = $('setup-title');
-    const wayName = (bowl || dart || corn || hoops) && way === 'bot' ? 'On your own' : WAYS[way] || WAYS.duo;
-    t.textContent = `${gameName(settings.game)} · ${wayName}`;
+    // The band: the game's name, and under it the way it is being played.
+    $('setup-title').textContent = gameName(settings.game);
+    $('setup-way').textContent = way === 'bot' && AGAINST_BOT.includes(settings.game) ? 'Against the computer' : WAY_LINE[room ? 'duo' : way] || WAY_LINE.duo;
     $('setup-level-row').classList.toggle(
       'hidden',
       ah ? true : bowl || dart || corn ? !(way === 'bot' && (bowl ? settings.bowlSolo : corn ? settings.cornSolo : settings.dartSolo) === 'bot') : way !== 'bot' || alley || hoops,
     );
     $('setup-duo').classList.toggle('hidden', !room);
     $('setup-one').classList.toggle('hidden', room);
+    // Pictures in one column, plain rows in the other (side by side on a wide screen); a column with
+    // nothing in it goes, and the page is one centred column.
+    const pics = !!document.querySelector('#setup-pics > .su-row:not(.hidden)');
+    const plain = !!document.querySelector('#setup-plain > .su-row:not(.hidden)');
+    $('setup-pics').classList.toggle('hidden', !pics);
+    $('setup-plain').classList.toggle('hidden', !plain);
+    $('setup-page').classList.toggle('su-one', !(pics && plain));
   }
 
   function changed() {

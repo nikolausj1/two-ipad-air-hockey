@@ -197,17 +197,20 @@ const WALNUT = '#2b1810';
 
 /**
  * The lobby's look for a screen: Home and "Who's playing?" fill the screen in the Two tone look,
- * the pairing screen sits on flat bottle green under the small lockup, the rest keep the walnut
- * and the brass sign. `name` null: a game is up (walnut in the browser's bar).
+ * the pairing screen sits on flat bottle green under the small lockup, the set-up screen has its
+ * green band over cream (setup.css, #lobby.st-setup), the rest keep the walnut and the brass sign.
+ * `name` null: a game is up (walnut in the browser's bar).
  */
 export function startMode(name) {
   const lobby = document.getElementById('lobby');
   const start = name === 'home' || name === 'who';
   const pair = name === 'pair';
+  const setup = name === 'setup';
   if (lobby) {
     lobby.classList.toggle('st-start', start);
     lobby.classList.toggle('st-pair', pair);
+    lobby.classList.toggle('st-setup', setup);
   }
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', start || pair ? GREEN : WALNUT);
+  if (meta) meta.setAttribute('content', start || pair || setup ? GREEN : WALNUT);
 }

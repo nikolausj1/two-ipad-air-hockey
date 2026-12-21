@@ -19,6 +19,8 @@
 // Every game module is a static import of main.js, so one online visit
 // stores the whole room. The one thing loaded on demand, shuffleboard's
 // first-person view, is listed in CORE for the same reason.
+// The set-up screen's pictures (setup-art/) are listed too: a picture row only
+// asks for the pictures of the game on screen, so one visit would not store them all.
 //
 // Two iPads still need the internet to find each other (the relays); one-iPad
 // play works offline.
@@ -30,6 +32,7 @@ const CORE = [
   'style.css',
   'hud.css',
   'start.css',
+  'setup.css',
   'main.js',
   'start.js',
   'start-boot.js',
@@ -39,6 +42,27 @@ const CORE = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/favicon-32.png',
+  'setup-art/bowl-3d.jpg',
+  'setup-art/bowl-cosmic.jpg',
+  'setup-art/bowl-fifties.jpg',
+  'setup-art/bowl-seventies.jpg',
+  'setup-art/corn-backyard.jpg',
+  'setup-art/corn-beach.jpg',
+  'setup-art/corn-classic.jpg',
+  'setup-art/corn-cosmic.jpg',
+  'setup-art/corn-far.jpg',
+  'setup-art/darts-arcade.jpg',
+  'setup-art/darts-cosmic.jpg',
+  'setup-art/darts-fp.jpg',
+  'setup-art/darts-pub.jpg',
+  'setup-art/hoops-3d.jpg',
+  'setup-art/hoops-classic.jpg',
+  'setup-art/hoops-cosmic.jpg',
+  'setup-art/hoops-retro.jpg',
+  'setup-art/shuffle-fp.jpg',
+  'setup-art/shuffle-overhead.jpg',
+  'setup-art/skee-3d.jpg',
+  'setup-art/skee-classic.jpg',
   'games/shuffleboard/view3d.js',
   'games/shuffleboard/camera3d.js',
   '../transport.js',

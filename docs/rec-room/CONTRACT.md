@@ -2230,3 +2230,102 @@ interface as the others; the engine files in its `core/` are checked against the
    Hockey's rows. Random rotates only among Twin Puck, Moving Goals, Blackout, Shrinking Rink and
    Turbo; Blackout is lit by the mallets and the puck's wall hits, not by the puck. How, and the one
    declared patch to the engine copy, are in CONTRACT-airhockey.md section 13.
+
+## 47. The setup screen in Two tone, with real pictures (the owner, 2026-12-20)
+
+The owner looked at four styles of the set-up screen (`public/recroom/dev/setup-mock/`) and picked
+option C, "Real pictures". The mock stays as the reference: at 820x1180 and 390x844 the real
+screen matches `index.html?opt=c&game=bowling&way=one` and `?opt=c&game=cornhole&way=one`. What is
+on the screen, which rows show for each game and way, the saved settings and the messages to the
+other iPad are as before (sections 46 and CONTRACT-scenes); this is the look, plus the pictures.
+
+**Files.** `setup.css` (the look; every class starts with `su-`, every rule is under
+`#lobby.st-setup`, so `style.css`'s `.btn`, `.seg`, `.note` and `.field-label` are untouched for the
+pause menu and the other overlays). `start.js` `startMode('setup')` puts `st-setup` on `#lobby` and
+the green `theme-color`; `start.css` shares its `--st-*` colours with it. `setup-art/` holds the
+pictures. `setup.css` and every picture are in `sw.js` `CORE` (a picture row only asks for the
+pictures of the game on screen, so one visit would not store them all); the cache name stays
+`recroom-v1`, because the worker is network first and a changed `sw.js` installs the new list.
+
+**The page.** The set-up section is `display: contents` inside the lobby's column, so
+`#lobby-message` can sit under the band. The page scrolls as one, as in the mock: the band scrolls
+away with the rows, and the foot sticks to the bottom of the screen.
+
+- The band (`header.su-band`, bottle green): the Back pill `#btn-setup-back` top left, the small
+  lockup top right (REC in cream, ROOM in gold, three thin stripes), the game's name alone in
+  `#setup-title`, the way it is played in `#setup-way` (small spaced gold capitals), and three
+  full-width stripes closing the band. Its top padding includes `env(safe-area-inset-top)`.
+- The page (`#setup-page`, cream): picture rows first in `#setup-pics`, then plain rows in
+  `#setup-plain`. Each row (`.su-row`) has a spaced-caps label with a small three-stripe mark.
+  First to, Scoring and Frames are rows now (`#setup-target-row`, `#setup-scoring-row`,
+  `#setup-frames-row`); the label and group ids inside them are kept. `refresh()` hides a column
+  with no row showing, and gives the page `su-one` when only one column has rows.
+- Picture rows (`#setup-look`, `#setup-style`): up to three tiles to a line, also on a phone. A
+  tile (`button.su-tile.seg-btn`) is a dark green frame, a 4:3 picture and the name on a band
+  under it (`.su-name`). The chosen tile is gold with a dark inset border and a round tick badge
+  on its top right corner. The picture's box keeps its shape before the picture comes; a picture
+  that fails to load is hidden (`su-broken`) and the dark box and the name stay. Pictures are
+  `alt=""`; the tile's name is its text.
+- Plain rows: arcade keys (`button.su-key.seg-btn`) in an even grid, as many to a line as the row
+  has choices (`--n` on the group), three to a line for darts' Game and Air Hockey's Mode. Air
+  Hockey's four computer levels are two by two on a phone narrower than 431 px. The chosen key is
+  gold with a dark inset border and a check mark before its words. The check, the tick and the
+  Start button's chevron are drawn by CSS, so `lobby.js` still writes the buttons' words.
+- The foot (`footer.su-foot`): three thin stripes on its top edge, and the Start button
+  (`#btn-start`, or `#btn-room-start` on two iPads, the same words as before) as a wide red pill
+  with a circled chevron at its right end; on two iPads the note "These choices are the ones used
+  on both iPads." under it. Its bottom padding includes `env(safe-area-inset-bottom)`.
+- `markSeg` is unchanged: the chosen button has `selected` and `aria-pressed="true"`, and the look
+  keys off `aria-pressed`.
+
+**The way line** (`WAY_LINE` in `lobby.js`, which replaces `WAYS`):
+
+| Way | Line |
+|---|---|
+| Two iPads | Two screens, end to end |
+| One device, pass and play | Two players, one screen |
+| One device, on your own: bowling, darts, cornhole, Pop-A-Shot | On your own |
+| One device, on your own: shuffleboard, Air Hockey | Against the computer |
+
+(Skee Ball on one device has no set-up screen, as before.)
+
+**Sizes.** `--b` as in the mock: `clamp(14px, calc(.78vw + .82vh + 2px), 22px)`; big iPads upright
+`clamp(17px, calc(1.05vw + .85vh), 23px)` with the tiles held to 33 `--b`; phones 560 px wide or
+less `15px`. Landscape 700 px wide and wider (an iPad on its side, and a phone on its side; the
+mock started at 900): pictures in the left column, plain rows in the right, or one centred column
+when there is one kind of row. Screens 500 px tall or less get a smaller band and foot. The sides
+include `env(safe-area-inset-left/right)`. No size scrolls sideways.
+
+**The ticket tag.** `main.js` shows the ticket tag (`tickets/stack.js`, bottom right) on this
+screen. On an iPad and on a phone on its side it sits in the foot beside the Start button. On a
+screen 600 px wide or less, upright, the Start button would fill the foot, so the button stops
+short (38 px, or 68 px when the other iPad's count shows under the tag) and the tag sits in the
+foot on its right, lifted to the button's middle (`--su-foot-h`, the foot's height, kept on the
+root element by `lobby.js`). It never lies over a row. Its line for the other iPad's count takes
+the page's dark green.
+
+**Pictures** (`public/recroom/setup-art/`, 400x300 JPEGs, copied from the mock's `img/`). One
+file for each distinct picture: where the mock had two identical files, one is shipped and both
+choices point at it. `lobby.js` `SCENES[game].art` and `STYLES[game].art` name them in the order
+of the names (the scene names are each game's `tuning.js` `LOOKS`). They do not change with the
+other row's choice. `darts-fp` was taken again for this screen (the dart with its flight on the
+floor boards; the mock's showed only the barrel): the game is a tall strip, so one 4:3 picture
+cannot hold the board and the dart together.
+
+| Game | Row | Choices and pictures |
+|---|---|---|
+| Shuffleboard | View (scene) | Overhead `shuffle-overhead`, First person `shuffle-fp` |
+| Bowling | Lane theme (scene) | Fifties `bowl-fifties`, Seventies `bowl-seventies`, Cosmic `bowl-cosmic` |
+| Bowling | Lane (style) | Classic `bowl-fifties`, 3D `bowl-3d` |
+| Darts | Room (scene) | Pub `darts-pub`, Arcade `darts-arcade`, Cosmic `darts-cosmic` |
+| Darts | View (style) | Classic `darts-pub`, First person `darts-fp` |
+| Cornhole | Scene | Backyard `corn-backyard`, Beach `corn-beach`, Cosmic `corn-cosmic` |
+| Cornhole | View (style) | Classic `corn-classic`, Far `corn-far` |
+| Pop-A-Shot | Scene | Classic `hoops-classic`, Retro `hoops-retro`, Cosmic `hoops-cosmic` |
+| Pop-A-Shot | View (style) | Classic `hoops-classic`, 3D `hoops-3d` |
+| Skee Ball | Machine (style, two iPads only) | Classic `skee-classic`, 3D `skee-3d` |
+| Air Hockey | none | |
+
+**Left alone.** The old set-up rules in `style.css` (`.setup-row`, `.setup-actions`, `#setup-solo
+.btn`, `#setup-ahlevel .btn`) no longer match anything on this screen and are left in place.
+The mock folder is unchanged.

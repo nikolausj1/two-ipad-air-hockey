@@ -7,7 +7,8 @@
    same base size lives in --b on #lobby and every length is a multiple of it. Every class starts
    with st-, because dev pages load style.css and hud.css too. */
 
-#lobby.st-start, #lobby.st-pair {
+/* the colours are shared with the set-up screen (setup.css), which sets its own --b */
+#lobby.st-start, #lobby.st-pair, #lobby.st-setup {
   --st-font: "Avenir Next", "Avenir", Futura, "Trebuchet MS", ui-rounded, system-ui, sans-serif;
   --st-bottle: #0b2a20;
   --st-cream: #f6ebd0;
