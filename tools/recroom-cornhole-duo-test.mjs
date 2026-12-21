@@ -1113,13 +1113,18 @@ function finishMatch(w) {
 
   // a guest's choice reaches the host, which applies it and tells both
   begin(w);
-  const before = J({ sim: w.host.sim.getState(), match: w.host.match.getState(), phase: w.host.phase, facing: w.host.facing });
+  const stateNoWind = () => { const m = w.host.match.getState(); delete m.windOn; return J({ sim: w.host.sim.getState(), match: m, phase: w.host.phase, facing: w.host.facing }); };
+  const before = stateNoWind();
+  const windNow = w.host.match.wind;
   const asked = w.guest.askLook(1);
   check('S9 a guest asks; nothing changes on the guest until the host says so', asked === true && w.guest.look === 2);
   w.advance(300);
   check('S10 the host applied it and both ended on the same scene', w.host.look === 1 && w.guest.look === 1, `host ${w.host.look} guest ${w.guest.look}`);
   check('S11 each table said so once', evs(w, 'host', 'look').length === 1 && evs(w, 'guest', 'look').length === 2);
-  check('S12 a scene change moves nothing: the same sim, match, phase and facing', J({ sim: w.host.sim.getState(), match: w.host.match.getState(), phase: w.host.phase, facing: w.host.facing }) === before);
+  check('S12 a scene change moves nothing: the same sim, match, phase and facing (the breeze setting aside)', stateNoWind() === before);
+  check('S12b the breeze setting follows the scene (on in Beach), the round in play keeps its wind', w.host.match.windOn === true && w.host.match.wind === windNow);
+  w.host.setLook(2);
+  check('S12c back in Cosmic the breeze setting is off, the round in play keeps its wind', w.host.match.windOn === false && w.host.match.wind === windNow);
   check('S13 the guest\'s own table is unchanged too', J(w.guest.sim.getState()) === J(w.host.sim.getState()) && w.guest.phase === w.host.phase);
   check('S14 an out-of-range ask is not sent, and a host\'s askLook is refused', w.guest.askLook(3) === false && w.guest.askLook(-1) === false && w.host.askLook(0) === false);
   // the host's own choice goes to the guest at once, also mid-flight

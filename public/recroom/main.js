@@ -93,7 +93,6 @@ const el = {
   mWake: $('m-wake'),
   mView: $('m-view'),
   mBounce: $('m-bounce'),
-  mScoring: $('m-scoring'),
   mBest: $('m-best'),
   mChange: $('m-change'),
   mLeave: $('m-leave'),
@@ -430,15 +429,15 @@ function cleanChoice(c) {
     const a = c.ah && typeof c.ah === 'object' ? c.ah : {};
     ah = { target: [5, 7, 11].includes(Number(a.target)) ? Number(a.target) : 7, comeback: a.comeback !== false, mode: AH_MODES.includes(a.mode) ? a.mode : AH_MODES[0] };
   }
-  return { game, target, scoring: cleanRule(c.scoring), frames, darts, ah, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
+  return { game, target, scoring: DEFAULT_RULE, frames, darts, ah, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
 function describeChoice(c) {
   if (c.game === 'shuffleboard') return `Shuffleboard, first to ${c.target}`;
-  if (c.game === 'bowling') return `Bowling${c.style === 1 ? ' in 3D' : ''}, ${c.frames} frames`;
-  if (c.game === 'alley') return c.style === 1 ? `${ALLEY_NAME}, the 3D machine` : ALLEY_NAME;
-  if (c.game === 'cornhole') return `Cornhole${c.wind ? ', with a breeze' : ''}`;
+  if (c.game === 'bowling') return `Bowling${c.style === 1 ? ', first person' : ''}, ${c.frames} frames`;
+  if (c.game === 'alley') return c.style === 1 ? `${ALLEY_NAME}, first person` : ALLEY_NAME;
+  if (c.game === 'cornhole') return 'Cornhole';
   if (c.game === 'hoops') return HOOPS_NAME;
   if (c.game === 'airhockey') {
     const m = c.ah.mode !== 'classic' && AH_MODE_NAMES[c.ah.mode];
@@ -449,9 +448,7 @@ function describeChoice(c) {
   if (d.game === 'cricket') return o.points === false ? 'Darts: Cricket, no points' : 'Darts: Cricket';
   if (d.game === 'clock') return 'Darts: Round the Clock';
   if (d.game === 'countup') return 'Darts: Count-Up';
-  const parts = [`Darts: ${Number(o.start) || 501}`, o.out === 'double' ? 'double out' : 'straight out'];
-  if (Number(o.legs) === 3) parts.push('best of 3');
-  return parts.join(', ');
+  return `Darts: ${Number(o.start) || 501}`;
 }
 
 /** The room's line about the link. */
@@ -613,7 +610,7 @@ function startRunner(s, cfgMsg) {
   if (s.mode === 'guest' && s.game === 'alley' && cfgMsg && cfgMsg.style === 1 && skee3dBroken) {
     // The host's 3D machine cannot run on this iPad: ask for the classic one, which starts afresh on both.
     send({ t: 'style', style: 0 });
-    toast('The 3D machine cannot run on this iPad. Asking for the classic one.', 0);
+    toast('First person cannot run on this iPad. Asking for the overhead view.', 0);
     return;
   }
   // The host's machine is the lobby's choice, unless it cannot run here.
@@ -654,8 +651,9 @@ function startRunner(s, cfgMsg) {
       darts: s.darts,
       // Air Hockey: the match length, comeback goals and mode (the host's or the only iPad's; a guest takes the host's from its `cfg`).
       ah: guest ? cfgMsg.ah : s.ah,
-      // Cornhole: the breeze (the host's or the only iPad's; a guest takes the host's from its `cfg`).
-      wind: guest ? !!cfgMsg.wind : !!s.wind,
+      // Cornhole: the breeze follows the scene (on in Backyard and Beach, off in Cosmic): the host's or the only iPad's game works it
+      // out from its scene (left out here); a guest takes the host's from its `cfg`.
+      wind: guest ? !!cfgMsg.wind : undefined,
       // The scene (CONTRACT-scenes): the lobby's choice here, the host's on a guest.
       look: cleanLook(guest ? cfgMsg.look : s.look),
       // The style (CONTRACT-scenes section 7), for a game that has styles: the same way.
@@ -671,7 +669,7 @@ function startRunner(s, cfgMsg) {
       // No WebGL2, or the machine would not build: the classic one, and the row says so.
       skee3dBroken = true;
       startRunner(s, cfgMsg);
-      toast('The 3D machine cannot run here. This is the classic one.');
+      toast('First person cannot run here. This is the overhead view.');
       return;
     }
     stop('Could not start the game.');
@@ -700,7 +698,6 @@ function startRunner(s, cfgMsg) {
   markThrow();
   markView();
   markBounce();
-  markScoring();
   if (el.mClear) el.mClear.textContent = 'New game';
   markMenu();
   cancelAnimationFrame(raf);
@@ -730,7 +727,7 @@ function build(newCfg, newTuning) {
     cfg: newCfg,
     tuning,
     target: session.target || DEFAULT_TARGET,
-    rule: cleanRule(session.scoring),
+    rule: session.mode === 'guest' ? cleanRule(session.scoring) : DEFAULT_RULE, // Difference is the only rule offered; a guest follows its host's
     botSeat: hasBot() ? 1 : null,
     view: { w: cw, h: ch },
     send,
@@ -820,7 +817,6 @@ function endGame() {
   show(el.mMachine, false);
   show(el.mView, false);
   show(el.mBounce, false);
-  show(el.mScoring, false);
   closeMenu();
   closeOptions();
   closeConfirm();
@@ -869,14 +865,14 @@ function onTableEvent(type, data) {
       break;
     case 'rule': {
       // The scoring changed (here, or the other iPad's say, or the host answering a guest's ask).
+      const changed = session.scoring !== data.rule; // only an older build on the other iPad can change it now
       session.scoring = data.rule;
       if (lobby.settings.scoring !== data.rule) {
         lobby.settings.scoring = data.rule;
         lobby.saveSettings();
         lobby.refresh();
       }
-      markScoring();
-      toast(`Scoring: ${RULE_NAMES[data.rule]}`, 2500);
+      if (changed) toast(`Scoring: ${RULE_NAMES[data.rule]}`, 2500);
       break;
     }
     case 'viewAsk':
@@ -1516,7 +1512,6 @@ function openMenu() {
   markThrow();
   markView();
   markBounce();
-  markScoring();
   if (flick && flick.held) flick.cancel();
   show(el.menu, true);
 }
@@ -1562,7 +1557,7 @@ el.mGap.addEventListener('click', () => {
 function wordLook() {
   if (!el.mLook || !play || !play.setLook) return;
   const label = el.mLook.querySelector('.field-label');
-  if (label) label.textContent = play.lookLabel || 'Lane theme';
+  if (label) label.textContent = play.lookLabel || 'Scene';
   const names = play.looks || [];
   for (const b of el.mLook.querySelectorAll('[data-look]')) {
     const name = names[Number(b.dataset.look)];
@@ -1603,14 +1598,14 @@ function duoMachine(to, by) {
   const s = session;
   if (!s || s.mode !== 'host' || s.game !== 'alley' || !running) return;
   if ((playIs3d ? 1 : 0) === to) return;
-  if (to === 1 && skee3dBroken) return toast('The 3D machine cannot run on this iPad.');
+  if (to === 1 && skee3dBroken) return toast('First person cannot run on this iPad.');
   hostStartGame({ game: 'alley', style: to }, by);
   // After the old game has ended (ending it writes the machine it was on back to the settings).
   if (lobby.settings.styles) {
     lobby.settings.styles = { ...lobby.settings.styles, alley: to };
     lobby.saveSettings();
   }
-  toast(to === 1 ? 'The 3D machine, on both iPads. A new game starts.' : 'The classic machine, on both iPads. A new game starts.', 4000);
+  toast(to === 1 ? 'First person view, on both iPads. A new game starts.' : 'Overhead view, on both iPads. A new game starts.', 4000);
 }
 
 /** Mark the Skee Ball machine in use on the menu's row. */
@@ -1634,7 +1629,7 @@ if (el.mMachine) {
         const i = to === '3d' ? 1 : 0;
         if (i === (playIs3d ? 1 : 0)) return;
         if (s.mode === 'host') duoMachine(i, 'host');
-        else if (send({ t: 'style', style: i })) toast('The other iPad is asked to change the machine.');
+        else if (send({ t: 'style', style: i })) toast('The other iPad is asked to change the view.');
         return;
       }
       if (!machineChoice(s)) return;
@@ -1648,16 +1643,16 @@ if (el.mMachine) {
       const go = () => {
         if (session !== s || !running) return;
         startRunner(s);
-        if (to === '3d' && !skee3dBroken) toast('The 3D machine. Change back in this menu at any time.');
+        if (to === '3d' && !skee3dBroken) toast('First person view. Change back in this menu at any time.');
       };
       if (to === '3d' && !skee3d) {
-        toast('Loading the 3D machine.');
+        toast('Loading the first person view.');
         loadSkee3d().then(go, (err) => {
           // The game under way goes on, on the classic machine.
           console.error(err);
           skee3dBroken = true;
           show(el.mMachine, false);
-          toast('The 3D machine cannot run here. This is the classic one.');
+          toast('First person cannot run here. This is the overhead view.');
         });
       } else go();
     });
@@ -1782,7 +1777,7 @@ function viewChoice() {
   // iPads the host decides, and a guest's runner asks it.
   if (play.styles && play.setStyle) {
     return {
-      label: play.styleLabel || 'Style',
+      label: play.styleLabel || 'View',
       names: play.styles,
       cur: cleanStyle(play.style),
       set: (i) => {
@@ -1844,22 +1839,6 @@ if (el.mBounce) {
   });
 }
 
-/** Shuffleboard: the scoring rule, one button that shows it and switches it (one setting for both iPads; a guest asks the host). */
-function markScoring() {
-  if (!el.mScoring) return;
-  const has = !!(running && table && !play);
-  show(el.mScoring, has);
-  if (has) el.mScoring.textContent = `Scoring: ${RULE_NAMES[table.rule] || RULE_NAMES[DEFAULT_RULE]}`;
-}
-if (el.mScoring) {
-  el.mScoring.addEventListener('click', () => {
-    closeMenu();
-    if (!running || !table || play) return;
-    const to = table.rule === 'difference' ? 'table' : 'difference';
-    if (table.setRule(to) && !isAuthority()) toast('The other iPad is asked to change the scoring.');
-  });
-}
-
 /** The style in use goes back to the lobby's settings too (a guest remembers the host's, like the scene). */
 function rememberStyle() {
   if (!session || !play || !lobby.settings.styles) return;
@@ -1903,7 +1882,7 @@ if (el.mLook) {
       const name = play.setLook(Number(b.dataset.look));
       if (!name) return;
       for (const o of el.mLook.querySelectorAll('[data-look]')) o.classList.toggle('selected', o === b);
-      toast(`${play.lookLabel || 'Lane theme'}: ${name}`);
+      toast(`${play.lookLabel || 'Scene'}: ${name}`);
       rememberLook();
     });
   }

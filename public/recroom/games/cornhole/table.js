@@ -28,7 +28,7 @@ import { createLane } from '../../lane.js';
 import { createSim, DT } from './sim.js';
 import { keepOutFor } from './keepout.js';
 import { createMatch } from './rules.js';
-import { sanitizeTuning, BAG_STYLES, LOOKS, LOOK_PLACE, startLook } from './tuning.js';
+import { sanitizeTuning, BAG_STYLES, LOOKS, LOOK_PLACE, COSMIC_LOOK, startLook } from './tuning.js';
 import { makeCamera, handZone } from './camera.js';
 
 const MAX_CATCHUP_S = 3; // longest stretch of sim time made up in one tick (the tab was hidden)
@@ -193,9 +193,15 @@ export function createCornholeTable(o) {
   // It is not part of the game's state: nothing restarts or moves when it changes.
   let look = startLook(o, null);
   const validLook = (v) => Number.isInteger(v) && v >= 0 && v < LOOKS.length;
+  // The breeze follows the scene (on outdoors, off in Cosmic). The authority's word: a guest reads it from the state.
+  // A round in play keeps its wind; the next round rolls by the new setting.
+  function windFollowsLook() {
+    if (authority) match.windOn = look !== COSMIC_LOOK;
+  }
   function adoptLook(v) {
     if (!validLook(v) || v === look) return false;
     look = v;
+    windFollowsLook();
     emit('look', { look });
     return true;
   }
@@ -989,6 +995,7 @@ export function createCornholeTable(o) {
       if (!authority || !validLook(v)) return false;
       if (v !== look) {
         look = v;
+        windFollowsLook();
         emit('look', { look });
         send({ t: 'look', look });
       }

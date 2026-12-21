@@ -352,7 +352,7 @@ export function createCornholeTable({ mode, cfg, tuning, view, players, botSeat,
 
 - `mode`: `'solo' | 'host' | 'guest'`. `players`: 1 or 2. `botSeat`: 1 or null.
   `turns`: the table turns to face each thrower (two iPads, pass and play);
-  false against the computer and alone. `wind`: the breeze option.
+  false against the computer and alone. `wind`: the breeze, which follows the scene (on in Backyard and Beach, off in Cosmic); the table keeps `match.windOn` in step when the host changes the scene, and the next round rolls by it.
 - Members: `mode sim match lane cam zone cfg tuning epoch phase facing spinning
   calibOn lastTick still ready last count`, `localSeat()`, `canThrow(seat?)`,
   `throwBag(shot, seat?)`, `foul(seat?)`, `setStyle(i, seat?)`, `setReady(seat?)`,
@@ -735,7 +735,7 @@ sound master, the breeze default). `recroom-cornhole-duo-test.mjs` S1 now expect
 
 ## As built: the Far view (worker CF, 2026-12-17)
 
-**What it is.** A second view, picked on the set-up screen and in the menu: `View: Classic | Far`. Classic is the default and is
+**What it is.** A second view, picked on the set-up screen and in the menu: `View: Near | Far` (Near was called Classic until 2026-12-21; index 0 and 1 are unchanged). Near is the default and is
 unchanged (its pictures, numbers, tests and foul line). In Far the board stands 2.8 m past the foul line (Classic 0.55 m), and a
 lower camera sees down the yard with real depth: on two iPads the board's front edge is about a third of the far iPad's width
 (0.37 at 744x1133, 0.35 at 820x1180, 0.32 at 1024x1366) and narrows to the back; the foul line crosses the middle of the

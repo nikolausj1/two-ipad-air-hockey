@@ -28,9 +28,9 @@ const read = (p) => readFileSync(new URL('../public/recroom/games/hoops/' + p, i
 
 // ---------------------------------------------------------------------------------------------
 console.log('\nnames, default, lines');
-check(J(STYLES) === J(['Classic', '3D']) && STYLE_LABEL === 'View' && STYLE_DEFAULT === 0, 'STYLES is Classic, 3D; the label is View; the default is Classic');
+check(J(STYLES) === J(['Close up', 'First person']) && STYLE_LABEL === 'View' && STYLE_DEFAULT === 0, 'STYLES is Close up, First person; the label is View; the default is Close up');
 check(J(LOOKS) === J(['Classic', 'Retro', 'Cosmic']), 'the three scenes stay: Classic, Retro, Cosmic');
-check(styleLine(0) === 'View: Classic' && styleLine(1) === 'View: 3D' && styleLine(2) === '' && styleLine(-1) === '' && styleLine(0.5) === '', 'styleLine: "View: <name>", "" for no view (an old 2 included)');
+check(styleLine(0) === 'View: Close up' && styleLine(1) === 'View: First person' && styleLine(2) === '' && styleLine(-1) === '' && styleLine(0.5) === '', 'styleLine: "View: <name>", "" for no view (an old 2 included)');
 
 // ---------------------------------------------------------------------------------------------
 // A host table and a guest table on an instant link, built the way main.js builds them
@@ -209,7 +209,7 @@ console.log('\n3D: first person, lower and closer');
   const moved = sanitizeTuning({ ...TUNING, soloPitchDeg: 60, soloDist: 4, soloRimFrac: 0.4 });
   check(J(viewCamera(820, 1180, moved, 1).cam) === J(viewCamera(820, 1180, TUNING, 1).cam), 'the Classic sliders do not move 3D');
   const fp = Object.keys(TUNING).filter((k) => k.startsWith('fp'));
-  check(fp.length === 4 && fp.every((k) => TUNING_META.some((m) => m.key === k && m.group === '3D view')), 'four 3D sliders, in their own group', J(fp));
+  check(fp.length === 4 && fp.every((k) => TUNING_META.some((m) => m.key === k && m.group === 'First person view')), 'four 3D sliders, in their own group', J(fp));
 }
 
 console.log('\ntouch: the same flick, the same shot, in both views');

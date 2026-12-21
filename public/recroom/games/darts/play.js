@@ -146,7 +146,7 @@ export function createPlay(o) {
   // First person draws its darts in WebGL2. A device without it plays the classic view and says so
   // (the host or the only iPad stays in Classic; a guest shows Classic while the host plays first person).
   const fpOk = canWebGL2();
-  const NO_FP = 'First person needs WebGL2, which this iPad does not have: the Classic view is shown.';
+  const NO_FP = 'First person needs WebGL2, which this iPad does not have: the overhead view is shown.';
   let fpToldNo = false;
   const startStyle = askedStyle === 1 && !fpOk && authority ? 0 : askedStyle;
 
@@ -1262,7 +1262,7 @@ export function createPlay(o) {
       return look();
     },
     looks: LOOKS,
-    lookLabel: 'Room theme',
+    lookLabel: 'Scene',
     /** The views (Classic, First person), the row's label and the one in use. Only the picture differs. */
     styles: STYLES,
     styleLabel: STYLE_LABEL,

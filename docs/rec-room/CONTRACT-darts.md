@@ -893,7 +893,7 @@ vanishing point still holds; what changed:
 - `dartart.js` exports `FLIGHT_SHAPES`, `FLIGHT_EXTRA`, `dartProfile`, `TIP_LEN`, `FLIGHT_FROM`, `SHAFT_END` (append only).
 - No WebGL2: `play.js` checks `canWebGL2()` (a throwaway context). The style stays 1 on the table, but the picture is
   Classic, `play.style` reads 0, `play.setStyle(1)` returns the notice and changes nothing, and the notice is shown once:
-  `First person needs WebGL2, which this iPad does not have: the Classic view is shown.` Under node (tests) `has3d()` is
+  `First person needs WebGL2, which this iPad does not have: the overhead view is shown.` Under node (tests) `has3d()` is
   false and the 2D first-person drawing above is used.
 - Help line in first person (the words "in your hand" were dropped on 2026-12-17, section 16): `Rest a finger on the dart and move it to aim: the ring on the board follows.
   Then flick toward the board.`

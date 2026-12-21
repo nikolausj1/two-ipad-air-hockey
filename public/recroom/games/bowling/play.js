@@ -33,8 +33,8 @@ const BOT_CARRY_MS = 500; // the computer's ball travels from its place on the r
 const PLACED_HINT_MS = 3500; // a ball set down this long without a flick gets a line of help
 // The lane's styles (CONTRACT-scenes section 7): the classic lane, and the 3D lane (sim3d.js and
 // view3d.js, real pins, docs/rec-room/CONTRACT-bowling3d.md). Changing it starts a fresh game.
-const STYLES = ['Classic', '3D'];
-const NO_3D = 'The 3D lane cannot run on this iPad.';
+const STYLES = ['Overhead', 'First person'];
+const NO_3D = 'First person cannot run on this iPad.';
 
 /** Can this device draw the 3D lane? A throwaway WebGL2 context, let go at once. */
 function canRun3d() {
@@ -267,7 +267,7 @@ export function createPlay(o) {
       const sent = table.setStyle(0);
       askedClassic = !authority && sent;
       sim = table.sim;
-      if (o.onNotice && (authority || sent)) o.onNotice(authority ? `${NO_3D} This is the classic lane.` : `${NO_3D} Asking for the classic lane.`);
+      if (o.onNotice && (authority || sent)) o.onNotice(authority ? `${NO_3D} This is the overhead view.` : `${NO_3D} Asking for the overhead view.`);
     }
     if (table.style === 0) askedClassic = false;
   }
@@ -1405,14 +1405,14 @@ export function createPlay(o) {
    * tables; a guest asks the host. `asked`: the other iPad asked for it. Returns the line to show.
    */
   function changeStyle(i, asked) {
-    if (i === 1 && no3d) return asked ? `The other iPad asked for the 3D lane. ${NO_3D}` : NO_3D;
-    if (!authority) return table.setStyle(i) ? 'The other iPad is asked to change the lane.' : '';
-    if (i === table.style) return `Lane: ${STYLES[i]}.`;
+    if (i === 1 && no3d) return asked ? `The other iPad asked for first person. ${NO_3D}` : NO_3D;
+    if (!authority) return table.setStyle(i) ? 'The other iPad is asked to change the view.' : '';
+    if (i === table.style) return `View: ${STYLES[i]}.`;
     if (thrower.held) thrower.cancel();
     hand = null;
     botPlan = null;
     table.setStyle(i);
-    return `Lane: ${STYLES[table.style]}. A new game starts.`;
+    return `View: ${STYLES[table.style]}. A new game starts.`;
   }
 
   /** Authority: take a lane theme as a tuning change (saved, applied when the table is idle, sent to the guest). */
@@ -1431,7 +1431,7 @@ export function createPlay(o) {
   }
 
   placeHint();
-  if (o.onNotice) o.onNotice(`Lane theme: ${LOOKS[look()]}. To compare the three: Menu, then Lane theme.`);
+  if (o.onNotice) o.onNotice(`Scene: ${LOOKS[look()]}. To compare the three: Menu, then Scene.`);
 
   return {
     table,
@@ -1441,7 +1441,7 @@ export function createPlay(o) {
     },
     /** The lane styles (CONTRACT-scenes section 7): the menu's Lane row. */
     styles: STYLES,
-    styleLabel: 'Lane',
+    styleLabel: 'View',
     get style() {
       return table.style;
     },

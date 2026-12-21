@@ -21,12 +21,12 @@ import { LOOKS as DART_LOOKS } from './games/darts/tuning.js';
 import { LOOKS as CORN_LOOKS } from './games/cornhole/tuning.js';
 import { LOOKS as HOOPS_LOOKS } from './games/hoops/tuning.js';
 import { W, say, initStart, startMode } from './start.js';
+import { MODE_ICONS } from './setup-icons.js';
 
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
 const DEFAULT_TARGET = 15;
-const SCORINGS = ['difference', 'table']; // shuffleboard's scoring rule (games/shuffleboard/rules.js RULES)
-const DEFAULT_SCORING = 'difference';
+const SCORING = 'difference'; // shuffleboard's scoring rule: no screen offers the other (games/shuffleboard/rules.js still has it)
 const FRAME_COUNTS = [5, 10];
 const DEFAULT_FRAMES = 10;
 const GAMES = ['shuffleboard', 'alley', 'bowling', 'darts', 'cornhole', 'hoops', 'airhockey'];
@@ -40,36 +40,36 @@ export const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller puc
 // their scene in their own saved tuning, where to read it (`saved`, and `field` when it is not `look`)
 // before this iPad has chosen here. Shuffleboard's "scene" is its view: overhead, first person, or the long table (First person; a saved 2 is choice 1).
 // `art`: the set-up screen's picture for each name, in the same order (setup-art/, CONTRACT.md section 47).
+// `caps`: a short line under each name, on a View row only (shuffleboard's row is one).
 const SCENES = {
-  shuffleboard: { label: 'View', names: ['Overhead', 'First person'], saved: TUNING_KEY, field: 'view3d', art: ['shuffle-overhead', 'shuffle-fp'] },
-  bowling: { label: 'Lane theme', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1', art: ['bowl-fifties', 'bowl-seventies', 'bowl-cosmic'] },
-  darts: { label: 'Room', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1', art: ['darts-pub', 'darts-arcade', 'darts-cosmic'] },
-  cornhole: { label: 'Scene', names: CORN_LOOKS, art: ['corn-backyard', 'corn-beach', 'corn-cosmic'] },
+  shuffleboard: { label: 'View', names: ['Overhead', 'First person'], saved: TUNING_KEY, field: 'view3d', art: ['shuffle-overhead', 'shuffle-fp'], caps: ['From above', 'Down the table'] },
+  bowling: { label: 'Scene', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1', art: ['bowl-fifties', 'bowl-seventies', 'bowl-cosmic'] },
+  darts: { label: 'Scene', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1', art: ['darts-pub', 'darts-arcade', 'darts-cosmic'] },
+  cornhole: { label: 'Scene', names: CORN_LOOKS, art: ['scene-corn-backyard', 'scene-corn-beach', 'scene-corn-cosmic'] },
   hoops: { label: 'Scene', names: HOOPS_LOOKS, art: ['hoops-classic', 'hoops-retro', 'hoops-cosmic'] },
 };
 // The set-up screen's pictures (CONTRACT.md section 47): one small JPEG per picture, in this folder.
 const ART_DIR = 'setup-art/';
 const DEFAULT_LEVEL = 'medium';
-// Air Hockey's own choices (CONTRACT section 46): its match length, comeback goals and computer level are not shared with the other games.
+// Air Hockey's own choices (CONTRACT section 46): its match length, mode and computer level are not shared with the other games.
 const AH_TARGETS = [5, 7, 11];
 const AH_LEVELS = ['easy', 'medium', 'hard', 'impossible'];
 // Its modes (the owner's eleven of the standalone's sixteen; main.js's AH_MODES is the same list), each
-// with the standalone's one-line description (public/index.html's mode cards), copied. Blackout and
-// Random say what they do here: the mallets carry the light, and Random leaves out the dropped twists.
-const AH_MODE_NOTES = {
-  classic: 'Pure air hockey, nothing else.',
-  bumpers: 'Bumpers in the middle bounce the puck around.',
-  bombs: 'Three bombs a side. The puck knocks them about. Touch one and the other player scores.',
-  glitch: 'The puck flickers, then skips to somewhere nearby. Read the flicker.',
-  battle: 'Item boxes on the rink. Shoot the puck through a box on their side to collect, fire with a thumb tap.',
-  twinpuck: 'Two pucks in play from the serve. Score with either.',
-  movinggoals: 'Both goals slide from side to side. Aim for where the mouth will be.',
-  blackout: 'Lights out. The mallets glow, and the puck flashes where it hits a wall.',
-  shrinking: 'The side rails close in fast during a rally. A goal opens them again.',
-  turbo: 'Every hit makes the puck faster and nothing slows it down. It gets out of control.',
-  random: 'A surprise twist every game: twin pucks, moving goals, blackout, a shrinking rink or turbo.',
+// with the name and few words its tile shows (the icons are in setup-icons.js). Random leaves out the dropped twists.
+const AH_MODE_TILES = {
+  classic: ['Classic', 'Pure air hockey'],
+  bumpers: ['Bumpers', 'Bumpers in the middle'],
+  bombs: ['Bombs', "Don't touch the bombs"],
+  glitch: ['Glitch', 'The puck skips about'],
+  battle: ['Battle', 'Collect items and fire'],
+  twinpuck: ['Twin Puck', 'Two pucks at once'],
+  movinggoals: ['Moving Goals', 'The goals slide'],
+  blackout: ['Blackout', 'Lights out'],
+  shrinking: ['Shrinking Rink', 'The walls close in'],
+  turbo: ['Turbo', 'Faster with every hit'],
+  random: ['Random', 'A surprise each game'],
 };
-const AH_MODES = Object.keys(AH_MODE_NOTES);
+const AH_MODES = Object.keys(AH_MODE_TILES);
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const REJOIN_KEY = 'recRoom.rejoin.v1';
 // Two iPads: each opens a table and looks for the other on the same network (CONTRACT.md section 31).
@@ -94,13 +94,13 @@ const PICKS = {
 // The games with styles (CONTRACT-scenes section 7): a second choice beside the scene, a different
 // machine, camera or physics for the same game. `def` is the one a game starts in until somebody
 // chooses; `duo` and `one` say where the row is offered (two iPads, one iPad).
-// `art`: the set-up screen's pictures, as for SCENES. A Classic view shares the first scene's picture where it is the same one.
+// `art` and `caps`: the set-up screen's pictures and the line under each name, as for SCENES. Every one is a View row.
 const STYLES = {
-  hoops: { label: 'View', names: ['Classic', '3D'], def: 0, duo: true, one: true, art: ['hoops-classic', 'hoops-3d'] },
-  bowling: { label: 'Lane', names: ['Classic', '3D'], def: 0, duo: true, one: true, art: ['bowl-fifties', 'bowl-3d'] },
-  darts: { label: 'View', names: ['Classic', 'First person'], def: 0, duo: true, one: true, art: ['darts-pub', 'darts-fp'] },
-  alley: { label: 'Machine', names: ['Classic', '3D'], def: 0, duo: true, one: false, art: ['skee-classic', 'skee-3d'] },
-  cornhole: { label: 'View', names: ['Classic', 'Far'], def: 0, duo: true, one: true, art: ['corn-classic', 'corn-far'] },
+  hoops: { label: 'View', names: ['Close up', 'First person'], def: 0, duo: true, one: true, art: ['view-hoops-close', 'view-hoops-fp'], caps: ['The hoop fills the screen', 'Standing at the rail'] },
+  bowling: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: true, art: ['view-bowl-over', 'view-bowl-fp'], caps: ['From above', 'Down the lane'] },
+  darts: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: true, art: ['view-darts-over', 'view-darts-fp'], caps: ['From above', 'From behind the dart'] },
+  alley: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: false, art: ['view-skee-over', 'view-skee-fp'], caps: ['From above', 'Standing at the machine'] },
+  cornhole: { label: 'View', names: ['Near', 'Far'], def: 0, duo: true, one: true, art: ['view-corn-near', 'view-corn-far'], caps: ['A short throw', 'A long throw'] },
 };
 
 /** Which meaning the saved style numbers have (see cleanStyles). */
@@ -135,7 +135,7 @@ function cleanLooks(v, place) {
   return out;
 }
 
-/** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated, game, bowling frames 5|10 and solo mode, the darts choices, and cornhole's breeze and solo mode. */
+/** Clamp loaded settings: gap 0..60 mm, target 11|15|21, sound, level, calibrated, game, bowling frames 5|10 and solo mode, the darts choices, and cornhole's solo mode. The scoring rule, darts finish and length, cornhole's breeze and Air Hockey's comeback goals are no longer choices: whatever an old save holds is dropped. */
 function sanitize(s) {
   const src = s && typeof s === 'object' ? s : {};
   let gap = Math.round(Number(src.gap));
@@ -145,7 +145,6 @@ function sanitize(s) {
   return {
     gap: Math.max(0, Math.min(60, gap)),
     target,
-    scoring: SCORINGS.includes(src.scoring) ? src.scoring : DEFAULT_SCORING,
     sound: typeof src.sound === 'boolean' ? src.sound : true,
     level: LEVELS.includes(src.level) ? src.level : DEFAULT_LEVEL,
     calibrated: src.calibrated === true,
@@ -153,23 +152,13 @@ function sanitize(s) {
     frames: FRAME_COUNTS.includes(Math.round(Number(src.frames))) ? Math.round(Number(src.frames)) : DEFAULT_FRAMES,
     bowlSolo: src.bowlSolo === 'bot' ? 'bot' : 'score',
     dartGame: DART_GAMES.includes(src.dartGame) ? src.dartGame : DEFAULT_DART_GAME,
-    // Straight out is the default. The setting was 'dartOut' while double out was, and every
-    // save wrote it, so it has a new name: an iPad's old saved 'double' does not carry over.
-    dartFinish: src.dartFinish === 'double' ? 'double' : 'straight',
-    dartLegs: Math.round(Number(src.dartLegs)) === 3 ? 3 : 1,
     dartCricket: src.dartCricket === 'quick' ? 'quick' : 'points',
     dartSolo: src.dartSolo === 'bot' ? 'bot' : 'score',
-    // Cornhole's breeze: on outdoors until somebody switches it off (the owner, 2026-12-17), off indoors
-    // until somebody switches it on. The old single `wind` was off by default and every save wrote it,
-    // so it is not carried over.
-    windOut: src.windOut !== false,
-    windIn: src.windIn === true,
     looks: cleanLooks(src.looks, src.place), // the scene of each game that has scenes
     styles: cleanStyles(src.styles, src.stylesRev), // the style of each game that has styles
     stylesRev: STYLES_REV,
     cornSolo: src.cornSolo === 'score' ? 'score' : 'bot',
     ahTarget: AH_TARGETS.includes(Math.round(Number(src.ahTarget))) ? Math.round(Number(src.ahTarget)) : 7,
-    ahComeback: src.ahComeback !== false,
     ahLevel: AH_LEVELS.includes(src.ahLevel) ? src.ahLevel : 'medium',
     ahMode: AH_MODES.includes(src.ahMode) ? src.ahMode : 'classic',
   };
@@ -562,8 +551,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (g === 'cricket') return { game: 'cricket', opts: { points: settings.dartCricket === 'points' } };
     if (g === 'clock') return { game: 'clock', opts: {} };
     if (g === 'countup') return { game: 'countup', opts: { rounds: 8 } };
-    const alone = way === 'bot' && settings.dartSolo === 'score';
-    return { game: 'x01', opts: { start: Number(g), out: settings.dartFinish, legs: alone ? 1 : settings.dartLegs } };
+    return { game: 'x01', opts: { start: Number(g), out: 'straight', legs: 1 } };
   }
 
   /**
@@ -598,12 +586,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     return Number.isInteger(own) && own >= 0 && own < st.names.length ? own : st.def;
   }
 
-  /** Cornhole's third scene is indoors: it keeps its own breeze setting. */
-  function windIndoors() {
-    return lookOf('cornhole') === 2;
-  }
+  /** Cornhole's breeze is not a choice: on in Backyard and Beach, off in the indoor Cosmic scene. */
   function windOn() {
-    return windIndoors() ? settings.windIn : settings.windOut;
+    return lookOf('cornhole') !== 2;
   }
 
   function makeSession(mode, transport, code, game) {
@@ -617,7 +602,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       code,
       gapMm: settings.gap,
       target: settings.target,
-      scoring: settings.scoring,
+      scoring: SCORING,
       game: game || null, // two iPads: none yet, the room picks it
       // Bowling: the computer only when asked for on your own; the others keep their old rule.
       bot: ah
@@ -638,13 +623,13 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
 
   /** Air Hockey's choices as set on this iPad. */
   function ahConfig() {
-    return { target: settings.ahTarget, comeback: settings.ahComeback, mode: settings.ahMode };
+    return { target: settings.ahTarget, comeback: true, mode: settings.ahMode };
   }
 
   /** The game and its options as set on this iPad, for a start from the room. */
   function roomChoice() {
     way = 'duo';
-    const choice = { game: settings.game, target: settings.target, scoring: settings.scoring, frames: settings.frames, wind: settings.game === 'cornhole' && windOn(), look: lookOf(settings.game), style: styleOf(settings.game, true) };
+    const choice = { game: settings.game, target: settings.target, scoring: SCORING, frames: settings.frames, wind: settings.game === 'cornhole' && windOn(), look: lookOf(settings.game), style: styleOf(settings.game, true) };
     if (settings.game === 'darts') choice.darts = dartsConfig();
     if (settings.game === 'airhockey') choice.ah = ahConfig();
     return choice;
@@ -871,10 +856,16 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   }
 
   // --- wiring -------------------------------------------------------------------
-  /** One picture tile on the set-up screen: its name and picture, or hidden when the row has no such choice. */
-  function setTile(b, name, art) {
+  /** One picture tile on the set-up screen: its name, picture and (a View row) caption, or hidden when the row has no such choice. */
+  function setTile(b, name, art, cap) {
     const label = b.querySelector('.su-name');
     if (label) label.textContent = name || '';
+    const capEl = b.querySelector('.su-cap');
+    if (capEl) {
+      capEl.textContent = (name && cap) || '';
+      capEl.classList.toggle('hidden', !(name && cap));
+    }
+    b.classList.toggle('su-has-cap', !!(name && cap));
     const img = b.querySelector('img');
     if (img) {
       const src = name && art ? ART_DIR + art + '.jpg' : '';
@@ -896,6 +887,21 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   const setupFoot = document.querySelector('#screen-setup .su-foot');
   if (setupFoot && typeof ResizeObserver === 'function') {
     new ResizeObserver(() => document.documentElement.style.setProperty('--su-foot-h', `${setupFoot.offsetHeight}px`)).observe(setupFoot);
+  }
+
+  // Air Hockey's modes as tiles: an icon, the name and a few words. Built here, so index.html has the group only.
+  const modeGroup = $('setup-ahmode');
+  for (const id of AH_MODES) {
+    const [name, words] = AH_MODE_TILES[id];
+    const b = document.createElement('button');
+    b.className = 'su-key su-mode seg-btn';
+    b.type = 'button';
+    b.dataset.ahmode = id;
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = `<span class="su-mi" aria-hidden="true">${MODE_ICONS[id] || ''}</span><span class="su-mn"></span><span class="su-mw"></span>`;
+    b.querySelector('.su-mn').textContent = name;
+    b.querySelector('.su-mw').textContent = words;
+    modeGroup.appendChild(b);
   }
 
   function markSeg(root, attr, value) {
@@ -957,15 +963,11 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     const clean = sanitize(settings);
     Object.assign(settings, clean);
     markSeg('setup-target', 'target', settings.target);
-    markSeg('setup-scoring', 'scoring', settings.scoring);
     markSeg('setup-level', 'level', settings.level);
     markSeg('setup-frames', 'frames', settings.frames);
     markSeg('setup-dgame', 'dgame', settings.dartGame);
-    markSeg('setup-dout', 'dout', settings.dartFinish);
-    markSeg('setup-dlegs', 'dlegs', settings.dartLegs);
     markSeg('setup-dcricket', 'dcricket', settings.dartCricket);
     markSeg('setup-solo', 'solo', settings.game === 'darts' ? settings.dartSolo : settings.game === 'cornhole' ? settings.cornSolo : settings.bowlSolo);
-    markSeg('setup-wind', 'wind', windOn() ? 'on' : 'off');
     markSeg('opt-target', 'target', settings.target);
     markSeg('opt-level', 'level', settings.level);
     const snd = $('btn-sound');
@@ -1005,10 +1007,13 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       $('setup-look-label').textContent = scene.label;
       for (const b of document.querySelectorAll('#setup-look .seg-btn')) {
         const i = Number(b.dataset.look);
-        setTile(b, scene.names[i], scene.art && scene.art[i]);
+        setTile(b, scene.names[i], scene.art && scene.art[i], scene.caps && scene.caps[i]);
       }
       markSeg('setup-look', 'look', lookOf(settings.game));
     }
+    // Cornhole's breeze, said under its Scene row (it follows the scene; nobody can switch it).
+    $('setup-look-note').classList.toggle('hidden', !corn);
+    $('setup-look-note').textContent = windOn() ? 'A breeze drifts the bags.' : 'Indoors: no breeze.';
     // The style row (CONTRACT-scenes section 7), where this game has styles on this kind of table.
     const style = STYLES[settings.game] && (room ? STYLES[settings.game].duo : STYLES[settings.game].one) ? STYLES[settings.game] : null;
     $('setup-style-row').classList.toggle('hidden', !style);
@@ -1016,32 +1021,22 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       $('setup-style-label').textContent = style.label;
       for (const b of document.querySelectorAll('#setup-style .seg-btn')) {
         const i = Number(b.dataset.style);
-        setTile(b, style.names[i], style.art && style.art[i]);
+        setTile(b, style.names[i], style.art && style.art[i], style.caps && style.caps[i]);
       }
       markSeg('setup-style', 'style', styleOf(settings.game, !!room));
     }
-    const x01 = ['301', '501', '701'].includes(settings.dartGame);
     // The alley has no match length and no computer: its setup is just Host / Join.
     // Bowling counts frames instead of points, and on your own asks who to play.
-    // Darts has its own rows instead: game, then finish and length (x01) or scoring (cricket).
+    // Darts has its own rows instead: game, then scoring (cricket).
     $('setup-target-row').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
-    $('setup-scoring-row').classList.toggle('hidden', alley || bowl || dart || corn || hoops || ah);
     $('setup-frames-row').classList.toggle('hidden', !bowl);
-    $('setup-wind-row').classList.toggle('hidden', !corn);
     $('setup-ahmode-row').classList.toggle('hidden', !ah);
     markSeg('setup-ahmode', 'ahmode', settings.ahMode);
-    $('setup-ahmode-note').textContent = AH_MODE_NOTES[settings.ahMode];
     $('setup-ahtarget-row').classList.toggle('hidden', !ah);
-    $('setup-ahcomeback-row').classList.toggle('hidden', !ah);
     $('setup-ahlevel-row').classList.toggle('hidden', !(ah && way === 'bot'));
     markSeg('setup-ahtarget', 'ahtarget', settings.ahTarget);
-    markSeg('setup-ahcomeback', 'ahcomeback', settings.ahComeback ? 'on' : 'off');
     markSeg('setup-ahlevel', 'ahlevel', settings.ahLevel);
     $('setup-dgame-row').classList.toggle('hidden', !dart);
-    $('setup-dout-row').classList.toggle('hidden', !(dart && x01));
-    // Alone there is nobody to win a second leg from: a solo game is one leg, so the row goes.
-    const alone = way === 'bot' && settings.dartSolo === 'score';
-    $('setup-dlegs-row').classList.toggle('hidden', !(dart && x01 && !alone));
     $('setup-dcricket-row').classList.toggle('hidden', !(dart && settings.dartGame === 'cricket'));
     $('setup-solo-row').classList.toggle('hidden', !((bowl || dart || corn) && way === 'bot'));
     $('setup-solo').querySelector('[data-solo="score"]').textContent = dart ? 'On my own' : 'For a high score';
@@ -1076,12 +1071,6 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       changed();
     });
   }
-  for (const b of document.querySelectorAll('#setup-scoring .seg-btn')) {
-    b.addEventListener('click', () => {
-      settings.scoring = b.dataset.scoring;
-      changed();
-    });
-  }
   for (const b of document.querySelectorAll('#setup-level .seg-btn')) {
     b.addEventListener('click', () => {
       settings.level = b.dataset.level;
@@ -1091,13 +1080,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   for (const [id, attr, key] of [
     ['setup-ahmode', 'ahmode', 'ahMode'],
     ['setup-ahtarget', 'ahtarget', 'ahTarget'],
-    ['setup-ahcomeback', 'ahcomeback', 'ahComeback'],
     ['setup-ahlevel', 'ahlevel', 'ahLevel'],
   ]) {
     for (const b of document.querySelectorAll(`#${id} .seg-btn`)) {
       b.addEventListener('click', () => {
         const v = b.dataset[attr];
-        settings[key] = key === 'ahTarget' ? Number(v) : key === 'ahComeback' ? v === 'on' : v;
+        settings[key] = key === 'ahTarget' ? Number(v) : v;
         changed();
       });
     }
@@ -1136,22 +1124,13 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       changed();
     });
   }
-  for (const b of document.querySelectorAll('#setup-wind .seg-btn')) {
-    b.addEventListener('click', () => {
-      if (windIndoors()) settings.windIn = b.dataset.wind === 'on';
-      else settings.windOut = b.dataset.wind === 'on';
-      changed();
-    });
-  }
   for (const [id, attr, key] of [
     ['setup-dgame', 'dgame', 'dartGame'],
-    ['setup-dout', 'dout', 'dartFinish'],
-    ['setup-dlegs', 'dlegs', 'dartLegs'],
     ['setup-dcricket', 'dcricket', 'dartCricket'],
   ]) {
     for (const b of document.querySelectorAll(`#${id} .seg-btn`)) {
       b.addEventListener('click', () => {
-        settings[key] = key === 'dartLegs' ? Number(b.dataset[attr]) : b.dataset[attr];
+        settings[key] = b.dataset[attr];
         changed();
       });
     }
@@ -1183,8 +1162,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     settings.game = g;
     way = pick === 'one' ? 'bot' : pick; // 'one' at shuffleboard is the computer
     changed();
-    // The alley on its own has nothing to set and starts at once (its machine is a row in its menu).
-    // In the room it has its machine to choose, classic or 3D, so it gets the set-up screen like the rest.
+    // The alley on its own has nothing to set and starts at once (its view is a row in its menu).
+    // In the room it has its view to choose, overhead or first person, so it gets the set-up screen like the rest.
     if (g === 'alley' && pick === 'one') startAlley();
     else showScreen('setup');
   }

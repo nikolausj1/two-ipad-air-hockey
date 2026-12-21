@@ -730,7 +730,7 @@ Asked for by the owner after playing the perspective build. Files and owners are
   joins or resyncs mid-way adopts both.
 
 ### 17.5 The lane theme in the game
-- The menu's "Look" row becomes "Lane theme" with the three looks as direct choices, on either
+- The menu's "Look" row becomes "Scene" (it said "Lane theme" until 2026-12-21) with the three looks as direct choices, on either
   iPad: a guest asks the host (`{t: 'look', look}`), the host applies and tells both as it does
   for any tuning change.
 

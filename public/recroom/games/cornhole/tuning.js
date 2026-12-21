@@ -96,7 +96,7 @@ export const TUNING = {
 };
 
 /** The views a player can pick (the set-up screen's and the menu's View row). */
-export const VIEWS = ['Classic', 'Far'];
+export const VIEWS = ['Near', 'Far'];
 export const VIEW_LABEL = 'View';
 
 /**

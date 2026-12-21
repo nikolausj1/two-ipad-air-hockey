@@ -326,9 +326,9 @@ As built, 2026-12-17. Style 0 is the game as it was: the same sim, view, bot aim
   `{ t: 'style', style }`, which the host's table raises as the event `style` for the runner. A
   guest whose `cfg` or `state` names the other style makes the new sim before it takes the state.
 - `play.js`: `styles` (`Classic`, `3D`), `styleLabel` `Lane`, `style`, `setStyle(i)`, `view3d`
-  (the 3D view or null), and `sim` is a getter. `setStyle` returns `Lane: 3D. A new game starts.`
-  (or Classic), `Lane: 3D.` when it is already in use, `The other iPad is asked to change the lane.`
-  on a guest, and `The 3D lane cannot run on this iPad.` where it cannot. A guest's ask reaches the
+  (the 3D view or null), and `sim` is a getter. `setStyle` returns `View: First person. A new game starts.`
+  (or Overhead), `View: First person.` when it is already in use, `The other iPad is asked to change the view.`
+  on a guest, and `First person cannot run on this iPad.` where it cannot. A guest's ask reaches the
   host's runner, which changes the lane and shows the same line through `o.onNotice`.
 - The 3D view: its own WebGL2 canvas, `position:fixed` at the top left, inserted before the
   shell's 2D canvas so it is drawn under it, `pointer-events:none`. The 2D canvas is cleared each
@@ -351,9 +351,9 @@ As built, 2026-12-17. Style 0 is the game as it was: the same sim, view, bot aim
 - The ball's trip home (`cycle.js` `returnPlan`) is as long in seconds as on the classic lane on purpose
   (the track under the long lane is longer, so the ball is quicker on it).
 - No WebGL2 (a probe at start) or a view that will not build: the host or the only iPad plays the
-  classic lane and says `The 3D lane cannot run on this iPad. This is the classic lane.`; a guest
-  asks the host for the classic lane at once (again every step until the link takes it) and, until the
-  host answers, shows only the line `The 3D lane cannot run on this iPad.` on a dark screen and takes no
+  overhead view and says `First person cannot run on this iPad. This is the overhead view.`; a guest
+  asks the host for the overhead view at once (again every step until the link takes it) and, until the
+  host answers, shows only the line `First person cannot run on this iPad.` on a dark screen and takes no
   throw: the classic view cannot draw the long lane, so there is no picture to be wrong.
 - `bot.js`: `chooseShot({ ..., lane: '3d' })` uses `LEVEL_3D`, the same levels with the aim
   retuned for real pins on the long lane (easy `aim` 0.16, medium 0.051, hard `aimFirst` 0.037), and

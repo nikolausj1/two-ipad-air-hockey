@@ -2192,18 +2192,16 @@ interface as the others; the engine files in its `core/` are checked against the
    (`menu/room7.js`) stops saying "Coming soon" and can be picked. `menu/looks.js` `ACCENTS.airhockey`
    is `#39b7e6`. On a landscape tablet the plain cards screen is four columns wide (it was six).
 2. **Settings** (their own, not `target` or `level`): `ahTarget` 5, 7 or 11 (default 7);
-   `ahComeback` boolean (default true); `ahLevel` `'easy' | 'medium' | 'hard' | 'impossible'`
-   (default `'medium'`); `ahMode`, one of the eleven modes (default `'classic'`, see 9). All four
-   are clamped when loaded.
+   `ahLevel` `'easy' | 'medium' | 'hard' | 'impossible'` (default `'medium'`); `ahMode`, one of the
+   eleven modes (default `'classic'`, see 9). All three are clamped when loaded. Comeback goals are
+   no longer a choice (section 47): `ahComeback` is gone from the settings, and an old saved value is dropped.
 3. **Set-up screen.** For Air Hockey the shuffleboard target and scoring rows, the shared level
    row and the solo row are hidden, and these rows show: "Mode" (see 9), "First to" 5 / 7 / 11
-   (`#setup-ahtarget`), "Comeback goals" On / Off (`#setup-ahcomeback`, with the hint of the
-   standalone's own switch: "Keeps games close: a player who falls behind gets a helping hand."),
-   and, only against the computer, "The computer plays" Easy / Medium / Hard / Impossible
+   (`#setup-ahtarget`), and, only against the computer, "The computer plays" Easy / Medium / Hard / Impossible
    (`#setup-ahlevel`). There is no high-score mode: "Just me" on one device is the computer.
 4. **Session fields.** `makeSession` for Air Hockey: `bot` is `settings.ahLevel` when solo against
    the computer, else null; `pass` is true for two people on one screen; `ah` is
-   `{ target, comeback, mode }` with `mode` from `settings.ahMode`. `roomChoice` carries the same `ah`.
+   `{ target, comeback, mode }` with `comeback` always true and `mode` from `settings.ahMode`. `roomChoice` carries the same `ah`.
 5. **Two iPads.** `cleanChoice` keeps `ah` cleaned: `target` one of 5, 7, 11 (else 7); `comeback`
    false only when it is exactly `false`; `mode` one of `AH_MODES` (the eleven, else `'classic'`).
    The other iPad's notice reads "Air Hockey, first to 7", and names any other mode: "Air Hockey,
@@ -2225,9 +2223,8 @@ interface as the others; the engine files in its `core/` are checked against the
 9. **Modes** (the owner, 2026-12-20, the second batch). Eleven of the standalone's sixteen:
    Classic, Bumpers, Bombs, Glitch, Battle, Twin Puck, Moving Goals, Blackout, Shrinking Rink, Turbo
    and Random; Hot Potato, Mines, Ice, Gravity Well and Wind stay out. The set-up screen's "Mode" row
-   (`#setup-ahmode-row`, `#setup-ahmode` with `data-ahmode` buttons in a wrapping grid, and the
-   chosen mode's line in `#setup-ahmode-note`) shows for all three ways to play, first of Air
-   Hockey's rows. Random rotates only among Twin Puck, Moving Goals, Blackout, Shrinking Rink and
+   (`#setup-ahmode-row`, `#setup-ahmode` with `data-ahmode` tiles, see 47) shows for all three ways
+   to play, first of Air Hockey's rows. The long line under it that described the chosen mode is gone. Random rotates only among Twin Puck, Moving Goals, Blackout, Shrinking Rink and
    Turbo; Blackout is lit by the mallets and the puck's wall hits, not by the puck. How, and the one
    declared patch to the engine copy, are in CONTRACT-airhockey.md section 13.
 
@@ -2257,8 +2254,7 @@ away with the rows, and the foot sticks to the bottom of the screen.
   full-width stripes closing the band. Its top padding includes `env(safe-area-inset-top)`.
 - The page (`#setup-page`, cream): picture rows first in `#setup-pics`, then plain rows in
   `#setup-plain`. Each row (`.su-row`) has a spaced-caps label with a small three-stripe mark.
-  First to, Scoring and Frames are rows now (`#setup-target-row`, `#setup-scoring-row`,
-  `#setup-frames-row`); the label and group ids inside them are kept. `refresh()` hides a column
+  First to and Frames are rows (`#setup-target-row`, `#setup-frames-row`); the label and group ids inside them are kept. `refresh()` hides a column
   with no row showing, and gives the page `su-one` when only one column has rows.
 - Picture rows (`#setup-look`, `#setup-style`): up to three tiles to a line, also on a phone. A
   tile (`button.su-tile.seg-btn`) is a dark green frame, a 4:3 picture and the name on a band
@@ -2267,7 +2263,7 @@ away with the rows, and the foot sticks to the bottom of the screen.
   that fails to load is hidden (`su-broken`) and the dark box and the name stay. Pictures are
   `alt=""`; the tile's name is its text.
 - Plain rows: arcade keys (`button.su-key.seg-btn`) in an even grid, as many to a line as the row
-  has choices (`--n` on the group), three to a line for darts' Game and Air Hockey's Mode. Air
+  has choices (`--n` on the group), three to a line for darts' Game. Air
   Hockey's four computer levels are two by two on a phone narrower than 431 px. The chosen key is
   gold with a dark inset border and a check mark before its words. The check, the tick and the
   Start button's chevron are drawn by CSS, so `lobby.js` still writes the buttons' words.
@@ -2304,28 +2300,60 @@ foot on its right, lifted to the button's middle (`--su-foot-h`, the foot's heig
 root element by `lobby.js`). It never lies over a row. Its line for the other iPad's count takes
 the page's dark green.
 
-**Pictures** (`public/recroom/setup-art/`, 400x300 JPEGs, copied from the mock's `img/`). One
-file for each distinct picture: where the mock had two identical files, one is shipped and both
-choices point at it. `lobby.js` `SCENES[game].art` and `STYLES[game].art` name them in the order
-of the names (the scene names are each game's `tuning.js` `LOOKS`). They do not change with the
-other row's choice. `darts-fp` was taken again for this screen (the dart with its flight on the
-floor boards; the mock's showed only the barrel): the game is a tall strip, so one 4:3 picture
-cannot hold the board and the dart together.
+**Simpler settings (the owner, 2026-12-21).** The picture rows have two labels only, **Scene** and
+**View** (`SCENES[g].label`, `STYLES[g].label`; the pause menu's `#m-look-label` and `#m-machine-label`
+read the same). The View names (`STYLES[g].names`; the saved numbers keep their meaning, so nothing
+saved is migrated): shuffleboard, Skee Ball, bowling and darts Overhead / First person; cornhole
+Near / Far; Pop-A-Shot Close up / First person. The pause menu's two buttons for Skee Ball read
+Overhead (`data-machine="classic"`) and First person (`data-machine="3d"`). The scene names do not change.
+
+- **Captions.** A View tile has a short line under its name (`span.su-cap`, from `caps` beside
+  `names` and `art`): From above; Down the table / Down the lane / Standing at the machine / From behind
+  the dart / A short throw, A long throw / The hoop fills the screen, Standing at the rail. A Scene
+  tile has none. The pictures carry no badge.
+- **Removed rows**, with the value every game now uses: shuffleboard Scoring (`scoring` is always
+  `'difference'`; `games/shuffleboard/rules.js` keeps the Table rules code, no screen offers it);
+  darts Finish and Length (x01 is `out: 'straight'`, `legs: 1`; Cricket keeps its Scoring row,
+  `#setup-dcricket-row`); cornhole Breeze (`wind` is true for scenes 0 and 1, false for scene 2 and
+  for every other game); Air Hockey Comeback goals (`comeback: true`). `sanitize()` no longer keeps
+  `scoring`, `dartFinish`, `dartLegs`, `windOut`, `windIn` or `ahComeback`, so an old saved value
+  cannot bring a removed option back; the session and the room choice carry the fixed values.
+- **The breeze note.** Under cornhole's Scene row only (`#setup-look-note`): "A breeze drifts the
+  bags." for Backyard and Beach, "Indoors: no breeze." for Cosmic; it follows the chosen scene.
+- **Air Hockey's modes as tiles.** The Mode row is in `#setup-pics`. `#setup-ahmode.su-modes` holds
+  one `button.su-key.su-mode.seg-btn[data-ahmode]` for each mode, built by `lobby.js` from
+  `AH_MODE_TILES` (name, a few words) and `setup-icons.js` (`MODE_ICONS`, inline SVG, copied from the
+  mock's `icons2.js`): an icon, the name and the words, four across when the row is 440 px wide or
+  more (a container query), two across below. `markSeg` and the click handler are the same as for
+  the other rows, so `settings.ahMode` works as before; the chosen tile is gold with a check mark in
+  its top right corner. The words: Classic "Pure air hockey", Bumpers "Bumpers in the middle", Bombs
+  "Don't touch the bombs", Glitch "The puck skips about", Battle "Collect items and fire", Twin Puck
+  "Two pucks at once", Moving Goals "The goals slide", Blackout "Lights out", Shrinking Rink "The
+  walls close in", Turbo "Faster with every hit", Random "A surprise each game".
+- **Rows by game.** Shuffleboard: View, First to, The computer plays (alone). Skee Ball (two iPads):
+  View. Bowling: Scene, View, Frames, Play and The computer plays (alone). Darts: Scene, View, Game,
+  Scoring (Cricket only), Play and The computer plays (alone). Cornhole: Scene (with the note), View,
+  Play and The computer plays (alone). Pop-A-Shot: Scene, View. Air Hockey: Mode, First to, The
+  computer plays (alone).
+
+**Pictures** (`public/recroom/setup-art/`, 400x300 JPEGs). One file for each picture.
+`lobby.js` `SCENES[game].art` and `STYLES[game].art` name them in the order of the names (the scene
+names are each game's `tuning.js` `LOOKS`). They do not change with the other row's choice.
 
 | Game | Row | Choices and pictures |
 |---|---|---|
-| Shuffleboard | View (scene) | Overhead `shuffle-overhead`, First person `shuffle-fp` |
-| Bowling | Lane theme (scene) | Fifties `bowl-fifties`, Seventies `bowl-seventies`, Cosmic `bowl-cosmic` |
-| Bowling | Lane (style) | Classic `bowl-fifties`, 3D `bowl-3d` |
-| Darts | Room (scene) | Pub `darts-pub`, Arcade `darts-arcade`, Cosmic `darts-cosmic` |
-| Darts | View (style) | Classic `darts-pub`, First person `darts-fp` |
-| Cornhole | Scene | Backyard `corn-backyard`, Beach `corn-beach`, Cosmic `corn-cosmic` |
-| Cornhole | View (style) | Classic `corn-classic`, Far `corn-far` |
+| Shuffleboard | View | Overhead `shuffle-overhead`, First person `shuffle-fp` |
+| Bowling | Scene | Fifties `bowl-fifties`, Seventies `bowl-seventies`, Cosmic `bowl-cosmic` |
+| Bowling | View | Overhead `view-bowl-over`, First person `view-bowl-fp` |
+| Darts | Scene | Pub `darts-pub`, Arcade `darts-arcade`, Cosmic `darts-cosmic` |
+| Darts | View | Overhead `view-darts-over`, First person `view-darts-fp` |
+| Cornhole | Scene | Backyard `scene-corn-backyard`, Beach `scene-corn-beach`, Cosmic `scene-corn-cosmic` |
+| Cornhole | View | Near `view-corn-near`, Far `view-corn-far` |
 | Pop-A-Shot | Scene | Classic `hoops-classic`, Retro `hoops-retro`, Cosmic `hoops-cosmic` |
-| Pop-A-Shot | View (style) | Classic `hoops-classic`, 3D `hoops-3d` |
-| Skee Ball | Machine (style, two iPads only) | Classic `skee-classic`, 3D `skee-3d` |
-| Air Hockey | none | |
+| Pop-A-Shot | View | Close up `view-hoops-close`, First person `view-hoops-fp` |
+| Skee Ball | View (two iPads only) | Overhead `view-skee-over`, First person `view-skee-fp` |
+| Air Hockey | Mode tiles, no pictures | |
 
 **Left alone.** The old set-up rules in `style.css` (`.setup-row`, `.setup-actions`, `#setup-solo
 .btn`, `#setup-ahlevel .btn`) no longer match anything on this screen and are left in place.
-The mock folder is unchanged.
+The mock files are unchanged; `dev/setup-mock/live.html` is a dev driver that opens the real screen in a frame.

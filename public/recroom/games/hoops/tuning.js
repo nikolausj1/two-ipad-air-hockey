@@ -111,17 +111,17 @@ const LABELS = {
   netDrag: ['Net drag', 0, 10, 0.1],
   returnSpeed: ['Return speed', 0.4, 2.5, 0.05],
   roundS: ['Round (seconds)', 10, 90, 5],
-  soloPitchDeg: ['Classic view: camera pitch', 10, 65, 1],
-  soloDist: ['Classic view: camera distance', 0.7, 4, 0.05],
-  soloRimFrac: ['Classic view: rim height on the screen (0 = pin the board top)', 0, 0.6, 0.005],
+  soloPitchDeg: ['Close up view: camera pitch', 10, 65, 1],
+  soloDist: ['Close up view: camera distance', 0.7, 4, 0.05],
+  soloRimFrac: ['Close up view: rim height on the screen (0 = pin the board top)', 0, 0.6, 0.005],
   soloTallPitchDeg: ['Phone: camera pitch', 12, 55, 1],
   soloTallDist: ['Phone: camera distance', 0.6, 3, 0.05],
   soloTallRimFrac: ['Phone: rim height on the screen (0 = pin the board top)', 0, 0.6, 0.005],
   soloTallFlick: ['Phone: perfect flick speed ×', 0.6, 2.5, 0.05],
-  fpPitchDeg: ['3D view: camera pitch', 0, 30, 1],
-  fpDist: ['3D view: camera distance', 0.4, 1.6, 0.05],
-  fpRailFrac: ['3D view: rail height on the screen', 0.85, 1.1, 0.005],
-  fpRimFrac: ['3D view: rim height on the screen', 0.15, 0.45, 0.005],
+  fpPitchDeg: ['First person view: camera pitch', 0, 30, 1],
+  fpDist: ['First person view: camera distance', 0.4, 1.6, 0.05],
+  fpRailFrac: ['First person view: rail height on the screen', 0.85, 1.1, 0.005],
+  fpRimFrac: ['First person view: rim height on the screen', 0.15, 0.45, 0.005],
 };
 
 /** One slider per key worth one: `{ key, label, min, max, step }`. */
@@ -131,7 +131,7 @@ export const TUNING_META = Object.keys(LABELS).map((key) => ({
   min: LABELS[key][1],
   max: LABELS[key][2],
   step: LABELS[key][3],
-  ...(key.startsWith('fp') ? { group: '3D view' } : null),
+  ...(key.startsWith('fp') ? { group: 'First person view' } : null),
 }));
 
 /** A full tuning object: unknown keys dropped, numbers clamped to their slider's range, defaults filled. */
@@ -183,7 +183,7 @@ export const LOOKS = ['Classic', 'Retro', 'Cosmic'];
  * (Until 2026-12-17 two iPads had three styles, Own hoop, Flat and One view; Own hoop is Classic, the other two are
  * gone. Their saved values are under another key, so nothing saved from then is read.)
  */
-export const STYLES = ['Classic', '3D'];
+export const STYLES = ['Close up', 'First person'];
 export const STYLE_LABEL = 'View';
 export const STYLE_DEFAULT = 0;
 

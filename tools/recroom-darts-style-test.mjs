@@ -104,7 +104,7 @@ function pair(extra = {}) {
   check('bounceOuts: has a label and a 0..1 range beside the others', !!meta && meta.min === 0 && meta.max === 1 && meta.step === 1 && /ounce/.test(meta.label));
   check('bounceChance: 0 when off, `bounce` when on', bounceChance({ bounceOuts: 0, bounce: 0.9 }) === 0 && bounceChance({ bounceOuts: 1, bounce: 0.4 }) === 0.4 && bounceChance({ bounce: 0.9 }) === 0 && bounceChance(TUNING) === 0);
   check('the third scene is named Cosmic and the other two are as they were', JSON.stringify(LOOKS) === JSON.stringify(['Pub', 'Arcade', 'Cosmic']));
-  check('the styles are Classic and First person, the row is View', JSON.stringify(STYLES) === JSON.stringify(['Classic', 'First person']) && STYLE_LABEL === 'View');
+  check('the styles are Overhead and First person, the row is View', JSON.stringify(STYLES) === JSON.stringify(['Overhead', 'First person']) && STYLE_LABEL === 'View');
   const geo = dartsGeometry(CFG, TUNING);
   // a point on the 20's spoke, where a dart is on a wire
   const a = -Math.PI / 2 + Math.PI / 20;
@@ -177,9 +177,9 @@ function pair(extra = {}) {
 {
   store.clear();
   const p = solo();
-  check('runner: styles, styleLabel, style default', JSON.stringify(p.styles) === JSON.stringify(['Classic', 'First person']) && p.styleLabel === 'View' && p.style === 0);
+  check('runner: styles, styleLabel, style default', JSON.stringify(p.styles) === JSON.stringify(['Overhead', 'First person']) && p.styleLabel === 'View' && p.style === 0);
   check('runner: setStyle(1) returns "View: First person" and applies at once', p.setStyle(1) === 'View: First person' && p.style === 1);
-  check('runner: setStyle(0) returns "View: Classic"', p.setStyle(0) === 'View: Classic' && p.style === 0);
+  check('runner: setStyle(0) returns "View: Overhead"', p.setStyle(0) === 'View: Overhead' && p.style === 0);
   check('runner: setStyle of a non-style returns "" and changes nothing', p.setStyle(2) === '' && p.setStyle(-1) === '' && p.setStyle(0.5) === '' && p.setStyle('x') === '' && p.setStyle(undefined) === '' && p.style === 0);
   p.setStyle(1);
   p.dispose();
@@ -269,7 +269,7 @@ function pair(extra = {}) {
   check('duo: the guest\'s own view has not moved until the host answers', w.guest.style === 0);
   w.tick(40);
   check('duo: the host applied it and both follow', w.host.style === 1 && w.guest.style === 1);
-  check('duo: the host\'s own change reaches the guest', w.host.setStyle(0) === 'View: Classic' && (w.tick(40), w.guest.style === 0 && w.host.style === 0));
+  check('duo: the host\'s own change reaches the guest', w.host.setStyle(0) === 'View: Overhead' && (w.tick(40), w.guest.style === 0 && w.host.style === 0));
   check('duo: a guest\'s setStyle of a non-style asks nothing', w.guest.setStyle(3) === '' && w.q.toHost.length === 0);
   w.host.setStyle(1);
   w.tick(40);

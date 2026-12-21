@@ -11,7 +11,7 @@ export const REF_W = 820;
 export const LOOKS = ['Pub', 'Arcade', 'Cosmic'];
 
 /** The two views of the table (round of 2026-12-17). Only the picture differs. The runner's `style` is an index into this. */
-export const STYLES = ['Classic', 'First person'];
+export const STYLES = ['Overhead', 'First person'];
 /** What the menu calls the style row. */
 export const STYLE_LABEL = 'View';
 

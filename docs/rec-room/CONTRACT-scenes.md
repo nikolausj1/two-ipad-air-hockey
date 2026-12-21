@@ -9,8 +9,8 @@ three, and the game's `tuning.js` exports their names, in order, as `LOOKS`.
 
 | Game | `LOOKS` | Row label (`lookLabel`) |
 | --- | --- | --- |
-| Bowling | Fifties, Seventies, Cosmic | Lane theme |
-| Darts | Pub, Arcade, Cosmic | Room |
+| Bowling | Fifties, Seventies, Cosmic | Scene |
+| Darts | Pub, Arcade, Cosmic | Scene |
 | Cornhole | Backyard, Beach, Cosmic | Scene |
 | Pop-A-Shot (hoops) | Classic, Retro, Cosmic | Scene |
 
@@ -83,16 +83,16 @@ tuning, `view3d: 0 | 1`). The first-person view is `games/shuffleboard/view3d.js
 
 The owner, 2026-12-17: every new way of playing a game is an option beside the one that exists, never a
 replacement, and it is chosen on the set-up screen before the game as well as in the in-game menu.
-A "style" is that choice: a different machine, camera or physics for the same game. It is separate from
+A "style" is that choice (shown to the player as the View row, with the same label in every game): a different machine, camera or physics for the same game. It is separate from
 the scene, and every style of a game must work in all of that game's scenes.
 
 | Game | `STYLES` (in order) | Row label (`styleLabel`) | Default | Where |
 | --- | --- | --- | --- | --- |
-| Pop-A-Shot (hoops) | Classic, 3D | View | 0 | one iPad and two (two cameras on the Own hoop machine; Flat and One view were removed, CONTRACT-hoops section 43) |
-| Bowling | Classic, 3D | Lane | 0 | one iPad and two |
-| Darts | Classic, First person | View | 0 | one iPad and two |
-| Skee Ball (alley) | Classic, 3D | Machine | 0 | two iPads (one iPad keeps its menu row and `recRoom.alley.machine`) |
-| Cornhole | Classic, Far | View | 0 | one iPad and two (Far: the board stands 2.8 m out and a lower camera sees down the yard; a change in mid-game starts a new game; CONTRACT-cornhole, "As built: the Far view") |
+| Pop-A-Shot (hoops) | Close up, First person | View | 0 | one iPad and two (two cameras on the Own hoop machine; Flat and One view were removed, CONTRACT-hoops section 43) |
+| Bowling | Overhead, First person | View | 0 | one iPad and two |
+| Darts | Overhead, First person | View | 0 | one iPad and two |
+| Skee Ball (alley) | Overhead, First person | View | 0 | two iPads (one iPad keeps its menu row and `recRoom.alley.machine`) |
+| Cornhole | Near, Far | View | 0 | one iPad and two (Far: the board stands 2.8 m out and a lower camera sees down the yard; a change in mid-game starts a new game; CONTRACT-cornhole, "As built: the Far view") |
 
 Shuffleboard has no style row: its view is the scene row, now three names, `Overhead`, `First person`,
 `Long table` (tuning `view3d`: 0, 1, 2; CONTRACT-shuffle3d.md).
@@ -111,7 +111,7 @@ Shuffleboard has no style row: its view is the scene row, now three names, `Over
   style. It may be called at any time. If the change can be made at once it is (Darts: it is only the
   picture). If it cannot (Bowling: other physics; Pop-A-Shot: other cameras), the runner either starts
   a fresh game in the new style or applies it from the next game, and the returned line says which,
-  for example `Lane: 3D. A new game starts.` or `Style: One view, from the next game.`
+  for example `View: First person. A new game starts.` or `Style: One view, from the next game.`
 - Two iPads: the style is one for both. The host decides; a guest's `setStyle` asks the host
   (`{ t: 'style', style }`), the host applies it and tells both tables. The `cfg` message carries
   `style`, and a guest builds from it.
@@ -129,15 +129,17 @@ Shuffleboard has no style row: its view is the scene row, now three names, `Over
 - A style changed from the in-game menu is written back to the lobby's settings.
 - **Skee Ball is the exception: its two machines are two runners** (`games/alley/play.js` and
   `games/skee3d/play.js`), so the shell changes them and neither runner has `styles`. On one device
-  the menu's Machine row and `recRoom.alley.machine` are as before. On two iPads the room's set-up
-  screen has the Machine row (so Skee Ball no longer starts straight from the games list there), the
+  the menu's View row (`#m-machine`, buttons Overhead and First person) and `recRoom.alley.machine` are as before. On two iPads the room's set-up
+  screen has the View row (so Skee Ball no longer starts straight from the games list there), the
   host builds the 3D runner when `session.style` is 1, and the 3D runner's `cfg` carries `style: 1` so
-  the guest's shell builds the same one. The menu's Machine row shows on both iPads: the host starts
+  the guest's shell builds the same one. The menu's View row shows on both iPads: the host starts
   a fresh game on the other machine for both (`hostStartGame`, a new game number); a guest sends
   `{ t: 'style', style }`, which the shell answers on the host before any runner sees it. An iPad that
-  cannot run the 3D machine says so, and both fall back to the classic one.
-- Cornhole's breeze is now two saved settings, outdoors (`windOut`, on until switched off) and
-  indoors (`windIn`, the Cosmic scene, off until switched on). The Breeze row shows the one for the
-  scene chosen above it.
+  cannot run first person says so, and both fall back to the overhead view.
+- Cornhole's breeze has no row. It follows the scene: on in Backyard and Beach, off in Cosmic. The lobby sends
+  `wind` that way; the table keeps `match.windOn` in step when the host changes the scene (a round in play keeps
+  its wind, the next round rolls by the new setting) and a guest reads it from the host's state.
+- Only two labels name a picture row, in every game and in the menu: `Scene` and `View`. The Scoring button
+  is gone from the menu; shuffleboard always plays Difference.
 - Darts' bounce-outs are a button in the in-game menu (`#m-bounce`), from `play.bounceOuts` and
   `play.setBounceOuts(on)`. Off by default; not on the set-up screen.
