@@ -1,0 +1,37 @@
+/* Splash options (design mock). The splash's own look; nothing here animates by itself: splash.js
+   sets every transform and opacity from one clock. */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b2a20; }
+#home, #splash { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+#splash { overflow: hidden; pointer-events: none; contain: strict; }
+#curtain { position: absolute; inset: 0; overflow: hidden; background: #0b2a20; will-change: transform; }
+#inner { position: absolute; inset: 0; will-change: transform; }
+#glows, #inner canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#inner canvas { visibility: hidden; }
+/* the soft shadow the green throws on the page while it is still above it */
+#shade { position: absolute; left: 0; top: 0; width: 100%; height: 46px; opacity: 0; will-change: transform, opacity;
+  background: linear-gradient(rgba(6, 22, 16, .42), rgba(6, 22, 16, .14) 38%, transparent); }
+.bar { position: absolute; left: 0; top: 0; width: 100px; height: 10px; transform-origin: 0 0; }
+.bar:nth-of-type(1) { background: #e0472d; }
+.bar:nth-of-type(2) { background: #f58a2a; }
+.bar:nth-of-type(3) { background: #ffb62e; }
+/* the same type as start.css .st-wordmark; its font size is read from Home */
+#word { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform, opacity;
+  font-family: "Avenir Next", "Avenir", Futura, "Trebuchet MS", ui-rounded, system-ui, sans-serif;
+  font-weight: 900; letter-spacing: .075em; line-height: 1; white-space: nowrap; color: #f6ebd0;
+  text-shadow: 0 .06em 0 rgba(0, 0, 0, .38); }
+#word b { color: #ffb62e; font-weight: 900; }
+.glow { position: absolute; left: 0; top: 0; transform-origin: 0 0; opacity: 0; will-change: transform, opacity; }
+
+#strip { position: fixed; left: 50%; bottom: max(8px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 5px;
+  width: max-content; max-width: calc(100% - 12px); padding: 5px; border-radius: 14px; background: rgba(16, 20, 19, .9); transition: opacity .2s; }
+#strip.playing { opacity: .16; }
+#strip.hidden { background: none; }
+#strip.hidden > :not(#hide) { display: none; }
+#strip.hidden #hide { opacity: .5; }
+#opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
+#strip button { appearance: none; border: 0; border-radius: 10px; min-height: 36px; padding: 0 11px; background: #2b3331; color: #eef1ee;
+  font: 600 13px/1.1 -apple-system, system-ui, sans-serif; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+#strip button[aria-pressed="true"] { background: #f6ebd0; color: #10281f; }
+#strip button:focus-visible { outline: 2px solid #ffb62e; outline-offset: 2px; }
+@media (max-width: 560px) { #strip button { min-height: 36px; padding: 0 10px; font-size: 12px; } }

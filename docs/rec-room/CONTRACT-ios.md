@@ -220,6 +220,13 @@ Where the build differs from sections 1 to 5:
   the room falls back to the old card list. The copy step lets exactly those files in. Moving
   them out of `dev/` would be cleaner and is not done.
 - **`-rrWait <seconds>`** was added to the self-check, so two copies have time to pair before the picture.
+- **The splash ("Stripes", picked 2026-12-22).** `SplashView` covers the web view from the first
+  frame: three stripes sweep in, thin to lines and uncover the wordmark (Core Animation), and it
+  rests there until the page has loaded. The controller then runs `SplashView.probe` in the page,
+  which returns where Home's band is, and the wordmark, stripes and green travel to it and fade.
+  No band (not Home, a failed load, Reduce Motion, a change of screen shape mid-landing) means a
+  plain fade; after 8 s it leaves whatever happened. `-rrSplashShots <folder>` saves pictures of
+  it playing. The design mock is `public/recroom/dev/splash-mock/` (option E).
 - **TXT record:** announced fields travel as JSON in keys `i0`, `i1`, ...; an extra key `n` counts
   re-advertisements, so a host back from a lock can be told from its own stale advert.
 - **A session error is followed by `state: 'closed'`.** The page side accepts either order.

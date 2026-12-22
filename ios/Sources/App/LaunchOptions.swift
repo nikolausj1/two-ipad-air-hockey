@@ -14,6 +14,9 @@ enum LaunchOptions {
         return 6
     }
 
+    /// `-rrSplashShots <folder>`: save pictures of the whole screen while the splash plays (see `SplashShots`).
+    static var splashShotsFolder: String? { value(after: "-rrSplashShots") }
+
     /// Mac Catalyst window size in points: an iPad held upright, unless `-rrSize <w>x<h>` says otherwise.
     static var windowSize: CGSize {
         if let parts = value(after: "-rrSize")?.lowercased().split(separator: "x"), parts.count == 2,

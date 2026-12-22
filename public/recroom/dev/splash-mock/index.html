@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#0b2a20" />
+  <title>Rec Room: splash options</title>
+  <link rel="stylesheet" href="splash.css" />
+</head>
+<body>
+  <!-- the real Home screen, with the splash drawn over it -->
+  <iframe id="home" src="../../index.html?device=ipad" title="Rec Room Home"></iframe>
+  <div id="splash" aria-hidden="true">
+    <div id="shade"></div>
+    <div id="curtain"><div id="inner"><div id="glows"></div></div></div>
+    <i class="bar"></i><i class="bar"></i><i class="bar"></i>
+    <div id="word">REC <b>ROOM</b></div>
+  </div>
+  <nav id="strip" aria-label="Splash options">
+    <div id="opts" role="group" aria-label="Option"></div>
+    <button id="replay" type="button">Replay</button>
+    <button id="slow" type="button" aria-pressed="false">Slow (0.25x)</button>
+    <button id="hide" type="button" aria-label="Hide or show the controls">Hide</button>
+  </nav>
+  <script type="module" src="splash.js"></script>
+</body>
+</html>

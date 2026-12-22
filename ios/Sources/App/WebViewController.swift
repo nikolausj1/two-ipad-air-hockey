@@ -7,6 +7,8 @@ final class WebViewController: UIViewController {
     private let bridges = Bridges.make()
     private var webView: WKWebView!
     private var isActive = false
+    private var splash: SplashView?
+    private var splashAsked = false
     #if DEBUG
     private var selfCheck: SelfCheck?
     private var didScheduleChecks = false
@@ -57,7 +59,19 @@ final class WebViewController: UIViewController {
         #endif
         view.addSubview(webView)
 
+        // The opening plays over the page while it loads, then lands on the page's own band.
+        let splash = SplashView(frame: view.bounds)
+        splash.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(splash)
+        self.splash = splash
+        // Whatever happens to the page, the splash never stays in the way.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.endSplash(on: nil) }
+
         #if DEBUG
+        if let folder = LaunchOptions.splashShotsFolder {
+            let shots = SplashShots(folder: folder, view: view)
+            splash.onBegin = { shots.start() }
+        }
         if let folder = LaunchOptions.selfCheckFolder {
             selfCheck = SelfCheck(folder: folder, webView: webView, files: files)
         }
@@ -91,6 +105,23 @@ final class WebViewController: UIViewController {
         guard isActive else { return }
         isActive = false
         for bridge in bridges { bridge.appWillResignActive() }
+    }
+
+    /// The page has loaded: ask it where its band is, then let the splash land there.
+    private func landSplash() {
+        guard splash != nil, !splashAsked else { return }
+        splashAsked = true
+        webView.callAsyncJavaScript(SplashView.probe, arguments: [:], in: nil, in: .page) { [weak self] result in
+            self?.endSplash(on: SplashView.Landing(try? result.get()))
+        }
+    }
+
+    private func endSplash(on landing: SplashView.Landing?) {
+        guard let splash else { return }
+        self.splash = nil
+        splash.leave(to: landing) { [weak self] in
+            UIAccessibility.post(notification: .screenChanged, argument: self?.webView)
+        }
     }
 
     private func openOutside(_ url: URL) {
@@ -129,6 +160,7 @@ extension WebViewController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.scrollView.pinchGestureRecognizer?.isEnabled = false
+        landSplash()
         #if DEBUG
         if !didScheduleChecks {
             didScheduleChecks = true
@@ -152,6 +184,14 @@ extension WebViewController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         // Main frame only, and not for moves inside the page: a new page is on its way.
         for bridge in bridges { bridge.pageWillLoad() }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        endSplash(on: nil)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        endSplash(on: nil)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

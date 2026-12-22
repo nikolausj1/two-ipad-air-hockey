@@ -36,4 +36,5 @@ Run the binary inside the app, for example
 | `-rrEval "<javascript>"` | Run 3 s after the page has loaded. |
 | `-rrSelfCheck <folder>` | 6 s after load, write `selfcheck.json` and `selfcheck.png`, then quit (hard exit 34 s after that). |
 | `-rrWait <seconds>` | Wait this long, not 6 s, before the self-check (two copies of the app need time to find each other). |
+| `-rrSplashShots <folder>` | Save pictures of the whole screen, the splash included, at set moments after the splash starts (file names give the planned and the real moment in ms). |
 | `-rrSize <w>x<h>` | Mac Catalyst window size in points (default 820x1180). |
