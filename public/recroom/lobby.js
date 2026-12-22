@@ -13,6 +13,7 @@
 // server probing, no connection-type choice. A guest that reloads rejoins its table.
 
 import { createTransport } from '../transport.js';
+import { createNativeTransport, nativeLinkAvailable, openAppSettings } from './native-transport.js';
 import { NAME, TAGLINE } from './games/alley/name.js';
 import { NAME as HOOPS_NAME, TAGLINE as HOOPS_TAGLINE } from './games/hoops/name.js';
 import { createMenuLooks, ACCENTS } from './menu/looks.js';
@@ -20,7 +21,7 @@ import { LOOKS as BOWL_LOOKS } from './games/bowling/tuning.js';
 import { LOOKS as DART_LOOKS } from './games/darts/tuning.js';
 import { LOOKS as CORN_LOOKS } from './games/cornhole/tuning.js';
 import { LOOKS as HOOPS_LOOKS } from './games/hoops/tuning.js';
-import { W, say, initStart, startMode } from './start.js';
+import { W, say, initStart, startMode, inApp } from './start.js';
 import { MODE_ICONS } from './setup-icons.js';
 
 const DEFAULT_GAP_MM = 16;
@@ -212,6 +213,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   let attempt = 0; // bumped to cancel a host()/join() still in flight
   let watching = false;
   let nearby = [];
+  let failure = null; // in the app: why the table could not open ({ text, hint, settings }), shown while pairPhase is 'failed'
   // The Two iPads screen: 'looking' (own table open), 'joining' (another's), 'idle' (gave up),
   // 'failed' (could not open a table), 'paused' (the page went into the background).
   let pairPhase = 'idle';
@@ -239,7 +241,9 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (tr) return tr;
     const my = ++gen;
     const live = () => my === gen;
-    tr = createTransport({
+    // In the app the two devices link directly (native-transport.js); in a browser, over the internet.
+    const make = nativeLinkAvailable() ? createNativeTransport : createTransport;
+    tr = make({
       kind: 'p2p',
       appId,
       // Everything goes to the lead's handlers, before and after onStart.
@@ -433,6 +437,18 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     return u.href;
   }
   function renderQr(code) {
+    // The link and QR open this page in a browser. In the app there is no such page: the two
+    // find each other, and the typed code is the only other way.
+    const app = inApp();
+    for (const el of [$('wait-qr'), $('wait-url'), document.querySelector('#pair-backup [data-w="scan"]')]) {
+      if (el) el.classList.toggle('hidden', app);
+    }
+    if (app) {
+      $('wait-url').textContent = '';
+      $('wait-qr').innerHTML = '';
+      $('wait-local').classList.add('hidden');
+      return;
+    }
     const base = joinBase();
     const url = code ? `${base}?join=${code}` : '';
     $('wait-url').textContent = url;
@@ -473,8 +489,12 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (!backupOk) $('pair-backup').classList.add('hidden');
     else if (!backupTimer) $('pair-backup').classList.remove('hidden');
     const state = tr ? tr.state : 'connecting';
+    $('btn-pair-settings').classList.toggle('hidden', !(pairPhase === 'failed' && failure && failure.settings));
     if (pairPhase === 'idle') return setPairStatus(say.idle, say.idleHint);
-    if (pairPhase === 'failed') return setPairStatus('Could not open a table.', 'Check the internet connection and try again.');
+    if (pairPhase === 'failed') {
+      if (failure) return setPairStatus(failure.text, failure.hint);
+      return setPairStatus(say.cannotOpen, inApp() ? say.cannotOpenHint : 'Check the internet connection and try again.');
+    }
     if (guest) {
       const verb = active.rejoin ? 'Rejoining' : 'Connecting to';
       return setPairStatus(state === 'reconnecting' ? 'Reconnecting…' : `${verb} ${active.code}…`, '');
@@ -699,7 +719,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     // While host() / join() is pending, a 'closed' just precedes its rejection,
     // which carries the message; the catch below handles it.
     if (st === 'closed' && !active.connecting) {
-      pairingFailed(new Error((tr && tr.reason) || 'The table was closed.'));
+      // The app's link also says which kind of failure it was (`reasonCode`); a browser's does not.
+      pairingFailed(Object.assign(new Error((tr && tr.reason) || 'The table was closed.'), { code: (tr && tr.reasonCode) || '' }));
       return;
     }
     if (screen === 'pair') renderPair();
@@ -719,6 +740,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   async function startLooking(error) {
     cancelPairing();
     stopPairTimers();
+    failure = null;
     setMessage('');
     pairPhase = 'looking';
     const my = ++attempt;
@@ -790,17 +812,33 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
 
   function pairingFailed(err) {
     const m = String((err && err.message) || err || '');
+    const why = (err && err.code) || '';
     const role = active ? active.role : 'host';
     const code = active ? active.code : '';
     const auto = !!(active && active.auto);
     cancelPairing();
+    // In the app, two failures are not about this table or that code, and looking again by
+    // itself would only fail the same way: Local Network permission is off, or the two apps differ.
+    failure = null;
+    if (inApp() && (why === 'denied' || why === 'version')) {
+      if (role === 'guest') forgetRejoin();
+      failure = why === 'denied' ? { text: say.denied, hint: say.deniedHint, settings: true } : { text: say.version, hint: '' };
+      stopPairTimers();
+      pairPhase = 'failed';
+      renderList([]);
+      showScreen('pair');
+      renderPair();
+      return;
+    }
     if (role === 'guest') {
       forgetRejoin();
       // Not tried again by itself: the list offers it, and the code and QR show at once.
       if (code) tried.add(code);
       let text;
-      if (/no table|not found|no longer/i.test(m)) text = code ? `No table with code ${code}.${auto ? '' : say.checkCode}` : 'No table found.';
-      else if (/full/i.test(m)) text = say.full;
+      // The app's link names the kind of failure (`why`); a browser's only has the sentence.
+      if (why === 'no-table' || /no table|not found|no longer/i.test(m)) text = code ? `No table with code ${code}.${auto ? '' : say.checkCode}` : 'No table found.';
+      else if (why === 'full' || /full/i.test(m)) text = say.full;
+      else if (inApp()) text = code ? say.cannotReach(code) : 'Could not connect.';
       else text = code ? `Could not connect to ${code}. Check the internet connection and try again.` : 'Could not connect.';
       startLooking(text);
       return;
@@ -1208,6 +1246,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (active && active.role === 'guest' && active.code) tried.add(active.code);
     startLooking('');
   });
+  // Shown when Local Network permission is off (the app only): Settings is where it is turned on.
+  $('btn-pair-settings').addEventListener('click', () => openAppSettings());
   $('btn-pair-again').addEventListener('click', () => {
     tried.clear();
     startLooking('');
@@ -1220,9 +1260,16 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       cancelPairing();
       stopPairTimers();
       pairPhase = 'paused';
-    } else if (pairPhase === 'paused') {
+    } else if (pairPhase === 'paused' || (pairPhase === 'failed' && failure && failure.settings)) {
+      // Also back from Settings, where the player may just have turned Local Network on.
       startLooking('');
     }
+  });
+  // The app comes back to the front (from Settings, or the Local Network question has closed).
+  // Only the app sends this.
+  window.addEventListener('recroomactive', () => {
+    if (screen !== 'pair' || $('lobby').classList.contains('hidden')) return;
+    if (pairPhase === 'failed' && failure && failure.settings) startLooking('');
   });
   $('btn-room-start').addEventListener('click', () => callSafe(onPick, roomChoice()));
   $('btn-setup-back').addEventListener('click', () => {

@@ -1,0 +1,84 @@
+# Rec Room for iOS. XcodeGen is the source of truth; the .xcodeproj is never committed.
+# Contract: ../docs/rec-room/CONTRACT-ios.md
+name: RecRoom
+options:
+  bundleIdPrefix: com.levelup
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+# The Apple team is kept out of this public repo: it is read from Local.xcconfig, which is
+# ignored by git (tools/build.sh makes an empty one if it is missing).
+configFiles:
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    # The web copy phase reads ../public, which is outside the project folder.
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+targets:
+  RecRoom:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/App
+      - path: Sources/Link
+      - path: Assets.xcassets
+    settings:
+      base:
+        PRODUCT_NAME: RecRoom
+        PRODUCT_BUNDLE_IDENTIFIER: com.levelup.recroom
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: "YES"
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: "NO"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Rec Room
+        CFBundleName: Rec Room
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSLocalNetworkUsageDescription: Rec Room uses the local network to find the other iPad or iPhone and play together.
+        NSBonjourServices:
+          - _recroom._tcp
+        UIStatusBarHidden: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+    postBuildScripts:
+      - name: Copy web files
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          SRC="$SRCROOT/../public"
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/web"
+          mkdir -p "$DEST/recroom" "$DEST/vendor"
+          # dev/ stays out, except the one part the shipping game imports: the room's small
+          # models (menu/room7.js imports dev/concepts-2/minis/core.js, which loads models/*.js).
+          rsync -a -m --delete --delete-excluded \
+            --include='/dev/' --include='/dev/concepts-2/' --include='/dev/concepts-2/minis/' \
+            --include='/dev/concepts-2/minis/core.js' \
+            --include='/dev/concepts-2/minis/models/' --include='/dev/concepts-2/minis/models/*.js' \
+            --exclude='/dev/**' --exclude='*.patch' --exclude='.DS_Store' "$SRC/recroom/" "$DEST/recroom/"
+          rsync -a "$SRC/transport.js" "$DEST/transport.js"
+          rsync -a --delete --delete-excluded --exclude='.DS_Store' "$SRC/vendor/" "$DEST/vendor/"

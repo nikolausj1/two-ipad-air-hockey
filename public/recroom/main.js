@@ -296,6 +296,20 @@ function saveTuning() {
 // ---------------------------------------------------------------------------
 // Lobby and transport
 
+// For testing the app's pairing in two browser tabs: `?link=fake` installs a stand-in for the
+// app's native link (dev/native-link-fake.js; the app itself carries no dev/ folder). It is in
+// place long before the first tap, which is when the lobby first asks for a link.
+if (new URLSearchParams(location.search).get('link') === 'fake') {
+  Promise.all([import('./dev/native-link-fake.js'), import('./start.js')])
+    .then(([fake, start]) => {
+      fake.installFakeNativeLink();
+      start.initStart(); // the app's wording
+    })
+    .catch(() => {
+      /* no stand-in here: play as a browser */
+    });
+}
+
 const lobby = createLobby({
   appId: APP_ID,
   settingsKey: SETTINGS_KEY,

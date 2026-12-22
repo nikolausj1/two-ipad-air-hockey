@@ -30,6 +30,10 @@ const WORDS = {
 export function detectDevice() {
   const forced = (Q.get('device') || '').toLowerCase();
   if (WORDS[forced]) return forced;
+  // Inside the app (docs/rec-room/CONTRACT-ios.md) the shell says what the device is.
+  const idiom = typeof window !== 'undefined' && window.RecRoomNative ? window.RecRoomNative.idiom : '';
+  if (idiom === 'pad') return 'ipad';
+  if (idiom === 'phone') return 'iphone';
   const ua = navigator.userAgent || '';
   if (/iPhone|iPod/.test(ua)) return 'iphone';
   if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ipad';
@@ -43,8 +47,21 @@ export const W = WORDS[DEVICE];
 // A capital first letter, except on names such as iPad and iPhone.
 const cap = (s) => (/^[a-z][A-Z]/.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1));
 
+/**
+ * True inside the iOS app, where the two devices link directly with no internet and no website
+ * to scan (docs/rec-room/CONTRACT-ios.md). Asked each time, not once: a test page installs a
+ * stand-in for the app after this file has loaded.
+ */
+export function inApp() {
+  try {
+    return !!(window.RecRoomNative && window.RecRoomNative.link);
+  } catch {
+    return false;
+  }
+}
+
 /** Words written into the markup: elements with `data-w="key"` get the text, `data-w-label="key"` the aria-label. */
-const TEXT = {
+const text = () => ({
   tagline: W.tagline,
   two: W.two,
   one: W.one,
@@ -52,14 +69,19 @@ const TEXT = {
   nearby: `${cap(W.nouns)} nearby`,
   scan: `Scan this with ${W.other}'s camera\u2026`,
   local: `This page is open as localhost, so the link only works on this device. Open it by the computer's network address for ${W.other}.`,
-  typeCode: `\u2026or type the code shown on ${W.other}.`,
+  // In the app there is nothing to scan, so the code is the only other way.
+  typeCode: inApp() ? `Type the code shown on ${W.other}.` : `\u2026or type the code shown on ${W.other}.`,
   codeLabel: `${cap(W.other)}'s code`,
-};
+});
 
 /** The sentences lobby.js writes on the pairing screen. */
 export const say = {
   idle: 'Nobody found yet.',
-  idleHint: `Is Rec Room open on ${W.other}, on the same Wi-Fi, with ${W.two} tapped?`,
+  get idleHint() {
+    return inApp()
+      ? `Is Rec Room open on ${W.other}, with ${W.two} tapped? Both need Wi-Fi turned on. No internet is needed.`
+      : `Is Rec Room open on ${W.other}, on the same Wi-Fi, with ${W.two} tapped?`;
+  },
   many: `More than one ${W.noun} found.`,
   manyHint: `Tap the code shown on ${W.other}.`,
   looking: `Looking for ${W.other}\u2026`,
@@ -67,6 +89,13 @@ export const say = {
   checkCode: ` Check the code on ${W.other}.`,
   full: `That table already has two ${W.nouns}.`,
   typeCode: `Type the 4-letter code shown on ${W.other}.`,
+  // In the app only: the link is direct, so the advice is about the devices, not the internet.
+  cannotOpen: 'Could not open a table.',
+  cannotOpenHint: 'Check that Wi-Fi is turned on, then try again.',
+  cannotReach: (code) => `Could not connect to ${code}. Bring the two ${W.nouns} close together and try again.`,
+  version: `The two ${W.nouns} have different versions of Rec Room. Update both from the App Store.`,
+  denied: `Rec Room needs Local Network access to find ${W.other}.`,
+  deniedHint: 'Turn on Local Network for Rec Room in Settings, then come back.',
 };
 
 // ---------- drawings (millimetres, roughly true size) ----------
@@ -174,6 +203,7 @@ const DEFS = `<svg class="st-defs" width="0" height="0" aria-hidden="true" focus
 
 /** Fill the words and drawings into the lobby's markup. Safe to call more than once. */
 export function initStart() {
+  const TEXT = text();
   for (const el of document.querySelectorAll('[data-w]')) {
     const t = TEXT[el.dataset.w];
     if (typeof t === 'string') el.textContent = t;
