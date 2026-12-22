@@ -1,0 +1,262 @@
+/* Rec Room's in-game menu, its confirm question and the match options, in the set-up screen's Two
+   tone look (CONTRACT.md section 48). Every rule is scoped to those three overlays, and every class
+   starts with mn-. The colours repeat start.css's --st-*, which are declared on the lobby only. */
+
+:is(#menu, #confirm, #options) {
+  --st-font: "Avenir Next", "Avenir", Futura, "Trebuchet MS", ui-rounded, system-ui, sans-serif;
+  --st-bottle: #0b2a20;
+  --st-cream: #f6ebd0;
+  --st-cream-dim: #d3c6a6;
+  --st-ink: #0f3328;
+  --st-pop: #ffb62e;
+  --st-red: #e0472d;
+  --st-orange: #f58a2a;
+  --st-tile: #1f5543;
+  --st-tile-edge: #04150f;
+  --mn-pop-edge: #9a6400;
+  --mn-red-edge: #7d1f10;
+  --b: clamp(14px, calc(.78vw + .82vh + 2px), 20px);
+  padding: max(12px, var(--safe-t)) max(12px, var(--safe-r)) max(12px, var(--safe-b)) max(12px, var(--safe-l));
+  background: rgba(4, 21, 15, .72);
+}
+
+/* ---------- the card: never taller than the screen, its body scrolls under the band ---------- */
+:is(#menu, #confirm, #options) .mn-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 30em;
+  max-height: 100%;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--st-cream);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .55);
+  color: var(--st-ink);
+  font: 600 var(--b)/1.3 var(--st-font);
+  font-variant-numeric: normal;
+}
+:is(#menu, #confirm, #options) .mn-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--b) * 1.05);
+  padding: calc(var(--b) * 1.05) calc(var(--b) * 1.1);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+/* a flex column would squash its rows before it scrolled */
+:is(#menu, #confirm, #options) .mn-body > * { flex: none; }
+/* the menu's two halves (the pictures, the buttons) are one column here: their rows are the body's own */
+#menu .mn-pics, #menu .mn-acts { display: contents; }
+#menu .mn-body > :is(.mn-pics, .mn-acts) > * { flex: none; }
+
+/* ---------- the band: the game, the way, three stripes closing it ---------- */
+#menu .mn-band { flex: none; padding-top: calc(var(--b) * .8); background: var(--st-bottle); color: var(--st-cream); text-align: center; }
+#menu .mn-title { margin: 0; padding: 0 12px; font-size: 1.9em; font-weight: 900; line-height: 1.05; overflow-wrap: anywhere; }
+#menu .mn-way { margin: .4em 0 1em; padding: 0 12px; font-size: .74em; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--st-pop); }
+#menu .mn-stripes { display: flex; flex-direction: column; gap: 3px; }
+#menu .mn-stripes i { display: block; height: 5px; }
+#menu .mn-stripes i:nth-child(1) { background: var(--st-red); }
+#menu .mn-stripes i:nth-child(2) { background: var(--st-orange); }
+#menu .mn-stripes i:nth-child(3) { background: var(--st-pop); }
+/* the two sheets have the stripes only, as a thin top edge */
+:is(#confirm, #options) .mn-sheet::before {
+  content: "";
+  flex: none;
+  height: 9px;
+  background: linear-gradient(180deg, var(--st-red) 0 3px, transparent 3px 4px, var(--st-orange) 4px 6px, transparent 6px 7px, var(--st-pop) 7px 9px);
+}
+#confirm .mn-ask { margin: 0; font-size: 1.15em; font-weight: 800; text-align: center; }
+#options .mn-head { margin: 0; font-size: 1.5em; font-weight: 900; line-height: 1.1; text-align: center; }
+
+/* ---------- buttons ---------- */
+:is(#menu, #confirm, #options) button {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  border: 0;
+  font-family: var(--st-font);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform .06s ease-out, box-shadow .06s ease-out;
+}
+/* ink, not the set-up screen's yellow: a yellow ring is faint on a cream card */
+:is(#menu, #confirm, #options) button:focus-visible { outline: 3px solid var(--st-ink); outline-offset: 3px; }
+
+:is(#menu, #confirm, #options) .mn-main {
+  min-height: max(48px, 2.9em);
+  margin-bottom: 4px;
+  padding: 6px 1em;
+  border-radius: 999px;
+  background: var(--st-red);
+  color: var(--st-cream);
+  font-size: 1.25em;
+  font-weight: 900;
+  box-shadow: 0 6px 0 var(--mn-red-edge);
+}
+:is(#menu, #confirm, #options) .mn-main:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--mn-red-edge); }
+
+/* two to a line; one left over takes the whole line, so a hidden button leaves no hole */
+#menu .mn-grid { display: flex; flex-wrap: wrap; gap: calc(var(--b) * .55); padding-bottom: 5px; }
+#menu .mn-grid > .mn-key { flex: 1 1 calc(50% - var(--b)); }
+#options .mn-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--b) * .55); padding-bottom: 5px; }
+
+:is(#menu, #confirm, #options) .mn-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35em;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px .5em;
+  border-radius: 14px;
+  background: var(--st-tile);
+  color: var(--st-cream);
+  font-size: .95em;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  box-shadow: 0 5px 0 var(--st-tile-edge);
+}
+:is(#menu, #confirm, #options) .mn-key:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--st-tile-edge); }
+:is(#menu, #options) .mn-key[aria-pressed="true"] {
+  background: var(--st-pop);
+  color: var(--st-ink);
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 var(--mn-pop-edge), inset 0 0 0 2.5px var(--st-ink);
+}
+/* the chosen key's check mark, drawn by CSS so main.js can keep writing the key's words */
+:is(#menu, #options) .mn-key[aria-pressed="true"]::before {
+  content: "";
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.8' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.8' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ---------- rows and their labels ---------- */
+:is(#menu, #options) .mn-row { min-width: 0; }
+:is(#menu, #options) .mn-lab {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  margin: 0 0 .7em;
+  font-size: .74em;
+  font-weight: 900;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+}
+:is(#menu, #options) .mn-lab::before {
+  content: "";
+  flex: none;
+  width: 1.5em;
+  height: .62em;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--st-red) 0 26%, transparent 26% 37%, var(--st-orange) 37% 63%, transparent 63% 74%, var(--st-pop) 74%);
+}
+
+/* ---------- picture tiles, as on the set-up screen ---------- */
+#menu .mn-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--b) * .65); padding: 2px 2px 6px; }
+#menu .mn-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 5px 0;
+  border-radius: 16px;
+  background: var(--st-tile);
+  color: var(--st-cream);
+  font-size: 1em; /* a button does not take its size from the card by itself */
+  text-align: center;
+  box-shadow: 0 5px 0 var(--st-tile-edge);
+}
+#menu .mn-pic { position: relative; display: block; aspect-ratio: 4 / 3; border-radius: 11px; overflow: hidden; background: #0a1a14; }
+#menu .mn-pic img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
+#menu .mn-pic img:not([src]), #menu .mn-pic img.mn-broken { visibility: hidden; }
+#menu .mn-name { display: block; padding: .45em 2px .5em; font-size: .9em; font-weight: 900; line-height: 1.15; overflow-wrap: anywhere; }
+#menu .mn-has-cap .mn-name { padding-bottom: .25em; }
+#menu .mn-cap { display: block; padding: 0 3px .6em; font-size: .72em; font-weight: 600; line-height: 1.25; color: var(--st-cream-dim); }
+#menu .mn-tile:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--st-tile-edge); }
+#menu .mn-tile[aria-pressed="false"] .mn-pic { opacity: .88; }
+#menu .mn-tile[aria-pressed="true"] {
+  background: var(--st-pop);
+  color: var(--st-ink);
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 var(--mn-pop-edge), inset 0 0 0 3px var(--st-ink);
+}
+#menu .mn-tile[aria-pressed="true"] .mn-pic { box-shadow: 0 0 0 2px var(--st-ink); }
+#menu .mn-tile[aria-pressed="true"] .mn-cap { color: var(--st-ink); }
+/* the tick on the chosen tile's top right corner: a shape, not only a colour */
+#menu .mn-tile[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: -8px;
+  right: -7px;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  border: 2.5px solid var(--st-cream);
+  border-radius: 50%;
+  background: var(--st-ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.8' fill='none' stroke='%23f6ebd0' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 15px 15px no-repeat;
+}
+
+/* ---------- More, and the screen-stays-on line ---------- */
+/* no row when none of its buttons is offered in this game */
+#menu .mn-extra:not(:has(.mn-key:not(.hidden))) { display: none; }
+#menu .mn-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  width: 100%;
+  min-height: 44px;
+  border-top: 2px solid rgba(15, 51, 40, .18);
+  background: none;
+  color: var(--st-ink);
+  font-size: .9em;
+  font-weight: 800;
+}
+#menu .mn-more::after { content: ""; width: .45em; height: .45em; margin-top: -.25em; border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+#menu .mn-more[aria-expanded="true"]::after { margin-top: .25em; transform: rotate(-135deg); }
+#menu .mn-extra .mn-grid { padding-top: calc(var(--b) * .4); }
+#menu .mn-wake { margin: 0; font-size: .78em; text-align: center; color: #3c5a4f; }
+
+/* ---------- sizes ---------- */
+@media (max-width: 560px) {
+  :is(#menu, #confirm, #options) { --b: 15px; }
+  #menu .mn-tiles { gap: 9px; }
+}
+/* short screens (a phone on its side): a smaller band, so the body keeps room to scroll */
+@media (max-height: 500px) {
+  #menu .mn-band { padding-top: 6px; }
+  #menu .mn-title { font-size: 1.4em; }
+  #menu .mn-way { margin: .2em 0 .5em; }
+}
+/* a screen held sideways: the pictures on the left, Resume and the buttons on the right, so nothing
+   a player needs is below the fold. `mn-two` is set by main.js when the game has picture rows. */
+@media (orientation: landscape) and (min-width: 700px) {
+  #menu.mn-two .mn-card { max-width: 54em; }
+  #menu.mn-two .mn-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: calc(var(--b) * 1.4);
+    align-items: start;
+  }
+  #menu.mn-two :is(.mn-pics, .mn-acts) { display: flex; flex-direction: column; gap: calc(var(--b) * 1.05); min-width: 0; }
+  #menu.mn-two .mn-pics { grid-column: 1; grid-row: 1 / 3; }
+  #menu.mn-two .mn-main { grid-column: 2; grid-row: 1; }
+  #menu.mn-two .mn-acts { grid-column: 2; grid-row: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#menu, #confirm, #options) button { transition: none; }
+}

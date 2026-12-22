@@ -33,6 +33,7 @@ const CORE = [
   'hud.css',
   'start.css',
   'setup.css',
+  'menu.css',
   'main.js',
   'start.js',
   'start-boot.js',

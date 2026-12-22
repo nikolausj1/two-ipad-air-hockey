@@ -123,11 +123,6 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
 .seg.seg-wrap { flex-wrap: wrap; }
 .seg.seg-wrap .btn { flex: 0 0 calc((100% - 20px) / 3); font-size: 20px; padding-left: 6px; padding-right: 6px; }
 
-/* The bowling menu's lane theme: a labelled row of three finger-sized choices. */
-.menu-look { display: flex; flex-direction: column; gap: 8px; }
-.menu-look .seg { gap: 8px; }
-.menu-look .seg .btn { font-size: 17px; padding: 10px 4px; min-height: 52px; }
-
 /* ---------- Lobby ---------- */
 #lobby {
   position: fixed;
@@ -350,13 +345,7 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
 .card-title { margin: 0; font-size: 26px; text-align: center; color: var(--brass-light); }
 .card-text { margin: 0; font-size: 20px; text-align: center; line-height: 1.35; }
 .overlay .card .note { color: #cfc3a6; }
-#menu .card .note:empty { display: none; }
-#menu .card .note { font-size: 17px; letter-spacing: 0.14em; text-transform: uppercase; font-style: normal; color: var(--brass-light); }
-/* The screen-stays-on line is a quiet aside, not a heading. */
-#menu .card #m-wake { font-size: 14px; letter-spacing: 0; text-transform: none; font-style: italic; color: #cfc3a6; }
-
 #options { z-index: 20; }
-#opt-level-row { display: flex; flex-direction: column; gap: 6px; }
 
 /* ---------- Tuning panel ---------- */
 .panel {

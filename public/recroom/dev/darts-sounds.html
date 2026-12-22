@@ -12,11 +12,10 @@
   h2 { margin: 18px 0 6px; font-size: 14px; color: var(--amber); font-weight: 600; }
   #status { padding: 6px 8px; background: var(--deep); border-radius: 6px; color: var(--dim); }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  button, select, input[type=text] { font: inherit; padding: 8px 12px; background: #1d2d3a; color: var(--cream); border: 1px solid var(--amber-dark); border-radius: 6px; }
+  button, select { font: inherit; padding: 8px 12px; background: #1d2d3a; color: var(--cream); border: 1px solid var(--amber-dark); border-radius: 6px; }
   button:active { background: var(--amber-dark); color: #000; }
   #stop { border-color: #a33; }
   input[type=range] { width: 200px; vertical-align: middle; }
-  input[type=text] { width: 280px; }
   table { border-collapse: collapse; width: 100%; }
   td, th { padding: 4px 6px; font-weight: 400; vertical-align: top; text-align: left; border-top: 1px solid #1d2d3a; }
   th { color: var(--cream); white-space: nowrap; }
@@ -33,7 +32,7 @@
   <div class="row">
     <label>Volume <input type="range" id="vol" min="0" max="1.5" step="0.05" value="1"> <output id="volOut">1.00</output></label>
     <button id="stop">Stop everything</button>
-    <button id="prime">prime()</button> <button id="warm">warm()</button>
+    <button id="warm">warm()</button>
   </div>
 
   <h2>The dart and the board</h2>
@@ -58,16 +57,6 @@
   <h2>The end of a match</h2>
   <table id="match"></table>
 
-  <h2>The caller (the device's own speech)</h2>
-  <div class="row">
-    <input type="text" id="sayText" value="one hundred and eighty">
-    <button id="sayBtn">Say it</button>
-    <button data-say="game shot">game shot</button>
-    <button data-say="bust">bust</button>
-    <button data-say="winner">winner</button>
-  </div>
-  <p class="look" id="voices">Voices: not asked yet.</p>
-  <p class="look">What should be heard: a calm, slightly slow, low voice, British if the device has one. A new line cuts off the last. "Stop everything" silences it.</p>
 </main>
 <script type="module" src="./darts-sounds.js"></script>
 </body>

@@ -1,5 +1,5 @@
-// Darts sound: Web Audio only, synthesised, no sample files. Plus the caller's voice, which is the
-// device's own speech (speechSynthesis).
+// Darts sound: Web Audio only, synthesised, no sample files. Nothing is spoken: say() is where a
+// recorded announcer will go.
 //
 //   const sounds = createDartsSounds(audio);   // audio = the shell's createAudio()
 //   sounds.thud(0.7, look);  sounds.call('180', look);  sounds.say('one hundred and eighty');
@@ -517,7 +517,6 @@ export const _bake = { bakeHits, bakeSoft, bakeCrowd, bakeIR, assembleChalk, mul
 
 const FADE_TC = 0.025; // quiet(): time constant of the fade, seconds
 const FADE_STOP = 0.2; // quiet(): sources stop this long after (8 time constants)
-const SAY_DELAY_MS = 80; // say(): wait after a cancel() before the next phrase (WebKit drops it otherwise)
 
 export function createDartsSounds(audio) {
   let ctx = null;
@@ -1377,157 +1376,11 @@ export function createDartsSounds(audio) {
     }
   }
 
-  // --- the caller ---------------------------------------------------------------------------
+  // --- the announcer ------------------------------------------------------------------------
 
-  function speech() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : {};
-    const ss = g.speechSynthesis;
-    const U = g.SpeechSynthesisUtterance;
-    if (!ss || typeof U !== 'function' || typeof ss.speak !== 'function') return null;
-    return { ss, U };
-  }
-
-  let sayTimer = null; // the delayed phrase after a cancel(), newest wins
-  let curU = null; // the utterance being spoken, held until onend/onerror (WebKit may collect it otherwise)
-  let curAt = 0;
-  let primed = false;
-  let primeU = null;
-  let primeAt = 0;
-
-  function clearSayTimer() {
-    if (sayTimer !== null) {
-      try {
-        clearTimeout(sayTimer);
-      } catch {
-        /* ignore */
-      }
-      sayTimer = null;
-    }
-  }
-
-  function cancelSpeech(sp) {
-    try {
-      if (sp) sp.ss.cancel();
-    } catch {
-      /* ignore */
-    }
-  }
-
-  function speakNow(sp, str) {
-    const u = new sp.U(str);
-    let voices = [];
-    try {
-      voices = (typeof sp.ss.getVoices === 'function' && sp.ss.getVoices()) || [];
-    } catch {
-      voices = [];
-    }
-    const gb = Array.from(voices).filter((v) => v && typeof v.lang === 'string' && v.lang.replace('_', '-').toLowerCase() === 'en-gb');
-    // prefer one that lives on the device (it answers at once) over a network voice
-    const v = gb.find((x) => x.localService) || gb[0];
-    if (v) u.voice = v;
-    u.lang = 'en-GB';
-    u.rate = 0.9;
-    u.pitch = 0.8;
-    u.volume = 1;
-    const done = () => {
-      if (curU === u) curU = null;
-    };
-    u.onstart = () => {
-      primed = true; // speech works: no need to prime any more
-    };
-    u.onend = () => {
-      primed = true;
-      done();
-    };
-    u.onerror = done;
-    curU = u;
-    curAt = Date.now();
-    sp.ss.speak(u);
-  }
-
-  // The caller's voice: speechSynthesis, a British voice if there is one (asked again at each call,
-  // since voices may load late), a little slow and low. A silent no-op with no speech or before
-  // sound is unlocked; with sound off it also stops a phrase. A new call replaces one still
-  // speaking: cancel only if something is speaking or pending, then speak after SAY_DELAY_MS
-  // (WebKit drops a speak() straight after a cancel()); the newest phrase wins.
-  function say(text) {
-    try {
-      if (audio && audio.enabled === false) {
-        clearSayTimer();
-        curU = null;
-        cancelSpeech(speech());
-        return;
-      }
-      if (!audio || !audio.output) return;
-      const sp = speech();
-      if (!sp) return;
-      const raw = typeof text === 'number' && Number.isFinite(text) ? String(text) : typeof text === 'string' ? text : '';
-      const str = raw.trim().slice(0, 80).toLowerCase();
-      if (!str) return;
-      let busy = false;
-      try {
-        busy = !!(sp.ss.speaking || sp.ss.pending);
-      } catch {
-        busy = false;
-      }
-      const waiting = sayTimer !== null;
-      clearSayTimer();
-      if (busy) cancelSpeech(sp);
-      if (busy || waiting) {
-        sayTimer = setTimeout(() => {
-          sayTimer = null;
-          try {
-            if (audio && audio.enabled === false) return;
-            speakNow(sp, str);
-          } catch {
-            /* ignore */
-          }
-        }, SAY_DELAY_MS);
-        return;
-      }
-      speakNow(sp, str);
-    } catch {
-      /* the caller must never break the game */
-    }
-  }
-
-  // WebKit ignores speak() until one call has been made inside a user gesture. The shell calls
-  // this from every gesture: the first time with speech there and sound on (and no real phrase
-  // speaking or waiting) it speaks one silent utterance, then does nothing more. Cheap, never throws.
-  function prime() {
-    try {
-      if (primed) return;
-      if (audio && audio.enabled === false) return;
-      if (primeU && Date.now() - primeAt < 5000) return; // one silent utterance outstanding at a time
-      const sp = speech();
-      if (!sp) return;
-      if (sayTimer !== null) return;
-      if (curU && Date.now() - curAt < 10000) return;
-      let busy = false;
-      try {
-        busy = !!(sp.ss.speaking || sp.ss.pending);
-      } catch {
-        busy = false;
-      }
-      if (busy) return;
-      const u = new sp.U('');
-      u.volume = 0;
-      const ok = () => {
-        primed = true; // it spoke (or at least began): primed for good
-        if (primeU === u) primeU = null;
-      };
-      u.onstart = ok;
-      u.onend = ok;
-      u.onerror = () => {
-        if (primeU === u) primeU = null; // refused (e.g. not-allowed): the next gesture tries again
-      };
-      primeU = u;
-      primeAt = Date.now();
-      sp.ss.speak(u);
-    } catch {
-      primeU = null;
-    }
-  }
+  // Plays nothing yet: the recorded announcer will go here (the owner, 2026-12-22). play.js already
+  // chooses the phrases and calls this at the right moments.
+  function say(text) {}
 
   // --- warm up ----------------------------------------------------------------------------
 
@@ -1572,13 +1425,6 @@ export function createDartsSounds(audio) {
   // --- stop everything ------------------------------------------------------------------
 
   function quiet() {
-    clearSayTimer();
-    curU = null;
-    try {
-      cancelSpeech(speech());
-    } catch {
-      /* ignore */
-    }
     try {
       if (!ctx) return;
       const now = ctx.currentTime;
@@ -1614,7 +1460,6 @@ export function createDartsSounds(audio) {
     power: guard(power),
     call: guard(call),
     say,
-    prime,
     warm,
     win: guard(win),
     lose: guard(lose),

@@ -40,7 +40,7 @@
 // prints from it; shuffleboard's card is the HUD's, so its strips are hung here.
 // Two iPads tell each other their own tally with the link message `tix`.
 
-import { createLobby, TUNING_KEY } from './lobby.js';
+import { createLobby, TUNING_KEY, SCENES, STYLES, setTile, watchPictures, gameName, wayLine } from './lobby.js';
 import { createTable } from './table.js';
 import { PHASE } from './turns.js';
 import { createFlick, bindFlickPointer } from './flick.js';
@@ -97,6 +97,10 @@ const el = {
   mChange: $('m-change'),
   mLeave: $('m-leave'),
   mCode: $('m-code'),
+  mTitle: $('m-title'),
+  mBody: $('m-body'),
+  mMore: $('m-more'),
+  mMoreGroup: $('m-more-group'),
   tune: $('tune'),
   calib: $('calib'),
   calibText: $('calib-text'),
@@ -349,7 +353,7 @@ for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
     type,
     () => {
       audio.unlock();
-      // A game with a spoken caller (darts) has the same rule for speech, so it is told too.
+      // A game may have work of its own once sound is unlocked (darts bakes its sounds), so it is told too.
       if (type !== 'pointerdown' && play && play.prime) play.prime();
     },
     { capture: true, passive: true },
@@ -547,12 +551,17 @@ function underWay() {
   return !!(m && !m.over && (m.round > 1 || m.left[0] + m.left[1] < 2 * PUCKS_EACH));
 }
 
-/** The menu's way-out rows for this session. */
+/** The menu's band and way-out rows for this session. */
 function markMenu() {
   show(el.mChange, !!session);
   // One iPad: Change game is the way out (Back on the games list goes Home).
   show(el.mLeave, !!session && !isSolo());
-  if (el.mCode) el.mCode.textContent = session && session.code ? `Table ${session.code}` : 'One iPad';
+  if (!session) return;
+  const game = session.game || 'shuffleboard'; // one device's shuffleboard carries no game name
+  el.mTitle.textContent = gameName(game);
+  // Shuffleboard's two players on one device carry no `pass`: no computer means two of them.
+  const way = session.pass || (game === 'shuffleboard' && !session.bot) ? 'pass' : 'bot';
+  el.mCode.textContent = session.code ? `Table ${session.code}` : wayLine(way, game, !!session.bot);
 }
 
 /** A guest has the host's `cfg`: build the game it names (shuffleboard when it names none). */
@@ -1527,8 +1536,21 @@ function openMenu() {
   markView();
   markBounce();
   if (flick && flick.held) flick.cancel();
+  openMore(false);
+  // Side by side on a screen held sideways, when the game has picture rows to put on the left (menu.css).
+  el.menu.classList.toggle('mn-two', !!el.menu.querySelector('.mn-pics > .mn-row:not(.hidden)'));
   show(el.menu, true);
+  el.mBody.scrollTop = 0; // once shown: a hidden box cannot be scrolled
 }
+
+/** The rarely used controls, closed each time the menu opens (menu.css hides the row when it has none). */
+function openMore(on) {
+  el.mMore.setAttribute('aria-expanded', on ? 'true' : 'false');
+  show(el.mMoreGroup, on);
+  if (on) el.mMoreGroup.scrollIntoView({ block: 'nearest' }); // at the foot of a short screen
+}
+el.mMore.addEventListener('click', () => openMore(el.mMore.getAttribute('aria-expanded') !== 'true'));
+watchPictures(el.menu, 'mn');
 
 function closeMenu() {
   menuOpen = false;
@@ -1540,7 +1562,8 @@ el.mResume.addEventListener('click', closeMenu);
 el.mClear.addEventListener('click', () => {
   closeMenu();
   if (running && play) {
-    const q = isSolo() ? 'Start a new game? The score goes back to 0.' : 'Start a new game? Both scores go back to 0.';
+    // Not "the score goes back to 0": darts counts down from 501.
+    const q = isSolo() ? 'Start a new game? This one ends.' : 'Start a new game? This one ends on both iPads.';
     if (play.underWay) ask(q, 'New game', () => play && play.restart());
     else play.restart();
     return;
@@ -1570,14 +1593,14 @@ el.mGap.addEventListener('click', () => {
 /** The theme row in the game's own words: its label and the names of its three looks. */
 function wordLook() {
   if (!el.mLook || !play || !play.setLook) return;
-  const label = el.mLook.querySelector('.field-label');
+  const label = el.mLook.querySelector('.mn-lab');
   if (label) label.textContent = play.lookLabel || 'Scene';
   const names = play.looks || [];
+  const { art = [], caps = [] } = SCENES[session.game] || {};
   for (const b of el.mLook.querySelectorAll('[data-look]')) {
-    const name = names[Number(b.dataset.look)];
-    if (name) b.textContent = name;
-    // A game with fewer looks than the row has buttons hides the spare ones.
-    b.classList.toggle('hidden', !name);
+    const i = Number(b.dataset.look);
+    // A game with fewer looks than the row has tiles hides the spare ones.
+    setTile(b, names[i], art[i], caps[i], 'mn');
   }
 }
 
@@ -1625,7 +1648,10 @@ function duoMachine(to, by) {
 /** Mark the Skee Ball machine in use on the menu's row. */
 function markMachine(in3d) {
   if (!el.mMachine) return;
+  const { names, art, caps } = STYLES.alley;
   for (const b of el.mMachine.querySelectorAll('[data-machine]')) {
+    const i = b.dataset.machine === '3d' ? 1 : 0;
+    setTile(b, names[i], art[i], caps[i], 'mn');
     const on = (b.dataset.machine === '3d') === !!in3d;
     b.classList.toggle('selected', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1638,39 +1664,48 @@ if (el.mMachine) {
       const s = session;
       if (!running || !play || !s || s.game !== 'alley') return;
       const to = b.dataset.machine === '3d' ? '3d' : 'classic';
-      if (!isSolo()) {
-        // Two iPads: one machine for both. The host changes it; a guest asks the host.
-        const i = to === '3d' ? 1 : 0;
-        if (i === (playIs3d ? 1 : 0)) return;
-        if (s.mode === 'host') duoMachine(i, 'host');
-        else if (send({ t: 'style', style: i })) toast('The other iPad is asked to change the view.');
-        return;
-      }
-      if (!machineChoice(s)) return;
-      if (to === machineWanted()) return;
-      try {
-        localStorage.setItem(MACHINE_KEY, to);
-      } catch {
-        /* private browsing: the choice lasts for this game only if it cannot be saved, and not even that */
-      }
-      // The game under way is given up: the other machine starts a fresh one.
-      const go = () => {
-        if (session !== s || !running) return;
-        startRunner(s);
-        if (to === '3d' && !skee3dBroken) toast('First person view. Change back in this menu at any time.');
-      };
-      if (to === '3d' && !skee3d) {
-        toast('Loading the first person view.');
-        loadSkee3d().then(go, (err) => {
-          // The game under way goes on, on the classic machine.
-          console.error(err);
-          skee3dBroken = true;
-          show(el.mMachine, false);
-          toast('First person cannot run here. This is the overhead view.');
-        });
-      } else go();
+      const same = isSolo() ? !machineChoice(s) || to === machineWanted() : (to === '3d') === !!playIs3d;
+      if (same) return;
+      // The other machine starts a fresh game, so a game under way is asked about first.
+      if (play.underWay) ask('Change the view? A new game starts.', 'Change view', () => session === s && running && play && changeMachine(s, to));
+      else changeMachine(s, to);
     });
   }
+}
+
+/** The menu's Skee Ball row, once the player is sure: the other machine (`to`: 'classic' or '3d'). */
+function changeMachine(s, to) {
+  if (!isSolo()) {
+    // Two iPads: one machine for both. The host changes it; a guest asks the host.
+    const i = to === '3d' ? 1 : 0;
+    if (i === (playIs3d ? 1 : 0)) return;
+    if (s.mode === 'host') duoMachine(i, 'host');
+    else if (send({ t: 'style', style: i })) toast('The other iPad is asked to change the view.');
+    return;
+  }
+  if (!machineChoice(s)) return;
+  if (to === machineWanted()) return;
+  try {
+    localStorage.setItem(MACHINE_KEY, to);
+  } catch {
+    /* private browsing: the choice lasts for this game only if it cannot be saved, and not even that */
+  }
+  // The game under way is given up: the other machine starts a fresh one.
+  const go = () => {
+    if (session !== s || !running) return;
+    startRunner(s);
+    if (to === '3d' && !skee3dBroken) toast('First person view. Change back in this menu at any time.');
+  };
+  if (to === '3d' && !skee3d) {
+    toast('Loading the first person view.');
+    loadSkee3d().then(go, (err) => {
+      // The game under way goes on, on the classic machine.
+      console.error(err);
+      skee3dBroken = true;
+      show(el.mMachine, false);
+      toast('First person cannot run here. This is the overhead view.');
+    });
+  } else go();
 }
 
 // ---------------------------------------------------------------------------
@@ -1774,6 +1809,9 @@ function setShuffleView(v) {
 }
 
 /** The row for the game on screen: { label, names, cur, set(i), said(i) }, or null when it has none. */
+/** The games whose View change gives up the game under way (their runners say so in the line they return). */
+const VIEW_RESTARTS = ['bowling', 'cornhole'];
+
 function viewChoice() {
   if (!running || !session) return null;
   if (!play) {
@@ -1809,13 +1847,13 @@ function markView() {
   const c = viewChoice();
   show(el.mView, !!c);
   if (!c) return;
-  const label = el.mView.querySelector('.field-label');
+  const label = el.mView.querySelector('.mn-lab');
   if (label) label.textContent = c.label;
+  // Shuffleboard's view is its set-up screen's "scene" row; the other games' views are styles.
+  const { art = [], caps = [] } = (play ? STYLES[session.game] : SCENES.shuffleboard) || {};
   for (const b of el.mView.querySelectorAll('[data-view]')) {
     const i = Number(b.dataset.view);
-    const name = c.names[i];
-    b.textContent = name || '';
-    b.classList.toggle('hidden', !name);
+    setTile(b, c.names[i], art[i], caps[i], 'mn');
     const on = i === c.cur;
     b.classList.toggle('selected', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1828,10 +1866,17 @@ if (el.mView) {
       const c = viewChoice();
       const i = Number(b.dataset.view);
       if (!c || !c.names[i] || i === c.cur) return;
-      // A runner's own row says its line itself; shuffleboard's has `said`.
-      const line = c.set(i);
-      toast(typeof line === 'string' ? line : c.said(i));
-      markView();
+      const s = session;
+      const go = () => {
+        if (session !== s || !running) return;
+        // A runner's own row says its line itself; shuffleboard's has `said`.
+        const line = c.set(i);
+        toast(typeof line === 'string' ? line : c.said(i));
+        markView();
+      };
+      // Bowling's lane and Cornhole's board move with the view, so the game under way starts again: ask first.
+      if (play && VIEW_RESTARTS.includes(s.game) && play.underWay) ask('Change the view? A new game starts.', 'Change view', go);
+      else go();
     });
   }
 }
@@ -2174,7 +2219,7 @@ function markWake(state) {
     lock: 'Screen stays on while you play',
     video: 'Screen stays on while you play',
     touch: 'Touch the table once to keep the screen on',
-    refused: 'This iPad will not keep its screen on. Is Low Power Mode on?',
+    refused: 'The screen will not stay on. Is Low Power Mode on?',
     none: 'This browser cannot keep the screen on',
   }[state] || '';
   el.mWake.textContent = words;

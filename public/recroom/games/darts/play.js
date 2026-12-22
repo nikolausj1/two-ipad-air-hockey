@@ -60,9 +60,10 @@ export function loadDartsTuning() {
   return sanitizeTuning(loadJson(TUNING_KEY));
 }
 
+/** This device's way of throwing: the one it chose, or pure flick if it never chose (the owner, 2026-12-22). */
 function loadThrowMode() {
   const v = loadJson(THROW_KEY);
-  return THROW_MODES.includes(v) ? v : THROW_MODES[0];
+  return THROW_MODES.includes(v) ? v : 'flick';
 }
 
 /**
@@ -1434,12 +1435,11 @@ export function createPlay(o) {
     applyState: (msg) => table.applyState(msg),
 
     /**
-     * The shell calls this inside every touch that iOS counts as one (not pointerdown): the caller's
-     * voice may only start from such a touch, and the sounds bake once sound is unlocked.
+     * The shell calls this inside every touch that iOS counts as one (not pointerdown): the sounds
+     * bake once sound is unlocked.
      */
     prime() {
       if (disposed) return;
-      if (sfx.prime) sfx.prime();
       if (sfx.warm) sfx.warm();
     },
 

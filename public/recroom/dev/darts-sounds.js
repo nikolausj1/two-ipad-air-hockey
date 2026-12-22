@@ -1,5 +1,5 @@
 // The owner's page for the darts sounds: one button per sound, per look where it differs, with a
-// line of plain words under each saying what should be heard, and a box for the caller's voice.
+// line of plain words under each saying what should be heard.
 import { createAudio } from '../audio.js';
 import { createDartsSounds } from '../games/darts/sounds.js';
 
@@ -29,7 +29,7 @@ const S = createDartsSounds(pageAudio);
 
 const status = $('status');
 function refresh() {
-  status.textContent = 'Audio: ' + (audio.output ? 'running' : 'not running (' + audio.state + ')') + '. Speech: ' + (typeof speechSynthesis !== 'undefined' ? 'available' : 'not available in this browser');
+  status.textContent = 'Audio: ' + (audio.output ? 'running' : 'not running (' + audio.state + ')');
 }
 function press(fn) {
   return () => {
@@ -143,22 +143,6 @@ for (const [kind, [what, words]] of Object.entries(CALLS)) {
 row('match', 'win(look)', [0, 1, 2].map((look) => ({ buttons: [['look ' + look, () => S.win(look)]], words: ['Three bells climbing and a cheer', 'A rising chip run and a held note', 'A sweep, a gated chord and a sub drop'][look] })));
 row('match', 'lose(look)', [0, 1, 2].map((look) => ({ buttons: [['look ' + look, () => S.lose(look)]], words: ['Two soft falling notes and a small groan', 'Three falling chip notes and a low one', 'A falling sweep and a low drop'][look] })));
 
-// ---- the caller -------------------------------------------------------------------------------------------------------
-$('sayBtn').addEventListener('pointerdown', press(() => S.say($('sayText').value)));
-for (const b of document.querySelectorAll('[data-say]')) b.addEventListener('pointerdown', press(() => S.say(b.dataset.say)));
-function listVoices() {
-  if (typeof speechSynthesis === 'undefined') {
-    $('voices').textContent = 'Voices: no speechSynthesis in this browser, so say() is silent here.';
-    return;
-  }
-  const v = speechSynthesis.getVoices();
-  const gb = v.filter((x) => /^en[-_]gb$/i.test(x.lang));
-  $('voices').textContent = 'Voices: ' + v.length + ' on this device, ' + gb.length + ' British English' + (gb.length ? ' (' + gb.map((x) => x.name).join(', ') + ')' : ' (the default voice will speak)') + '.';
-}
-listVoices();
-if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener('voiceschanged', listVoices);
-
 $('stop').addEventListener('pointerdown', press(() => S.quiet()));
-$('prime').addEventListener('pointerdown', press(() => S.prime()));
 $('warm').addEventListener('pointerdown', press(() => S.warm()));
 refresh();

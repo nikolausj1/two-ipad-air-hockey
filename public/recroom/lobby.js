@@ -42,7 +42,7 @@ export const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller puc
 // before this iPad has chosen here. Shuffleboard's "scene" is its view: overhead, first person, or the long table (First person; a saved 2 is choice 1).
 // `art`: the set-up screen's picture for each name, in the same order (setup-art/, CONTRACT.md section 47).
 // `caps`: a short line under each name, on a View row only (shuffleboard's row is one).
-const SCENES = {
+export const SCENES = {
   shuffleboard: { label: 'View', names: ['Overhead', 'First person'], saved: TUNING_KEY, field: 'view3d', art: ['shuffle-overhead', 'shuffle-fp'], caps: ['From above', 'Down the table'] },
   bowling: { label: 'Scene', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1', art: ['bowl-fifties', 'bowl-seventies', 'bowl-cosmic'] },
   darts: { label: 'Scene', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1', art: ['darts-pub', 'darts-arcade', 'darts-cosmic'] },
@@ -96,13 +96,64 @@ const PICKS = {
 // machine, camera or physics for the same game. `def` is the one a game starts in until somebody
 // chooses; `duo` and `one` say where the row is offered (two iPads, one iPad).
 // `art` and `caps`: the set-up screen's pictures and the line under each name, as for SCENES. Every one is a View row.
-const STYLES = {
+export const STYLES = {
   hoops: { label: 'View', names: ['Close up', 'First person'], def: 0, duo: true, one: true, art: ['view-hoops-close', 'view-hoops-fp'], caps: ['The hoop fills the screen', 'Standing at the rail'] },
   bowling: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: true, art: ['view-bowl-over', 'view-bowl-fp'], caps: ['From above', 'Down the lane'] },
   darts: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: true, art: ['view-darts-over', 'view-darts-fp'], caps: ['From above', 'From behind the dart'] },
   alley: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: false, art: ['view-skee-over', 'view-skee-fp'], caps: ['From above', 'Standing at the machine'] },
   cornhole: { label: 'View', names: ['Near', 'Far'], def: 0, duo: true, one: true, art: ['view-corn-near', 'view-corn-far'], caps: ['A short throw', 'A long throw'] },
 };
+
+// The next four are shared with the in-game menu (main.js, menu.css), so the two say and show the same.
+
+/** A game's name; no game name means shuffleboard. */
+export function gameName(g) {
+  if (g === 'bowling') return 'Bowling';
+  if (g === 'darts') return 'Darts';
+  if (g === 'cornhole') return 'Cornhole';
+  if (g === 'hoops') return HOOPS_NAME;
+  if (g === 'airhockey') return 'Air Hockey';
+  return g === 'alley' ? NAME : 'Shuffleboard';
+}
+
+/**
+ * How a game is being played, on one device ('bot' is on your own, 'pass') or two ('duo'). `bot`:
+ * the computer is the other player. The set-up screen knows that only for the games where on your
+ * own always means the computer; a game under way says which it is.
+ */
+export function wayLine(way, game, bot = AGAINST_BOT.includes(game)) {
+  return way === 'bot' && bot ? 'Against the computer' : WAY_LINE[way] || WAY_LINE.duo;
+}
+
+/** One picture tile: its name, picture and (a View row) caption, or hidden when the row has no such choice. `p` is the class prefix of the screen it is on. */
+export function setTile(b, name, art, cap, p = 'su') {
+  const label = b.querySelector(`.${p}-name`);
+  if (label) label.textContent = name || '';
+  const capEl = b.querySelector(`.${p}-cap`);
+  if (capEl) {
+    capEl.textContent = (name && cap) || '';
+    capEl.classList.toggle('hidden', !(name && cap));
+  }
+  b.classList.toggle(`${p}-has-cap`, !!(name && cap));
+  const img = b.querySelector('img');
+  if (img) {
+    const src = name && art ? ART_DIR + art + '.jpg' : '';
+    if (!src) img.removeAttribute('src');
+    else if (img.getAttribute('src') !== src) {
+      img.classList.remove(`${p}-broken`);
+      img.setAttribute('src', src);
+    }
+  }
+  b.classList.toggle('hidden', !name);
+}
+
+/** A picture that does not load leaves the tile's dark frame and its name (the `-broken` rule in the screen's CSS). */
+export function watchPictures(root, p) {
+  for (const img of root.querySelectorAll(`.${p}-pic img`)) {
+    img.addEventListener('error', () => img.classList.add(`${p}-broken`));
+    img.addEventListener('load', () => img.classList.remove(`${p}-broken`));
+  }
+}
 
 /** Which meaning the saved style numbers have (see cleanStyles). */
 const STYLES_REV = 2;
@@ -894,32 +945,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   }
 
   // --- wiring -------------------------------------------------------------------
-  /** One picture tile on the set-up screen: its name, picture and (a View row) caption, or hidden when the row has no such choice. */
-  function setTile(b, name, art, cap) {
-    const label = b.querySelector('.su-name');
-    if (label) label.textContent = name || '';
-    const capEl = b.querySelector('.su-cap');
-    if (capEl) {
-      capEl.textContent = (name && cap) || '';
-      capEl.classList.toggle('hidden', !(name && cap));
-    }
-    b.classList.toggle('su-has-cap', !!(name && cap));
-    const img = b.querySelector('img');
-    if (img) {
-      const src = name && art ? ART_DIR + art + '.jpg' : '';
-      if (!src) img.removeAttribute('src');
-      else if (img.getAttribute('src') !== src) {
-        img.classList.remove('su-broken');
-        img.setAttribute('src', src);
-      }
-    }
-    b.classList.toggle('hidden', !name);
-  }
-  // A picture that does not load leaves the tile's dark frame and its name (setup.css .su-broken).
-  for (const img of document.querySelectorAll('#screen-setup .su-pic img')) {
-    img.addEventListener('error', () => img.classList.add('su-broken'));
-    img.addEventListener('load', () => img.classList.remove('su-broken'));
-  }
+  watchPictures($('screen-setup'), 'su');
   // The foot's height, for setup.css: on a phone the Start button fills the foot, so the ticket tag
   // in the bottom right corner (main.js's booth) is lifted above it.
   const setupFoot = document.querySelector('#screen-setup .su-foot');
@@ -958,15 +984,6 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (g === 'bowling' || g === 'darts' || g === 'cornhole' || g === 'airhockey') return true;
     return false;
   }
-  function gameName(g) {
-    if (g === 'bowling') return 'Bowling';
-    if (g === 'darts') return 'Darts';
-    if (g === 'cornhole') return 'Cornhole';
-    if (g === 'hoops') return HOOPS_NAME;
-    if (g === 'airhockey') return 'Air Hockey';
-    return g === 'alley' ? NAME : 'Shuffleboard';
-  }
-
   /** What the games screen says, for its other designs (CONTRACT-menu 2.1): read from the cards so the words stay in one place. */
   function pushLooks() {
     const games = [];
@@ -1081,7 +1098,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('btn-start').textContent = bowl ? 'Start bowling' : 'Start';
     // The band: the game's name, and under it the way it is being played.
     $('setup-title').textContent = gameName(settings.game);
-    $('setup-way').textContent = way === 'bot' && AGAINST_BOT.includes(settings.game) ? 'Against the computer' : WAY_LINE[room ? 'duo' : way] || WAY_LINE.duo;
+    $('setup-way').textContent = wayLine(room ? 'duo' : way, settings.game);
     $('setup-level-row').classList.toggle(
       'hidden',
       ah ? true : bowl || dart || corn ? !(way === 'bot' && (bowl ? settings.bowlSolo : corn ? settings.cornSolo : settings.dartSolo) === 'bot') : way !== 'bot' || alley || hoops,

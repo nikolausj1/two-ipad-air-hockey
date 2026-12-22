@@ -2358,3 +2358,49 @@ names are each game's `tuning.js` `LOOKS`). They do not change with the other ro
 **Left alone.** The old set-up rules in `style.css` (`.setup-row`, `.setup-actions`, `#setup-solo
 .btn`, `#setup-ahlevel .btn`) no longer match anything on this screen and are left in place.
 The mock files are unchanged; `dev/setup-mock/live.html` is a dev driver that opens the real screen in a frame.
+
+## 48. The in-game menu in Two tone (2026-12-22)
+
+The menu behind the round button, the confirm question (`#confirm`) and Match options (`#options`)
+wear the look of the set-up screen (section 47). What each control does is unchanged, and every id and
+`data-look`, `data-throw`, `data-machine`, `data-view` is as before. Styles are in `menu.css`: every
+rule is scoped to those three overlays, every class starts with `mn-`, and the `--st-*` colours are
+repeated there (start.css declares them on the lobby only).
+
+**The card.** `.mn-card`, 30em wide at most (upright), never taller than the screen: the band stays and
+`#m-body` scrolls.
+
+- **Band:** `#m-title` (the game's name) and `#m-code`: `Table ABCD` when two devices are linked,
+  else the set-up screen's way line (`wayLine` in `lobby.js`). Three stripes close it.
+- **Body, top to bottom:** Resume (red); Scene (`#m-look`); View (`#m-machine` for Skee Ball,
+  `#m-view` for the others); Throw (`#m-throw`, darts); New game or Restart match, Sound, Change
+  game, Leave table, two to a line (one left over takes the line); More; the screen-stays-on line.
+- **More** (`#m-more`, a button with `aria-expanded`) opens `#m-more-group`: Bounce-outs, Tuning,
+  Seam gap, Clear high score. It is closed each time the menu opens. `menu.css` hides the whole row
+  when none of the four is offered (with `:has`).
+- **Confirm and options:** the same card with the three stripes as a thin top edge and no band.
+- **Held sideways** (landscape, 700px wide or more): the body is two halves side by side, so the
+  buttons are never below the fold. `.mn-pics` (Scene, View, Throw) is on the left; Resume and
+  `.mn-acts` (the buttons, More, the screen line) are on the right, and the card is up to 54em wide.
+  `main.js` sets `mn-two` on `#menu` each time it opens when the game has a picture row; a game
+  with none (Air Hockey) keeps the one column. Upright, the two wrappers are `display: contents`.
+
+**Words and questions changed with it.**
+
+- The band's way line says `Against the computer` whenever the computer is the other player
+  (`session.bot`), which the set-up screen says only for Shuffleboard and Air Hockey.
+- A View change that gives up the game under way asks first: Bowling and Cornhole (`VIEW_RESTARTS`)
+  and Skee Ball's machine, with "Change the view? A new game starts." A fresh game changes at once.
+- New game asks "Start a new game? This one ends." (darts counts down, so no "back to 0").
+- The screen line says "The screen will not stay on", with no device named.
+- Darts lists Pure flick first in Throw: it is the default (CONTRACT-darts).
+
+**One source for the tiles.** `lobby.js` exports `SCENES`, `STYLES` (names, pictures, captions),
+`setTile` and `watchPictures` (which take the class prefix, `su` or `mn`), `gameName` and `wayLine`.
+The set-up screen and the menu both use them; there is no second table. Shuffleboard's View tiles
+come from `SCENES.shuffleboard`, the other View tiles from `STYLES`. The menu's names still come
+from the running game (`play.looks`, `play.styles`), which are the same words. A picture's `src` is
+set when the menu is filled for a game.
+
+**Out of scope, unchanged:** the tuning panel (`#tune`), the seam-gap bar (`#calib`) and the games'
+own end-of-game cards, which keep `style.css`'s `.overlay .card` and `.btn`.

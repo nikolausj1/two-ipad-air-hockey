@@ -32,6 +32,7 @@
   <link rel="stylesheet" href="hud.css" />
   <link rel="stylesheet" href="start.css" />
   <link rel="stylesheet" href="setup.css" />
+  <link rel="stylesheet" href="menu.css" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2" />
@@ -373,79 +374,104 @@
   </div>
 
   <!-- ===================== Game overlays ===================== -->
+  <!-- The in-game menu and its two sheets wear the set-up screen's Two tone look (menu.css; CONTRACT.md section 48). -->
   <div id="menu" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Menu">
-    <div class="card">
-      <p id="m-code" class="note"></p>
-      <button id="m-resume" class="btn primary" type="button">Resume</button>
-      <button id="m-clear" class="btn" type="button">Restart match</button>
-      <button id="m-sound" class="btn" type="button">Sound: on</button>
-      <button id="m-tune" class="btn" type="button">Tuning</button>
-      <div id="m-look" class="menu-look hidden" role="group" aria-labelledby="m-look-label">
-        <div class="field-label" id="m-look-label">Scene</div>
-        <div class="seg">
-          <button class="btn" type="button" data-look="0">Fifties</button>
-          <button class="btn" type="button" data-look="1">Seventies</button>
-          <button class="btn" type="button" data-look="2">Cosmic</button>
+    <div class="mn-card">
+      <header class="mn-band">
+        <h2 id="m-title" class="mn-title"></h2>
+        <p id="m-code" class="mn-way"></p>
+        <div class="mn-stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+      </header>
+      <div id="m-body" class="mn-body">
+        <button id="m-resume" class="mn-main" type="button">Resume</button>
+        <!-- The two halves of the body: one column, or side by side on a screen held sideways (menu.css). -->
+        <div class="mn-pics">
+        <div id="m-look" class="mn-row hidden" role="group" aria-labelledby="m-look-label">
+          <div class="mn-lab" id="m-look-label">Scene</div>
+          <div class="mn-tiles">
+            <button class="mn-tile" type="button" data-look="0"><span class="mn-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="mn-name"></span><span class="mn-cap hidden"></span></button>
+            <button class="mn-tile" type="button" data-look="1"><span class="mn-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="mn-name"></span><span class="mn-cap hidden"></span></button>
+            <button class="mn-tile" type="button" data-look="2"><span class="mn-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="mn-name"></span><span class="mn-cap hidden"></span></button>
+          </div>
+        </div>
+        <div id="m-machine" class="mn-row hidden" role="group" aria-labelledby="m-machine-label">
+          <div class="mn-lab" id="m-machine-label">View</div>
+          <div class="mn-tiles">
+            <button class="mn-tile" type="button" data-machine="classic"><span class="mn-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="mn-name"></span><span class="mn-cap hidden"></span></button>
+            <button class="mn-tile" type="button" data-machine="3d"><span class="mn-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="mn-name"></span><span class="mn-cap hidden"></span></button>
+          </div>
+        </div>
+        <div id="m-view" class="mn-row hidden" role="group" aria-labelledby="m-view-label">
+          <div class="mn-lab" id="m-view-label">View</div>
+          <div class="mn-tiles">
+            <button class="mn-tile" type="button" data-view="0"><span class="mn-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="mn-name"></span><span class="mn-cap hidden"></span></button>
+            <button class="mn-tile" type="button" data-view="1"><span class="mn-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="mn-name"></span><span class="mn-cap hidden"></span></button>
+            <button class="mn-tile hidden" type="button" data-view="2"><span class="mn-pic"><img alt="" decoding="async" width="400" height="300" /></span><span class="mn-name"></span><span class="mn-cap hidden"></span></button>
+          </div>
+        </div>
+        <div id="m-throw" class="mn-row hidden" role="group" aria-labelledby="m-throw-label">
+          <div class="mn-lab" id="m-throw-label">Throw</div>
+          <div class="mn-grid">
+            <button class="mn-key" type="button" data-throw="flick">Pure flick</button>
+            <button class="mn-key" type="button" data-throw="aim">Aim, then flick</button>
+          </div>
+        </div>
+        </div>
+        <div class="mn-acts">
+        <div class="mn-grid">
+          <button id="m-clear" class="mn-key" type="button">Restart match</button>
+          <button id="m-sound" class="mn-key" type="button">Sound: on</button>
+          <button id="m-change" class="mn-key" type="button">Change game</button>
+          <button id="m-leave" class="mn-key" type="button">Leave table</button>
+        </div>
+        <div class="mn-extra">
+          <button id="m-more" class="mn-more" type="button" aria-expanded="false" aria-controls="m-more-group">More</button>
+          <div id="m-more-group" class="mn-grid hidden">
+            <button id="m-bounce" class="mn-key hidden" type="button">Bounce-outs: off</button>
+            <button id="m-tune" class="mn-key" type="button">Tuning</button>
+            <button id="m-gap" class="mn-key" type="button">Seam gap</button>
+            <button id="m-best" class="mn-key hidden" type="button">Clear high score</button>
+          </div>
+        </div>
+        <p id="m-wake" class="mn-wake hidden"></p>
         </div>
       </div>
-      <div id="m-throw" class="menu-look hidden" role="group" aria-labelledby="m-throw-label">
-        <div class="field-label" id="m-throw-label">Throw</div>
-        <div class="seg">
-          <button class="btn" type="button" data-throw="aim">Aim, then flick</button>
-          <button class="btn" type="button" data-throw="flick">Pure flick</button>
-        </div>
-      </div>
-      <div id="m-machine" class="menu-look hidden" role="group" aria-labelledby="m-machine-label">
-        <div class="field-label" id="m-machine-label">View</div>
-        <div class="seg">
-          <button class="btn" type="button" data-machine="classic">Overhead</button>
-          <button class="btn" type="button" data-machine="3d">First person</button>
-        </div>
-      </div>
-      <div id="m-view" class="menu-look hidden" role="group" aria-labelledby="m-view-label">
-        <div class="field-label" id="m-view-label">View</div>
-        <div class="seg">
-          <button class="btn" type="button" data-view="0">Overhead</button>
-          <button class="btn" type="button" data-view="1">First person</button>
-          <button class="btn hidden" type="button" data-view="2"></button>
-        </div>
-      </div>
-      <button id="m-bounce" class="btn hidden" type="button">Bounce-outs: off</button>
-      <p id="m-wake" class="note hidden"></p>
-      <button id="m-gap" class="btn" type="button">Seam gap</button>
-      <button id="m-best" class="btn hidden" type="button">Clear high score</button>
-      <button id="m-change" class="btn" type="button">Change game</button>
-      <button id="m-leave" class="btn" type="button">Leave table</button>
     </div>
   </div>
 
   <div id="confirm" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-text">
-    <div class="card">
-      <p id="confirm-text" class="card-text"></p>
-      <button id="confirm-yes" class="btn primary" type="button">Yes</button>
-      <button id="confirm-no" class="btn" type="button">Cancel</button>
+    <div class="mn-card mn-sheet">
+      <div class="mn-body">
+        <p id="confirm-text" class="mn-ask"></p>
+        <button id="confirm-yes" class="mn-main" type="button">Yes</button>
+        <button id="confirm-no" class="mn-key" type="button">Cancel</button>
+      </div>
     </div>
   </div>
 
   <div id="options" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Match options">
-    <div class="card">
-      <h2 class="card-title">Match options</h2>
-      <div class="field-label" id="opt-target-label">First to</div>
-      <div id="opt-target" class="seg" role="group" aria-labelledby="opt-target-label">
-        <button class="btn seg-btn" type="button" data-target="11" aria-pressed="false">11</button>
-        <button class="btn seg-btn" type="button" data-target="15" aria-pressed="true">15</button>
-        <button class="btn seg-btn" type="button" data-target="21" aria-pressed="false">21</button>
-      </div>
-      <div id="opt-level-row" class="hidden">
-        <div class="field-label" id="opt-level-label">The computer plays</div>
-        <div id="opt-level" class="seg" role="group" aria-labelledby="opt-level-label">
-          <button class="btn seg-btn" type="button" data-level="easy" aria-pressed="false">Easy</button>
-          <button class="btn seg-btn" type="button" data-level="medium" aria-pressed="true">Medium</button>
-          <button class="btn seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
+    <div class="mn-card mn-sheet">
+      <div class="mn-body">
+        <h2 class="mn-head">Match options</h2>
+        <div class="mn-row">
+          <div class="mn-lab" id="opt-target-label">First to</div>
+          <div id="opt-target" class="mn-keys" role="group" aria-labelledby="opt-target-label">
+            <button class="mn-key seg-btn" type="button" data-target="11" aria-pressed="false">11</button>
+            <button class="mn-key seg-btn" type="button" data-target="15" aria-pressed="true">15</button>
+            <button class="mn-key seg-btn" type="button" data-target="21" aria-pressed="false">21</button>
+          </div>
         </div>
+        <div id="opt-level-row" class="mn-row hidden">
+          <div class="mn-lab" id="opt-level-label">The computer plays</div>
+          <div id="opt-level" class="mn-keys" role="group" aria-labelledby="opt-level-label">
+            <button class="mn-key seg-btn" type="button" data-level="easy" aria-pressed="false">Easy</button>
+            <button class="mn-key seg-btn" type="button" data-level="medium" aria-pressed="true">Medium</button>
+            <button class="mn-key seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
+          </div>
+        </div>
+        <button id="opt-start" class="mn-main" type="button">Start match</button>
+        <button id="opt-cancel" class="mn-key" type="button">Cancel</button>
       </div>
-      <button id="opt-start" class="btn primary" type="button">Start match</button>
-      <button id="opt-cancel" class="btn quiet" type="button">Cancel</button>
     </div>
   </div>
 

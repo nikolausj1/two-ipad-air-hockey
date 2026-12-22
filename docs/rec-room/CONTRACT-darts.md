@@ -29,10 +29,10 @@ in your report; do not quietly change a shared name.
    soft-tip machine: plastic segments with holes, red LED digits, lamps),
    2 "Cosmic" (glowing board and neon wire; named "Blacklight" until 2026-12-17).
 8. **Seven retro touches:** the score chalked by hand (Pub) or LED digits
-   ticking down (Arcade); a caller's voice for the visit total (the iPad's
-   built-in speech); rare bounce-outs off the wire; darts pulled while the table
-   turns; finish hints at 170 and under; three sets of house darts (light,
-   medium, heavy); cabinet doors opening (Pub), a coin drop (Arcade), the
+   ticking down (Arcade); a caller for the visit total (silent for now: a
+   recorded announcer is to come, section 10); rare bounce-outs off the wire;
+   darts pulled while the table turns; finish hints at 170 and under; three
+   sets of house darts (light, medium, heavy); cabinet doors opening (Pub), a coin drop (Arcade), the
    lights coming on (Blacklight) at the start of a match.
 9. **Four ways to play:** two iPads, pass and play, the computer (three
    levels), alone (best kept on the device).
@@ -704,21 +704,18 @@ shared room, never throws) and follow them.
 | `coin()` | look 1: a coin dropping and the machine starting up |
 | `power()` | look 2: the black lights humming on |
 | `call(kind, look)` | the kinds of section 3. Look 0: a pub (a counter bell, a short murmur or cheer built from noise, a groan for a bust); look 1: square-wave fanfares of the era; look 2: synth sweeps |
-| `say(text)` | the caller: the device's own speech (`speechSynthesis`), a British voice if there is one, a little slow and low. A silent no-op with no speech, with sound off (`audio.enabled === false`) or before sound is unlocked; never throws; a new call replaces one still speaking |
+| `say(text)` | nothing yet, and no device speech: this is where the recorded announcer (audio files) will go (the owner, 2026-12-22). `play.js` still chooses the phrases and calls it at the same moments |
 | `win()` / `lose()` | the end of a match |
-| `quiet()` | stop everything at once (the voice too) |
-| `prime()` | iOS only lets speech start inside a touch: the shell calls this from every pointerup / touchend / click / keydown. The first time, with sound on and nothing speaking, it speaks one silent utterance; after that a flag test. A refused one is tried again at the next touch |
+| `quiet()` | stop everything at once |
 | `warm()` | bake every sound group and the reverb ahead of the first throw, one per timer tick. Idempotent, a no-op until sound is unlocked (call it again), cheap once done |
 
-With sound off no member builds a node. `say` cancels only a phrase that is
-speaking, then speaks the new one about 80 ms later (WebKit drops a `speak`
-that follows a `cancel` at once), and keeps the utterance until it ends.
+With sound off no member builds a node.
 
 `dev/darts-sounds.html`: a button for each, per look, for the owner to judge by
 ear (see `dev/bowling-sounds.html`). `tools/recroom-darts-sound-check.mjs`:
 every call against a fake `AudioContext` under node, no throw, no NaN in a
-scheduled value (see `tools/recroom-bowling-sound-check.mjs`); `say` with no
-`speechSynthesis` does nothing.
+scheduled value (see `tools/recroom-bowling-sound-check.mjs`); `say` never
+throws and never touches `speechSynthesis`.
 
 ## 11. `lobby.js`, `index.html`, `style.css` (package L)
 
@@ -757,6 +754,8 @@ scheduled value (see `tools/recroom-bowling-sound-check.mjs`); `say` with no
   "Throw", with two buttons `data-throw="aim"` "Aim, then flick" and
   `data-throw="flick"` "Pure flick". Leave `#m-look` and its three buttons as
   they are (the lead sets their words per game from `main.js`).
+  A device that has never chosen starts on Pure flick (the owner, 2026-12-22;
+  it was Aim, then flick). A saved choice is kept.
 
 ## 12. `play.js` and `main.js` (lead)
 
@@ -766,7 +765,7 @@ scheduled value (see `tools/recroom-bowling-sound-check.mjs`); `say` with no
 for `session.game === 'darts'`, words the look row from the runner's `looks`
 and `lookLabel`, and wires `#m-throw`. The runner also has `prime()`, which
 the shell calls from every touch iOS counts as one (it passes it to the
-sounds' `prime()` and `warm()`), and it calls the view's `warm(ctx)` in the
+sounds' `warm()`), and it calls the view's `warm(ctx)` in the
 first frame and after a new board, look or size, so nothing is baked mid-throw.
 The view draws only what the context can show (no scoreboard, mat markings or
 doors for the half of the table on the other iPad) and frees the doors when the
