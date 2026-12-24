@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mallet stage</title>
+<style>
+  /* The live stage inside the mallet review board: canvases only, on the board's own table colour. */
+  html, body { margin: 0; background: transparent; color: #eef2ef; font: 15px/1.4 "Avenir Next", Avenir, "Helvetica Neue", "Segoe UI", system-ui, sans-serif; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  #grid.one { grid-template-columns: minmax(0, 640px); justify-content: center; }
+  figure { margin: 0; min-width: 0; background: #14181a; border-radius: 10px; overflow: hidden; }
+  figcaption { display: flex; align-items: center; gap: 9px; padding: 9px 12px 8px; font-weight: 700; font-size: 16px; }
+  figcaption b { display: inline-grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: #eef2ef; color: #14181a; font-size: 14px; }
+  canvas { display: block; width: 100%; height: auto; }
+  #loading { padding: 46px 16px; text-align: center; color: #6b7872; font-weight: 700; }
+</style>
+</head>
+<body>
+<div id="loading" role="status">Building the table. This takes a few seconds.</div>
+<div id="grid"></div>
+<script>
+  // The board's theme, so that this frame stays see-through over it.
+  document.documentElement.style.colorScheme = new URLSearchParams(location.search).get('dark') === '1' ? 'dark' : 'light';
+  // Anything that goes wrong is told to the board, which then points at the still pictures.
+  window.__errors = [];
+  const fail = (m) => { window.__errors.push(m); try { parent.postMessage({ t: 'stage-fail', why: m }, '*'); } catch {} };
+  addEventListener('error', (e) => fail(String(e.message)));
+  addEventListener('unhandledrejection', (e) => fail(String(e.reason && e.reason.message || e.reason)));
+</script>
+<script type="module" src="stage.js"></script>
+</body>
+</html>

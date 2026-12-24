@@ -48,6 +48,8 @@ export const SCENES = {
   darts: { label: 'Scene', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1', art: ['darts-pub', 'darts-arcade', 'darts-cosmic'] },
   cornhole: { label: 'Scene', names: CORN_LOOKS, art: ['scene-corn-backyard', 'scene-corn-beach', 'scene-corn-cosmic'] },
   hoops: { label: 'Scene', names: HOOPS_LOOKS, art: ['hoops-classic', 'hoops-retro', 'hoops-cosmic'] },
+  // The names are games/airhockey/scenes/index.js's LOOKS, written out: that module loads with the game, not with the lobby.
+  airhockey: { label: 'Scene', names: ['Arcade', 'Retro', 'Cosmic'], art: ['ah-arcade', 'ah-retro', 'ah-cosmic'] },
 };
 // The set-up screen's pictures (CONTRACT.md section 47): one small JPEG per picture, in this folder.
 const ART_DIR = 'setup-art/';

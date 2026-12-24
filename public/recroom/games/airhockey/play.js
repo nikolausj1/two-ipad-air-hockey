@@ -23,11 +23,16 @@
 //   ahuse      guest -> host  the guest tapped its item button in Battle mode (`use`)
 //   ahskip     either way     skip the instant replay (`rpskip`)
 //   sync       guest -> host  (Rec Room's own; main.js forwards it) the host answers with `cfg`
+//   look       guest -> host  (Rec Room's own) the guest asks for a scene; the host's next `cfg` carries it
+//
+// Scenes (CONTRACT-airhockey.md section 14): the scene is only the view's skin. It travels beside the
+// world in the `cfg` message and is never part of the `cfg` object the sim and the view are given.
 
 import { createSim, predictMalletHit, advancePuck, physOf } from './core/sim.js';
 import { createView } from './core/view.js';
 import { createAudio } from './core/audio.js';
 import { createResult } from './result.js';
+import { LOOKS, DEFAULT_LOOK, lookIndex, skinFor, warmScenes, releaseScenes, lookIsLight } from './scenes/index.js';
 
 // Rough CSS px per millimetre on an iPad (about 132 CSS px per inch). Rec Room's main.js uses the same.
 const PX_PER_MM = 132 / 25.4;
@@ -41,6 +46,10 @@ const BOT_LEVELS = ['easy', 'medium', 'hard', 'impossible'];
 const TARGETS = [5, 7, 11];
 
 const MSG = { cfg: 'cfg', ready: 'ahready', calib: 'ahcalib', restart: 'ahrestart', use: 'ahuse', skip: 'ahskip' };
+
+// The shell fetches this module when Air Hockey is picked on the set-up screen: the scenes' lighting
+// bake compiles its shaders now, in the background, so the first match does not wait for them.
+warmScenes();
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -82,6 +91,11 @@ body.rr-ah #btn-menu {
 }
 body.rr-ah.rr-ah-dim #btn-menu { opacity: 0.35; }
 body.rr-ah #btn-menu:active { opacity: 1; background: rgba(255, 255, 255, 0.07); }
+/* A light table (Arcade, Retro): the faint white button would vanish, so it gets a dark chip. The
+   chip also shows in Blackout, where the same table goes dark. */
+body.rr-ah.rr-ah-light #btn-menu { background: rgba(14, 18, 28, 0.58); border-color: rgba(255, 255, 255, 0.22); }
+body.rr-ah.rr-ah-light.rr-ah-dim #btn-menu { opacity: 0.62; }
+body.rr-ah.rr-ah-light #btn-menu:active { opacity: 1; background: rgba(14, 18, 28, 0.74); }
 `;
 function addStyles() {
   if (typeof document === 'undefined' || document.getElementById(CSS_ID)) return;
@@ -194,6 +208,9 @@ export function createPlay(o) {
     if (typeof o.onNotice === 'function') o.onNotice(text);
   };
   const ah = cleanAh(o.ah);
+  // The scene: the set-up screen's choice, or on a guest the host's (main.js hands both over as `o.look`).
+  let look = lookIndex(o.look) ?? DEFAULT_LOOK;
+  warmScenes(); // again after a game was left (dispose() released it); nothing if it is warm
   // One device: the computer's level, or two people on this one screen.
   const gamePlay = duo ? 'duo' : o.pass ? 'pass' : 'bot';
   const botLevel = BOT_LEVELS.includes(o.bot) ? o.bot : 'medium';
@@ -276,7 +293,7 @@ export function createPlay(o) {
     // is built with (main.js hands it over as `o.ah`; buildCfg's formulas then give the host's cfg exactly).
     const a = { target: cfg.target, comeback: cfg.comeback, mode: cfg.mode };
     if (cfg.twist) a.twist = cfg.twist;
-    return send({ t: MSG.cfg, game: 'airhockey', W: cfg.W, H: cfg.H, G: cfg.G, ah: a });
+    return send({ t: MSG.cfg, game: 'airhockey', W: cfg.W, H: cfg.H, G: cfg.G, ah: a, look });
   }
 
   /** The guest's cfg from a `cfg` message (or the shell's arguments made from the first one). */
@@ -294,20 +311,29 @@ export function createPlay(o) {
     beginPlay();
   }
 
-  function startAsGuest(c) {
+  function startAsGuest(c, hostLook) {
+    const next = lookIndex(hostLook) ?? look;
     if (running && role === 'guest' && cfg) {
       if (JSON.stringify(cfg) === JSON.stringify(c)) {
         seqPrev = skPrev = -1; // resumed: the gap while away is not packet loss
+        // The host changed the scene: the view alone is swapped. `lastRendered` stays, so the
+        // events of a snapshot already drawn are not fired a second time.
+        if (next !== look) {
+          look = next;
+          rebuildView();
+        }
         return;
       }
       // The host changed the seam gap or the mode: swap the geometry and view in
       // place. No pointer / phase reset, snapshots keep flowing.
       cfg = c;
+      look = next;
       rebuildView();
       lastRendered = null;
       return;
     }
     cfg = c;
+    look = next;
     sim = null;
     role = 'guest';
     lastSnapshot = null;
@@ -342,16 +368,28 @@ export function createPlay(o) {
     sim.restart();
   }
 
-  /** (Re)create the view when role or cfg changed; cheap no-op otherwise. */
+  /** (Re)create the view when role, scene or cfg changed; cheap no-op otherwise. */
   function rebuildView() {
-    const key = role + JSON.stringify(cfg);
+    const key = role + look + JSON.stringify(cfg);
     if (view && viewKey === key) return;
     if (view && view.destroy) view.destroy();
-    view = createView(canvas, role, cfg);
+    const skin = skinFor(look);
+    view = createView(canvas, role, cfg, skin);
     viewKey = key;
+    document.body.classList.toggle('rr-ah-light', !!skin && lookIsLight(look)); // the Menu button's ground
     if (view.resize) view.resize();
     const r = rttOf();
     setLatency(gamePlay === 'duo' && peerPresent && r != null ? Math.round(r) : null);
+  }
+
+  /**
+   * One device or the host: the scene, now. The view is swapped in place (the match, its phase, the
+   * fingers on the glass and the score are not touched) and the guest is told.
+   */
+  function applyLook(i) {
+    look = i;
+    if (view) rebuildView();
+    if (role === 'host') sendCfg();
   }
 
   function beginPlay() {
@@ -1316,7 +1354,7 @@ export function createPlay(o) {
     const w = o.cfg && typeof o.cfg === 'object' ? o.cfg : { W: window.innerWidth, H: window.innerHeight, G: 0 };
     startAsHost({ W: Number(w.W), H: Number(w.H), G: Number(w.G) || 0 });
   } else if (mode === 'guest') {
-    startAsGuest(cfgFrom(o.cfg || { W: window.innerWidth, H: window.innerHeight, G: 0 }, o.ah));
+    startAsGuest(cfgFrom(o.cfg || { W: window.innerWidth, H: window.innerHeight, G: 0 }, o.ah), look);
   } else {
     startLocal();
   }
@@ -1363,6 +1401,26 @@ export function createPlay(o) {
     },
     setTuning() {},
     resetTuning() {},
+
+    // The scene row (CONTRACT-scenes section 2).
+    looks: LOOKS,
+    lookLabel: 'Scene',
+    get look() {
+      return look;
+    },
+    /**
+     * Choose a scene at any time, mid-rally too. Two iPads: the host decides, and a guest asks it
+     * (its own view changes when the host's `cfg` comes back). Returns the name, or '' when `i` is
+     * no scene (or a guest's ask could not be sent).
+     */
+    setLook(i) {
+      const v = lookIndex(i);
+      if (v === undefined || disposed) return '';
+      if (mode === 'guest') {
+        if (!send({ t: 'look', look: v })) return '';
+      } else applyLook(v);
+      return LOOKS[v];
+    },
 
     /** One animation frame. `blocked`: a menu or sheet is open (one device: the game pauses). */
     frame(now, blocked) {
@@ -1433,7 +1491,7 @@ export function createPlay(o) {
         case MSG.cfg:
           if (role !== 'guest') break;
           if (!Number.isFinite(Number(msg.W)) || !Number.isFinite(Number(msg.H))) break;
-          startAsGuest(cfgFrom(msg, msg.ah));
+          startAsGuest(cfgFrom(msg, msg.ah), msg.look);
           break;
 
         case 's': {
@@ -1483,6 +1541,10 @@ export function createPlay(o) {
 
         case MSG.skip: // the other player tapped to skip the instant replay
           skipReplay(false);
+          break;
+
+        case 'look': // a guest asks for a scene: as if this iPad's own menu had
+          if (role === 'host' && lookIndex(msg.look) !== undefined) applyLook(msg.look);
           break;
 
         case 'sync': // a guest asks where the host is (main.js forwards it): the world again
@@ -1540,6 +1602,7 @@ export function createPlay(o) {
     debug() {
       return {
         role,
+        look,
         cfg,
         state: sim && sim.state,
         lastSnapshot,
@@ -1576,11 +1639,12 @@ export function createPlay(o) {
       result.dispose();
       if (view && view.destroy) view.destroy();
       view = null;
+      releaseScenes();
       sim = null;
       canvas.width = 1;
       canvas.height = 1;
       canvas.remove();
-      document.body.classList.remove('rr-ah', 'rr-ah-dim');
+      document.body.classList.remove('rr-ah', 'rr-ah-dim', 'rr-ah-light');
     },
   };
   return play;

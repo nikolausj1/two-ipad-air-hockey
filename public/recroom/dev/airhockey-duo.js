@@ -8,7 +8,8 @@
 //      (default 83, which is 16 mm)   &target=5|7|11 &gmode=<mode> &diag=1 ...any airhockey.html option
 //      &scale=<k> stage scale (default: fit the window)   &ui=0 hides the bar
 //      &chan=<name> the BroadcastChannel (default: a fresh one for this page)
-// Console: __duo.frames.host / .guest, __duo.post(msg).
+// &look=0|1|2 is the host's scene (the guest takes the host's from its `cfg`).
+// Console: __duo.frames.host / .guest, __duo.post(msg), __duo.setLook(i, 'host' | 'guest').
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
@@ -94,4 +95,5 @@ function line(name, w) {
 setInterval(() => {
   $('stat').textContent = line('guest (top)', frames.guest.contentWindow) + '\n' + line('host (bottom)', frames.host.contentWindow);
 }, 500);
-window.__duo = { frames, post, get chan() { return CHAN; } };
+const setLook = (i, side = 'host') => frames[side].contentWindow.__ah.setLook(i);
+window.__duo = { frames, post, setLook, get chan() { return CHAN; } };

@@ -17,8 +17,9 @@
 // shared files Rec Room loads from the folder above (../transport.js,
 // ../vendor/*). Pages under dev/ are passed straight through and not stored.
 // Every game module is a static import of main.js, so one online visit
-// stores the whole room. The one thing loaded on demand, shuffleboard's
-// first-person view, is listed in CORE for the same reason.
+// stores the whole room. What is loaded on demand, shuffleboard's first-person
+// view and Air Hockey (its runner, the core it imports and its scenes), is
+// listed in CORE for the same reason.
 // The set-up screen's pictures (setup-art/) are listed too: a picture row only
 // asks for the pictures of the game on screen, so one visit would not store them all.
 //
@@ -43,6 +44,9 @@ const CORE = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/favicon-32.png',
+  'setup-art/ah-arcade.jpg',
+  'setup-art/ah-cosmic.jpg',
+  'setup-art/ah-retro.jpg',
   'setup-art/bowl-cosmic.jpg',
   'setup-art/bowl-fifties.jpg',
   'setup-art/bowl-seventies.jpg',
@@ -69,6 +73,30 @@ const CORE = [
   'setup-art/view-skee-over.jpg',
   'games/shuffleboard/view3d.js',
   'games/shuffleboard/camera3d.js',
+  'games/airhockey/play.js',
+  'games/airhockey/result.js',
+  'games/airhockey/core/audio.js',
+  'games/airhockey/core/bot.js',
+  'games/airhockey/core/fx.js',
+  'games/airhockey/core/sim.js',
+  'games/airhockey/core/twists-view.js',
+  'games/airhockey/core/view.js',
+  'games/airhockey/scenes/index.js',
+  'games/airhockey/scenes/arcade.js',
+  'games/airhockey/scenes/arcade-table.js',
+  'games/airhockey/scenes/arcade-pieces.js',
+  'games/airhockey/scenes/arcade-led.js',
+  'games/airhockey/scenes/retro.js',
+  'games/airhockey/scenes/retro-table.js',
+  'games/airhockey/scenes/retro-pieces.js',
+  'games/airhockey/scenes/retro-type.js',
+  'games/airhockey/scenes/cosmic.js',
+  'games/airhockey/scenes/cosmic-sky.js',
+  'games/airhockey/scenes/bake.js',
+  'games/airhockey/scenes/paint.js',
+  'games/airhockey/scenes/mallet3d.js',
+  'games/airhockey/scenes/mallet-shapes.js',
+  'games/airhockey/scenes/mallet-glsl.js',
   '../transport.js',
   '../vendor/trystero.js',
   '../vendor/qrcode.js',

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air Hockey: lighting bake</title>
+<style>
+  body { margin: 0; background: #14161a; color: #cfd3da; font: 13px/1.5 -apple-system, system-ui, sans-serif; }
+  #page { display: flex; gap: 20px; padding: 16px; align-items: flex-start; }
+  #side { width: 250px; flex: none; }
+  #side canvas { width: 118px; display: block; background: #333; }
+  .maps { display: flex; flex-wrap: wrap; gap: 10px; }
+  figure { margin: 0; } figcaption { color: #8d94a0; font-size: 11px; }
+  #log { white-space: pre-wrap; color: #9fe0b0; font: 12px/1.6 ui-monospace, Menlo, monospace; }
+  canvas.big { display: block; }
+  body.lit { background: #000; } body.lit #page { padding: 0; } body.lit #side { display: none; }
+</style>
+</head>
+<body>
+<div id="page">
+  <div id="side"><div id="log"></div><div class="maps" id="maps"></div></div>
+  <div id="lit"></div>
+</div>
+<script type="module" src="ah-bake.js"></script>
+</body>
+</html>

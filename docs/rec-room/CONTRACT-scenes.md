@@ -13,6 +13,7 @@ three, and the game's `tuning.js` exports their names, in order, as `LOOKS`.
 | Darts | Pub, Arcade, Cosmic | Scene |
 | Cornhole | Backyard, Beach, Cosmic | Scene |
 | Pop-A-Shot (hoops) | Classic, Retro, Cosmic | Scene |
+| Air Hockey (`games/airhockey/scenes/index.js`) | Arcade, Retro, Cosmic | Scene |
 
 Shuffleboard and Skee Ball have no scenes. (Shuffleboard has a view switch instead: section 4.)
 

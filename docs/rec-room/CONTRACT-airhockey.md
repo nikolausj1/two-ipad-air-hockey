@@ -316,3 +316,40 @@ cards except Blackout's and Random's, which say what they do here. Kept as `ahMo
   with no sideways scroll at 390 x 844; Bumpers started on one device with its bumpers; in a paired
   room (two tabs) the host's Moving Goals reached the guest and its notice read "The other iPad
   picked Air Hockey, Moving Goals, first to 5." The other games' set-up rows show no Mode row.
+
+## 14. Scenes (2026-12-23)
+
+The wiring of `CONTRACT-airhockey-scenes.md` section 5: Arcade (0, default), Retro (1), Cosmic (2).
+A scene is only the view's skin. Section 3's interface gains `o.look`, `play.looks`, `play.lookLabel`
+('Scene'), `play.look`, `play.setLook(i)` and `debug().look`.
+
+As built:
+
+- `play.js`: `look` is `lookIndex(o.look)` or `DEFAULT_LOOK`, kept beside `cfg`, never inside it.
+  `rebuildView()` builds with `createView(canvas, role, cfg, skinFor(look))`; its key is role, look and
+  cfg. `setLook` on one device or the host swaps the view at once (`applyLook`) and the host sends
+  `cfg` again. On a guest it sends `{ t: 'look', look }` and returns the name, or `''` if the send
+  failed; its view changes when the host's `cfg` arrives.
+- Messages (section 5): `cfg` carries `look`; new `look`, guest to host. A guest's `cfg` with the same
+  world and another look swaps the view only and leaves `lastRendered`, so events already drawn do not
+  fire again. Phase, pointers, prediction and score are untouched.
+- `lobby.js`: `SCENES.airhockey`, so the set-up screen shows the Scene row above Mode for every way to
+  play; `looks.airhockey` is null until chosen and reads as 0.
+- `main.js`: no change. Its scene code (CONTRACT-scenes section 3) already covers a runner with
+  `setLook`.
+- `sw.js`: Air Hockey is loaded on demand and had no file in CORE; its runner, core, scenes and the
+  three `setup-art/ah-*.jpg` are listed now. A new file a scene imports must be added there.
+- `dev/airhockey.html?look=0|1|2` and `__ah.setLook(i)`; `dev/airhockey-duo.html?look=` and
+  `__duo.setLook(i, 'host' | 'guest')`.
+
+Checked (desktop Chrome in the Browser pane, no real iPads):
+
+- Against the computer: `setLook` mid-rally left phase and score alone and did not pause; the same
+  scene again did not rebuild; 3, -1, null and '1' returned `''`.
+- Duo dev page: the host's change and the guest's request reached both; a repeated `cfg` rebuilt nothing.
+- The real shell on one device: the set-up choice reached the game, the menu's Scene row changed it,
+  and the set-up screen showed the new one afterwards. The pictures were not captured yet: a tile then
+  is a dark empty frame with its name.
+- Two tabs paired through the lobby: the host's set-up choice reached the guest, and menu changes on
+  either reached the other.
+- Not checked: offline use through the service worker, real iPads.

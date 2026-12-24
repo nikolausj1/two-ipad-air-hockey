@@ -7,6 +7,8 @@
 //   &bot=easy|medium|hard|impossible   the computer's level (default medium)
 //   &target=5|7|11 &comeback=0|1 &mode=classic|...   the match options (`o.ah`; on two iPads the host's
 //                        game mode is &gmode=); &twist=<id> with mode random
+//   &look=0|1|2          the scene: Arcade, Retro, Cosmic (one device or the host; a guest takes the host's)
+//   &mallet=0..4         one mallet style on every table (0: the scenes' own sprites); default: each table's own
 //   &diag=1              the standalone's diagnostics panel   &status=1  a status line
 //   Two iPads (see dev/airhockey-duo.html, which puts two of these head to toe):
 //   ?mode=host|guest     the other iPad is another page of this browser (a BroadcastChannel)
@@ -15,10 +17,11 @@
 //   The guest is built the way main.js builds one: it asks (`sync`), the host answers with `cfg`,
 //   and the guest's runner is made from the `cfg` (W, H, G and `ah`).
 //   A frame of the duo page is told to cut or restore the link by postMessage ({ t: 'dev-link', up }).
-// Console: __ah.play (the runner), __ah.restartRunner(), __ah.block(on), __ah.link (two iPads),
+// Console: __ah.play (the runner), __ah.setLook(i), __ah.setMallet(n), __ah.restartRunner(), __ah.block(on), __ah.link (two iPads),
 //   __ah.drag(side, path, ms) moves a mallet with real pointer events (see below).
 
 import { createPlay } from '../games/airhockey/play.js';
+import { setMalletStyle, MALLET_STYLES } from '../games/airhockey/scenes/index.js';
 import { createAudio } from '../audio.js';
 import { createBooth } from '../tickets/booth.js';
 
@@ -50,6 +53,8 @@ for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
 const AH = { target: Number(qs.get('target')) || 7, comeback: qs.get('comeback') !== '0', mode: qs.get('gmode') || 'classic' };
 if (!DUO && qs.has('mode')) AH.mode = qs.get('mode');
 if (qs.has('twist')) AH.twist = qs.get('twist');
+
+if (qs.has('mallet')) setMalletStyle(Number(qs.get('mallet')));
 
 let cw = 0, ch = 0, dpr = 1;
 function measure() {
@@ -104,6 +109,7 @@ function startRunner() {
     bot: DUO || PLAY === 'pass' ? null : qs.get('bot') || 'medium',
     pass: !DUO && PLAY === 'pass',
     ah: MODE === 'guest' ? guestCfg.ah : AH,
+    look: MODE === 'guest' ? guestCfg.look : qs.has('look') ? Number(qs.get('look')) : undefined,
     diag: qs.get('diag') === '1',
   });
   cancelAnimationFrame(raf);
@@ -419,6 +425,8 @@ window.__ah = {
   },
   errors: () => window.__ahErrors,
   restartRunner: startRunner,
+  setMallet: (n) => MALLET_STYLES[setMalletStyle(n)] || "each table's own",
+  setLook: (i) => (play ? play.setLook(i) : ''),
   block(on) {
     blocked = !!on;
   },

@@ -1,0 +1,415 @@
+# view.js in Rec Room: skin hooks for the scenes (Arcade, Retro, Cosmic).
+#
+# What: createView takes a fourth argument, `skin` (default null). With no skin every line draws
+# as the standalone's file does. With one, the view asks the skin first for the static table
+# (paintBg), the puck and mallet sprites (makePuck, makePuckShadow, makeMallet), and per frame for
+# the goal slots, the puck's shadow and sprite, the trail, the mallets, the score and the three text
+# helpers, plus `under` / `over` layers, `onEvent`, `resize`, `init` and `destroy`. A skin with a
+# `malletTop` hook draws each mallet's body there, outside the rink's clip, so a solid mallet is not cut
+# where it stands over a rail (2026-12-23). Three knobs:
+# skin.bg, skin.bokeh, skin.malletGlow / skin.puckGlow. A skin with a light table sets skin.blend
+# and the view's additive draws ('lighter') become that operation on this canvas.
+#
+# Why: the owner asked for three scenes in Rec Room's Air Hockey (2026-12-23). The play, physics,
+# layout and every mode's drawing are untouched; the standalone game does not pass a skin.
+# The interface is in docs/rec-room/CONTRACT-airhockey-scenes.md.
+--- a/public/view.js
++++ b/public/recroom/games/airhockey/core/view.js
+@@ -119,7 +119,7 @@
+   c.closePath();
+ }
+ 
+-export function createView(canvas, role, cfg) {
++export function createView(canvas, role, cfg, skin = null) {
+   const ctx = canvas.getContext('2d', { alpha: false });
+   const { W, H, G, puckR, malletR } = cfg;
+   const goalW0 = cfg.goalW || W * 0.36;
+@@ -301,8 +301,87 @@
+     env.dpr = dpr;
+     env.screenW = screenW;
+     env.screenH = screenH;
++  }
++
++  // --- skin (Rec Room's scenes) -------------------------------------------------
++  // `skin` is an optional object that repaints the table and its pieces; without one the view
++  // draws as it always has. Every hook is called as skin.<name>(api, ...) and may return false
++  // to leave that piece to the view. `api` is the twist layer's env (live layout, helpers) plus
++  // the fields set here and in syncApi(). While a hook runs every hook is off, so a hook may
++  // call the view's own drawing (api.base, api.glowText, ...) and gets it unskinned. A hook
++  // that throws is reported once and the view draws that piece itself.
++  // See docs/rec-room/CONTRACT-airhockey-scenes.md.
++  const api = Object.create(env);
++  let skinBusy = false;
++  let skinErrLogged = false;
++  let repaintWanted = false; // api.repaint(): sprites and background again before the next frame
++  const malletGlowK = skin && Number.isFinite(skin.malletGlow) ? skin.malletGlow : 1;
++  const puckGlowK = skin && Number.isFinite(skin.puckGlow) ? skin.puckGlow : 1;
++  const skinTop = !!skin && typeof skin.malletTop === 'function';
++  const BG_FILL = (skin && skin.bg) || BG;
++
++  function skinFail(name, e) {
++    if (skinErrLogged) return;
++    skinErrLogged = true;
++    if (typeof console !== 'undefined') console.warn(`skin.${name}:`, e && (e.stack || e.message));
++  }
++
++  // Calls a hook and returns what it returned (undefined when there is none or it threw).
++  function skinGet(name, a, b, c, d, e, f, g, h, i) {
++    if (!skin || skinBusy) return undefined;
++    const fn = skin[name];
++    if (typeof fn !== 'function') return undefined;
++    skinBusy = true;
++    let r;
++    try {
++      r = fn.call(skin, api, a, b, c, d, e, f, g, h, i);
++    } catch (err) {
++      skinFail(name, err);
++      r = undefined;
++      skinBusy = false;
++      return undefined;
++    }
++    skinBusy = false;
++    return r === undefined ? true : r;
++  }
++
++  // A drawing hook on the main canvas, inside save/restore so nothing it sets leaks into the
++  // frame. True when the skin drew the piece (the hook exists and did not return false).
++  function skinDraw(name, a, b, c, d, e, f, g, h, i) {
++    if (!skin || skinBusy || typeof skin[name] !== 'function') return false;
++    ctx.save();
++    const r = skinGet(name, a, b, c, d, e, f, g, h, i);
++    ctx.restore();
++    return r !== undefined && r !== false;
++  }
++
++  // The view's additive draws ('lighter') suit a dark rink. A skin with a light table sets
++  // skin.blend (for example 'source-over') and every 'lighter' the view, the effects and the
++  // twist layer ask for becomes that instead. Inside a hook 'lighter' is real.
++  const gcoDesc = skin && skin.blend && skin.blend !== 'lighter' ? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ctx), 'globalCompositeOperation') : null;
++  if (gcoDesc && gcoDesc.set && gcoDesc.get) {
++    Object.defineProperty(ctx, 'globalCompositeOperation', {
++      configurable: true,
++      enumerable: true,
++      get() {
++        return gcoDesc.get.call(ctx);
++      },
++      set(v) {
++        gcoDesc.set.call(ctx, v === 'lighter' && !skinBusy ? skin.blend : v);
++      },
++    });
+   }
+ 
++  function syncApi() {
++    api.fw = fw;
++    api.ri = ri;
++    api.ox = ox;
++    api.oy = oy;
++    api.ow = ow;
++    api.oh = oh;
++    api.hasLetterbox = hasLetterbox;
++  }
++
+   function glowByKind(kind) {
+     switch (kind) {
+       case 'host': return glowHost;
+@@ -330,7 +409,7 @@
+     const sy = syw(wy);
+     const pr = puckR * scale * kk;
+     ctx.globalAlpha = alpha == null ? 1 : alpha;
+-    drawSprite(spr.puckShadow, sx + pr * 0.18, sy + pr * 0.32, kk);
++    if (!skinDraw('puckShadow', sx, sy, pr, kk, wx, wy, performance.now())) drawSprite(spr.puckShadow, sx + pr * 0.18, sy + pr * 0.32, kk);
+     drawSprite(spr.puck, sx, sy, kk);
+     ctx.globalAlpha = 1;
+   }
+@@ -420,6 +499,7 @@
+     glowH = Math.max(26, rh * 0.05);
+     seamR = Math.max(60, rw * 0.3);
+     syncEnv();
++    syncApi();
+   }
+ 
+   function addBtn(side, x, y, rot) {
+@@ -467,6 +547,7 @@
+   function resize() {
+     if (destroyed) return;
+     layout();
++    skinGet('resize');
+     buildSprites();
+     buildGradients();
+     buildBg();
+@@ -1567,14 +1648,18 @@
+     if (battle) freeBattleSprites();
+     const pr = puckR * scale;
+     const mr = malletR * scale;
+-    const puck = makePuck(pr);
++    const skinSprite = (name, a, b) => {
++      const s = skinGet(name, a, b);
++      return s && s.width > 0 && s.cs > 0 ? s : null;
++    };
++    const puck = skinSprite('makePuck', pr) || makePuck(pr);
+     spr = {
+       puck,
+       puckCyan: tintSprite(puck, '#49f2ff'),
+       puckMag: tintSprite(puck, '#ff4bd8'),
+-      puckShadow: makePuckShadow(pr),
+-      host: makeMallet(mr, '#ffc3a2', '#ff7a45', '#b0400f', 'rgba(70,20,0,0.9)'),
+-      guest: makeMallet(mr, '#b9f0ff', '#4fd1ff', '#1580ab', 'rgba(0,40,60,0.9)'),
++      puckShadow: skinSprite('makePuckShadow', pr) || makePuckShadow(pr),
++      host: skinSprite('makeMallet', 'host', mr) || makeMallet(mr, '#ffc3a2', '#ff7a45', '#b0400f', 'rgba(70,20,0,0.9)'),
++      guest: skinSprite('makeMallet', 'guest', mr) || makeMallet(mr, '#b9f0ff', '#4fd1ff', '#1580ab', 'rgba(0,40,60,0.9)'),
+     };
+     bumperSprites.clear();
+     mineSprites.clear();
+@@ -2034,8 +2119,15 @@
+     bg.height = canvas.height;
+     const c = bg.getContext('2d');
+     c.setTransform(dpr, 0, 0, dpr, 0, 0);
+-    c.fillStyle = BG;
++    c.fillStyle = BG_FILL;
+     c.fillRect(0, 0, screenW, screenH);
++    if (skin && typeof skin.paintBg === 'function' && !skinBusy) {
++      c.save();
++      const painted = skinGet('paintBg', c);
++      c.restore();
++      c.setTransform(dpr, 0, 0, dpr, 0, 0);
++      if (painted !== undefined && painted !== false) return;
++    }
+     drawLetterbox(c);
+     drawFrameShadow(c);
+ 
+@@ -2189,6 +2281,7 @@
+   const rbF = new Float64Array(RB);
+   const rbNX = new Float64Array(RB);
+   const rbNY = new Float64Array(RB);
++  api.trail = { x: rbX, y: rbY, f: rbF, nx: rbNX, ny: rbNY };
+ 
+   // Slow floating bokeh for the letterbox.
+   const bokeh = [];
+@@ -2271,6 +2364,7 @@
+         const e = ev[i];
+         if (!e) continue;
+         fx.onEvent(e, now, snap);
++        if (skin) skinGet('onEvent', e, snap, now);
+         if (tw && typeof tw.onEvent === 'function') {
+           try {
+             tw.onEvent(e, snap, now);
+@@ -2530,6 +2624,7 @@
+   // Goal slot: a recessed, glowing opening cut into the frame. Drawn unclipped,
+   // over the frame, with the tweened mouth width.
+   function drawGoalSlot(g, now) {
++    if (skinDraw('goalSlot', g, now)) return;
+     const gwPx = g.w * scale;
+     const half = gwPx / 2;
+     const col = g.side === 'host' ? HOST_COL : GUEST_COL;
+@@ -2592,6 +2687,7 @@
+ 
+   // Inside the rink: colour spill from the mouth, flash and light rays after a goal.
+   function drawGoalInside(g, now) {
++    if (skinDraw('goalInside', g, now)) return;
+     const gwPx = g.w * scale;
+     const half = gwPx / 2;
+     const cx = sxw(g.x);
+@@ -3079,6 +3175,7 @@
+       rbNY[j] = dx / len;
+     }
+     const wMax = puckR * scale * puckK * (0.5 + 0.4 * k) * (1 + 0.35 * rkF);
++    if (skinDraw('trail', m, wMax, k, rkF, speed)) return;
+     const hot = speed > 1500;
+     const am = 1 + 2.4 * rkF;
+     ctx.globalCompositeOperation = 'lighter';
+@@ -3141,9 +3238,9 @@
+       sp = Math.hypot(mv[i], mv[i + 1]) * Math.exp(-(now - mvT) / 140);
+     }
+     const k = clamp((sp - 250) / 1500, 0, 1);
+-    if (k > 0.02) {
++    if (k * malletGlowK > 0.02) {
+       ctx.globalCompositeOperation = 'lighter';
+-      drawGlow(glowSpr, sx, sy, R * (2.2 + 0.8 * k), 0.75 * k);
++      drawGlow(glowSpr, sx, sy, R * (2.2 + 0.8 * k), Math.min(1, 0.75 * k * malletGlowK));
+       ctx.globalCompositeOperation = 'source-over';
+       ctx.globalAlpha = 1;
+     }
+@@ -3216,7 +3313,17 @@
+       }
+     }
+ 
+-    drawSprite(side === 'host' ? spr.host : spr.guest, sx, sy, mk);
++    if (!skinDraw('mallet', side, sx, sy, R, mk, wx, wy, now)) drawSprite(side === 'host' ? spr.host : spr.guest, sx, sy, mk);
++    if (skinTop) {
++      // A solid mallet's rim and grip can stand over a rail: this hook draws outside the rink's clip
++      // (the frame's own save, which drawMallet is always called inside).
++      ctx.restore();
++      skinDraw('malletTop', side, sx, sy, R, mk, wx, wy, now);
++      ctx.save();
++      ctx.beginPath();
++      ctx.rect(rx, ry, rw, rh);
++      ctx.clip();
++    }
+ 
+     // ready check badge
+     if (readyPhase && isReady) {
+@@ -3837,6 +3944,11 @@
+   // --- text ---------------------------------------------------------------------
+ 
+   function glowText(str, x, y, size, fill, alpha, weight, glow) {
++    if (skinDraw('glowText', str, x, y, size, fill, alpha * gA, weight, glow)) {
++      ctx.font = font(size, weight);
++      ctx.globalAlpha = 1;
++      return;
++    }
+     ctx.font = font(size, weight);
+     ctx.lineJoin = 'round';
+     ctx.strokeStyle = glow;
+@@ -3853,6 +3965,11 @@
+   }
+ 
+   function plainText(str, x, y, size, fill, alpha, weight) {
++    if (skinDraw('plainText', str, x, y, size, fill, alpha * gA, weight)) {
++      ctx.font = font(size, weight);
++      ctx.globalAlpha = 1;
++      return;
++    }
+     ctx.font = font(size, weight);
+     ctx.fillStyle = fill;
+     ctx.globalAlpha = alpha * gA;
+@@ -3862,6 +3979,10 @@
+ 
+   // A soft dark plate behind a line of text so it reads over the ice.
+   function plate(w, h, y, alpha) {
++    if (skinDraw('plate', w, h, y, alpha * gA)) {
++      ctx.globalAlpha = 1;
++      return;
++    }
+     ctx.globalAlpha = alpha * gA;
+     ctx.fillStyle = '#050a1a';
+     ctx.beginPath();
+@@ -3871,6 +3992,7 @@
+   }
+ 
+   function drawScore(x, y, rot, value, label, side, idx, popStart, now) {
++    if (skinDraw('score', x, y, rot, value, label, side, idx, (now - popStart) / 1000, progK[idx])) return;
+     const col = side === 'host' ? HOST_COL : GUEST_COL;
+     const rgb = side === 'host' ? HOST_RGB : GUEST_RGB;
+     ctx.save();
+@@ -4546,6 +4668,12 @@
+    */
+   function render(snap, puckExtrapolate = 0, now = performance.now(), localMallet = null, ui = null) {
+     if (destroyed || !snap || !snap.p || !snap.m || !bg || !spr) return; // also a no-op after destroy()
++    if (repaintWanted) {
++      repaintWanted = false;
++      buildSprites();
++      buildGradients();
++      buildBg();
++    }
+     const dt = lastNow < 0 ? 0.016 : clamp((now - lastNow) / 1000, 0, 0.1);
+     lastNow = now;
+     dtNow = dt;
+@@ -4634,7 +4762,7 @@
+       ctx.setTransform(z, 0, 0, z, (zx + shx * z) * dpr, (zy + shy * z) * dpr);
+       ctx.drawImage(bg, 0, 0);
+     } else if (shaking) {
+-      ctx.fillStyle = BG;
++      ctx.fillStyle = BG_FILL;
+       ctx.fillRect(0, 0, canvas.width, canvas.height);
+       ctx.drawImage(bg, Math.round(shx * dpr), Math.round(shy * dpr));
+     } else {
+@@ -4651,7 +4779,8 @@
+     puckK += (prT - puckK) * (1 - Math.exp(-dt * 12));
+     if (Math.abs(prT - puckK) < 0.005) puckK = prT;
+ 
+-    if (hasLetterbox) drawBokeh(now);
++    if (skin) skinDraw('under', now, snap);
++    if (hasLetterbox && !(skin && skin.bokeh === false)) drawBokeh(now);
+     const gxa = snap.gx || NO_RD;
+     for (let i = 0; i < goals.length; i++) {
+       const g = goals[i];
+@@ -4769,9 +4898,9 @@
+       if (ghosted) drawGhostHint(now);
+       else if (!twHide) {
+         ctx.globalAlpha = dim;
+-        drawSprite(spr.puckShadow, sx + shOx, sy + shOy, pk);
++        if (!skinDraw('puckShadow', sx, sy, pr, pk, px, py, now)) drawSprite(spr.puckShadow, sx + shOx, sy + shOy, pk);
+         const hitT = (now - fx.state.hitAt) / 1000;
+-        const gk = clamp((speed - 500) / 1800, 0, 1) * 0.35 + (hitT >= 0 && hitT < 0.22 ? 0.85 * Math.pow(1 - hitT / 0.22, 2) : 0);
++        const gk = (clamp((speed - 500) / 1800, 0, 1) * 0.35 + (hitT >= 0 && hitT < 0.22 ? 0.85 * Math.pow(1 - hitT / 0.22, 2) : 0)) * puckGlowK;
+         if (gk > 0.02 && playing) {
+           ctx.globalCompositeOperation = 'lighter';
+           drawGlow(glowWhite, sx, sy, pr * 2.8, Math.min(1, gk));
+@@ -4814,7 +4943,7 @@
+           jy = (h2 - Math.floor(h2) - 0.5) * 8;
+         }
+         ctx.globalAlpha = dim;
+-        drawSprite(spr.puck, sx + jx, sy + jy, pk);
++        if (!skinDraw('puck', sx + jx, sy + jy, pr, pk, px, py, now)) drawSprite(spr.puck, sx + jx, sy + jy, pk);
+         if (warn) {
+           // The split has to read from across a table: a quarter puck radius each way.
+           const woff = Math.max(6, pr * 0.28);
+@@ -4887,6 +5016,7 @@
+       }
+       drawMallet('guest', 2, now, local);
+     }
++    if (skin) skinDraw('over', now, s);
+ 
+     if (tw) {
+       // Random: blackout over the rink, then the scores on top so they stay readable.
+@@ -4952,6 +5082,51 @@
+     }
+   }
+ 
++  // What a skin gets beyond the twist layer's env (see the skin block near the top).
++  api.mode = mode;
++  api.target = target;
++  api.goalW0 = goalW0;
++  api.goals = goals; // live: { side, idx, top, w (world), x (world) }
++  api.fT = fT;
++  api.labels = labels;
++  api.makeSprite = makeSprite;
++  api.framePath = framePath;
++  api.rrPath = rrPath;
++  api.rng = rng;
++  api.noiseCanvas = noiseCanvas;
++  api.drawSprite = drawSprite;
++  // A skin that finished a picture late (a staged bake) asks for its sprites and background to be
++  // built again: makePuck, makePuckShadow, makeMallet and paintBg run before the next frame.
++  api.repaint = () => {
++    repaintWanted = true;
++  };
++  api.base = {
++    letterbox: drawLetterbox,
++    frameShadow: drawFrameShadow,
++    surface: drawSurface,
++    markings: drawMarkings,
++    band: drawBand,
++    centreLine: drawCentreLine,
++    innerShadow: drawInnerShadow,
++    frame: drawFrame,
++    seamEdge: drawSeamEdge,
++    makePuck,
++    makePuckShadow,
++    makeMallet,
++    goalSlot: drawGoalSlot,
++    goalInside: drawGoalInside,
++    glows: { white: glowWhite, host: glowHost, guest: glowGuest, gold: glowGold, red: glowRed, green: glowGreen, black: glowBlack },
++  };
++  Object.defineProperties(api, {
++    snap: { get: () => curSnap }, // the snapshot being drawn
++    ui: { get: () => uiNow }, // { held, calibrating, replay, ... } from the runner
++    held: { get: () => heldK.v }, // 0..1, the local finger is down (smoothed)
++    dt: { get: () => dtNow }, // seconds since the last frame
++    puckK: { get: () => puckK }, // drawn puck radius / puckR
++    sprites: { get: () => spr }, // { puck, puckShadow, host, guest, ... }
++  });
++  skinGet('init');
++
+   const onResize = () => resize();
+   window.addEventListener('resize', onResize);
+   window.addEventListener('orientationchange', onResize);
+@@ -4959,6 +5134,8 @@
+ 
+   function destroy() {
+     destroyed = true;
++    skinGet('destroy');
++    if (gcoDesc) delete ctx.globalCompositeOperation;
+     freeBattleSprites(); // item, button and box sprites, before spr is dropped
+     window.removeEventListener('resize', onResize);
+     window.removeEventListener('orientationchange', onResize);

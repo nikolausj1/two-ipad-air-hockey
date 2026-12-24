@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Rec Room mallet options</title>
+<meta name="claude:search" content="A review board for choosing Air Hockey mallets in Rec Room: Classic, Tournament, Clear and Two-tone, beside today's, on the Arcade and Retro tables. A live stage draws the mallets gliding over the real table, with buttons for the table, the mallet and the motion. Below it each option has a picture on each table, a short description, a Pick button for each table and a Comment button. A quiet grey page with three retro stripes; also a design review, option board or mallet picker.">
+<link rel="stylesheet" href="review.css">
+<style>
+/* Layout: the board's look comes from review.css. This page adds the picks, the live stage and the option rows. */
+
+/* Your picks: one line per table, filled in by the Pick buttons below. */
+.picks { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 26px; margin-top: 22px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.picks .mini { margin: 0; flex-basis: 100%; }
+.picks dl { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 0; flex: 1 1 300px; }
+.picks dl div { display: flex; align-items: baseline; gap: 8px; }
+.picks dt { font: 700 15px/1.2 var(--display); color: var(--muted); }
+.picks dd { margin: 0; font: 800 18px/1.2 var(--display); }
+.picks dd.none { font-weight: 400; color: var(--muted); }
+.picks .msg { flex-basis: 100%; }
+
+/* The live stage: one frame that the game's own code draws into. */
+.player { margin-bottom: 18px; scroll-margin-top: 66px; }
+.stage { padding: 14px; background: var(--table); }
+.stage iframe { display: block; width: 100%; height: 420px; border: 0; background: transparent; }
+.panel { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 14px 16px 14px; }
+.set { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.set .mini { margin: 0 6px 0 0; }
+.tb { appearance: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: 700 15px/1 var(--display); cursor: pointer; }
+.tb:hover { border-color: var(--ink); }
+.tb[aria-pressed="true"] { background: var(--act); border-color: var(--act); color: var(--act-ink); }
+.now { margin: 0; padding: 12px 16px 0; font-size: 14px; color: var(--muted); min-height: 2.4em; }
+
+/* Option rows: the mallet on each table, side by side. */
+.rows { display: grid; gap: 20px; }
+.frames { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px 16px 12px; background: var(--table); }
+.frames figure { margin: 0; min-width: 0; }
+.frames img { display: block; width: 100%; height: auto; border-radius: 8px; border: 4px solid var(--bezel); }
+.frames figcaption { margin-top: 6px; font: 700 11px/1.2 var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); text-align: center; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.facts li { padding: 5px 9px 4px; border: 1px solid var(--line); border-radius: 4px; font: 700 12px/1 var(--display); letter-spacing: .06em; color: var(--muted); }
+.opt .foot { align-items: flex-start; }
+.opt .foot > div:first-child { flex: 1 1 300px; min-width: 0; }
+.opt .foot p { max-width: 58ch; font-size: 15px; color: var(--ink); }
+.opt .foot p.weigh { color: var(--muted); font-size: 14px; }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; max-width: 380px; }
+.cbtn.quiet { display: inline-flex; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.cbtn.quiet:hover { filter: none; border-color: var(--ink); }
+.pickbtn { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 2px solid var(--act); border-radius: 999px; background: transparent; color: var(--ink); font: 700 15px/1 var(--display); cursor: pointer; }
+.pickbtn:hover { background: color-mix(in srgb, var(--act) 10%, transparent); }
+.pickbtn[aria-pressed="true"] { background: var(--s3); border-color: var(--s3); color: #14201b; }
+.pickbtn svg { width: 15px; height: 15px; display: none; }
+.pickbtn[aria-pressed="true"] svg { display: block; }
+@media (max-width: 760px) {
+  .frames { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 12px 10px; }
+  .frames img { border-width: 3px; }
+  .stage { padding: 8px; }
+  .acts { max-width: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top" id="top">
+    <p class="mark"><span class="stripes" aria-hidden="true"></span>Rec Room Air Hockey</p>
+    <h1>Pick the mallets</h1>
+    <p class="lead">Four new mallets for the Arcade and Retro tables, beside the ones in the game today. Watch them move on the real table, then mark one for each table.</p>
+    <div class="brief">
+      <div>
+        <h2 class="mini">What needs deciding</h2>
+        <ol>
+          <li><b>The Arcade table.</b> 1, 2, 3 or 4, or keep today's.</li>
+          <li><b>The Retro table.</b> The same choice. It can be a different mallet from Arcade.</li>
+          <li><b>Anything to change.</b> Colour, shine, the height of the grip, the size of the shadow.</li>
+        </ol>
+      </div>
+      <div>
+        <h2 class="mini">How to pick</h2>
+        <p>Press <b>Pick for Arcade</b> or <b>Pick for Retro</b> under an option. Your picks show just below, and stay on this device.</p>
+        <p class="how-full">Press <b>Comment</b> under any option to leave a note about it.</p>
+        <p class="how-basic">To leave a note, switch on the <b>Comment</b> tool for this page, then click the picture or the words you mean.</p>
+        <p>When you are done, tell me your picks in the chat. This page does not send them to me.</p>
+      </div>
+    </div>
+
+    <section class="picks" id="picks" aria-labelledby="picks-label">
+      <h2 class="mini" id="picks-label">Your picks</h2>
+      <dl>
+        <div><dt>Arcade</dt><dd id="pick-arcade" class="none">none yet</dd></div>
+        <div><dt>Retro</dt><dd id="pick-retro" class="none">none yet</dd></div>
+      </dl>
+      <button type="button" class="tb" id="copy">Copy my picks</button>
+      <p class="msg" id="copy-msg" role="status"></p>
+    </section>
+  </header>
+</div>
+
+<nav class="jump" aria-label="Jump to a part of this page">
+  <div class="wrap">
+    <a href="#live">Watch them live</a>
+    <a href="#options">The options</a>
+    <a href="#notes">Good to know</a>
+    <a href="#top">Your picks</a>
+  </div>
+</nav>
+
+<main class="wrap">
+  <section class="sec" id="live">
+    <div class="about noclip"><div>
+      <h2>Watch them live</h2>
+      <p>The game's own code draws these while you watch, so the lean, the highlights and the shadow change as each mallet moves. It takes a few seconds to build the table.</p>
+    </div></div>
+
+    <article class="opt player" id="player" data-comment-target>
+      <div class="panel">
+        <div class="set" role="group" aria-label="Table">
+          <span class="mini">Table</span>
+          <button type="button" class="tb" data-scene="arcade" aria-pressed="true">Arcade</button>
+          <button type="button" class="tb" data-scene="retro" aria-pressed="false">Retro</button>
+        </div>
+        <div class="set" role="group" aria-label="Mallet">
+          <span class="mini">Mallet</span>
+          <button type="button" class="tb" data-show="all" aria-pressed="false">All five</button>
+          <button type="button" class="tb" data-show="1" aria-pressed="false">1 Classic</button>
+          <button type="button" class="tb" data-show="2" aria-pressed="false">2 Tournament</button>
+          <button type="button" class="tb" data-show="3" aria-pressed="false">3 Clear</button>
+          <button type="button" class="tb" data-show="4" aria-pressed="false">4 Two-tone</button>
+          <button type="button" class="tb" data-show="0" aria-pressed="false">Today's</button>
+        </div>
+        <div class="set" role="group" aria-label="Motion">
+          <span class="mini">Motion</span>
+          <button type="button" class="tb" data-move="1" aria-pressed="true">Gliding</button>
+          <button type="button" class="tb" data-move="0" aria-pressed="false">Still</button>
+        </div>
+      </div>
+      <div class="stage">
+        <iframe id="frame" title="The mallets drawn live on the Air Hockey table"></iframe>
+      </div>
+      <p class="now" id="now" role="status">Building the Arcade table.</p>
+      <div class="foot"><div><h3>The live stage</h3><p>Top row: both mallets at the size they are on an iPad. Below: the same two, closer.</p></div><button type="button" class="cbtn" data-comment="player"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Comment</button></div>
+    </article>
+  </section>
+
+  <section class="sec" id="options">
+    <div class="about noclip"><div>
+      <h2>The options</h2>
+      <p>Each mallet on both tables. In every picture the top row is real size on an iPad and the two below are close-ups. The pictures were taken on a Mac.</p>
+    </div></div>
+
+    <div class="rows" id="rows"></div>
+  </section>
+
+  <section class="sec notes" id="notes">
+    <div class="about noclip" id="notes-about" data-comment-target><div>
+      <h2>Good to know</h2>
+      <ul>
+        <li><b>You can mix.</b> Arcade and Retro each get their own mallet. Cosmic keeps the ones it has.</li>
+        <li><b>The same four are in the app.</b> In Air Hockey, open the Menu and use the Mallets row to play with each one.</li>
+        <li><b>At the rail.</b> A mallet pressed against a rail has a sliver of its rim cut off. I will fix that on the one you pick.</li>
+        <li><b>Clear has two limits.</b> The puck and the score do not show through it, and close up its outer wall has some fine broken lines.</li>
+        <li><b>None of these change how the game plays.</b> Every mallet touches the puck with the same circle as today's.</li>
+        <li><b>Real size is an iPad's.</b> On a phone the table and the mallets are smaller.</li>
+      </ul>
+      <button type="button" class="cbtn" data-comment="notes-about"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Comment</button>
+    </div></div>
+  </section>
+
+  <footer class="end">
+    <span class="stripes" aria-hidden="true"></span>
+    <p>Rec Room mallet options. The source is in <code>public/recroom/dev/mallet-review/</code>.</p>
+  </footer>
+</main>
+
+<script>
+// ---------- the options ----------
+// n is the number the game and the app's Mallets row use; 0 is today's.
+const OPTIONS = [
+  { n: 1, name: "Classic",
+    arcade: "A glossy one-piece moulding with a tall round grip.",
+    retro: "The same shape in satin plastic, scuffed, with dust in the dish.",
+    weigh: "The one most people picture. The truest to a 1970s table.",
+    facts: ["One piece", "Tall grip"] },
+  { n: 2, name: "Tournament",
+    arcade: "Low and wide, with a thick wall and a broad grip with a thumb dimple.",
+    retro: "The sombrero: a flat grip and a ridged brim.",
+    weigh: "Sits lower, so it leans less as it moves. The ridges catch the light on Retro.",
+    facts: ["Low", "Thick wall"] },
+  { n: 3, name: "Clear",
+    arcade: "Orange or blue acrylic that bends the table under it.",
+    retro: "Amber or blue-green resin with a ball grip.",
+    weigh: "The boldest, and the least finished close up.",
+    facts: ["See-through", "Costs the most to draw"] },
+  { n: 4, name: "Two-tone",
+    arcade: "A coloured body with a black rubber band and a spun aluminium cap.",
+    retro: "A wood handle with a painted band, a brass collar and thick felt.",
+    weigh: "The most detail. My first choice for Arcade.",
+    facts: ["Three materials", "Metal cap or wood handle"] },
+  { n: 0, name: "Today's",
+    arcade: "The mallets in the game now, kept here to compare.",
+    retro: "The mallets in the game now, kept here to compare.",
+    weigh: "Pick this for a table to leave it as it is.",
+    facts: ["Flat picture, not a solid"] },
+];
+const label = (n) => (n === 0 ? "Today's" : n + " " + OPTIONS.find((o) => o.n === n).name);
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const TICK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const NOTE = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+
+for (const o of OPTIONS) {
+  const id = "opt-" + o.n;
+  const card = el("article", "opt");
+  card.id = id;
+  card.setAttribute("data-comment-target", "");
+  const frames = el("div", "frames");
+  for (const t of ["arcade", "retro"]) {
+    const fig = el("figure");
+    const img = el("img");
+    img.src = "img/" + t + "-" + o.n + ".jpg";
+    img.width = 1280; img.height = 848; img.loading = "lazy";
+    img.alt = (o.n ? o.name + " mallets" : "Today's mallets") + " on the " + (t === "arcade" ? "Arcade" : "Retro") + " table: both colours at real size, and a close-up of each";
+    fig.append(img, el("figcaption", "", t === "arcade" ? "Arcade table" : "Retro table"));
+    frames.append(fig);
+  }
+  const foot = el("div", "foot");
+  const words = el("div");
+  const h3 = el("h3");
+  if (o.n) h3.append(el("span", "n", String(o.n)));
+  h3.append(document.createTextNode(o.name));
+  words.append(h3);
+  if (o.n) {
+    const a = el("p"); a.append(el("b", "", "Arcade. "), document.createTextNode(o.arcade));
+    const r = el("p"); r.append(el("b", "", "Retro. "), document.createTextNode(o.retro));
+    words.append(a, r);
+  } else words.append(el("p", "", o.arcade));
+  words.append(el("p", "weigh", o.weigh));
+  const facts = el("ul", "facts");
+  for (const f of o.facts) facts.append(el("li", "", f));
+  words.append(facts);
+  const acts = el("div", "acts");
+  for (const t of ["arcade", "retro"]) {
+    const b = el("button", "pickbtn");
+    b.type = "button"; b.dataset.pick = t; b.dataset.n = o.n;
+    b.setAttribute("aria-pressed", "false");
+    b.innerHTML = TICK + "<span></span>";
+    acts.append(b);
+  }
+  const live = el("button", "cbtn quiet", "Watch it live");
+  live.type = "button"; live.dataset.live = o.n;
+  const note = el("button", "cbtn");
+  note.type = "button"; note.dataset.comment = id;
+  note.innerHTML = NOTE + "Comment";
+  acts.append(live, note);
+  foot.append(words, acts);
+  card.append(frames, foot);
+  $("rows").append(card);
+}
+
+// ---------- state: the picks and what the stage shows ----------
+// The picks are kept in this browser only (and across a reload of the page by claude.hot).
+const KEY = "recRoom.malletReview.v1";
+const wide = () => document.documentElement.clientWidth >= 900;
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const state = { arcade: null, retro: null, scene: "arcade", show: wide() ? "all" : 1, move: !still };
+const valid = (n) => Number.isInteger(n) && n >= 0 && n <= 4;
+function take(saved) {
+  if (!saved || typeof saved !== "object") return;
+  if (valid(saved.arcade)) state.arcade = saved.arcade;
+  if (valid(saved.retro)) state.retro = saved.retro;
+  if (saved.scene === "retro") state.scene = "retro";
+  if (saved.show === "all" || valid(saved.show)) state.show = saved.show;
+  if (typeof saved.move === "boolean") state.move = saved.move;
+}
+function keep() {
+  try { localStorage.setItem(KEY, JSON.stringify({ arcade: state.arcade, retro: state.retro })); } catch { /* no storage: the picks last until the page closes */ }
+}
+try { take(JSON.parse(localStorage.getItem(KEY))); } catch { /* nothing saved */ }
+
+function tellPicks() {
+  for (const t of ["arcade", "retro"]) {
+    const dd = $("pick-" + t), n = state[t];
+    dd.textContent = n == null ? "none yet" : label(n);
+    dd.classList.toggle("none", n == null);
+  }
+  for (const b of document.querySelectorAll("[data-pick]")) {
+    const on = state[b.dataset.pick] === +b.dataset.n, name = b.dataset.pick === "arcade" ? "Arcade" : "Retro";
+    b.setAttribute("aria-pressed", String(on));
+    b.querySelector("span").textContent = (on ? "Picked for " : "Pick for ") + name;
+  }
+}
+const picksLine = () => "Mallets: Arcade " + (state.arcade == null ? "not picked" : label(state.arcade)) + ", Retro " + (state.retro == null ? "not picked" : label(state.retro)) + ".";
+
+// ---------- the live stage ----------
+const frame = $("frame"), now = $("now");
+let stageUp = false, stageFailed = "";
+const sceneName = () => (state.scene === "arcade" ? "Arcade" : "Retro");
+const stylesNow = () => (state.show === "all" ? [1, 2, 3, 4, 0] : [state.show]);
+function address() {
+  // A phone gets the table at two pixels a point, to keep its memory low.
+  // The frame is told the page's theme: a frame in another colour scheme gets a solid white ground.
+  const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark");
+  return "stage.html?scene=" + state.scene + "&styles=" + stylesNow().join(",") + (state.move ? "&move=1" : "") + (wide() ? "" : "&td=2") + (dark ? "&dark=1" : "");
+}
+function tellStage() {
+  for (const b of document.querySelectorAll("[data-scene]")) b.setAttribute("aria-pressed", String(b.dataset.scene === state.scene));
+  for (const b of document.querySelectorAll("[data-show]")) b.setAttribute("aria-pressed", String(b.dataset.show === String(state.show)));
+  for (const b of document.querySelectorAll("[data-move]")) b.setAttribute("aria-pressed", String((b.dataset.move === "1") === state.move));
+  if (stageFailed) now.textContent = stageFailed;
+  else if (!stageUp) now.textContent = "Building the " + sceneName() + " table.";
+  else now.textContent = "Showing " + (state.show === "all" ? "all five" : label(state.show)) + " on the " + sceneName() + " table, " + (state.move ? "gliding." : "standing still.");
+}
+function loadStage() {
+  stageUp = false; stageFailed = "";
+  frame.src = address();
+  tellStage();
+}
+function setStage() {
+  if (stageUp) { try { frame.contentWindow.postMessage({ t: "stage-set", styles: stylesNow(), move: state.move }, "*"); } catch { loadStage(); return; } }
+  tellStage();
+}
+addEventListener("message", (e) => {
+  if (e.source !== frame.contentWindow || !e.data) return;
+  const m = e.data;
+  if (m.t === "stage-size" && m.h > 0) frame.style.height = Math.ceil(m.h) + "px";
+  if (m.t === "stage-ready") { stageUp = true; setStage(); }
+  if (m.t === "stage-fail") {
+    stageFailed = m.why === "no-3d"
+      ? "This browser cannot draw the new mallets live, so every one here looks like today's. Use the pictures below."
+      : "The live stage hit a problem. Use the pictures below, or reload the page.";
+    tellStage();
+  }
+});
+
+// ---------- comments ----------
+// The Comment buttons open Claude's own comment box on the card they sit in.
+// Without the comments capability the buttons stay hidden and the page still reads.
+const root = document.documentElement;
+let comments = null;
+(async () => {
+  try { comments = (await window.claude?.use?.("comments")) ?? null; } catch { comments = null; }
+  if (comments) root.classList.add("can-comment");
+})();
+function say(button, text) {
+  const foot = button.closest(".foot") || button.parentElement;
+  let msg = foot.querySelector(".msg");
+  if (!msg) { msg = el("p", "msg"); msg.setAttribute("role", "status"); foot.append(msg); }
+  msg.textContent = text;
+}
+
+// ---------- clicks ----------
+document.addEventListener("click", async (e) => {
+  const c = e.target.closest("[data-comment]");
+  if (c) {
+    if (!comments) return;
+    try {
+      const r = await comments.openComposer({ element: $(c.dataset.comment) });
+      say(c, r && r.opened ? "" : "The comment box did not open. If one is already open, send or close it first.");
+    } catch {
+      say(c, "Comments are not available here right now. Try the Comment tool for this page.");
+    }
+    return;
+  }
+  const p = e.target.closest("[data-pick]");
+  if (p) {
+    const t = p.dataset.pick, n = +p.dataset.n;
+    state[t] = state[t] === n ? null : n;
+    keep(); tellPicks();
+    $("copy-msg").textContent = "";
+    return;
+  }
+  if (e.target.closest("#copy")) {
+    const text = picksLine();
+    try { await navigator.clipboard.writeText(text); $("copy-msg").textContent = "Copied. Paste it in the chat."; }
+    catch { $("copy-msg").textContent = "Could not copy here. Type this in the chat: " + text; }
+    return;
+  }
+  const s = e.target.closest("[data-scene]");
+  if (s) { if (s.dataset.scene !== state.scene) { state.scene = s.dataset.scene; loadStage(); } return; }
+  const w = e.target.closest("[data-show]");
+  if (w) { state.show = w.dataset.show === "all" ? "all" : +w.dataset.show; setStage(); return; }
+  const m = e.target.closest("[data-move]");
+  if (m) { state.move = m.dataset.move === "1"; setStage(); return; }
+  const l = e.target.closest("[data-live]");
+  if (l) { state.show = +l.dataset.live; setStage(); $("player").scrollIntoView({ block: "start" }); return; }
+  const j = e.target.closest(".jump a");
+  if (j) {
+    e.preventDefault();
+    const target = document.querySelector(j.getAttribute("href"));
+    if (target) target.scrollIntoView({ block: "start" });
+  }
+});
+
+// ---------- start ----------
+function start(saved) {
+  take(saved);
+  tellPicks();
+  loadStage();
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ arcade: state.arcade, retro: state.retro, scene: state.scene, show: state.show, move: state.move }));
+if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
+</script>
+</body>
+</html>
