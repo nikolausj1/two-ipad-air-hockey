@@ -479,7 +479,7 @@ export function buildMachine(geo) {
  */
 export function paintBoard(geo, w = 1024, look = 0) {
   if (look === 1) return paintBoardRetro(geo, w);
-  if (look === 2) return paintBoardUV(geo, w);
+  if (look === 2) return paintBoardGlass(geo, w / 2);
   const bw = 2 * geo.boardHalfW, bh = geo.boardZ1 - geo.boardZ0;
   const h = Math.round((w * bh) / bw);
   const cv = canvas2d(w, h);
@@ -659,58 +659,38 @@ function paintBoardRetro(geo, w) {
 }
 
 /**
- * Blacklight: the board is black under the UV and only what is painted with fluorescent ink shows:
- * a cyan border and a second line inside it, the target square in lime, the ball marks a faint violet.
- * The shader lights it as it is (the texture is its own light).
+ * Cosmic: the board is clear glass and the shader draws its tubes and the sky behind it (cosmic.js). What is
+ * painted here is only what sits on the glass (red channel): the smears where balls have hit it, fine
+ * scratches, a little haze at the edges. They catch the tubes' light.
  */
-function paintBoardUV(geo, w) {
+function paintBoardGlass(geo, w) {
   const bw = 2 * geo.boardHalfW, bh = geo.boardZ1 - geo.boardZ0;
   const h = Math.round((w * bh) / bw);
   const cv = canvas2d(w, h);
   const c = cv.getContext('2d');
   const R = rng(291);
   const pxm = w / bw;
-  const X = (x) => (x + geo.boardHalfW) * pxm;
-  const Z = (z) => (geo.boardZ1 - z) * pxm;
-  c.fillStyle = 'rgb(10, 5, 26)';
+  c.fillStyle = '#000';
   c.fillRect(0, 0, w, h);
-  // the acrylic itself glows a little, brighter in the middle
-  const g = c.createRadialGradient(w * 0.5, h * 0.55, 10, w * 0.5, h * 0.55, w * 0.7);
-  g.addColorStop(0, 'rgba(70, 30, 150, 0.30)');
-  g.addColorStop(1, 'rgba(20, 8, 60, 0.0)');
-  c.fillStyle = g;
-  c.fillRect(0, 0, w, h);
-  const glowLine = (draw, color, blur, lw) => {
-    c.save();
-    c.shadowColor = color;
-    c.shadowBlur = blur;
-    c.strokeStyle = color;
-    c.lineWidth = lw;
-    draw();
+  c.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 46; i++) {
+    const x = ((R() - 0.5) * 0.44 + geo.boardHalfW) * pxm, y = (geo.boardZ1 - (geo.rimZ + 0.04 + R() * 0.26)) * pxm;
+    const r = (0.014 + R() * 0.03) * pxm, a = 0.05 + R() * 0.12;
+    const g = c.createRadialGradient(x, y, r * 0.2, x, y, r);
+    g.addColorStop(0, `rgba(255, 255, 255, ${a * 0.5})`);
+    g.addColorStop(0.75, `rgba(255, 255, 255, ${a})`);
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    c.fillStyle = g;
+    c.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  c.lineWidth = 1;
+  for (let i = 0; i < 90; i++) {
+    const x = R() * w, y = R() * h, a = R() * Math.PI, l = 3 + R() * 22;
+    c.strokeStyle = `rgba(255, 255, 255, ${0.08 + R() * 0.16})`;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
     c.stroke();
-    c.shadowBlur = 0;
-    c.restore();
-  };
-  const bi = 0.014 * pxm;
-  glowLine(() => { c.beginPath(); c.rect(bi, bi, w - 2 * bi, h - 2 * bi); }, 'rgb(90, 235, 255)', 14, 0.012 * pxm);
-  const bj = 0.04 * pxm;
-  glowLine(() => { c.beginPath(); c.rect(bj, bj, w - 2 * bj, h - 2 * bj); }, 'rgb(255, 70, 190)', 8, 0.005 * pxm);
-  // the target square, fluorescent lime
-  const sw = 0.25, sh = 0.18, line = 0.016;
-  const sx0 = -sw / 2, sz0 = geo.rimZ + 0.004;
-  glowLine(() => { c.beginPath(); c.rect(X(sx0) + (line * pxm) / 2, Z(sz0 + sh) + (line * pxm) / 2, sw * pxm - line * pxm, sh * pxm - line * pxm); }, 'rgb(205, 255, 60)', 16, line * pxm);
-  // a lime cross in the middle of the square, to aim at
-  glowLine(() => { c.beginPath(); c.moveTo(X(0) - 0.012 * pxm, Z(sz0 + sh * 0.55)); c.lineTo(X(0) + 0.012 * pxm, Z(sz0 + sh * 0.55)); c.moveTo(X(0), Z(sz0 + sh * 0.55) - 0.012 * pxm); c.lineTo(X(0), Z(sz0 + sh * 0.55) + 0.012 * pxm); }, 'rgb(205, 255, 60)', 6, 0.004 * pxm);
-  // ball marks: rubber that glows a faint violet
-  for (let i = 0; i < 60; i++) {
-    const x = (R() - 0.5) * 0.46, z = geo.rimZ + 0.03 + R() * 0.28;
-    const r = (0.012 + R() * 0.03) * pxm;
-    const gg = c.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), r);
-    const a = 0.05 + R() * 0.1;
-    gg.addColorStop(0, `rgba(150, 90, 255, ${a})`);
-    gg.addColorStop(1, 'rgba(150, 90, 255, 0)');
-    c.fillStyle = gg;
-    c.fillRect(X(x) - r, Z(z) - r, 2 * r, 2 * r);
   }
   return cv;
 }

@@ -4,6 +4,7 @@
 
 import { createSim } from './sim.js';
 import { createMatch } from './rules.js';
+import { BONUS_BALL } from './tuning.js';
 
 export const TPS = 120; // ticks a second (sim.js DT)
 export const GATE_TICKS = 42; // the coin drops through the mech, then the gate drops (0.35 s)
@@ -73,7 +74,7 @@ export function createMachine({ side, tuning, on, duel = false, onInput = null }
     for (let i = 0; i < evs.length; i++) {
       const e = evs[i];
       if (e.type === 'score') {
-        const res = r.onScore(e, tick);
+        const res = r.onScore({ ...e, bonus: e.id === BONUS_BALL }, tick);
         on('score', { ...e, res });
       } else if (e.type === 'miss') {
         const wasLit = r.lit;

@@ -4,7 +4,7 @@
 // on the hot seconds and the lit rim, red or blue, the one-iPad camera at 820 x 1180 or a free
 // orbit camera for inspecting. Click a ball in the tray to shoot it.
 // URL: ?frame=solo|half|orbit &side=0|1 &scene=play|gate|tray|air|net|hot|lit|orbit|close
-//      &look=0|1|2 (the scene: Classic, Retro, Blacklight)
+//      &look=0|1|2 (the scene: Classic, Retro, Cosmic)
 //      &shot=1 (no controls, a fixed scene, for screenshots) &dpr=1|2 &yaw &pitch &dist (orbit, degrees / metres)
 // See docs/rec-room/CONTRACT-hoops.md section 7.
 //

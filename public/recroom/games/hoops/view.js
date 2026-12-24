@@ -11,7 +11,7 @@
 //   view.resize(cw, ch, dpr);  view.setScene(geo, cam);  view.draw(model, now);
 //   view.pick(model, sx, sy) -> ball id or -1;  view.dispose();
 //   view.setSide(0 | 1);  view.setOrbit({ eye, target, fovDeg } | null);  view.invalidate();
-//   view.setLook(0 | 1 | 2);  the scene (tuning.js LOOKS: Classic, Retro, Blacklight; CONTRACT-hoops.md section 41)
+//   view.setLook(0 | 1 | 2);  the scene (tuning.js LOOKS: Classic, Retro, Cosmic; CONTRACT-hoops.md sections 41 and 45)
 //
 // The view keeps no game state: everything it draws comes in `model` each frame (the net's swing
 // and, when the runner does not keep them, the balls' turned orientations are the view's own
@@ -23,10 +23,11 @@ import { pictureMatrix, screenMatrix, mul4, project, unproject, scaleAt } from '
 import { buildMachine, paintBoard, paintSign, gateBar, machinePitch, MAT, SIMFIX, CAB } from './machine.js';
 import { FRONT, LABEL_ROWS, dispenserFace, paintFrontWear, paintSteel, paintLabels, paintDisplay, displayBits, displayText } from './front.js';
 import { canvas2d } from '../../gl/kit.js';
-import { ballGeometry, ballGlsl } from './ballart.js';
+import { ballGeometry, ballGlsl, COSMIC_BALL_GLSL } from './ballart.js';
 import { createNet } from './net.js';
 import { SCENES, lin } from './theme.js';
-import { LOOKS } from './tuning.js';
+import { LOOKS, BONUS_BALL, MACHINE } from './tuning.js';
+import { COSMIC_GLSL, makeCosmicTextures, createCosmicState, setCosmic } from './cosmic.js';
 
 const MAX_BALLS = 8;
 const MAX_LIGHTS = 4;
@@ -119,7 +120,17 @@ float spot(vec3 P) {
   return 1.0 - smoothstep(uKCone.w * 0.55, uKCone.w * 1.25, length(perp));
 }
 
+#if LOOK == 2
+${COSMIC_GLSL}
+#endif
+
 vec3 env(vec3 r) {
+#if LOOK == 2
+  // deep space, and a soft magenta on the left and cyan on the right from the machine's own tubes
+  vec3 sc = skySoft(r) + C_MAG * 0.22 * pow(max(-r.x, 0.0), 3.0) + C_CYAN * 0.22 * pow(max(r.x, 0.0), 3.0);
+  sc += uEnvSpot * pow(max(dot(r, uKDir), 0.0), 160.0) * 3.0;
+  return r.z < 0.0 ? sc * mix(1.0, 0.35, smoothstep(0.0, 0.3, -r.z)) : sc;
+#endif
   float up = r.z;
   vec3 c = mix(uEnvHorizon, uEnvTop, smoothstep(-0.05, 0.7, up));
   c += uEnvSpot * pow(max(dot(r, uKDir), 0.0), 220.0) * 6.0;
@@ -219,12 +230,19 @@ void main() {
 }
 `;
 
+// the board and the rim, as numbers in the Cosmic shader
+const geoN = {
+  bw: MACHINE.boardHalfW.toFixed(4), bh: ((MACHINE.boardZ1 - MACHINE.boardZ0) / 2).toFixed(4),
+  bz: ((MACHINE.boardZ1 + MACHINE.boardZ0) / 2).toFixed(4), rimZ: MACHINE.rimZ.toFixed(4),
+};
+
 const fsMach = (look) => {
   const MATS = SCENES[look].mats;
   return `${HEAD}
 #define LOOK ${look}
 ${GLSL}
-uniform vec3 uFluor;       // a blacklight machine's neon (its team colour, linear)
+uniform vec3 uFluor;       // a Cosmic machine's neon (its team colour, linear)
+uniform vec3 uFluor2;      // the other machine's neon: its second colour (Cosmic)
 uniform vec3 uDispTint;    // what the result's dot display is multiplied by (the scenes tint it)
 uniform float uGlowK;      // how much of the neon shows (the idle machines either side show less)
 uniform sampler2D uBoardTex;
@@ -299,7 +317,11 @@ vec2 digits(vec2 xz, vec4 g, int first, int n, float dp) {
   // the decimal point after the first cell
   if (dp > 0.5 && ci == 0) { float d = length(p - vec2(0.6, 0.06)); dl = min(dl, d); da = min(da, d); }
   float w = 0.052;
+#if LOOK == 2
+  float aa = fwidth(q.x) * 1.5; // measured across the whole row: p jumps from one digit's cell to the next
+#else
   float aa = fwidth(p.x) * 1.5;
+#endif
   float core = 1.0 - smoothstep(w - aa, w + aa, dl);
   // the LEDs in each segment, as dots where they are big enough to see
   vec2 gd = p / 0.075;
@@ -337,7 +359,13 @@ void main() {
     gloss *= 0.7;
 #endif
 #if LOOK == 2
-    emit = vec3(0.3, 0.09, 0.8) * stud * 0.5; // the studs glow
+    {
+      // black rubber; the studs are clear pips over a violet light, and the Galaxy ball lights the mat round it
+      albedo = vec3(0.012, 0.009, 0.022);
+      float pip = 1.0 - smoothstep(0.05, 0.3, length(f));
+      emit = C_VIO * (0.03 * stud + 0.2 * pip * pip);
+      specK = 0.4; gloss = 0.6;
+    }
 #endif
   } else if (mat == ${MAT.RAMP}) {
     // maple planks running up the ramp under worn varnish, the gate's slot across them
@@ -403,14 +431,55 @@ void main() {
 #endif
 #if LOOK == 2
     {
-      // fluorescent lane marks: a line along each wall, two lane lines, and a tick across every quarter metre
+      // black mirror: the sky, the hoop and the balls lie in it, with the lanes' tubes let in flush
       float axr = abs(x - 0.34);
-      float aaw = fwidth(x) * 1.5 + 0.0015;
-      float edgeL = 1.0 - smoothstep(0.005, 0.005 + aaw, abs(axr - 0.3));
-      float laneL = 1.0 - smoothstep(0.0035, 0.0035 + aaw, abs(axr - 0.115));
-      float ds = abs(fract(s / 0.25 + 0.5) - 0.5) * 0.25;
-      float tick = (1.0 - smoothstep(0.003, 0.003 + fwidth(s) * 1.5 + 0.0005, ds)) * step(axr, 0.2) * step(0.5, fract(axr / 0.03));
-      emit += uFluor * (edgeL * 0.9 + laneL * 0.7 + tick * 0.3);
+      float smear = fbm(vec2(x * 9.0, s * 2.2) + 3.0);
+      float scr = smoothstep(0.8, 0.9, fbm(vec2(x * 90.0, s * 7.0) + 5.0));
+      vec3 Vr = normalize(uEye - vPos);
+      vec3 Nr = normalize(N0 + vec3((vnoise(vec2(x * 7.0, s * 5.0)) - 0.5) * 0.006, 0.0, 0.0)); // glass is never quite flat
+      vec3 Rr = reflect(-Vr, Nr);
+      vec2 skp = skyP(Rr);
+      float pxr = 0.5 * (length(dFdx(skp)) + length(dFdy(skp)));
+      vec3 see = mirrorSees(L, Rr, pxr, uLed);
+      // the balls standing on it
+      if (uGlowK > 0.9) {
+        float tb = 1e3; int hit = -1;
+        for (int i = 0; i < ${MAX_BALLS}; i++) {
+          if (i >= uBallN) break;
+          vec3 oc = uBall[i].xyz - vPos;
+          float bq = dot(oc, Rr), dq = dot(oc, oc) - bq * bq, rr = uBall[i].w * uBall[i].w;
+          if (bq > 0.0 && dq < rr) { float tq = bq - sqrt(rr - dq); if (tq < tb) { tb = tq; hit = i; } }
+        }
+        if (hit >= 0) {
+          vec3 nb = (vPos + Rr * tb - uBall[hit].xyz) / uBall[hit].w;
+          float nr = max(dot(nb, -Rr), 0.0), rimB = pow(1.0 - nr, 2.5);
+          vec2 bu = nb.xz / (1.0 + abs(nb.y));
+          vec3 cb;
+          if (distance(uBall[hit].xyz, uGlowBall.xyz) < 0.01) {
+            float ga = uCos.x * 0.35, gc = cos(ga), gs1 = sin(ga);
+            bu = vec2(gc * bu.x - gs1 * bu.y, gs1 * bu.x + gc * bu.y);
+            cb = texture(uGalTex, 0.5 + bu * 0.55).rgb * 1.1 + C_VIO * 0.03;
+          } else { vec3 tn = texture(uNebTex, 0.5 + (bu + 0.4 * float(hit)) * 0.17).rgb; cb = tn * tn * 0.9 + vec3(0.012, 0.007, 0.035); }
+          cb += (C_MAG * max(-nb.x, 0.0) + C_CYAN * max(nb.x, 0.0)) * (0.05 + 0.8 * rimB);
+          see = mix(see, cb, smoothstep(0.0, 0.3 + 0.2 * tb, nr) / (1.0 + 0.5 * tb));
+        }
+      }
+      float fr = mix(0.4, 0.95, pow(1.0 - max(dot(Nr, Vr), 0.0), 3.0));
+      emit = see * fr * (0.94 - 0.2 * smear) * (1.0 - 0.6 * slot);
+      albedo = mix(vec3(0.006, 0.004, 0.014), vec3(0.09, 0.08, 0.13), scr * 0.35) * (1.0 - slot);
+      gloss = 0.75; specK = 0.22; bk = 0.0;
+      emit += C_VIO * smear * 0.012;
+      // the inlaid tubes: the machine's colour along each wall, its second colour down the lanes, a pip each quarter metre
+      float aaw = 0.5 * fwidth(x) + 0.0004;
+      emit += tube(axr - 0.302, 0.0042, aaw, uFluor) * 0.95;
+      emit += tube(axr - 0.115, 0.002, aaw, uFluor2) * 0.6;
+      float ds = (fract(s / 0.25 + 0.5) - 0.5) * 0.25;
+      float dx = (fract(axr / 0.0575) - 0.5) * 0.0575;
+      float aas = 0.5 * fwidth(s) + 0.0004;
+      float pipD = length(vec2(dx / (0.0032 + aaw), ds / (0.0032 + aas)));
+      emit += mix(uFluor2, vec3(1.0), 0.35) * exp(-pipD * pipD * 1.2) * step(axr, 0.23) * 0.75;
+      // the gate's slot is lit from under
+      emit += C_VIO * 0.5 * exp(-gs * gs / 0.00012) * (1.0 - slot * 0.4);
     }
 #endif
   } else if (mat == ${MAT.PAINT}) {
@@ -440,14 +509,16 @@ void main() {
 #endif
 #if LOOK == 2
     {
-      // black enamel with two neon lines along the sides
-      albedo = uPaint * (0.9 + 0.2 * vnoise(L.yz * 30.0));
-      gloss = 0.75; specK = 0.5;
-      float aaP = 0.0012 + fwidth(L.z);
-      float l1 = 1.0 - smoothstep(0.0035, 0.0035 + aaP, abs(L.z + 0.06));
-      float l2 = 1.0 - smoothstep(0.0018, 0.0018 + aaP, abs(L.z + 0.095));
-      float sideK = abs(N0.x) > 0.9 ? 1.0 : 0.3;
-      emit = uFluor * (l1 * 1.6 + l2 * 0.8) * sideK * step(-0.05, L.y);
+      // black lacquer with a tube let into it along the sides, and a hair line of the second colour
+      albedo = vec3(0.007, 0.005, 0.016) * (0.9 + 0.2 * vnoise(L.yz * 30.0));
+      gloss = 0.92; specK = 0.9;
+      float aaP = 0.5 * fwidth(L.z) + 0.0004;
+      float sideK = abs(N0.x) > 0.9 ? step(-0.05, L.y) : 0.0;
+      emit = (tube(L.z + 0.06, 0.004, aaP, uFluor) + tube(L.z + 0.095, 0.0015, aaP, uFluor2) * 0.6) * sideK;
+      // inside, over the ramp, the panel catches the ramp's edge tube
+      float inK = step(0.5, -N0.x * sign(L.x)) * step(0.0, L.y);
+      float up = L.z - max(L.y - 0.24, 0.0) * 0.1657;
+      emit += inK * step(0.0, up) * uFluor * (0.13 * exp(-up * 30.0) + 0.02 * exp(-up * 7.0));
     }
 #endif
   } else if (mat == ${MAT.BOARD}) {
@@ -457,14 +528,40 @@ void main() {
     gloss = 0.5; specK = 0.28;
 #endif
 #if LOOK == 2
-    // the board's print is its own light (paintBoardUV): only the ink shows
-    emit = max(albedo - vec3(0.004, 0.002, 0.012), vec3(0.0)) * 1.7;
-    albedo *= 0.3; specK = 0.7;
+    {
+      // a sheet of glass with the sky behind it: neon tubes on its face, their light on the smears where
+      // balls have hit (boardTex), and a second, weaker image of each tube off the glass's back
+      float smr = albedo.r;
+      vec3 Vb = normalize(vPos - uEye);
+      vec2 skp = skyP(Vb);
+      vec3 through = sky(normalize(Vb + vec3(0.0, 0.0, 0.004 * (smr - 0.1))), 0.5 * (length(dFdx(skp)) + length(dFdy(skp))));
+      float aab = 0.5 * length(vec2(fwidth(L.x), fwidth(L.z))) + 0.0002;
+      vec3 tubes = boardNeon(L.xz, aab);
+      vec3 ghost = boardNeon(L.xz + Vb.xz / max(Vb.y, 0.2) * 0.028 + vec2(0.0, 0.004), aab * 2.5);
+      vec2 eb = vec2(${geoN.bw}, ${geoN.bh}) - abs(L.xz - vec2(0.0, ${geoN.bz}));
+      float edge = min(eb.x, eb.y);
+      tubes *= uGlowK; ghost *= uGlowK;
+      emit = through * vec3(0.92, 0.95, 1.0) + tubes + ghost * 0.13;
+      emit += tubes * smr * 0.5 + (C_VIO * 0.3 + C_CYAN * 0.1) * smr * 0.12;
+      emit += mix(C_CYAN, vec3(1.0), 0.3) * 0.5 * (1.0 - smoothstep(0.0015, 0.003, edge)); // the cut edge glows
+      albedo = vec3(0.004); gloss = 0.95; specK = 0.7;
+    }
 #endif
   } else if (mat == ${MAT.DARK}) {
     albedo = vec3(0.025, 0.025, 0.03) * (0.85 + 0.3 * vnoise(vPos.xz * 300.0));
     gloss = 0.35; specK = 0.2;
     if (param > 0.5) { albedo = vec3(0.003); gloss = 0.1; specK = 0.02; } // a hole: the slot, the keyway
+#if LOOK == 2
+    if (param < 0.5) {
+      albedo = vec3(0.005, 0.004, 0.01); gloss = 0.9; specK = 0.7;
+      if (L.y > 2.0 && abs(L.x) > ${geoN.bw} - 0.001) {
+        // the strips beside the board are smoked glass, lit by its border
+        vec3 Vd = normalize(vPos - uEye);
+        vec2 skp = skyP(Vd);
+        emit = sky(Vd, 0.5 * (length(dFdx(skp)) + length(dFdy(skp)))) * 0.6 + boardNeon(L.xz, 0.002) * 0.8;
+      }
+    }
+#endif
   } else if (mat == ${MAT.STEEL}) {
     albedo = vec3(0.55, 0.56, 0.6) * (0.9 + 0.15 * vnoise(vec2(L.x + L.y, L.z) * 200.0));
     gloss = 0.88; specK = 1.0;
@@ -480,8 +577,17 @@ void main() {
     }
 #endif
 #if LOOK == 2
-    albedo *= 0.5;
-    if (param > 1.5 && param < 2.5) emit = uFluor * 0.25 + vec3(0.1, 0.04, 0.3) * 0.3; // the cage's tubes glow
+    albedo = vec3(0.05, 0.048, 0.07); gloss = 0.86; specK = 1.6; // gunmetal
+    if (param > 1.5 && param < 2.5) {
+      // the cage's tubes: gunmetal with a thin neon light let in along the side that faces the play
+      albedo = vec3(0.02, 0.018, 0.034); specK = 1.0;
+      float k = dot(N0, vec3(-sign(L.x) * 0.7, -0.5, -0.5)) / 0.8602;
+      float aak = fwidth(k);
+      vec3 cl = L.x < 0.0 ? C_MAG : C_CYAN;
+      float dl = max(0.985 - k, 0.0);
+      emit = (cl * 1.3 + 0.35) * (1.0 - smoothstep(0.0, 0.012 + aak, dl)) + cl * 0.3 * exp(-dl * 9.0);
+      emit *= 0.8;
+    }
 #endif
   } else if (mat == ${MAT.RIM}) {
     // orange paint over steel, chipped where the balls hit (the tube's top and front)
@@ -514,7 +620,19 @@ void main() {
     }
 #endif
 #if LOOK == 2
-    emit += paint * (1.0 - bare) * 0.95; // fluorescent orange
+    {
+      // the ring is a neon tube bent in a circle, orange, hot in the middle; its bracket is gunmetal lit by it
+      float nvR = max(dot(N0, normalize(uEye - vPos)), 0.0);
+      vec3 org = vec3(1.0, 0.2, 0.02);
+      if (param > 0.5) {
+        albedo = vec3(0.03, 0.026, 0.05); gloss = 0.8; specK = 1.0;
+        float dR = distance(vPos.xz, vec2(clamp(vPos.x, -0.05, 0.05), ${geoN.rimZ}));
+        emit += org * 0.16 * exp(-max(dR - 0.006, 0.0) * 55.0);
+      } else {
+        albedo = org * 0.3; gloss = 0.9; specK = 0.8;
+        emit += org * (0.2 + 1.0 * nvR * nvR) + vec3(1.0, 0.75, 0.45) * pow(nvR, 7.0) * 0.6;
+      }
+    }
 #endif
   } else if (mat == ${MAT.LED}) {
     if (param > 0.5) {
@@ -551,7 +669,13 @@ void main() {
     }
 #endif
 #if LOOK == 2
-    emit = uFluor * (0.3 + 0.35 * seam);
+    {
+      // black padded vinyl with a lit piping along its front and the team's light soft in the padding
+      albedo = mix(vec3(0.012, 0.008, 0.022), uFluor * 0.05, 0.6) * (0.85 + 0.25 * wr);
+      gloss = 0.7; specK = 0.7;
+      float aav = 0.5 * fwidth(L.z) + 0.0004;
+      emit = tube(L.z - 0.052, 0.0032, aav, uFluor) * step(L.y, -0.02) * 0.9 + uFluor * (0.004 + 0.012 * wr + 0.1 * seam);
+    }
 #endif
   } else if (mat == ${MAT.CARPET}) {
     // 1990s arcade carpet: dark ground, neon shapes that glow under the blacklight
@@ -595,8 +719,23 @@ void main() {
     }
 #endif
 #if LOOK == 2
-    emit = ink * inked * 0.8;
-    emit += uInk[2] * step(0.992, hash12(floor(p * 55.0))) * 0.35; // a few specks glow too
+    {
+      // there is no floor to the room: a sheet of black glass over the sky, with a faint grid of light in it
+      vec3 Vc = normalize(uEye - vPos), Rc = reflect(-Vc, vec3(0.0, 0.0, 1.0));
+      vec2 skp = skyP(Rc);
+      vec3 up = sky(Rc, 0.5 * (length(dFdx(skp)) + length(dFdy(skp))));
+      vec3 dn = nebula(skyP(-Vc)).rgb;
+      vec2 gd = abs(fract(vPos.xy / 0.4) - 0.5) * 0.4;
+      gd = 0.2 - gd;
+      float aag = max(fwidth(vPos.x), fwidth(vPos.y));
+      float far = exp(-dot(vPos.xy - vec2(0.0, -0.4), vPos.xy - vec2(0.0, -0.4)) * 0.45);
+      emit = up * 0.5 + dn * 0.55 + (tube(gd.x, 0.0014, aag * 0.5, C_VIO) + tube(gd.y, 0.0014, aag * 0.5, C_VIO)) * 0.3 * far;
+      // the machine's light on it
+      float df = length(max(abs(vPos.xy - vec2(0.0, 1.0)) - vec2(0.37, 1.04), 0.0));
+      emit += (uFluor * 0.5 + C_VIO * 0.4) * (0.06 * exp(-df * 9.0) + 0.008 * exp(-df * 2.2));
+      fragColor = finish(emit);
+      return;
+    }
 #endif
     // the pools of light in front of each machine
     ao = 1.0;
@@ -635,10 +774,14 @@ void main() {
 #endif
 #if LOOK == 2
     {
-      // the panel is black; its stripe and its lettering are fluorescent
-      albedo = mix(vec3(0.006, 0.004, 0.014), uPaint, t.r);
-      gloss = 0.7; specK = 0.4;
-      emit = (uFluor * t.b * 1.4 + vec3(0.8, 0.7, 1.3) * t.g * 0.8) * (mat == ${MAT.MARQUEE} ? 1.1 : 0.9);
+      // smoked glass with the sky dim behind it; its stripe and its lettering are lit
+      vec3 Vp = normalize(vPos - uEye);
+      vec2 skp = skyP(Vp);
+      albedo = vec3(0.005, 0.004, 0.012);
+      gloss = 0.92; specK = 0.7;
+      emit = (uFluor * t.b * 1.4 + vec3(0.86, 0.8, 1.2) * t.g * 0.9) * (mat == ${MAT.MARQUEE} ? 1.1 : 0.9);
+      emit += sky(Vp, 0.5 * (length(dFdx(skp)) + length(dFdy(skp)))) * 0.42 * (1.0 - max(t.b, t.g));
+      if (L.z < ${geoN.bz}) emit += boardNeon(L.xz, 0.003) * 0.5 + uFluor * 0.09 * exp(-(L.z - 0.3) * 32.0);
     }
 #endif
   } else if (mat == ${MAT.FRONT}) {
@@ -669,12 +812,13 @@ void main() {
 #endif
 #if LOOK == 2
     {
-      // black enamel, a neon border and a neon line under the panel
-      float e = min(min(fuv.x, 1.0 - fuv.x), min(fuv.y, 1.0 - fuv.y));
-      float aaF = fwidth(fuv.x) * 1.5 + 0.002;
-      float l1 = 1.0 - smoothstep(0.012, 0.012 + aaF, abs(e - 0.035));
-      float l2 = 1.0 - smoothstep(0.008, 0.008 + aaF, abs(fuv.y - 0.54));
-      emit = uFluor * (l1 * 1.5 + l2) * (1.0 - grime * 0.8);
+      // black lacquer, a neon tube round the face and one under the control panel
+      albedo = mix(vec3(0.007, 0.005, 0.016), albedo * 0.25, max(marks, grime) * 0.6);
+      gloss = mix(0.9, 0.4, grime); specK = 0.8 * (1.0 - grime * 0.7);
+      float wx = uFrontRect.y - uFrontRect.x, wz = uFrontRect.w - uFrontRect.z;
+      float e = min(min(fuv.x, 1.0 - fuv.x) * wx, min(fuv.y, 1.0 - fuv.y) * wz);
+      float aaF = 0.5 * fwidth(L.x) + 0.0004;
+      emit = (tube(e - 0.02, 0.0042, aaF, uFluor) + tube((fuv.y - 0.54) * wz, 0.0028, aaF, uFluor2) * 0.8) * (1.0 - grime * 0.55);
     }
 #endif
   } else if (mat == ${MAT.WORN}) {
@@ -759,15 +903,13 @@ void main() {
     if (param > 2.5) emit = vec3(0.045, 0.026, 0.01) * (0.6 + 0.4 * smoothstep(-0.9, 1.3, vPos.z));
 #endif
 #if LOOK == 2
-    if (param < 0.5 || param > 2.5) {
-      // splatters of fluorescent paint on black walls
-      vec2 q = vUV * 1.6;
-      vec2 cid = floor(q);
-      vec2 f = fract(q) - 0.5;
-      vec2 off = (vec2(hash12(cid + 3.1), hash12(cid + 7.7)) - 0.5) * 0.5;
-      float rad = 0.04 + 0.1 * hash12(cid + 1.9);
-      float sp = step(0.45, hash12(cid)) * (1.0 - smoothstep(rad * 0.7, rad, length(f - off)));
-      emit += uInk[int(hash12(cid + 5.5) * 3.99)] * sp * 0.5 + vec3(0.015, 0.006, 0.04);
+    {
+      // the walls are gone: this is the sky (the strip lights with them)
+      if (param > 0.5 && param < 2.5) discard;
+      vec3 Vw = normalize(vPos - uEye);
+      vec2 skp = skyP(Vw);
+      fragColor = finish(sky(Vw, 0.5 * (length(dFdx(skp)) + length(dFdy(skp)))));
+      return;
     }
 #endif
   }
@@ -775,7 +917,13 @@ void main() {
   float sh = keyShadow(vPos, N0);
   ao *= ballOcc(vPos, N0, -1);
 #if LOOK == 2
-  emit *= uGlowK;
+  if (mat != ${MAT.BOARD}) emit *= uGlowK;
+  if (uGlowBall.w > 0.0) {
+    // the Galaxy ball's own light on what is near it
+    vec3 gd = uGlowBall.xyz - vPos;
+    float g2 = dot(gd, gd);
+    emit += vec3(1.0, 0.5, 0.95) * uGlowBall.w * 0.0035 / (g2 + 0.004) * (0.25 + 0.75 * max(dot(N, gd * inversesqrt(g2)), 0.0)) * (0.12 + albedo);
+  }
 #endif
   vec3 col = shade(vPos, N, albedo, gloss, specK, ao, sh) + emit;
   if (mat == ${MAT.CARPET}) {
@@ -810,9 +958,17 @@ uniform int uSelf;
 uniform int uBSeed;
 in vec3 vPos; in vec3 vN; in vec3 vObj;
 out vec4 fragColor;
+#if LOOK == 2
+uniform mat4 uModel;
+${COSMIC_BALL_GLSL}
+#endif
 void main() {
   vec3 n = normalize(vObj);
   float px = length(fwidth(n));
+#if LOOK == 2
+  bSeed = float(uBSeed);
+  fragColor = finish(cosmicBall(n, px));
+#else
   float h, seam, gloss;
   bSeed = float(uBSeed);
   vec3 albedo = ballSurface(n, px, h, seam, gloss);
@@ -821,13 +977,11 @@ void main() {
   float sh = keyShadow(vPos, N0);
   float ao = ballOcc(vPos, N0, uSelf) * mix(0.55, 1.0, smoothstep(-0.9, 0.3, N0.z));
   vec3 col = shade(vPos, N, albedo, gloss, bSpecK, ao, sh);
-#if LOOK == 2
-  col += bGlow;
-#endif
   // rubber: a soft sheen at the rim of the silhouette
   vec3 V = normalize(uEye - vPos);
   col += albedo * pow(1.0 - max(dot(N0, V), 0.0), 3.0) * uKCol * 0.04 * spot(vPos);
   fragColor = finish(col);
+#endif
 }
 `;
 
@@ -870,7 +1024,18 @@ void main() {
   col *= 0.78 + 0.3 * vnoise(vPos.xz * 60.0 + vPos.y * 20.0); // grey and grubby
 #endif
 #if LOOK == 2
-  col += uNetGlow * (0.8 + 0.2 * vnoise(vPos.xy * 300.0 + vPos.z * 100.0)); // white nylon glows under UV
+  {
+    // glass fibre: light runs down inside each cord and spills at the knots, cyan at the rim to magenta at the foot
+    float hz = clamp((${geoN.rimZ} - vPos.z) / 0.3, 0.0, 1.0);
+    float al = fract(vUV.x), id = floor(vUV.x);
+    vec3 fc = mix(C_CYAN * 0.8 + 0.12, C_MAG * 0.9 + vec3(0.1, 0.05, 0.3), smoothstep(0.1, 0.95, hz));
+    float core = 0.35 + 0.65 * sqrt(max(1.0 - s * s, 0.0));
+    float run = fract(hz * 0.9 - uCos.x * 0.28 + hash12(vec2(mod(id, 24.0), 2.0)) * 0.35);
+    float pulse = exp(-pow((run - 0.5) * 9.0, 2.0));
+    float knot = exp(-min(al, 1.0 - al) * 9.0);
+    col += fc * core * (0.3 + 0.55 * pulse + 0.4 * knot + uCos.z * 1.6 * exp(-pow((hz - 1.2 + uCos.z * 1.4) * 2.5, 2.0)));
+    col += vec3(0.8, 0.85, 1.0) * core * (knot * 0.12 + pulse * 0.12);
+  }
 #endif
   fragColor = finish(col);
 }
@@ -911,7 +1076,8 @@ void main() {
   float sh = keyShadow(vPos, N);
   vec3 col = shade(vPos, N, uCageCol, 0.2, 0.06, 1.0, sh);
 #if LOOK == 2
-  col += uCageEmit;
+  col += uCageEmit * mix(1.0, 0.3, smoothstep(0.1, 0.5, aa));
+  cov *= mix(1.0, 0.4, smoothstep(0.1, 0.5, aa)); // where the mesh runs into a veil, let the sky through it
 #endif
   vec4 c = finish(col);
   fragColor = vec4(c.rgb, cov * 0.92);
@@ -927,7 +1093,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
   let kit = null;
   let gl = null;
   let res = null;
-  // The scene (tuning.js LOOKS): Classic 0, Retro 1, Blacklight 2. What it changes: the palettes below,
+  // The scene (tuning.js LOOKS): Classic 0, Retro 1, Cosmic 2. What it changes: the palettes below,
   // the shaders (compiled for it: `#define LOOK`) and the painted board and signs.
   let look = Number.isInteger(look0) && look0 >= 0 && look0 < LOOKS.length ? look0 : 0;
   let LT = SCENES[look].light;
@@ -984,6 +1150,10 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
   let shadowTexel = 1 / shadowSize;
   let shadowSoft = 2;
   const nbBalls = []; // the idle neighbours' balls, in their own frame
+  const cosmic = createCosmicState(); // the Cosmic scene's sky: drift, shooting star, warmth
+  const skyM = mat4.create(); // the room's walls carried up out of the picture (Cosmic: they are the sky)
+  skyM[10] = 4; skyM[14] = -3 * CAB.floorZ;
+  let lastDrawn = -1e9;
 
   function init() {
     kit = createKit(canvas, {
@@ -1016,6 +1186,9 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     r.pBall = kit.program(VS_BALL, fsBall(look));
     r.pNet = kit.program(VS_NET, fsNet(look));
     r.pCage = kit.program(VS_CAGE, fsCage(look));
+    // Cosmic's sky: painted when the scene is chosen, freed when it is left
+    if (look === 2 && !r.sky) r.sky = makeCosmicTextures(kit);
+    else if (look !== 2 && r.sky) { r.sky.nebTex.dispose(); r.sky.galTex.dispose(); r.sky = null; }
   }
 
   /** The painted pieces that differ by scene: the backboard's print and the two signs. */
@@ -1220,6 +1393,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     gl.uniform3fv(u.uLCol, lightCol);
     gl.uniform4fv(u.uBall, ballU);
     gl.uniform1i(u.uBallN, nShown);
+    if (look === 2) setCosmic(kit, p, cosmic, res.sky);
   }
 
   function setLights(model, tS, team, g = geo, L = res.led, yOff = 0) {
@@ -1276,6 +1450,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     gl.uniform3fv(u.uVinyl, vLin[ti]);
     gl.uniform3fv(u.uStripe, sLin[ti]);
     gl.uniform3fv(u.uFluor, team.fluor || ZERO3);
+    if (u.uFluor2) gl.uniform3fv(u.uFluor2, teams[1 - ti].fluor || ZERO3);
     gl.uniform3fv(u.uDispTint, fx.dispTint);
     gl.uniform1f(u.uGlowK, neighbour ? 0.55 : 1);
     if (neighbour) {
@@ -1322,6 +1497,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     gl.uniformMatrix4fv(p.u.uModel, false, ballM);
     if (p.u.uSelf) gl.uniform1i(p.u.uSelf, k);
     if (p.u.uBSeed) gl.uniform1i(p.u.uBSeed, s.slot);
+    if (p.u.uBonus) gl.uniform1i(p.u.uBonus, s.id === BONUS_BALL ? 1 : 0);
     res.ball.draw();
   }
 
@@ -1343,11 +1519,22 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     const netAwake = !model.reducedMotion ? net.step(dtS, shown, nShown, geo.ballR) : (net.reset(), false);
     const animating = netAwake || model.hot || model.lit || (model.flashScore01 || 0) > 0 || model.phase === 'attract' || model.phase === 'coin';
     const sig = signature(model, ballSig) + cw * 0.001 + ch * 0.0007 + canvas.width * 1e-6 + ti;
-    if (!dirty && !animating && sig === lastSig) return;
+    if (!dirty && !animating && sig === lastSig) {
+      // Cosmic's sky never stands still, but when nothing else moves 30 pictures a second are enough
+      if (look !== 2 || model.reducedMotion || now - lastDrawn < 30) return;
+    }
+    lastDrawn = now;
     lastSig = sig;
     dirty = false;
     const dp = setDigits(model);
     setLights(model, tS, team);
+    if (look === 2) {
+      let gb = null;
+      for (let k = 0; k < nShown; k++) if (shown[k].id === BONUS_BALL) gb = shown[k];
+      const e = orbit ? orbit.eye : null;
+      eye[0] = e ? e[0] : cam.ex; eye[1] = e ? e[1] : cam.ey; eye[2] = e ? e[2] : cam.ez;
+      cosmic.step(model, tS, eye, gb);
+    }
 
     // the gate bar: dropped into its slot by gate01
     const g01 = Math.max(0, Math.min(1, model.gate01 || 0));
@@ -1429,6 +1616,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     r.gate.draw();
     gl.uniformMatrix4fv(p.u.uModel, false, ident);
     gl.uniform1f(p.u.uShOn, 0);
+    if (look === 2) gl.uniformMatrix4fv(p.u.uModel, false, skyM);
     r.room.draw();
     // the neighbours: no shadow map, their own spot, their own resting balls for contact shadows
     machineUniforms(p, 1 - ti, model, tS, 0, true);
@@ -1456,6 +1644,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
     // the neighbours' balls, still in their trays
     gl.uniform1f(bp.u.uShOn, 0);
     gl.uniform1i(bp.u.uSelf, -1);
+    gl.uniform1i(bp.u.uBonus, 0);
     for (let n = 0; n < (neighbours ? 2 : 0); n++) {
       const off = n ? r.pitch : -r.pitch;
       gl.uniform1f(bp.u.uMachineX, off);
@@ -1539,7 +1728,7 @@ export function createView({ canvas, tuning, side = 0, shadowSize = 2048, look: 
       dirty = true;
     },
     /**
-     * The scene (0 Classic, 1 Retro, 2 Blacklight): the shaders, palettes, board print and signs are
+     * The scene (0 Classic, 1 Retro, 2 Cosmic): the shaders, palettes, board print and signs are
      * swapped and the old ones freed; the GL context, the cabinet's meshes, the net and the balls are
      * kept, so it can be done in the middle of a game. Returns the index in use.
      */

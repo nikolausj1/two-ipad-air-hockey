@@ -93,6 +93,40 @@ const geo = machineGeometry();
   check(r.onScore({ shotTick: 0 }) === null, 'a basket before the round is armed does not count');
 }
 
+// ---- the bonus ball ------------------------------------------------------------
+{
+  const r = createRound({ tuning: T });
+  r.arm(0);
+  r.onTick(0);
+  let res = r.onScore({ shotTick: 100, bonus: true });
+  check(res.points === 2 + 1 && res.bonus === true && r.score === 3 && r.lastPoints === 3 && r.bonuses === 1 && r.baskets === 1, 'the bonus ball alone: 2 + 1, counted');
+  res = r.onScore({ shotTick: 30 * TPS, bonus: true });
+  check(res.points === 3 + 1 && res.hot && !res.lit && r.score === 7 && r.bonuses === 2, 'the bonus ball in the hot seconds: 3 + 1');
+  res = r.onScore({ shotTick: 200 });
+  check(res.points === 2 && res.bonus === false && r.bonuses === 2, 'an ordinary ball (no bonus given) scores as before');
+  res = r.onScore({ shotTick: 300, bonus: true });
+  check(res.lit && res.points === 2 + 1 + 1, 'the bonus ball with the rim lit: 2 + 1 + 1');
+  res = r.onScore({ shotTick: 31 * TPS, bonus: true });
+  check(res.lit && res.hot && res.points === 3 + 1 + 1 && r.stats().bonuses === 4, 'hot, lit and the bonus ball: 3 + 1 + 1');
+  const copy = createRound({ tuning: T });
+  copy.setState(JSON.parse(JSON.stringify(r.getState())));
+  check(copy.bonuses === 4 && eq(copy.getState(), r.getState()), 'state round trip keeps bonuses');
+  r.onTick(r.endTick);
+  check(r.onScore({ shotTick: r.endTick, bonus: true }) === null && r.onScore({ shotTick: -1, bonus: true }) === null && r.bonuses === 4 && r.score === 18, 'a basket outside the round scores nothing, bonus ball or not');
+}
+{
+  const play = (tuning, bonus) => {
+    const r = createRound({ tuning });
+    r.arm(0);
+    r.onTick(0);
+    const pts = [100, 200, 300, 30 * TPS, 31 * TPS].map((shotTick) => r.onScore({ shotTick, bonus }).points);
+    return { pts, score: r.score, bonuses: r.bonuses };
+  };
+  const off = play({ ...T, bonusBall: 0 }, true);
+  check(eq(off, play(T, false)) && eq(off.pts, [2, 2, 2, 4, 4]) && off.bonuses === 0, 'bonusBall 0 gives exactly the old scores and counts nothing');
+  check(TUNING.bonusBall === 1 && play({ ...T, bonusBall: 2 }, true).score === off.score + 10, 'bonusBall is 1 and read from the tuning');
+}
+
 // ---- settled -------------------------------------------------------------------
 {
   const r = createRound({ tuning: T });
@@ -114,7 +148,7 @@ const geo = machineGeometry();
   r.onShot(40);
   r.onScore({ shotTick: 20, swish: true });
   r.onScore({ shotTick: 40, bank: true });
-  check(eq(r.stats(), { score: 4, baskets: 2, shots: 2, bestStreak: 2, swishes: 1, banks: 1 }), 'stats');
+  check(eq(r.stats(), { score: 4, baskets: 2, shots: 2, bestStreak: 2, swishes: 1, banks: 1, bonuses: 0 }), 'stats');
   const s = JSON.parse(JSON.stringify(r.getState()));
   const r2 = createRound({ tuning: T });
   r2.setState(s);

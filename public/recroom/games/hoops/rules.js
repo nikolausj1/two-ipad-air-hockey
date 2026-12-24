@@ -9,7 +9,7 @@
 const TPS = 120; // ticks per second (sim.js DT = 1 / TPS)
 const SETTLE_TICKS = 4 * TPS; // a round is final this long after the horn, live shots or not
 
-const FIELDS = ['phase', 'startTick', 'endTick', 'score', 'baskets', 'shots', 'streak', 'bestStreak', 'swishes', 'banks', 'lastPoints'];
+const FIELDS = ['phase', 'startTick', 'endTick', 'score', 'baskets', 'shots', 'streak', 'bestStreak', 'swishes', 'banks', 'lastPoints', 'bonuses'];
 
 const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
 const int = (v, d) => Math.round(num(v, d));
@@ -37,6 +37,7 @@ export function createRound({ tuning, overtime = false } = {}) {
     swishes: 0,
     banks: 0,
     lastPoints: 0,
+    bonuses: 0,
   };
 
   const duration = () => (isOvertime ? overtimeTicks() : roundTicks());
@@ -104,20 +105,25 @@ export function createRound({ tuning, overtime = false } = {}) {
       return true;
     },
 
-    /** A made basket. `{ points, hot, lit, streak }`, or null when it does not count. */
-    onScore({ shotTick, swish, bank } = {}) {
+    /**
+     * A made basket. `{ points, hot, lit, streak, bonus }`, or null when it does not count. `bonus` in: the
+     * basket was made with the bonus ball. `bonus` out: it scored extra for that (never when `bonusBall` is 0).
+     */
+    onScore({ shotTick, swish, bank, bonus } = {}) {
       if (!inRound(num(shotTick, -1))) return null;
       const hot = !isOvertime && shotTick >= r.endTick - hotTicks();
       const lit = r.lit;
-      const points = (hot ? int(tu.hotBasket, 3) : int(tu.basket, 2)) + (lit ? int(tu.streakBonus, 1) : 0);
+      const extra = bonus ? Math.max(0, int(tu.bonusBall, 1)) : 0;
+      const points = (hot ? int(tu.hotBasket, 3) : int(tu.basket, 2)) + (lit ? int(tu.streakBonus, 1) : 0) + extra;
       r.score += points;
       r.baskets++;
       r.streak++;
       if (r.streak > r.bestStreak) r.bestStreak = r.streak;
       if (swish) r.swishes++;
       if (bank) r.banks++;
+      if (extra > 0) r.bonuses++;
       r.lastPoints = points;
-      return { points, hot, lit, streak: r.streak };
+      return { points, hot, lit, streak: r.streak, bonus: extra > 0 };
     },
 
     /** A shot decided as a miss: the run ends (and the rim goes out) if it was this round's shot. */
@@ -133,7 +139,7 @@ export function createRound({ tuning, overtime = false } = {}) {
     },
 
     stats() {
-      return { score: r.score, baskets: r.baskets, shots: r.shots, bestStreak: r.bestStreak, swishes: r.swishes, banks: r.banks };
+      return { score: r.score, baskets: r.baskets, shots: r.shots, bestStreak: r.bestStreak, swishes: r.swishes, banks: r.banks, bonuses: r.bonuses };
     },
 
     getState() {

@@ -7,7 +7,7 @@ import { createMachine, TPS } from '../public/recroom/games/hoops/cab.js';
 import {
   createHoopsTable, GHOST_MAX, GO_TICKS, HASH_TICKS, MAX_OVERTIMES, MAX_CATCHUP_S, FIX_RETRY_MS,
 } from '../public/recroom/games/hoops/table.js';
-import { TUNING, sanitizeTuning, machineGeometry } from '../public/recroom/games/hoops/tuning.js';
+import { BONUS_BALL, TUNING, sanitizeTuning, machineGeometry } from '../public/recroom/games/hoops/tuning.js';
 import { createSim } from '../public/recroom/games/hoops/sim.js';
 import { launch } from '../public/recroom/games/hoops/throw.js';
 import { LOOKS } from '../public/recroom/games/hoops/tuning.js';
@@ -348,8 +348,11 @@ function playRound(w, rng, rate, maxMs = 150000) {
 // The recording was made BEFORE the duel options were added, from createMachine as copied out of
 // play.js, and checked to be the same text and the same output as play.js's own copy.
 
-function runOldScript(make) {
-  const tune = sanitizeTuning({ ...TUNING });
+function runOldScript(make, bonusBall = 0) {
+  const tune = sanitizeTuning({ ...TUNING, bonusBall });
+  // The recording is older than the bonus ball: its two new names (`bonus` on a verdict, `bonuses` in a
+  // round) are left out of what is hashed, so with the rule off everything else must be what it was.
+  const J = (v) => JSON.stringify(v, (k, x) => (k === 'bonus' || k === 'bonuses' ? undefined : x));
   const evsL = [];
   let m = null;
   m = make({ side: 0, tuning: tune, on: (type, data) => evsL.push([m ? m.tick : 0, type, data]) });
@@ -414,6 +417,7 @@ function runOldScript(make) {
   return {
     stateHash: fnv(state), evHash: fnv(J(evsL)), logHash: fnv(J(log)), nEv: evsL.length, types,
     stage: m.stage, tick: m.tick, score: m.round.score, inputs: m.inputs.length, log,
+    bonuses: m.round.bonuses, bonusScored: evsL.filter((e) => e[1] === 'score' && e[2].res && e[2].id === BONUS_BALL).length,
   };
 }
 
@@ -434,6 +438,9 @@ section('T10: cab.js is the old machine');
   check('the early flick and the late flick were refused (set down)', r.log.some((l) => l[0] === 'early' && l[1] === 'dropped') && r.log.some((l) => l[0] === 'late' && l[3] === 'dropped'));
   check('a second coin was refused', r.log.some((l) => l[0] === 'coin2' && l[1] === false));
   check('the new members are off: no armed or settled event', !('armed' in r.types) && !('settled' in r.types));
+  const on = runOldScript(createMachine, 1);
+  check('the same script with the bonus ball on: one more point for each counted basket with that ball, nothing else moves',
+    on.bonusScored > 0 && on.bonuses === on.bonusScored && on.score === FROZEN.score + on.bonusScored && on.logHash === FROZEN.logHash && on.nEv === FROZEN.nEv, `${on.score} ${on.bonuses} ${on.bonusScored}`);
 }
 
 // ---- the duel additions of cab.js, on their own ----
@@ -509,7 +516,7 @@ section('T10b: the duel machine (cab.js alone)');
         if (probe.hash() === h0) blind.push(`${bi}.${k}`);
       }
     }
-    for (const key of ['startTick', 'endTick', 'score', 'baskets', 'shots', 'streak', 'bestStreak', 'swishes', 'banks', 'lastPoints']) {
+    for (const key of ['startTick', 'endTick', 'score', 'baskets', 'shots', 'streak', 'bestStreak', 'swishes', 'banks', 'lastPoints', 'bonuses']) {
       const st2 = JSON.parse(J(base));
       st2.match.rounds[0][key] += 1;
       probe.setState(st2);
@@ -663,6 +670,8 @@ function playTicks(w, role, copy) {
 }
 /** The wall time (ms) tick k of this table's own machine happens at. */
 const wallOf = (w, role, k) => w.createdAt[role] + (k * 1000) / TPS;
+/** The extra points a basket with ball `id` scores. */
+const bonusFor = (id) => (id === BONUS_BALL ? TUNE.bonusBall : 0);
 const armedAt = (w, role) => mevs(w, role, 'own', 'armed').map((e) => e[1].data.at);
 
 // ===========================================================================
@@ -698,7 +707,7 @@ section('T2: the horn');
   check('(a) a shot released 2 ticks before the horn went (shot) and was sent with that tick', note.hres === 'shot' && hostShot && hostShot.msg.k === note.hEnd - 2, J([note.hres, hostShot && hostShot.msg.k, note.hEnd]));
   check('(a) ...it dropped after the horn and scored on the owner', hostScores.length === 1 && hostScores[0][3] > note.hEnd, J(hostScores.map((e) => e[3])));
   check('(a) ...it scored on the replica too, at the same tick', repScores.length === 1 && repScores[0][3] === hostScores[0][3]);
-  check('(a) ...and in the result (a hot basket, 3 for the host, 0 for the guest)', J(w.host.result) === J({ sc: [TUNE.hotBasket, 0], w: 0, ot: 0 }) && sameJ(w.host.result, w.guest.result), J(w.host.result));
+  check('(a) ...and in the result (a hot basket, 3 for the host, 0 for the guest)', J(w.host.result) === J({ sc: [TUNE.hotBasket + bonusFor(note.h), 0], w: 0, ot: 0 }) && sameJ(w.host.result, w.guest.result), J(w.host.result));
   check('(b) a flick one tick after the horn is set down: shoot() says dropped', note.gres === 'dropped', note.gres);
   check('(b) ...no shoot input went out, a drop with that tick did', !guestIn.some((s) => s.msg.a === 'shoot') && guestIn.some((s) => s.msg.a === 'drop' && s.msg.k === note.gEnd + 1));
   check('(b) ...and no points', w.guest.own.round.score === 0 && w.guest.own.round.shots === 0);
@@ -736,7 +745,7 @@ section('T2: the horn');
   const repAtOver = w.guest.rep.round.score;
   w.advance(3000);
   check('(c) the last-second `in` was held back 900 ms on the link', holdSeen === 1 && note.res === 'shot');
-  check('(c) the result is equal on both and has the basket', sameJ(w.host.result, w.guest.result) && w.host.result.sc[0] === TUNE.hotBasket, J(w.host.result));
+  check('(c) the result is equal on both and has the basket', sameJ(w.host.result, w.guest.result) && w.host.result.sc[0] === TUNE.hotBasket + bonusFor(note.id), J(w.host.result));
   check('(c) the replica caught up later and has the same score; no desync, no fix after link-up', w.guest.rep.round.score === w.host.own.round.score && evs(w, 'host', 'desync').length + evs(w, 'guest', 'desync').length === 0 && msgs(w, 'fix').every((s) => s.t <= w.firstLinkAt), `rep when result showed ${repAtOver}`);
   check('(c) the result never used the replica: it showed while the replica still lacked the basket, or equal if it caught up first', repAtOver === 0 || repAtOver === w.host.own.round.score);
   check('(d) play lasted exactly roundS * 120 ticks on both machines', sameJ(playTicks(w, 'host', 'own'), [ROUND_TICKS]) && sameJ(playTicks(w, 'guest', 'own'), [ROUND_TICKS]));
@@ -818,6 +827,7 @@ section('T4: overtime');
       if (id !== undefined && tb.grab(id)) {
         st.hold = id;
         st.done[o.part] = n + 1;
+        (st.ids = st.ids || []).push({ part: o.part, id });
       }
     }
   };
@@ -828,6 +838,7 @@ section('T4: overtime');
       for (const r of ['host', 'guest']) if (w[r]) planned(w[r], st[r], plan);
     }, () => bothOver(w));
     w.advance(2500);
+    w.shotIds = { host: st.host.ids || [], guest: st.guest.ids || [] };
     return w;
   };
   const same = [600, 1200, 1800, 2400];
@@ -835,10 +846,11 @@ section('T4: overtime');
   const fin = (role, r) => msgs(w, 'fin', role).filter((s) => s.msg.r === r).map((s) => s.msg.sc);
   check('both make the same shots: level after the round, so go { r: 1 } is sent, once', msgs(w, 'go', 'host').filter((s) => s.msg.r === 1).length === 1 && fin('host', 0)[0] === fin('guest', 0)[0] && fin('host', 0)[0] > 0, J([fin('host', 0), fin('guest', 0)]));
   check('...level again after overtime 1: go { r: 2 }, once, and no go { r: 3 }', msgs(w, 'go', 'host').filter((s) => s.msg.r === 2).length === 1 && fin('host', 1)[0] === fin('guest', 1)[0] && msgs(w, 'go', 'host').every((s) => s.msg.r <= 2));
-  check('scores carry over, and the streak starts again: one basket is worth 2 (no lit bonus) in overtime 1', fin('host', 1)[0] === fin('host', 0)[0] + TUNE.basket && fin('guest', 1)[0] === fin('guest', 0)[0] + TUNE.basket, J([fin('host', 0), fin('host', 1), fin('host', 2)]));
+  const otBasket = (role, part) => TUNE.basket + bonusFor(w.shotIds[role].find((e) => e.part === part).id);
+  check('scores carry over, and the streak starts again: one basket is worth 2 (no lit bonus, plus the bonus ball\'s 1 if it was that ball) in overtime 1', fin('host', 1)[0] === fin('host', 0)[0] + otBasket('host', 1) && fin('guest', 1)[0] === fin('guest', 0)[0] + otBasket('guest', 1), J([fin('host', 0), fin('host', 1), fin('host', 2)]));
   check('...the round ended with the rim lit (streak of 4), so the restart is what kept it at 2', w.host.own.round.getState().bestStreak >= 4);
   check('a winner after overtime 2: ot 2 on both, the same result', w.host.result && w.host.result.ot === 2 && w.host.result.w === 0 && sameJ(w.host.result, w.guest.result) && scoresRight(w), J(w.host.result));
-  check('...host ahead by exactly the one basket of overtime 2', w.host.result.sc[0] - w.host.result.sc[1] === TUNE.basket, J(w.host.result.sc));
+  check('...host ahead by exactly the one basket of overtime 2', w.host.result.sc[0] - w.host.result.sc[1] === otBasket('host', 2), J(w.host.result.sc));
   const want = [ROUND_TICKS, OT_TICKS, OT_TICKS];
   check('each machine played roundS * 120, then overtimeS * 120 twice', ['host', 'guest'].every((r) => ['own', 'rep'].every((c) => sameJ(playTicks(w, r, c), want))), J([playTicks(w, 'host', 'own'), playTicks(w, 'guest', 'own'), playTicks(w, 'host', 'rep'), playTicks(w, 'guest', 'rep')]));
   check('no desync, one `over` message', evs(w, 'host', 'desync').length + evs(w, 'guest', 'desync').length === 0 && msgs(w, 'over').length === 1);
@@ -1182,6 +1194,59 @@ section('T12: scenes');
   check('the call itself leaves the tick, the hash, the score, the balls and the epoch exactly as they were', A.moved === true);
   check('...and the round plays out the same as one with no change: same result, same final hash, same epoch, no desync, no void', sameJ(A.x.host.result, B.x.host.result) && A.x.host.own.hash() === B.x.host.own.hash() && A.x.host.epoch === B.x.host.epoch && sameJ(A.x.guest.result, A.x.host.result) && evs(A.x, 'host', 'desync').length + evs(A.x, 'guest', 'desync').length === 0 && evs(A.x, 'host', 'void').length === 0, J([A.x.host.result, B.x.host.result]));
   check('...and both iPads ended on the same scene (the host applies a guest\'s ask when it arrives, so the later word wins)', A.x.host.look === A.x.guest.look && A.x.host.look === 1, J([A.x.host.look, A.x.guest.look]));
+}
+
+// ===========================================================================
+// T13: the bonus ball on two iPads
+
+section('T13: the bonus ball');
+{
+  const run = (seed, { bonusBall = 1, repair = false } = {}) => {
+    const tuning = sanitizeTuning({ ...TUNING, bonusBall });
+    const w = makeWorld({ seed, tuning, jit: 20, swap: 0.05 });
+    const play = autoplay(w, mulberry32(seed), 0.05);
+    let repaired = false;
+    w.run(150000, () => {
+      play();
+      // both ask for a snapshot mid-round, once a bonus basket is on the board: the replica is rebuilt from it
+      if (repair && !repaired && w.guest && w.host.own.round.bonuses > 0 && w.guest.own.round.bonuses > 0) {
+        repaired = true;
+        w.host.resync();
+        w.guest.resync();
+      }
+    }, () => bothOver(w));
+    w.advance(2600);
+    return { w, repaired };
+  };
+  const desyncs = (w) => evs(w, 'host', 'desync').length + evs(w, 'guest', 'desync').length;
+  const agree = (w) => {
+    const h = w.host;
+    const g = w.guest;
+    return (
+      sameJ(h.result, g.result) && h.result.sc[0] === h.own.round.score && h.result.sc[1] === g.own.round.score &&
+      sameJ(h.own.round.stats(), g.rep.round.stats()) && sameJ(g.own.round.stats(), h.rep.round.stats())
+    );
+  };
+  let total = 0;
+  let allAgree = true;
+  let allQuiet = true;
+  for (let seed = 131; seed <= 142; seed++) {
+    const { w } = run(seed);
+    total += w.host.own.round.bonuses + w.guest.own.round.bonuses;
+    allAgree = agree(w) && allAgree;
+    allQuiet = desyncs(w) === 0 && allQuiet;
+  }
+  check('12 rounds with bonus baskets in them: both tables agree on the result, each score and each count of bonus baskets', allAgree && total > 12, `${total} bonus baskets`);
+  check('...with no desync', allQuiet);
+  const on = run(131).w;
+  const off = run(131, { bonusBall: 0 }).w;
+  check('the same seed with bonusBall 0: the same shots, lower scores by the bonus baskets, no bonus counted',
+    off.host.own.round.bonuses === 0 && off.host.own.round.shots === on.host.own.round.shots &&
+    on.host.own.round.score - off.host.own.round.score === on.host.own.round.bonuses &&
+    on.guest.own.round.score - off.guest.own.round.score === on.guest.own.round.bonuses,
+    J([on.host.result, off.host.result]));
+  const R = run(133, { repair: true });
+  check('a snapshot taken mid-round after bonus baskets keeps them: the rebuilt replicas agree to the end', R.repaired && agree(R.w) && desyncs(R.w) === 0 && R.w.host.own.round.bonuses > 0, J(R.w.host.result));
 }
 
 console.log('\nchecks per section:');

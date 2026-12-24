@@ -850,6 +850,12 @@ export function createHoopsSounds(audio) {
       }
     }),
 
+    // The bonus ball went in: a short bright chime of pure tones, just after the score's chirp.
+    bonus: safe(() => {
+      [2093, 2637, 3136].forEach((hz, i) => tone(hz, 0.16 + i * 0.07, 0.16, { type: 'sine', gain: 0.08, rel: 0.09 }));
+      tone(4186, 0.37, 0.3, { type: 'triangle', gain: 0.045, rel: 0.2 });
+    }),
+
     // A coin through the mech.
     coin: safe(() => {
       playBuf('coin', 'coin', bakeCoin, { gain: 0.65, rate: rand(0.98, 1.03), pan: rand(-0.05, 0.05), prio: true });

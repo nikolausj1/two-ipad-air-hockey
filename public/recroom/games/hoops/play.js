@@ -360,7 +360,10 @@ export function createPlay(o) {
     const st = mach.stage;
     if (overShown || st === 'attract' || st === 'over' || st === 'done') return '';
     if (st === 'coin' || st === 'countdown') return pointers.size ? 'Hold it. Shoot on the buzzer.' : 'Pick up a ball. Shoot on the buzzer.';
-    if (st === 'play' && shotsTaken === 0) return 'Flick a ball up at the hoop.';
+    if (st === 'play' && shotsTaken === 0) {
+      const line = 'Flick a ball up at the hoop.';
+      return Math.round(tune.bonusBall) > 0 ? `${line} The bonus ball scores ${Math.round(tune.bonusBall)} extra.` : line;
+    }
     return '';
   }
   let helpKey = null;
@@ -572,6 +575,10 @@ export function createPlay(o) {
         sfx.score(res.points, res.lit);
         flash = 1;
         call(`+${res.points}`, 'pts', clockMs);
+        if (res.bonus) {
+          sfx.bonus();
+          call('Bonus ball!', 'lit', clockMs);
+        }
         if (e.swish) call('Swish!', '', clockMs);
         else if (e.bank) call('Bank!', '', clockMs);
         if (res.streak === Math.max(1, Math.round(tune.streakAt))) {

@@ -109,9 +109,9 @@ export function css(c, a = 1) {
 // The scenes (CONTRACT-hoops.md section 41). Each is { name, teams, light, mats, hud, fx } in the
 // shapes above, so view.js swaps one object for another. `fx` is what only a scene can have:
 //   dispTint  what the result's dot display is multiplied by (linear)
-//   netGlow   the net's own light (linear): the blacklight makes white nylon glow
+//   netGlow   the net's own light (linear): in Cosmic it is a glowing fibre
 //   cageEmit  the cage netting's own light (linear)
-//   fluor     per team (teams[i].fluor, linear): the neon a blacklight scene paints that machine in
+//   fluor     per team (teams[i].fluor, linear): the neon Cosmic paints that machine in
 
 const CLASSIC_LIGHT = { ...LIGHT, frontCol: [2.5, 2.05, 1.6], dispCol: [1.0, 0.45, 0.1] };
 
@@ -186,9 +186,9 @@ const RETRO_HUD = {
   glow: 'rgba(255, 140, 30, 0.7)',
 };
 
-// Blacklight: like cosmic bowling. House lights off, deep violet UV; what would fluoresce glows (the
-// ball and its seams, the net, the rim, the board's lines, the ramp's lane marks, the cabinet's
-// stripes, the carpet); the digits stay bright. Hot pink and cyan for the two machines.
+// Cosmic (once called Blacklight, hence the names): a machine of black glass and neon tubes out in deep
+// space, under a UV lamp (CONTRACT-hoops.md section 45; the sky and the tubes are in cosmic.js, the balls in
+// ballart.js). Hot pink and cyan for the two machines; the digits stay bright.
 const BLACK_TEAMS = [
   {
     name: 'red',
@@ -273,7 +273,7 @@ export const SCENES = [
     light: BLACK_LIGHT,
     mats: BLACK_MATS,
     hud: BLACK_HUD,
-    fx: { dispTint: [1.0, 0.75, 1.1], netGlow: lin([0.62, 0.5, 1.0]), cageEmit: lin([0.34, 0.2, 0.9]) },
+    fx: { dispTint: [1.0, 0.75, 1.1], netGlow: lin([0.62, 0.5, 1.0]), cageEmit: lin([0.27, 0.15, 0.7]) },
   },
 ];
 

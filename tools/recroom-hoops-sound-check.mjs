@@ -104,7 +104,7 @@ function makeAudio(ctx) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const NAMES = ['grab', 'shot', 'rim', 'board', 'swish', 'net', 'bounce', 'roll', 'score', 'coin', 'gate', 'countdown', 'buzzer', 'tick', 'horn', 'hot', 'streak', 'win', 'lose', 'arcade', 'dispose'];
+const NAMES = ['grab', 'shot', 'rim', 'board', 'swish', 'net', 'bounce', 'roll', 'score', 'coin', 'gate', 'countdown', 'buzzer', 'tick', 'horn', 'hot', 'streak', 'bonus', 'win', 'lose', 'arcade', 'dispose'];
 const ON = ['ramp', 'wall', 'rail', 'ball', 'roof'];
 const JUNK = [undefined, null, NaN, Infinity, -Infinity, -3, 7, 'x', {}, [], 0, 1, 0.5, true];
 
@@ -130,6 +130,7 @@ function everything(s) {
   s.horn();
   s.hot();
   s.streak(true);
+  s.bonus();
   s.streak(false);
   s.win();
   s.lose();

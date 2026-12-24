@@ -2042,3 +2042,44 @@ The perfect-speed flick goes in from every one of these places. `recroom-hoops-s
 ### 44.5 Not done
 - Classic's carry still leaves the ball behind a finger that goes higher than screen y 648 (5 to 7 radii at the hoop's row), as it always did; the order was to keep Classic's look. The 3D hold would fix it if wanted (`place3d` for both views).
 - Nothing here was tried on a real iPad.
+
+## 45. Cosmic made over, and the bonus ball's looks (as built, 2026-12-23)
+
+The owner asked for Pop-A-Shot's Cosmic scene to get the nebula and galaxy treatment of Air Hockey's, for balls that look real, and for one special ball. Looks only: no score, physics, camera, tick or hash is changed by what this section describes. (The bonus ball's extra point is separate work, in `rules.js` and `cab.js`; the view only reads `BONUS_BALL` from `tuning.js`.)
+
+### 45.1 What is drawn
+- **The sky** (`games/hoops/cosmic.js`): a nebula painted once on the GPU when the scene is picked, a spiral galaxy (Air Hockey's own `paintGalaxy`, from `games/airhockey/scenes/cosmic-sky.js`) used twice, once behind the backboard and once overhead where the ramp and the balls reflect it, and two layers of stars from a cheap hash. It drifts slowly. A shooting star crosses every 11 seconds.
+- **The machine**: a glass backboard with the galaxy behind it, neon tubes with a real falloff for its border and target, a black mirror ramp with inlaid neon lane lines that reflects the board, the rim, the digits, the sky and the balls, gunmetal posts with a tube on each, a net of glowing fibre, a black glass floor with a grid.
+- **The regular balls** (`COSMIC_BALL_GLSL` in `ballart.js`): dark indigo rubber with raised pebbles, a nebula print that glows only where the UV lamp falls on it, thin light pipes in the channels, magenta and cyan light from the two sides. Each ball has its own piece of the print and its own seam colour.
+- **The bonus ball**: in Cosmic, clear glass with a galaxy turning inside it, lit core, stars at two depths, etched seams, and it lights the surface beside it. In Classic, a red, white and blue money ball: same rubber, pebbles and channels, only the panel colours differ. In Retro, the same ball faded to red, cream and washed blue with that scene's wear.
+- **Hot seconds**: the board's border, the nebula and the galaxies warm to orange and gold. The balls keep most of their own colours.
+
+### 45.2 Cost
+- No new render pass and no new draw call. Two textures while Cosmic is on, about 14 MB with mipmaps; both are freed when the scene changes (`hoops-art.html?churn=45`: equal counts).
+- One frame at 1640 x 2360 on the build Mac, tray scene, 200 draws: Cosmic was 3.5 ms and is now about 5.9 ms. Classic (3.5 to 3.7 ms) and Retro (5.1 to 5.2 ms) did not move.
+- Cosmic redraws at about 30 frames a second when nothing moves, so the sky drifts; the other scenes still sleep. Not with reduced motion on.
+- Classic and Retro pay one branch on the ball's id.
+
+### 45.3 Not verified
+- Nothing here ran on an iPad: neither the frame rate, the heat nor the battery cost of the 30 fps idle redraw.
+- Movement (spin, drift, the shooting star) was judged from still frames only.
+- The service worker needs no new entry (lead, 2026-12-23): `games/hoops/cosmic.js` is a static import of `main.js` through the view, so one online visit stores it, and `games/airhockey/scenes/cosmic-sky.js` is already in `CORE`. Offline use itself was not tried.
+- The set-up screen's Cosmic picture (`setup-art/hoops-cosmic.jpg`) was retaken from the new look by the lead, at the old picture's framing.
+
+## 46. The bonus ball (as built, 2026-12-23)
+
+The owner's decision (2026-12-23): one ball on every machine is a bonus ball worth 1 extra point, in all three scenes. A scene still never changes the score.
+
+**The rule.** On every machine the ball with id `BONUS_BALL` (0, in `tuning.js`) is the bonus ball. A machine has four balls, so it is one in four. A basket made with it is worth `bonusBall` (1) extra point, on top of the normal or hot-seconds value and the lit-rim bonus. It applies on one iPad and two, in the round and in overtime, and in all three scenes; the rule never reads the scene. `bonusBall: 0` switches it off and gives the old scores. There is no Tuning-panel row.
+
+**API.** `round.onScore({ shotTick, swish, bank, bonus })`: `bonus` says the bonus ball made the basket. The verdict is `{ points, hot, lit, streak, bonus }`, where `bonus` is true only when extra points were given. The round has a new field `bonuses` (bonus baskets so far), last in `FIELDS` and included in `stats()`, `getState()` and `setState()`. `cab.js` is the only caller and passes `bonus: e.id === BONUS_BALL`.
+
+**The player is told** with a "Bonus ball!" call after the `+N` call, a short chime (`sounds.bonus()`), and a sentence on the first-shot help line ("The bonus ball scores 1 extra."). The result screen does not show the count.
+
+**How it looks** is in section 45: red, white and blue in Classic, the same ball faded in Retro, clear glass with a galaxy inside in Cosmic (`ballart.js`, keyed on `BONUS_BALL`).
+
+**Two iPads.** No new message. Every copy of a machine takes the ball id from its own sim, so the driver, replica and ghost score the same basket the same way. `bonuses` is part of the round state, so it travels in a snapshot and is covered by the state hash. Both iPads need the same version of the code. Tests: T13 in `tools/recroom-hoops-duo-test.mjs` and the bonus-ball cases in `tools/recroom-hoops-rules-test.mjs`. The frozen recording (T10) runs with `bonusBall: 0` so its old hashes still hold, and a second run checks the score rises by exactly the number of bonus baskets.
+
+**Side effects.** Best scores and ticket payouts can come out slightly higher than before; the ticket rules are unchanged.
+
+**Checked (2026-12-23):** all eight hoops test files and the smoke test; one live Cosmic round in headless Chrome on a Mac GPU, where the robot's bonus basket showed "+4" and "Bonus ball!" at 60 frames a second with no page errors. **Not verified:** the chime by ear, real iPads, Safari.

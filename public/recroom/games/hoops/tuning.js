@@ -68,6 +68,7 @@ export const TUNING = {
   hotBasket: 3,
   streakAt: 3, // this many in a row lights the rim
   streakBonus: 1, // each basket is worth this much more while it is lit
+  bonusBall: 1, // a basket with the bonus ball (BONUS_BALL) is worth this much more; 0 switches the rule off
   overtimeS: 10,
   countdownS: 3,
 
@@ -169,6 +170,13 @@ export function floorZ(geo, y) {
 
 /** The two machines' colours, by seat. */
 export const SIDES = ['red', 'blue'];
+
+/**
+ * The bonus ball: on every machine the ball with this id (sim.js makes ids 0..MACHINE.balls - 1) is the
+ * special one. A basket with it is worth TUNING.bonusBall more (rules.js), and every scene paints it
+ * differently (ballart.js): red, white and blue in Classic, the same faded in Retro, a glass galaxy in Cosmic.
+ */
+export const BONUS_BALL = 0;
 
 /**
  * The scenes (CONTRACT-scenes.md): the machine's whole look, in the order the menus list them. The
