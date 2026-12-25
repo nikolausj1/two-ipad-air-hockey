@@ -7,7 +7,7 @@
   <!--
     The picture a link to Rec Room shows in Messages and other apps (icons/share.jpg, named by the
     og:image tag in index.html). This page is its source: the start screen's bottle green band with
-    the REC ROOM wordmark, the three stripes, and seven strips, one per game.
+    the REC ROOM wordmark, the three stripes, and eight strips, one per game.
     To make the picture again: put a fresh portrait capture of each game in dev/share/ (the game alone,
     no menus, about 524 by 1258), open this page at exactly 1200 by 630 and save what it shows as
     icons/share.jpg. Then raise the ?v= number on the two picture links in index.html, so apps that
@@ -54,7 +54,7 @@
     .wordmark b { color: var(--pop); font-weight: 900; }
     .tagline {
       margin: 20px -.2em 0 0;
-      font-size: 35.7px; /* as wide as the wordmark */
+      font-size: 36.75px; /* as wide as the wordmark */
       font-weight: 700;
       letter-spacing: .2em;
       line-height: 1;
@@ -84,13 +84,14 @@
     .strip.alley { background-image: url(share/alley.jpg); background-position: 50% 20%; }
     .strip.hoops { background-image: url(share/hoops.jpg); background-position: 50% 30%; }
     .strip.airhockey { background-image: url(share/airhockey.jpg); background-position: 50% 50%; }
+    .strip.tabletennis { background-image: url(share/tabletennis.jpg); background-position: 50% 100%; }
   </style>
 </head>
 <body>
   <div class="card">
     <div class="band">
       <h1 class="wordmark">REC <b>ROOM</b></h1>
-      <p class="tagline">Seven games for two iPads</p>
+      <p class="tagline">Eight games for two iPads</p>
     </div>
     <div class="stripes" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="pics">
@@ -101,6 +102,7 @@
       <div class="strip cornhole"></div>
       <div class="strip hoops"></div>
       <div class="strip airhockey"></div>
+      <div class="strip tabletennis"></div>
     </div>
   </div>
 </body>
