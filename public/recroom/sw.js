@@ -18,8 +18,8 @@
 // ../vendor/*). Pages under dev/ are passed straight through and not stored.
 // Every game module is a static import of main.js, so one online visit
 // stores the whole room. What is loaded on demand, shuffleboard's first-person
-// view and its Cosmic scene, Darts' Cosmic sky, Air Hockey (its runner, the core it imports and its scenes) and Ping
-// Pong (its runner and everything it imports), is
+// view and its Cosmic scene, Darts' Cosmic sky, Air Hockey (its runner, the core it imports and its scenes), Ping
+// Pong and Foosball (each its runner and everything it imports), is
 // listed in CORE for the same reason.
 // The set-up screen's pictures (setup-art/) are listed too: a picture row only
 // asks for the pictures of the game on screen, so one visit would not store them all.
@@ -57,6 +57,9 @@ const CORE = [
   'setup-art/darts-arcade.jpg',
   'setup-art/darts-cosmic.jpg',
   'setup-art/darts-pub.jpg',
+  'setup-art/fb-arcade.jpg',
+  'setup-art/fb-cosmic.jpg',
+  'setup-art/fb-retro.jpg',
   'setup-art/hoops-classic.jpg',
   'setup-art/hoops-cosmic.jpg',
   'setup-art/hoops-retro.jpg',
@@ -76,6 +79,8 @@ const CORE = [
   'setup-art/view-corn-near.jpg',
   'setup-art/view-darts-fp.jpg',
   'setup-art/view-darts-over.jpg',
+  'setup-art/view-fb-above.jpg',
+  'setup-art/view-fb-behind.jpg',
   'setup-art/view-hoops-close.jpg',
   'setup-art/view-hoops-fp.jpg',
   'setup-art/view-skee-fp.jpg',
@@ -138,6 +143,34 @@ const CORE = [
   'gl/kit.js',
   'games/hoops/cosmic.js',
   'menu/tabletennis-mini.js',
+  'games/foosball/name.js',
+  'games/foosball/table.js',
+  'games/foosball/sim.js',
+  'games/foosball/bot.js',
+  'games/foosball/tuning.js',
+  'games/foosball/play.js',
+  'games/foosball/link.js',
+  'games/foosball/hands.js',
+  'games/foosball/hud.js',
+  'games/foosball/sounds.js',
+  'games/foosball/result.js',
+  'games/foosball/view.js',
+  'games/foosball/view-fx.js',
+  'games/foosball/view-layout.js',
+  'games/foosball/view-live.js',
+  'games/foosball/view-mesh.js',
+  'games/foosball/view-score.js',
+  'games/foosball/view-sky.js',
+  'games/foosball/view-trace.js',
+  'games/foosball/scene-arcade.js',
+  'games/foosball/scene-retro.js',
+  'games/foosball/scene-cosmic.js',
+  'games/foosball/scene-parts.js',
+  'games/hoops/tuning.js', // foosball
+  'ticketlock.js', // foosball
+  'tickets/fanfold.js', // foosball
+  'tickets/payout.js', // foosball
+  'menu/foosball-mini.js',
   '../transport.js',
   '../vendor/trystero.js',
   '../vendor/qrcode.js',

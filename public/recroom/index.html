@@ -13,21 +13,21 @@
   <title>Rec Room</title>
   <!-- What a link to this page shows in Messages and other apps: a title, a line of text and a wide picture.
        The picture is made from dev/share-card.html. Apps keep their own copy of it, so a new picture needs a new file name. -->
-  <meta name="description" content="Eight games for two iPads laid end to end: shuffleboard, Skee Ball, bowling, darts, cornhole, Pop-A-Shot, air hockey and Ping Pong. Play across both screens, or on one iPad." />
+  <meta name="description" content="Nine games for two iPads laid end to end: shuffleboard, Skee Ball, bowling, darts, cornhole, Pop-A-Shot, air hockey, Ping Pong and foosball. Play across both screens, or on one iPad." />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Rec Room" />
   <meta property="og:title" content="Rec Room: shuffleboard, darts, bowling and more" />
-  <meta property="og:description" content="Eight games for two iPads laid end to end: shuffleboard, Skee Ball, bowling, darts, cornhole, Pop-A-Shot, air hockey and Ping Pong. Play across both screens, or on one iPad." />
+  <meta property="og:description" content="Nine games for two iPads laid end to end: shuffleboard, Skee Ball, bowling, darts, cornhole, Pop-A-Shot, air hockey, Ping Pong and foosball. Play across both screens, or on one iPad." />
   <meta property="og:url" content="https://justinnikolaus.com/recroom/" />
-  <meta property="og:image" content="https://justinnikolaus.com/recroom/icons/share.jpg?v=3" />
+  <meta property="og:image" content="https://justinnikolaus.com/recroom/icons/share.jpg?v=4" />
   <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Rec Room in cream and gold letters on dark green, over three stripes and strips of shuffleboard, Skee Ball, bowling, darts, cornhole, Pop-A-Shot, air hockey and Ping Pong. Eight games for two iPads." />
+  <meta property="og:image:alt" content="Rec Room in cream and gold letters on dark green, over three stripes and strips of shuffleboard, Skee Ball, bowling, darts, cornhole, Pop-A-Shot, air hockey, Ping Pong and foosball. Nine games for two iPads." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Rec Room: shuffleboard, darts, bowling and more" />
-  <meta name="twitter:description" content="Eight games for two iPads laid end to end. Play across both screens, or on one iPad." />
-  <meta name="twitter:image" content="https://justinnikolaus.com/recroom/icons/share.jpg?v=3" />
+  <meta name="twitter:description" content="Nine games for two iPads laid end to end. Play across both screens, or on one iPad." />
+  <meta name="twitter:image" content="https://justinnikolaus.com/recroom/icons/share.jpg?v=4" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="hud.css" />
   <link rel="stylesheet" href="start.css" />
@@ -254,6 +254,19 @@
             <span class="game-sub">First to eleven, win by two</span>
             <span class="stamp hidden"></span>
           </button>
+          <button class="game-card" type="button" data-game="foosball" aria-pressed="false">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><!-- foosball -->
+              <path d="M6 14h84" stroke="#e6c877" stroke-width="3"/><!-- foosball -->
+              <path d="M6 14h13M77 14h13" stroke="#131316" stroke-width="7"/><!-- foosball -->
+              <circle cx="40" cy="7" r="5.500" fill="#b32d24" stroke="#f3e6c8" stroke-width="1.4"/><!-- foosball -->
+              <path d="M32 11h16l-2 17h-3v12l3 3v7H34v-7l3-3V28h-3z" fill="#b32d24" stroke="#f3e6c8" stroke-width="1.4"/><!-- foosball -->
+              <circle cx="66" cy="43" r="7" fill="#f3e6c8" stroke="#e6c877" stroke-width="1.4"/><!-- foosball -->
+              <path d="M77 40h7M76 47h6" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/><!-- foosball -->
+            </svg><!-- foosball -->
+            <span class="game-name">Foosball</span><!-- foosball -->
+            <span class="game-sub">First to five</span><!-- foosball -->
+            <span class="stamp hidden"></span><!-- foosball -->
+          </button><!-- foosball -->
         </div>
 
         <button id="btn-games-back" class="btn quiet" type="button">Back</button>
@@ -360,6 +373,14 @@
                 <button class="su-key seg-btn" type="button" data-tttarget="21" aria-pressed="false">21</button>
               </div>
             </div>
+            <div id="setup-fbtarget-row" class="su-row hidden"><!-- foosball -->
+              <div class="su-lab" id="setup-fbtarget-label">First to</div><!-- foosball -->
+              <div id="setup-fbtarget" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-fbtarget-label"><!-- foosball -->
+                <button class="su-key seg-btn" type="button" data-fbtarget="5" aria-pressed="true">5</button><!-- foosball -->
+                <button class="su-key seg-btn" type="button" data-fbtarget="7" aria-pressed="false">7</button><!-- foosball -->
+                <button class="su-key seg-btn" type="button" data-fbtarget="10" aria-pressed="false">10</button><!-- foosball -->
+              </div><!-- foosball -->
+            </div><!-- foosball -->
             <div id="setup-ahtarget-row" class="su-row hidden">
               <div class="su-lab" id="setup-ahtarget-label">First to</div>
               <div id="setup-ahtarget" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-ahtarget-label">
@@ -386,6 +407,15 @@
                 <button class="su-key seg-btn" type="button" data-ttlevel="impossible" aria-pressed="false">Impossible</button>
               </div>
             </div>
+            <div id="setup-fblevel-row" class="su-row hidden"><!-- foosball -->
+              <div class="su-lab" id="setup-fblevel-label">The computer plays</div><!-- foosball -->
+              <div id="setup-fblevel" class="su-keys" style="--n:4" role="group" aria-labelledby="setup-fblevel-label"><!-- foosball -->
+                <button class="su-key seg-btn" type="button" data-fblevel="easy" aria-pressed="false">Easy</button><!-- foosball -->
+                <button class="su-key seg-btn" type="button" data-fblevel="medium" aria-pressed="true">Medium</button><!-- foosball -->
+                <button class="su-key seg-btn" type="button" data-fblevel="hard" aria-pressed="false">Hard</button><!-- foosball -->
+                <button class="su-key seg-btn" type="button" data-fblevel="impossible" aria-pressed="false">Impossible</button><!-- foosball -->
+              </div><!-- foosball -->
+            </div><!-- foosball -->
           </div>
         </div>
         <!-- Start stays on screen while the rows scroll -->
@@ -446,6 +476,13 @@
             <button class="mn-key" type="button" data-throw="aim">Aim, then flick</button>
           </div>
         </div>
+        <div id="m-handles" class="mn-row mn-handles hidden" role="group" aria-labelledby="m-handles-label">
+          <div class="mn-lab" id="m-handles-label">Handles</div>
+          <div class="mn-grid"><!-- handles -->
+            <button class="mn-key" type="button" data-handles="2" aria-pressed="false">Two</button>
+            <button class="mn-key" type="button" data-handles="1" aria-pressed="false">One</button>
+          </div><!-- handles -->
+        </div><!-- handles -->
         </div>
         <div class="mn-acts">
         <div class="mn-grid">

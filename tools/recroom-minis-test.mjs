@@ -1,14 +1,16 @@
 // Checks the miniature models of public/recroom/dev/concepts-2/minis/models/ without a browser
 // (docs/rec-room/CONTRACT-minis.md section 5). Each model is built with { noTextures: true }.
 //   node tools/recroom-minis-test.mjs [id ...]      exits 1 when a model fails
-// A model whose file does not exist yet is skipped.
+// A model whose file does not exist yet is skipped. The room's own foosball table (menu/foosball-mini.js)
+// is checked the same way.
 
 import { existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public/recroom/dev/concepts-2/minis/models');
-const ALL = ['shuffleboard', 'darts', 'bowling', 'cornhole', 'alley', 'hoops'];
+const ALL = ['shuffleboard', 'darts', 'bowling', 'cornhole', 'alley', 'hoops', 'foosball'];
+const ELSEWHERE = { foosball: join(dirname(fileURLToPath(import.meta.url)), '..', 'public/recroom/menu/foosball-mini.js') };
 const ids = process.argv.length > 2 ? process.argv.slice(2) : ALL;
 const MAX_TRIS = 60000, MAX_PARTS = 40, TIMES = 20, EPS = 1e-3;
 
@@ -42,7 +44,7 @@ function transform(m, p, i, o) {
 
 async function check(id) {
   const errs = [], warns = [];
-  const file = join(ROOT, id + '.js');
+  const file = ELSEWHERE[id] || join(ROOT, id + '.js');
   if (!existsSync(file)) return { skipped: true };
   const t0 = performance.now();
   let model;

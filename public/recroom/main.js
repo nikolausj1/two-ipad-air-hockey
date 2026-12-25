@@ -60,6 +60,7 @@ import { createPlay as createHoopsPlay } from './games/hoops/play.js';
 import { NAME as HOOPS_NAME } from './games/hoops/name.js';
 import { NAME as ALLEY_NAME } from './games/alley/name.js';
 import { NAME as TT_NAME } from './games/tabletennis/name.js';
+import { NAME as FB_NAME } from './games/foosball/name.js';
 import { createBooth } from './tickets/booth.js';
 import { payout } from './tickets/payout.js';
 import { waitForTickets } from './ticketlock.js';
@@ -89,6 +90,7 @@ const el = {
   mTune: $('m-tune'),
   mLook: $('m-look'),
   mThrow: $('m-throw'),
+  mHandles: $('m-handles'),
   mMachine: $('m-machine'),
   mGap: $('m-gap'),
   mWake: $('m-wake'),
@@ -190,16 +192,19 @@ const RUNNERS = {
   // startRunner fetches it first, so this is only called once `airhockey` is set.
   airhockey: (o) => airhockey.createPlay(o),
   tabletennis: (o) => tabletennis.createPlay(o), // loaded on demand the same way
+  foosball: (o) => foosball.createPlay(o), // and this one
 };
 
-// Air Hockey (CONTRACT section 46) and Ping Pong (CONTRACT-tabletennis) are brought in on demand, as the
-// 3D Skee Ball machine is: the fetch starts when it is the game being set up or chosen for the table,
+// Air Hockey (CONTRACT section 46), Ping Pong (CONTRACT-tabletennis) and Foosball (CONTRACT-foosball) are
+// brought in on demand, as the 3D Skee Ball machine is: the fetch starts when it is the game being set up or chosen for the table,
 // and startRunner waits for it.
 let airhockey = null; // games/airhockey/play.js, once loaded
 let tabletennis = null; // games/tabletennis/play.js, once loaded
+let foosball = null; // games/foosball/play.js, once loaded
 const LAZY = {
   airhockey: { name: 'Air Hockey', fetch: () => import('./games/airhockey/play.js'), got: (m) => (airhockey = m), ready: () => !!airhockey },
   tabletennis: { name: TT_NAME, fetch: () => import('./games/tabletennis/play.js'), got: (m) => (tabletennis = m), ready: () => !!tabletennis },
+  foosball: { name: FB_NAME, fetch: () => import('./games/foosball/play.js'), got: (m) => (foosball = m), ready: () => !!foosball },
 };
 /** Fetch an on-demand game's runner, once; a failed fetch may be tried again. */
 function loadGame(game) {
@@ -455,7 +460,12 @@ function cleanChoice(c) {
     const p = c.tt && typeof c.tt === 'object' ? c.tt : {};
     tt = { target: [7, 11, 21].includes(Number(p.target)) ? Number(p.target) : 11, level: ['easy', 'medium', 'hard', 'impossible'].includes(p.level) ? p.level : 'medium' };
   }
-  return { game, target, scoring: DEFAULT_RULE, frames, darts, ah, tt, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
+  let fb; // foosball
+  if (game === 'foosball') {
+    const p = c.fb && typeof c.fb === 'object' ? c.fb : {}; // foosball
+    fb = { target: [5, 7, 10].includes(Number(p.target)) ? Number(p.target) : 5, level: ['easy', 'medium', 'hard', 'impossible'].includes(p.level) ? p.level : 'medium' }; // foosball
+  } // foosball
+  return { game, target, scoring: DEFAULT_RULE, frames, darts, ah, tt, fb, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
@@ -470,6 +480,7 @@ function describeChoice(c) {
     return `Air Hockey, ${m ? `${m}, ` : ''}first to ${c.ah.target}`;
   }
   if (c.game === 'tabletennis') return `${TT_NAME}, first to ${c.tt.target}`;
+  if (c.game === 'foosball') return `${FB_NAME}, first to ${c.fb.target}`;
   const d = c.darts || {};
   const o = d.opts || {};
   if (d.game === 'cricket') return o.points === false ? 'Darts: Cricket, no points' : 'Darts: Cricket';
@@ -514,7 +525,7 @@ function hostStartGame(choice, by) {
   endGame();
   inRoom = false;
   lobby.hide();
-  Object.assign(session, { game: c.game, target: c.target, scoring: c.scoring, frames: c.frames, darts: c.darts, ah: c.ah, tt: c.tt, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
+  Object.assign(session, { game: c.game, target: c.target, scoring: c.scoring, frames: c.frames, darts: c.darts, ah: c.ah, tt: c.tt, fb: c.fb, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
   prefetchGame(c.game);
   session.what = describeChoice(c);
   gameSeq += 1;
@@ -685,7 +696,9 @@ function startRunner(s, cfgMsg) {
       ah: guest ? cfgMsg.ah : s.ah,
       // Ping Pong: the match length and level, the same way. Its view is this device's own choice, never the host's.
       tt: guest ? cfgMsg.tt : s.tt,
-      view: s.game === 'tabletennis' ? lobby.styleOf('tabletennis', s.mode !== 'solo') : undefined,
+      // foosball: the same two, and this device's own view.
+      fb: guest ? cfgMsg.fb : s.fb, // foosball
+      view: s.game === 'tabletennis' || s.game === 'foosball' ? lobby.styleOf(s.game, s.mode !== 'solo') : undefined,
       // Cornhole: the breeze follows the scene (on in Backyard and Beach, off in Cosmic): the host's or the only iPad's game works it
       // out from its scene (left out here); a guest takes the host's from its `cfg`.
       wind: guest ? !!cfgMsg.wind : undefined,
@@ -716,7 +729,7 @@ function startRunner(s, cfgMsg) {
   show(el.mClear, true);
   // The 3D machine is built once from its numbers: its tuning is the dev page's business.
   // A game with nothing to tune (Air Hockey: its numbers are the standalone game's) shows no Tuning row.
-  show(el.mTune, isAuthority() && !in3d && Array.isArray(play.tuningMeta) && play.tuningMeta.length > 0);
+  show(el.mTune, (isAuthority() || s.game === 'foosball') && !in3d && Array.isArray(play.tuningMeta) && play.tuningMeta.length > 0); // foosball: its sliders are this device's own finger feel
   playIs3d = in3d;
   // Skee Ball's machine: alone it is this device's own choice; on two iPads either may choose (a guest asks the host).
   show(el.mMachine, s.game === 'alley' && !s.bot && !s.pass && !skee3dBroken);
@@ -731,6 +744,7 @@ function startRunner(s, cfgMsg) {
   // Darts: this iPad's own way of throwing.
   show(el.mThrow, !!play.setThrowMode);
   markThrow();
+  markHandles(); // Foosball
   markView();
   markBounce();
   if (el.mClear) el.mClear.textContent = 'New game';
@@ -857,6 +871,7 @@ function endGame() {
   show(el.mMachine, false);
   show(el.mView, false);
   show(el.mBounce, false);
+  show(el.mHandles, false);
   closeMenu();
   closeOptions();
   closeConfirm();
@@ -1560,6 +1575,7 @@ function openMenu() {
   markThrow();
   markView();
   markBounce();
+  markHandles();
   if (flick && flick.held) flick.cancel();
   openMore(false);
   // Side by side on a screen held sideways, when the game has picture rows to put on the left (menu.css).
@@ -1922,6 +1938,30 @@ if (el.mView) {
   }
 }
 
+/** Foosball handles: one or two, shown while its runner is on. This device's own setting: nothing is sent to the other one. */
+function markHandles() {
+  if (!el.mHandles) return;
+  const has = !!(running && play && play.setHandles);
+  show(el.mHandles, has);
+  if (!has) return; // handles
+  for (const b of el.mHandles.querySelectorAll('[data-handles]')) {
+    const on = Number(b.dataset.handles) === play.handles;
+    b.classList.toggle('selected', on); // handles
+    b.setAttribute('aria-pressed', on ? 'true' : 'false'); // handles
+  } // handles
+} // handles
+if (el.mHandles) {
+  for (const b of el.mHandles.querySelectorAll('[data-handles]')) {
+    b.addEventListener('click', () => { // handles
+      closeMenu(); // handles
+      if (!running || !play || !play.setHandles) return;
+      const line = play.setHandles(Number(b.dataset.handles));
+      markHandles();
+      if (line) toast(line); // handles
+    }); // handles
+  } // handles
+} // handles
+// handles (end)
 /** Darts: bounce-outs, off unless switched on here (one setting for both iPads; a guest's runner asks the host). */
 function markBounce() {
   if (!el.mBounce) return;
@@ -1941,7 +1981,7 @@ if (el.mBounce) {
 
 /**
  * The style in use goes back to the lobby's settings too (a guest remembers the host's, like the scene).
- * A game whose default differs by the way it is played (Ping Pong) is only written when a player
+ * A game whose default differs by the way it is played (Ping Pong, Foosball) is only written when a player
  * `chose` it: a default written back would become the other way's choice.
  */
 function rememberStyle(chose) {

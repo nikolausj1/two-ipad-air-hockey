@@ -33,6 +33,7 @@ export const ACCENTS = {
   hoops: '#d8261c',
   airhockey: '#39b7e6',
   tabletennis: '#f28c28',
+  foosball: '#8fd12f',
 };
 
 const CSS = `

@@ -448,8 +448,8 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   .game-card { min-height: 128px; }
   .game-art { height: 52px; }
   .game-name { font-size: 19px; }
-  #setup-ahlevel, #setup-ttlevel { gap: 6px; }
-  #setup-ahlevel .btn, #setup-ttlevel .btn { font-size: 15px; padding-left: 2px; padding-right: 2px; }
+  #setup-ahlevel, #setup-ttlevel, #setup-fblevel { gap: 6px; }
+  #setup-ahlevel .btn, #setup-ttlevel .btn, #setup-fblevel .btn { font-size: 15px; padding-left: 2px; padding-right: 2px; }
   .game-sub { font-size: 13px; }
   .stamp { top: 6px; right: 4px; font-size: 10px; padding: 2px 6px; }
   .wait-code { font-size: 46px; }

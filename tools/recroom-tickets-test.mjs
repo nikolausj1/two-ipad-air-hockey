@@ -190,7 +190,18 @@ check(RATES.airhockey.perGoal === 2 && RATES.airhockey.shutout === 5 && RATES.ai
 check(PAPER_OF.airhockey === 'lilac' && PAPERS.lilac && paperOf('lilac') === PAPERS.lilac, 'air hockey prints on lilac paper');
 check(['face', 'faceDark', 'edge', 'ink', 'accent', 'band'].every((k) => /^#[0-9a-f]{6}$/i.test(PAPERS.lilac[k])) && eq(Object.keys(PAPERS.lilac).sort(), Object.keys(PAPERS.buff).sort()), 'lilac paper has the same fields as the others, all #rrggbb');
 
-for (const g of ['alley', 'shuffleboard', 'bowling', 'darts', 'cornhole', 'hoops', 'airhockey']) {
+// ---- foosball: 1 a goal, 3 the win, 5 a shutout
+{
+  const r = payout('foosball', { goals: 5, against: 2, won: true });
+  check(eq(texts(r), ['5 for five goals', '3 for the win']) && r.total === 8 && sums(r) && short(r), 'foosball 5 to 2 win = 8');
+}
+check(eq(texts(payout('foosball', { goals: 5, against: 0, won: true })), ['5 for five goals', '5 for a shutout', '3 for the win']), 'foosball 5 to 0 shutout = 13');
+check(eq(texts(payout('foosball', { goals: 3, against: 5, won: false })), ['3 for three goals']), 'foosball: a loss pays the goals only');
+check(RATES.foosball.perGoal === 1 && RATES.foosball.shutout === 5 && RATES.foosball.win === 3, 'foosball rates');
+check(PAPER_OF.foosball === 'red' && paperOf('red') === PAPERS.red && new Set(Object.values(PAPER_OF)).size === Object.keys(PAPER_OF).length, 'foosball prints on red paper, and no two games share a paper');
+check(['face', 'faceDark', 'edge', 'ink', 'accent', 'band'].every((k) => /^#[0-9a-f]{6}$/i.test(PAPERS.red[k])) && eq(Object.keys(PAPERS.red).sort(), Object.keys(PAPERS.buff).sort()), 'red paper has the same fields as the others');
+
+for (const g of ['alley', 'shuffleboard', 'bowling', 'darts', 'cornhole', 'hoops', 'airhockey', 'tabletennis', 'foosball']) {
   for (const f of [undefined, null, {}, 5, 'x', [], { score: 'abc', points: NaN, visits: -4, marks: 'no', hundreds: Infinity, holes: -2, airmails: 'x' }]) {
     const r = payout(g, f);
     check(r.total === 2 && eq(texts(r), ['2 for playing']) && sums(r), `${g} with ${JSON.stringify(f)} pays the minimum, 2 for playing`);

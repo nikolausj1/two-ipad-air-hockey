@@ -1,10 +1,10 @@
 // Rec Room: the games menu, the Room (id `room7`; CONTRACT-menu section 8). Brought in from the seven-wall
 // room mock (dev/room8/room8.js, plan 'seven') with the owner's layout baked in and the Rec Room logo
-// on a bigger rug; since 2026-12-24 it has eight walls (the file and the id keep the old number: the id
-// is stored on devices). A lamplit eight-sided room with a game on each wall, the games around the rug
-// with clear floor between them. Two of the models are this look's own (./airhockey-mini.js and
-// ./tabletennis-mini.js, registered by prepare() below); either game shows as "Coming soon" while the
-// lobby does not offer it.
+// on a bigger rug; since 2026-12-24 it has nine walls (the file and the id keep the old number: the id
+// is stored on devices). A lamplit nine-sided room with a game on each wall, the games around the rug
+// with clear floor between them. Three of the models are this look's own (./airhockey-mini.js,
+// ./tabletennis-mini.js and ./foosball-mini.js, registered by prepare() below); any of those games shows as
+// "Coming soon" while the lobby does not offer it.
 // Drag to look around; a tap on a game (or its label) glides the camera in and its loop of play runs; a
 // second tap, or Play, picks it. With a game in focus, Back steps out again, and two faint labels at
 // the sides name the games next door. A wall the camera has gone behind drops to a kerb so it never
@@ -17,19 +17,21 @@ import { W as WORDS } from '../start.js';
 import { build as buildAirHockey } from './airhockey-mini.js';
 import { build as buildTableTennis } from './tabletennis-mini.js';
 import { NAME as TT_NAME, TAGLINE as TT_LINE } from '../games/tabletennis/name.js';
+import { build as buildFoosball } from './foosball-mini.js';
+import { NAME as FB_NAME, TAGLINE as FB_LINE } from '../games/foosball/name.js';
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const IDS = [...GAMES.map((g) => (typeof g === 'string' ? g : g.id)), 'airhockey', 'tabletennis'];
-// Eight walls; wall k stands at k * STEP degrees (0 is the side the camera starts from, 90 its right).
-// An even room has a wall straight ahead at the back and one at the front, under the camera. Every
+const IDS = [...GAMES.map((g) => (typeof g === 'string' ? g : g.id)), 'airhockey', 'tabletennis', 'foosball'];
+// Nine walls; wall k stands at k * STEP degrees (0 is the side the camera starts from, 90 its right).
+// An odd room has a wall at the front, under the camera, and a corner straight ahead at the back. Every
 // machine is drawn at M times its round 2 size and then at its own factor (SIZES), and stands its own
-// distance off its wall (PLACES). M was 0.85 with seven walls: every machine came down by the same 6
-// percent to make room for the eighth. The order: the tall Pop-A-Shot at the back, the low tables at the
-// front, and the two compact games (darts, cornhole) splitting the long ones.
-const NW = 8, STEP = 360 / NW, WALL0 = 0, M = 0.8;
+// distance off its wall (PLACES). M was 0.85 with seven walls and 0.8 with eight: each time every machine
+// came down by the same share to make room (the ninth: 12.5 percent). The order: the three tables
+// together at the front and right (Ping Pong, Air Hockey, Foosball), the tall Pop-A-Shot at the back.
+const NW = 9, STEP = 360 / NW, WALL0 = 0, M = 0.7;
 const RUG = 0.98;                     // the rug's radius (the mock's 0.9, made a bit bigger with the logo on it)
-const ANG = Object.fromEntries(['tabletennis', 'airhockey', 'cornhole', 'bowling', 'hoops', 'darts', 'alley', 'shuffleboard'].map((id, k) => [id, WALL0 + k * STEP]));
+const ANG = Object.fromEntries(['tabletennis', 'airhockey', 'foosball', 'cornhole', 'bowling', 'hoops', 'darts', 'alley', 'shuffleboard'].map((id, k) => [id, WALL0 + k * STEP]));
 // Ping Pong stands side on to its wall, a quarter turn from the others. It has the front wall: side on it
 // leaves the floor before the rug open, clears both its neighbours, and shows its net and both halves
 // from the start. End on it reaches to within 0.1 m of the rug.
@@ -39,30 +41,33 @@ const TURN = { tabletennis: 90 };
 // off the wall. Pop-A-Shot 103%, 0.13 m off the wall. Darts 103%. Skee Ball 118%, 0.13 m off the wall.
 // Shuffleboard 107%, 0.13 m off the wall. Everything else as it is." Sizes are factors of M; places
 // are metres from a machine's back to its wall's skirting (wall) and to the right along it (along).
-// Ping Pong has Air Hockey's size and gap, so the two tables are true to each other.
+// Ping Pong and Foosball have Air Hockey's size and gap, so the three tables are true to each other.
 // Darts keeps the default place (BACK, 0.30 m, for the back of its floor board).
-const SIZES = { airhockey: 1.03, cornhole: 1.15, bowling: 1.03, hoops: 1.03, darts: 1.03, alley: 1.18, shuffleboard: 1.07, tabletennis: 1.03 };
+const SIZES = { airhockey: 1.03, cornhole: 1.15, bowling: 1.03, hoops: 1.03, darts: 1.03, alley: 1.18, shuffleboard: 1.07, tabletennis: 1.03, foosball: 1.03 };
 const PLACES = {
   airhockey: { along: 0, wall: 0.13 }, cornhole: { along: 0, wall: 0.36 }, bowling: { along: 0, wall: 0.13 },
   hoops: { along: 0, wall: 0.13 }, alley: { along: 0, wall: 0.13 }, shuffleboard: { along: 0, wall: 0.13 }, tabletennis: { along: 0, wall: 0.13 },
+  foosball: { along: 0, wall: 0.13 },
 };
-// While the lobby's state has no entry for one of these two, the look shows this one, unavailable, with
+// While the lobby's state has no entry for one of these three, the look shows this one, unavailable, with
 // its stamp. A lobby that sends its own entry wins.
 const TABLETENNIS = { id: 'tabletennis', name: TT_NAME, line: TT_LINE, accent: '#f28c28', ok: false, stamp: 'Coming soon' };
 const AIRHOCKEY = { id: 'airhockey', name: 'Air Hockey', line: 'Mallets, a puck and a fast table', accent: '#39b7e6', ok: false, stamp: 'Coming soon' };
-const STAND_INS = [AIRHOCKEY, TABLETENNIS];
+const FOOSBALL = { id: 'foosball', name: FB_NAME, line: FB_LINE, accent: '#8fd12f', ok: false, stamp: 'Coming soon' };
+const STAND_INS = [AIRHOCKEY, TABLETENNIS, FOOSBALL];
 
-// The kit that looks.js hands every look loads the six games; the air hockey and table tennis models are this look's own.
+// The kit that looks.js hands every look loads the six games; the air hockey, table tennis and foosball models are this look's own.
 // looks.js calls prepare(kit) before mount. The kit's register() throws away a model it has built, so
 // it runs once per kit: a second call (a quick switch away and back) waits on the first.
 const PREPARED = new WeakMap();
 export function prepare(minis) {
-  if (!minis || (minis.ready('airhockey') && minis.ready('tabletennis'))) return Promise.resolve();
+  if (!minis || (minis.ready('airhockey') && minis.ready('tabletennis') && minis.ready('foosball'))) return Promise.resolve();
   if (!PREPARED.has(minis)) {
     PREPARED.set(minis, (async () => {
       minis.register('airhockey', () => buildAirHockey());
       minis.register('tabletennis', () => buildTableTennis());
-      await minis.load(['airhockey', 'tabletennis']);
+      minis.register('foosball', () => buildFoosball());
+      await minis.load(['airhockey', 'tabletennis', 'foosball']);
     })());
   }
   return PREPARED.get(minis);
@@ -437,6 +442,7 @@ const DEFAULT_BOUNDS = {
   hoops: { min: [-0.37, 0, -0.5], max: [0.37, 2.44, 0.54] },
   airhockey: { min: [-0.57, 0, -1.09], max: [0.57, 0.88, 1.09] },
   tabletennis: { min: [-0.77, 0, -1.37], max: [0.77, 1.04, 1.37] },
+  foosball: { min: [-0.71, 0, -0.71], max: [0.71, 0.98, 0.71] },
 };
 const LIGHT = {
   key: { dir: [-0.28, 0.92, 0.28], color: [2.3, 1.55, 0.82] },
@@ -451,7 +457,7 @@ const A = 3.15;
 const BACK = 0.3;                     // from a machine's back to the wall's skirting
 const WH = 1.1;                       // the walls' height
 const KERB = 0.12;                    // what is left of a wall that has dropped, as a share of its height
-const SC0 = { shuffleboard: 0.7, darts: 1.15, bowling: 0.6, cornhole: 0.95, alley: 0.44, hoops: 0.85, airhockey: 0.85, tabletennis: 0.85 };    // round 2's sizes
+const SC0 = { shuffleboard: 0.7, darts: 1.15, bowling: 0.6, cornhole: 0.95, alley: 0.44, hoops: 0.85, airhockey: 0.85, tabletennis: 0.85, foosball: 0.85 };    // round 2's sizes
 // Each game's own size, times M (SIZES above).
 const F = SIZES;
 const fOf = (id) => (F[id] == null ? 1 : F[id]);
@@ -464,7 +470,7 @@ const MD = () => M * fOf('darts');      // the darts board, its panel and its fl
 const PL = PLACES;
 let EFF = {};
 const effOf = (id) => EFF[id] || { along: 0, wall: BACK };
-const FOCUS_PITCH = { airhockey: 44, tabletennis: 38 };  // a flat table reads better from a little higher
+const FOCUS_PITCH = { airhockey: 44, tabletennis: 38, foosball: 44 };  // a flat table reads better from a little higher
 // Side on to its wall, Ping Pong is seen from round past one end, and from a little farther back, so that
 // both paddles stay in a narrow screen's picture.
 const FOCUS_YAW = { tabletennis: 58 };  // degrees round from straight in front (26 for the others)
@@ -799,7 +805,7 @@ export function mount(root, ctx) {
 
   // ---- the camera: it orbits a point; k scales the distance
   const GROW = A / 2.85;              // the room is this much bigger than the six-wall one: the shot backs off to match
-  const START_YAW = 0;                // looking in over the front wall and Ping Pong, Pop-A-Shot straight ahead
+  const START_YAW = 0;                // looking in over the front wall and Ping Pong, Pop-A-Shot at the back, a little to one side
   // As today's room, a phone backs off less (2.55 against 3.0) and lets the side walls run off the screen.
   const ROOM_SHOT = () => ({ tx: 0, ty: 0.3, tz: 0, r: (roomSize.w < 640 ? 2.55 : 3.0) * GROW, pitch: 52 });
   const cam = { yaw: START_YAW, pitch: 52, tx: 0, ty: 0.3, tz: 0, r: 3.0 * GROW, k: 1 };
@@ -1023,7 +1029,7 @@ export function mount(root, ctx) {
       if (f.l < 0 || f.t < 0 || f.r > vr.width || f.b > vr.height) rows.push({ what: 'tag off screen', pair: byName(f.id), gap: -1, need: 0, ids: [f.id] });
     }
     for (const r of rows) r.ok = r.gap >= r.need;
-    return { plan: 'eight', walls: NW, scale: M, sizes: Object.fromEntries(IDS.map((id) => [id, fOf(id)])), places: Object.fromEntries(IDS.map((id) => [id, effOf(id)])), rugStyle: RUG_STYLE, scales: Object.fromEntries(IDS.map((id) => [id, +scaleOf(id).toFixed(3)])), rug: RUG, back: BACK, view: [Math.round(vr.width), Math.round(vr.height)], rows, pass: rows.every((r) => r.ok) };
+    return { plan: 'nine', walls: NW, scale: M, sizes: Object.fromEntries(IDS.map((id) => [id, fOf(id)])), places: Object.fromEntries(IDS.map((id) => [id, effOf(id)])), rugStyle: RUG_STYLE, scales: Object.fromEntries(IDS.map((id) => [id, +scaleOf(id).toFixed(3)])), rug: RUG, back: BACK, view: [Math.round(vr.width), Math.round(vr.height)], rows, pass: rows.every((r) => r.ok) };
   }
   const byName = (id) => (byId[id] && byId[id].name) || id;
 
