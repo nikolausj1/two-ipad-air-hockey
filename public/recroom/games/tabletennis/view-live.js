@@ -268,7 +268,7 @@ void main() {
     vec3 d = uC - vP; float l2 = dot(d, d); occ = clamp(uRad * uRad / l2 * d.z / sqrt(l2), 0.0, 1.0); occ = occ * 0.75;
     share = vec3(0.8);
   } else {
-    // The lamp is picked by a loop, not by `uLP[uLamp]`: with the arrays indexed by the uniform here, an A14
+    // The lamp is picked by a loop, not by uLP[uLamp]: with the arrays indexed by the uniform here, an A14
     // iPad on iPadOS 18.1.1 lost its GPU on the first serve (a page fault; the context did not come back).
     share = vec3(0.0); vec3 lP = uLP[0], lU = uLU[0], lV = uLV[0]; float lR = uLR[0];
     for (int i = 0; i < NL; i++) if (i == uLamp) { share = card(i, vP) / tot; lP = uLP[i]; lU = uLU[i]; lV = uLV[i]; lR = uLR[i]; }
