@@ -268,20 +268,23 @@ void main() {
     vec3 d = uC - vP; float l2 = dot(d, d); occ = clamp(uRad * uRad / l2 * d.z / sqrt(l2), 0.0, 1.0); occ = occ * 0.75;
     share = vec3(0.8);
   } else {
-    share = card(uLamp, vP) / tot;
+    // The lamp is picked by a loop, not by `uLP[uLamp]`: with the arrays indexed by the uniform here, an A14
+    // iPad on iPadOS 18.1.1 lost its GPU on the first serve (a page fault; the context did not come back).
+    share = vec3(0.0); vec3 lP = uLP[0], lU = uLU[0], lV = uLV[0]; float lR = uLR[0];
+    for (int i = 0; i < NL; i++) if (i == uLamp) { share = card(i, vP) / tot; lP = uLP[i]; lU = uLU[i]; lV = uLV[i]; lR = uLR[i]; }
     for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
-      vec3 S = uLP[uLamp] + (uLU[uLamp] * float(a) + uLV[uLamp] * float(b)) * 0.667;
+      vec3 S = lP + (lU * float(a) + lV * float(b)) * 0.667;
       vec3 rd = S - vP; float D = length(rd); rd /= D;
       if (uZ < -0.1) { vec2 q = vP.xy + rd.xy * (-uZ / rd.z); if (abs(q.x) < ${f(HX)} && abs(q.y) < ${f(HY)}) continue; }
       if (uKind == 0) {
         vec3 oc = uC - vP; float t = dot(oc, rd); if (t < 0.0) continue;
-        float d = length(oc - rd * t), w = 0.0012 + uLR[uLamp] * 0.42 * t / D;
+        float d = length(oc - rd * t), w = 0.0012 + lR * 0.42 * t / D;
         occ += 1.0 - smoothstep(uRad - w, uRad + w, d);
       } else {
         float dn = dot(rd, uRot[2]); if (abs(dn) < 1e-3) continue;
         float t = dot(uC - vP, uRot[2]) / dn; if (t < 0.0) continue;
         vec3 q = vP + rd * t - uC; float d = paddleSd(vec2(dot(q, uRot[0]), dot(q, uRot[1])));
-        float w = 0.0025 + uLR[uLamp] * 0.42 * t / D;
+        float w = 0.0025 + lR * 0.42 * t / D;
         occ += 1.0 - smoothstep(-w, w, d);
       }
     }
