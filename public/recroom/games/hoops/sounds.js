@@ -1,4 +1,6 @@
-// Hoops sound: Web Audio only, synthesised, no sample files.
+// Hoops sound: Web Audio only. Recorded sounds where the owner picked them on 2026-12-24
+// (sounds/SOURCES.md, table RECORDED below), computed ones elsewhere and while a recording is
+// still loading.
 //
 //   const sounds = createHoopsSounds(audio);   // audio = the shell's createAudio()
 //   sounds.grab();  sounds.shot(0.7);  sounds.rim(0.6);  sounds.board(0.5);  sounds.swish();
@@ -7,7 +9,7 @@
 // Plays into audio.output ({ ctx, out } or null until the shell has unlocked sound). While output
 // is null every call is a silent no-op, and nothing here ever throws.
 //
-// How it is made. The physical sounds are computed ONCE in plain code into small mono buffers (a
+// How the computed ones are made. The physical sounds are computed ONCE in plain code into small mono buffers (a
 // few variants each, baked lazily on first use) and played as buffer sources with a random pitch,
 // level and pan; speed01 sets the loudness and how bright (a lowpass) each one is. The machine is
 // a 1990s arcade hoop: a steel ring on a sprung bracket bolted to a fibreboard backboard, a nylon
@@ -20,6 +22,25 @@
 // how many balls really roll and how fast, silent when none do. There is no room hush. The
 // electronics (buzzer, horn, beeps, score chirp) are raw square and sawtooth tones, as on the real
 // machines. Pure ES module, no DOM.
+
+import { createRecordings, slope } from '../../recordings.js';
+
+// The picked recordings; `gain` is the loudness each was heard and chosen at. The shot borrows
+// Cornhole's whoosh.
+const RECORDED = {
+  swish: { src: 'hoops/swish', gain: 0.795 },
+  rim: { src: 'hoops/rim', takes: 4, gain: 0.163 },
+  board: { src: 'hoops/board', gain: 0.415 },
+  net: { src: 'hoops/net', gain: 0.217 },
+  ramp: { src: 'hoops/ramp', takes: 3, gain: 0.652 },
+  wall: { src: 'hoops/wall', gain: 0.657 },
+  ball: { src: 'hoops/ball', gain: 0.431 },
+  roll: { src: 'hoops/roll', gain: 0.1025 },
+  grab: { src: 'hoops/grab', gain: 0.324 },
+  coin: { src: 'hoops/coin', gain: 0.911, bend: 0 },
+  gate: { src: 'hoops/gate', gain: 0.281 },
+  shot: { src: 'cornhole/whoosh', takes: 3, gain: 0.142 },
+};
 
 const FLOOR = 0.0001; // never ramp an exponential to 0
 const BAKE_RATE = 22050; // nothing baked here has content above 8 kHz worth keeping
@@ -444,6 +465,8 @@ export function createHoopsSounds(audio) {
   const lastStart = {}; // name -> ctx time of its last start
   let lastRim = -1; // ctx time of the last rim hit
   let rimRun = 0; // hits in the current rattle run
+  const rec = createRecordings(audio, RECORDED);
+  let recEnds = []; // ctx end times of the recordings sounding: they count against the voice limit
 
   // roll: one live voice
   let roll = null; // { src, gain, lp, ctx }
@@ -533,13 +556,33 @@ export function createHoopsSounds(audio) {
     };
   }
 
+  // Room for one more sound? Computed voices and recordings share the limit.
+  function full(t, prio) {
+    recEnds = recEnds.filter((end) => end > t);
+    return live + recEnds.length >= MAX_EVENTS + (prio ? PRIORITY_EXTRA : 0);
+  }
+
+  // Play the recording `name`, behind the same limits as the computed sound `as` it replaces. False:
+  // it cannot play, so the computed one stands in. (Held back by a limit counts as played.)
+  function recorded(as, name, o, prio) {
+    const out = getOutput();
+    if (!out) return false;
+    const t = out.ctx.currentTime;
+    if (full(t, prio) || t - (lastStart[as] ?? -1) < (as === 'shot' ? 0.08 : MIN_GAP)) return rec.has(name);
+    const v = rec.play(name, o);
+    if (!v) return false;
+    lastStart[as] = t;
+    recEnds.push(v.end);
+    return true;
+  }
+
   // Play one baked buffer once. o = { gain, rate, lp (Hz), hp (Hz), pan, delay (s), prio }
   function playBuf(name, key, make, o) {
     const b = getBus();
     if (!b) return;
     const ctx = b.ctx;
     const t = ctx.currentTime + (o.delay || 0);
-    if (live >= MAX_EVENTS + (o.prio ? PRIORITY_EXTRA : 0)) return;
+    if (full(ctx.currentTime, o.prio)) return;
     if (t - (lastStart[name] ?? -1) < MIN_GAP && !o.delay) return;
     lastStart[name] = t;
     const src = ctx.createBufferSource();
@@ -697,6 +740,16 @@ export function createHoopsSounds(audio) {
     }
     const stale = Date.now() - rollLast > ROLL_STALE_MS;
     const s = stale ? 0 : rollTarget;
+    // the recording, when it is there: its level follows the balls, brighter as they go faster
+    const share = Math.pow(s / 0.6, 0.85) * (0.72 + 0.28 * clamp((rollSpeed - 0.2) / 0.4, 0, 1));
+    if (rec.roll('roll', { share, hz: slope(2500, 6000, (rollSpeed - 0.25) / 0.35) })) {
+      rollKill(); // never both
+      if (s <= 0.001 && rollTimer) {
+        clearInterval(rollTimer);
+        rollTimer = null;
+      }
+      return;
+    }
     if (s <= 0.001 && !roll) return;
     const v = rollEnsure(b);
     const t = b.ctx.currentTime;
@@ -737,27 +790,34 @@ export function createHoopsSounds(audio) {
     const pan = rand(-0.25, 0.25);
     switch (on) {
       case 'wall': {
+        if (recorded('slap', 'wall', { share: (0.06 + 0.47 * s) / 0.34 })) break;
         const v = pick1(2);
         playBuf('slap', 'slap' + v, () => bakeSlap(v), { gain: 0.1 + 0.4 * s, rate: rand(0.92, 1.08), lp: 900 + 1600 * s, pan });
         break;
       }
       case 'rail': {
+        // no recording of its own: the rim's, higher
+        if (recorded('tink', 'rim', { share: 0.34 + 0.8 * s, rate: 1.15 })) break;
         const v = pick1(2);
         playBuf('tink', 'tink' + v, () => bakeTink(v), { gain: 0.12 + 0.45 * s, rate: rand(0.94, 1.06), lp: 1500 + 3500 * s, pan });
         break;
       }
       case 'ball': {
+        if (recorded('ball', 'ball', { share: (0.15 + 0.6 * loud(s, 0)) / 0.411 })) break;
         const v = pick1(2);
         playBuf('ball', 'ball' + v, () => bakeBall(v), { gain: 0.15 + 0.6 * loud(s, 0), rate: rand(0.93, 1.07), lp: 1500 + 3500 * s, pan });
         break;
       }
       case 'roof': {
+        // the board's recording, higher and duller
+        if (recorded('roof', 'board', { share: Math.min(1, 0.58 + 0.72 * s), rate: 1.15, lp: 900 + 1500 * s })) break;
         const v = pick1(2);
         playBuf('roof', 'board' + v, () => bakeBoard(v), { gain: 0.15 + 0.4 * s, rate: rand(1.1, 1.25), lp: 900 + 1500 * s, pan });
         break;
       }
       default: {
         // 'ramp' and anything unknown: rubber on the wood
+        if (recorded('ramp', 'ramp', { share: (0.14 + 0.7 * loud(s, 0)) / 0.676 })) break;
         const v = pick1(3);
         playBuf('ramp', 'ramp' + v, () => bakeRamp(v), { gain: 0.14 + 0.7 * loud(s, 0), rate: rand(0.94, 1.06) * (1.05 - 0.1 * s), lp: 900 + 5000 * s, pan });
       }
@@ -766,12 +826,15 @@ export function createHoopsSounds(audio) {
 
   const api = {
     grab: safe(() => {
+      if (recorded('grab', 'grab', { share: rand(0.28, 0.4) / 0.34 })) return;
       const v = pick1(2);
       playBuf('grab', 'grab' + v, () => bakeGrab(v), { gain: rand(0.28, 0.4), rate: rand(0.94, 1.06), lp: 4000, pan: rand(-0.2, 0.2) });
     }),
 
     shot: safe((power01) => {
-      shotVoice(level01(power01, 0.5));
+      const power = level01(power01, 0.5);
+      if (recorded('shot', 'shot', { share: (0.14 + 0.4 * power * power) / 0.224 })) return;
+      shotVoice(power);
     }),
 
     rim: safe((speed01) => {
@@ -782,6 +845,8 @@ export function createHoopsSounds(audio) {
       const close = lastRim >= 0 && t - lastRim < RATTLE_WINDOW;
       rimRun = close ? rimRun + 1 : 0;
       lastRim = t;
+      // The recording needs no rattle layer: a rattle is the real hits, one after another.
+      if (recorded('rim', 'rim', { share: Math.pow(s / 0.6, 0.42) * (close ? 0.8 : 1) }, true)) return;
       const v = pick1(3);
       // harder: louder and brighter (the lowpass opens from a dull 900 Hz to about 4 kHz)
       const g = (0.16 + 0.8 * Math.pow(s, 1.1)) * (close ? 0.8 : 1);
@@ -794,17 +859,20 @@ export function createHoopsSounds(audio) {
 
     board: safe((speed01) => {
       const s = level01(speed01, 0.5);
+      if (recorded('board', 'board', { share: (0.2 + 0.8 * Math.pow(s, 1.1)) / 0.656 }, true)) return;
       const v = pick1(2);
       playBuf('board', 'board' + v, () => bakeBoard(v), { gain: 0.2 + 0.8 * Math.pow(s, 1.1), rate: rand(0.94, 1.06), lp: 700 + 2200 * s, pan: rand(-0.1, 0.1), prio: true });
     }),
 
     swish: safe(() => {
+      if (recorded('swish', 'swish', { share: rand(0.5, 0.62) / 0.56 }, true)) return;
       const v = pick1(2);
       playBuf('swish', 'swish' + v, () => bakeSwish(v), { gain: rand(0.5, 0.62), rate: rand(0.95, 1.06), pan: rand(-0.08, 0.08), prio: true });
     }),
 
     net: safe((speed01) => {
       const s = level01(speed01, 0.5);
+      if (recorded('net', 'net', { share: (0.3 + 0.35 * s) / 0.51 }, true)) return;
       const v = pick1(2);
       playBuf('net', 'net' + v, () => bakeNet(v), { gain: 0.3 + 0.35 * s, rate: rand(0.94, 1.06), pan: rand(-0.08, 0.08), prio: true });
     }),
@@ -858,12 +926,14 @@ export function createHoopsSounds(audio) {
 
     // A coin through the mech.
     coin: safe(() => {
+      if (recorded('coin', 'coin', {}, true)) return;
       playBuf('coin', 'coin', bakeCoin, { gain: 0.65, rate: rand(0.98, 1.03), pan: rand(-0.05, 0.05), prio: true });
     }),
 
     // The gate drops. (The balls rolling down after it are the live roll, and their knocks on each
     // other the ball bounces: what is heard is what the machine really does.)
     gate: safe(() => {
+      if (recorded('gateClack', 'gate', {}, true)) return;
       playBuf('gateClack', 'clack', bakeClack, { gain: 0.7, rate: rand(0.97, 1.03), prio: true });
     }),
 
@@ -926,6 +996,8 @@ export function createHoopsSounds(audio) {
         rollReaper = null;
         rollTarget = 0;
         rollKill();
+        rec.dispose();
+        recEnds = [];
         if (bus) {
           try {
             bus.input.disconnect();

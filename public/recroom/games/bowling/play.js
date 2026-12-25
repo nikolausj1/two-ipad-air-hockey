@@ -986,6 +986,16 @@ export function createPlay(o) {
   const deckHere = () => here(sim.geo.headY);
   const rackHere = () => here(sim.geo.ret.y1);
 
+  /**
+   * Does the first contact sound like a whole rack going over, or like a few pins? A whole one: the
+   * ball into the head pin or one beside it, with at least six pins up. The pin just struck counts
+   * even if this step already tipped it over.
+   */
+  function fullCrash(pin) {
+    const up = sim.standing();
+    return pin <= 3 && up.length + (up.includes(pin) ? 0 : 1) >= 6;
+  }
+
   /** A new match on this table. On two iPads either player may ask; the host starts it. */
   function restart() {
     if (thrower.held) thrower.cancel();
@@ -1074,7 +1084,7 @@ export function createPlay(o) {
       case 'hit':
         if (!deckHere()) break;
         // The first contact is the crash; the ball's later knocks through the rack are part of it.
-        if (clockMs - lastCrashAt > CRASH_GAP_MS) sfx.hit(loud(data.speed, 2200));
+        if (clockMs - lastCrashAt > CRASH_GAP_MS) sfx.hit(loud(data.speed, 2200), { full: fullCrash(data.pin) });
         else sfx.clack(loud(data.speed, 2200) * 0.8);
         lastCrashAt = clockMs;
         break;

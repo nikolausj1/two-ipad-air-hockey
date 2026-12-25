@@ -1,5 +1,7 @@
-// Darts sound: Web Audio only, synthesised, no sample files. Nothing is spoken: say() is where a
-// recorded announcer will go.
+// Darts sound: Web Audio only. Recorded sounds where the owner picked them on 2026-12-24
+// (sounds/SOURCES.md): the dart into the board (also a miss and a wire), its fall to the floor, the
+// throw, the chalk, the doors and the coin. Computed ones elsewhere and while a recording is still
+// loading. Nothing is spoken: say() is where a recorded announcer will go.
 //
 //   const sounds = createDartsSounds(audio);   // audio = the shell's createAudio()
 //   sounds.thud(0.7, look);  sounds.call('180', look);  sounds.say('one hundred and eighty');
@@ -8,7 +10,7 @@
 // is null every call is a silent no-op, and nothing here ever throws. See docs/rec-room/
 // CONTRACT-darts.md section 10.
 //
-// How it is made (the house method of bowling/sounds.js). The short physical sounds (a steel point
+// How the computed ones are made (the house method of bowling/sounds.js). The short physical sounds (a steel point
 // into sisal, a soft tip into plastic, a wire, a dart on the floor, a coin, a latch, the relay of a
 // machine) are small modal syntheses: damped sine partials at the frequencies of the real object
 // plus a snap of band-limited noise, computed ONCE in plain code into short buffers (a few variants
@@ -16,9 +18,27 @@
 // of chalk and the strokes are baked too and laid end to end for the length asked.
 // The crowd of the pub is formant-filtered noise (never a synth choir). The fanfares and the
 // sweeps are live oscillator graphs. Everything goes through one game bus (a soft limiter) and one
-// shared generated room. Pure ES module; one import (the timings), no DOM access.
+// shared generated room (the recordings pass both by and go straight to the shell's output). Pure ES
+// module, no DOM access.
 
 import { PULL_MS } from './cycle.js';
+import { createRecordings } from '../../recordings.js';
+
+// `gain` is the loudness the owner heard each one at.
+const RECORDED = {
+  thud: { src: 'darts/thud', takes: 6, gain: 0.349 },
+  floor: { src: 'darts/floor', gain: 0.701 },
+  whoosh: { src: 'darts/whoosh', takes: 4, gain: 0.18 },
+  chalk: { src: 'darts/chalk', gain: 0.194, bend: 0 },
+  doors: { src: 'darts/doors', gain: 0.294, bend: 0 },
+  coin: { src: 'skee/coin', gain: 0.705, bend: 0 },
+};
+// Where the chalk recording (four strokes, 0.85 s) is quiet between strokes, seconds: a shorter
+// scoring sound ends at one of these, never inside a stroke.
+const CHALK_GAPS = [0.08, 0.4, 0.79];
+// A miss borrows the thud; these two make it as loud as the computed knock at each strength.
+const WALL_A = 0.165;
+const WALL_B = 0.49;
 
 const FLOOR = 0.0001; // never ramp an exponential to 0
 const MAX_EVENTS = 14; // short sounds alive at once (a slot each); past this a new one is dropped
@@ -519,6 +539,7 @@ const FADE_TC = 0.025; // quiet(): time constant of the fade, seconds
 const FADE_STOP = 0.2; // quiet(): sources stop this long after (8 time constants)
 
 export function createDartsSounds(audio) {
+  const rec = createRecordings(audio, RECORDED);
   let ctx = null;
   let out = null;
   let rate = 44100;
@@ -940,6 +961,7 @@ export function createDartsSounds(audio) {
     const lk = lookOf(look);
     const t = begin('thud', 0.14, false, 2);
     if (t < 0) return;
+    if (rec.play('thud', { t, share: (0.1 + 0.5 * Math.pow(L, 1.1)) / 0.518 })) return; // one board in every look
     const rt = rand(0.95, 1.06);
     const pan = rand(-0.1, 0.1);
     if (lk === 1) {
@@ -956,18 +978,22 @@ export function createDartsSounds(audio) {
     const L = level01(level, 0.5);
     const t = begin('wall', 0.2, false, 1);
     if (t < 0) return;
+    // no recording of its own: the dart's thud, lower and duller
+    if (rec.play('thud', { t, share: WALL_A + WALL_B * L, rate: 0.82, lp: 1800 })) return;
     play(V('wall'), t, { gain: 0.1 + 0.4 * L, rate: rand(0.92, 1.08), pan: rand(-0.4, 0.4), wet: 2 });
   }
 
   function wire() {
     const t = begin('wire', 0.3, false, 1);
     if (t < 0) return;
+    if (rec.play('thud', { t, share: 1 })) return; // a bounce out is heard as the hit, then the fall
     play(V('wire'), t, { gain: rand(0.14, 0.2), rate: rand(0.95, 1.06), pan: rand(-0.2, 0.2), wet: 2 });
   }
 
   function floor() {
     const t = begin('floor', 0.55, false, 2, 0.1);
     if (t < 0) return;
+    if (rec.play('floor', { t, share: 1, at: 0.26 })) return; // the fall comes after the hit
     play(V('floor'), t, { gain: rand(0.2, 0.28), rate: rand(0.92, 1.08), pan: rand(-0.3, 0.3), wet: 3 });
   }
 
@@ -975,6 +1001,7 @@ export function createDartsSounds(audio) {
     const L = level01(level, 0.5);
     const t = begin('whoosh', 0.2, false, 1, 0.05);
     if (t < 0) return;
+    if (rec.play('whoosh', { t, share: (0.02 + 0.09 * L) / 0.083 })) return;
     play(V('whoosh'), t, { gain: 0.02 + 0.09 * L, rate: rand(0.9, 1.15), pan: rand(-0.2, 0.2), wet: 1 });
   }
 
@@ -988,11 +1015,15 @@ export function createDartsSounds(audio) {
   // in silence. The call stays (play.js still makes it) and does nothing, in every look.
   function blip() {}
 
-  // Chalk on slate for ms: strokes, with a faint squeak. Look 0.
+  // Chalk on slate for ms: strokes. Look 0. The recording plays whole for a long one and ends at the
+  // nearest quiet place for a shorter one.
   function chalk(ms) {
     const m = clamp(num(ms, 600), 80, 4000);
     const t = begin('chalk', m / 1000 + 0.1, false, 2, 0.1);
     if (t < 0) return;
+    const want = m / 1000;
+    const secs = want > CHALK_GAPS[2] ? undefined : CHALK_GAPS.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+    if (rec.play('chalk', { t, share: 1, secs })) return;
     const e = assembleChalk(rate, kitOf('chalk').chalk, m, runR);
     play(fromEntry(e), t, { gain: 0.18, rate: 1, pan: rand(-0.1, 0.1), wet: 1 });
   }
@@ -1012,24 +1043,43 @@ export function createDartsSounds(audio) {
 
   // --- the starts of a match ----------------------------------------------------------------
 
+  // The opening of a match is asked for on the very first frames, when the files may still be
+  // loading: the recording gets a moment to arrive, and the computed sound comes if it does not.
+  function opening(name, t, made) {
+    const late = () => {
+      try {
+        if (bind()) made(ctx.currentTime + 0.003);
+      } catch {
+        /* a sound must never break the game */
+      }
+    };
+    if (!rec.play(name, { t, share: 1, wait: 0.6, or: late })) made(t);
+  }
+
   // Look 0: a latch, a low creak of two oak doors, a soft knock as each meets its stop. About 1.5 s.
-  function doors() {
-    const t = begin('doors', 1.8, true, 4, 0.5);
-    if (t < 0) return;
+  function doorsMade(t) {
     play(V('latch'), t, { gain: 0.2, rate: rand(0.95, 1.05), wet: 2 });
     play(B('creak', 0), t + 0.1, { gain: 0.13, rate: 0.95, pan: -0.3, wet: 2 });
     play(B('creak', 1), t + 0.16, { gain: 0.1, rate: 1.1, pan: 0.3, wet: 2 });
     play(V('wall'), t + 1.0, { gain: 0.22, rate: 0.8, pan: -0.35, wet: 3 });
     play(V('wall'), t + 1.07, { gain: 0.18, rate: 0.72, pan: 0.35, wet: 3 });
   }
+  function doors() {
+    const t = begin('doors', 1.8, true, 4, 0.5);
+    if (t < 0) return;
+    opening('doors', t, doorsMade);
+  }
 
-  // Look 1: a coin through a mechanism (three clinks falling in pitch), a relay clunk, then a short
-  // rising square-wave start-up jingle (original). About 1.5 s.
+  // Look 1: a coin through a mechanism (three clinks falling in pitch, a relay clunk, or the
+  // recording of one), then a short rising square-wave start-up jingle (original). About 1.5 s.
+  function coinMade(t) {
+    [[0, 1.0, 0.16], [0.095, 0.84, 0.13], [0.18, 0.7, 0.11]].forEach(([dt, k, g], i) => play(B('clink', i), t + dt, { gain: g, rate: k, wet: 2, pan: -0.1 }));
+    play(V('relay'), t + 0.42, { gain: 0.32, rate: 1, wet: 1 });
+  }
   function coin() {
     const t = begin('coin', 1.9, true, 4, 0.5);
     if (t < 0) return;
-    [[0, 1.0, 0.16], [0.095, 0.84, 0.13], [0.18, 0.7, 0.11]].forEach(([dt, k, g], i) => play(B('clink', i), t + dt, { gain: g, rate: k, wet: 2, pan: -0.1 }));
-    play(V('relay'), t + 0.42, { gain: 0.32, rate: 1, wet: 1 });
+    opening('coin', t, coinMade);
     curTrim = 1.2;
     try {
       const notes = [[523, 0.07], [659, 0.07], [784, 0.07], [1047, 0.07], [784, 0.07], [1047, 0.07], [1319, 0.07], [1568, 0.4]];
@@ -1426,6 +1476,7 @@ export function createDartsSounds(audio) {
 
   function quiet() {
     try {
+      rec.quiet(); // recordings too, and any still waiting for its file
       if (!ctx) return;
       const now = ctx.currentTime;
       for (const [src, g] of Array.from(live)) {

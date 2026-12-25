@@ -1,10 +1,14 @@
 // Air Hockey in Rec Room: the runner. It is the game runtime of the standalone Air Hockey
 // (public/main.js) moved into Rec Room's runner shape, so the game plays exactly as it does there:
-// the same sim, bot, view, effects and sounds (byte-for-byte copies in ./core/), the same frame loop,
+// the same sim, bot, view and effects (byte-for-byte copies in ./core/), the same frame loop,
 // the same message protocol and send rules, the same guest prediction and mallet mirroring, the same
 // instant replay, the same pointer handling and seam calibration. Only the wrapper is Rec Room's: its
 // menus, pairing, pause menu, and a result card with tickets (./result.js) in place of the standalone's
 // game-over sheet. See docs/rec-room/CONTRACT-airhockey.md, which lists every ported block.
+//
+// Sound: recorded where the owner picked a recording on 2026-12-24 (sounds/SOURCES.md, table RECORDED
+// below), through the shell's output; computed by core/audio.js elsewhere (Cosmic's mallet hit too)
+// and while a recording is still loading.
 //
 // Three ways to play, one game loop (as in public/main.js):
 //   duo   two iPads (`o.mode` 'host' | 'guest'). The host runs the sim and streams snapshots, the
@@ -32,6 +36,7 @@ import { createSim, predictMalletHit, advancePuck, physOf } from './core/sim.js'
 import { createView } from './core/view.js';
 import { createAudio } from './core/audio.js';
 import { createResult } from './result.js';
+import { createRecordings } from '../../recordings.js';
 import { LOOKS, DEFAULT_LOOK, lookIndex, skinFor, warmScenes, releaseScenes, lookIsLight } from './scenes/index.js';
 
 // Rough CSS px per millimetre on an iPad (about 132 CSS px per inch). Rec Room's main.js uses the same.
@@ -52,6 +57,26 @@ const MSG = { cfg: 'cfg', ready: 'ahready', calib: 'ahcalib', restart: 'ahrestar
 warmScenes();
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+// The picked recordings; `gain` is the loudness each was heard and chosen at.
+const RECORDED = {
+  hitArcade: { src: 'hockey/hit-arcade', takes: 5, gain: 0.611 },
+  hitRetro: { src: 'hockey/hit-retro', takes: 4, gain: 0.251 },
+  wall: { src: 'hockey/wall', takes: 4, gain: 0.189 },
+  goalie: { src: 'hockey/goalie', gain: 0.16 },
+  clack: { src: 'hockey/clack', gain: 0.332 },
+  serve: { src: 'hockey/serve', gain: 0.0455 },
+};
+// Event kind -> what plays for it: the recording (null: none, the core's), its share of the picked
+// loudness at strength s (1 = the strength it was heard at), and the core's spacing in seconds.
+const RECORDED_EV = new Map(Object.entries({
+  // by scene: Arcade, Retro, Cosmic (which keeps the computed hit)
+  hit: { name: (look) => ['hitArcade', 'hitRetro', null][look], share: (s) => (0.22 + 0.6 * s) / 0.64, gap: 0.03 },
+  wall: { name: () => 'wall', share: (s) => (0.1 + 0.18 * s) / 0.208, gap: 0.04 },
+  goaliehit: { name: () => 'goalie', share: (s) => (0.18 + 0.4 * s) / 0.46, gap: 0.05 },
+  clack: { name: () => 'clack', share: (s) => (0.16 + 0.5 * s) / 0.51, gap: 0.05 },
+  serve: { name: () => 'serve', share: () => 1, gap: 0.3 },
+}));
 
 // --- audio: one instance for the page, reused by every match ------------------------------------
 // core/audio.js makes its own AudioContext on the first unlock(); a page may only hold a few, so one
@@ -217,6 +242,35 @@ export function createPlay(o) {
   const audio = getAudio();
   let audioOn = !(o.audio && o.audio.enabled === false);
   audio.setMuted(!audioOn);
+  const rec = createRecordings(o.audio, RECORDED); // one per match, ended with it (dispose)
+  const recAt = {}; // event kind -> context time its recording last played
+
+  /**
+   * Every event's sound comes through here: its recording, or else the core's computed one, never
+   * both. A recorded one that follows the last too closely is dropped, as the core drops it.
+   */
+  function sound(evs, snap) {
+    const rest = [];
+    const out = o.audio && o.audio.output;
+    const n = Math.min(evs.length, 12); // the core's limit for one call
+    for (let i = 0; i < n; i++) {
+      const ev = evs[i];
+      if (!ev) continue;
+      const r = out && RECORDED_EV.get(ev.k);
+      const name = r && r.name(look);
+      if (name) {
+        const t = out.ctx.currentTime;
+        if (t - (recAt[ev.k] ?? -1) < r.gap) continue;
+        const s = ev.s == null ? 0.6 : clamp(ev.s, 0, 1);
+        if (rec.play(name, { share: r.share(s) })) {
+          recAt[ev.k] = t;
+          continue;
+        }
+      }
+      rest.push(ev);
+    }
+    if (rest.length) audio.onEvents(rest, snap);
+  }
 
   // The shell's canvas is cleared and left alone; the standalone's view draws on its own full-window
   // canvas (it sizes itself from the window and assumes one at 0, 0), above the shell's and under the
@@ -1213,7 +1267,7 @@ export function createPlay(o) {
           predStats.hits++;
           suppress.push({ x: hx, y: hy, t: now });
           if (suppress.length > 4) suppress.shift();
-          audio.onEvents([hitEv], latest);
+          sound([hitEv], latest);
         }
       }
     }
@@ -1260,7 +1314,7 @@ export function createPlay(o) {
         if (!frozen) sim.step(dt, now);
         const snap = sim.snapshot();
         lastSnapshot = snap;
-        if (!rpSnap) audio.onEvents(snap.ev || [], snap);
+        if (!rpSnap) sound(snap.ev || [], snap);
         trackPhase(snap.ph, now);
         if (!frozen) rbPush(snap);
         if (!rpSnap) noteGoal(snap);
@@ -1499,7 +1553,7 @@ export function createPlay(o) {
           const t = performance.now();
           noteArrival(msg, t); // jitter, seq gaps, history, replay buffer, goal detection
           dropPredictedHit(msg, t); // the host's copy of a hit we already showed
-          if (rp.st !== 2) audio.onEvents(msg.ev || [], msg); // silent during an instant replay
+          if (rp.st !== 2) sound(msg.ev || [], msg); // silent during an instant replay
           // Two snapshots between frames: carry the unrendered one's events over so
           // the view (which consumes events per snapshot object) still sees them.
           if (lastSnapshot && lastSnapshot !== lastRendered && lastSnapshot.ev && lastSnapshot.ev.length) {
@@ -1625,6 +1679,7 @@ export function createPlay(o) {
       if (disposed) return;
       disposed = true;
       running = false;
+      rec.dispose();
       clearInterval(latencyTimer);
       clearTimeout(gapTimer);
       clearTimeout(dimTimer);

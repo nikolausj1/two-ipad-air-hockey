@@ -429,15 +429,15 @@ export function createDuoPlay(o) {
     if (e.value >= 100) {
       if (!reducedMotion) lights.show100();
       else lights.ring('c100l');
-      if (visible) sfx.bell('winner');
-    } else if (e.value >= 50 && visible) sfx.bell('hundred');
+      if (visible) sfx.bell('hundred');
+    } else if (e.value >= 50 && visible) sfx.bell('fifty');
     if (res.bonus > 0) {
       later(200, () => {
         if (res.bonus === 3) {
           const p = toScreen(0, 1.45, 0, tmpA);
           if (p.y > 40 && p.y < viewH - 40) hud.hot('HOT HAND', `+${res.bonus} tickets`, p.x, p.y);
           lights.marquee('race', 2.2);
-          if (visible) sfx.bell('hundred');
+          if (visible) sfx.bell('fifty');
           hotCalled = true;
         } else {
           const p = toScreen(0, 1.25, 0, tmpA);
@@ -611,7 +611,7 @@ export function createDuoPlay(o) {
       if (type === 'coin') table.coin();
       else if (type === 'rack') table.rack(data.n);
       else if (type === 'coinPick') sfx.coinPick();
-      else if (type === 'ratchet') sfx.ratchet();
+      else if (type === 'ratchet') sfx.ratchet(data && data.step);
       else if (type === 'leverBack') sfx.leverBack();
     },
   });
@@ -842,6 +842,7 @@ export function createDuoPlay(o) {
   }
   let overSince = 0;
   let rollLevel = 0;
+  let rollFar = 0; // 0 where the ball is let go (the foul line) to 1 at the ramp's foot
 
   function buildScene(now) {
     sceneBalls.length = 0;
@@ -1006,6 +1007,7 @@ export function createDuoPlay(o) {
     }
     const bp = table.ballPose();
     rollLevel = bp && bp.live && bp.st === 'lane' && here(bp.p, 0) ? Math.min(1, Math.hypot(bp.v[0], bp.v[1]) / 4.5) : 0;
+    rollFar = bp ? (bp.p[1] - geo.foulY) / (geo.lane.y1 - geo.foulY) : 0;
   }
 
   function foulLine() {
@@ -1098,7 +1100,7 @@ export function createDuoPlay(o) {
         advance(dt, now);
         if (!paused) lights.step(dt);
         if (press > 0) press = Math.max(0, press - dt / 0.26);
-        sfx.rolling(rollLevel);
+        sfx.rolling(rollLevel, rollFar);
         updateCamera(dt);
         if (overShown && frontUp) placeFront();
       }

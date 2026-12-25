@@ -120,6 +120,7 @@ function spoken(total) {
  * @param {{W:number,H:number,G:number}} [o.cfg] two iPads: the world (the host's screen and gap)
  * @param {object} [o.tuning] guest: the host's tuning
  * @param {number} [o.style] the view to start in (0 Classic, 1 First person); wins over the saved one. A guest passes the host's `cfg.style`
+ * @param {number} [o.look] the scene to start in (an index into LOOKS); wins over the saved one. A guest takes the host's from its tuning
  * @param {(msg: object) => boolean} [o.send]
  * @param {() => number|null} [o.rtt]
  * @param {() => boolean} [o.peerPresent]
@@ -142,6 +143,12 @@ export function createPlay(o) {
   let viewH = o.ch;
   let pixelRatio = o.dpr;
   let saved = authority ? loadDartsTuning() : null; // what the sliders show and store
+  // The scene picked before the game is there from the first frame, so the match opens with that scene's own sound
+  // (the pub's doors, the arcade's coin), here and on a guest.
+  if (authority && Number.isInteger(o.look) && o.look !== saved.look && LOOKS[o.look]) {
+    saved = sanitizeTuning({ ...saved, look: o.look });
+    saveJson(TUNING_KEY, saved);
+  }
   let throwMode = loadThrowMode();
   const askedStyle = Number.isInteger(o.style) && o.style >= 0 && o.style < STYLES.length ? o.style : authority && STYLES[loadJson(STYLE_KEY)] ? loadJson(STYLE_KEY) : 0;
   // First person draws its darts in WebGL2. A device without it plays the classic view and says so

@@ -20,7 +20,7 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
         "css": "text/css; charset=utf-8", "html": "text/html; charset=utf-8",
         "json": "application/json; charset=utf-8", "webmanifest": "application/manifest+json; charset=utf-8",
         "svg": "image/svg+xml", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
-        "webp": "image/webp", "mp3": "audio/mpeg", "wav": "audio/wav", "mp4": "video/mp4",
+        "webp": "image/webp", "mp3": "audio/mpeg", "wav": "audio/wav", "flac": "audio/flac", "mp4": "video/mp4",
         "woff2": "font/woff2", "ttf": "font/ttf",
     ]
 

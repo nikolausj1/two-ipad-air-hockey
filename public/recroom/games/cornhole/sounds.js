@@ -1,4 +1,6 @@
-// Cornhole sound: Web Audio only, synthesised, no sample files.
+// Cornhole sound: Web Audio only. Recorded sounds where the owner picked them on 2026-12-24
+// (sounds/SOURCES.md): the throw, the landings, the slide and the hole. Computed ones elsewhere
+// (picking a bag up, the foul, the stings, the places' ambience) and while a recording is loading.
 //
 //   const sounds = createCornholeSounds(audio);   // audio = the shell's createAudio()
 //   sounds.pickup();  sounds.whoosh(0.7);  sounds.thud(0.6);  sounds.slide(0.4);  sounds.hole(false);
@@ -8,7 +10,7 @@
 // Plays into audio.output ({ ctx, out } or null until the shell has unlocked sound). While output
 // is null every call is a silent no-op, and nothing here ever throws.
 //
-// How it is made. The short physical sounds (a bag on the deck, on grass, on another bag, the drop
+// How the computed ones are made. The short physical sounds (a bag on the deck, on grass, on another bag, the drop
 // through the hole) are computed ONCE in plain code into small mono buffers (a few variants each,
 // baked lazily on first use, no files) and played as buffer sources with a random pitch, level and
 // pan. The bag is cloth full of dry corn: a dull thump plus a short granular rattle of tiny noise
@@ -22,6 +24,26 @@
 // here; the beach's surf rolling in and sliding back, a breeze and gulls far off. A bag landing off
 // the board sounds of the place's ground: grass, carpet (a dull pat) or sand (softer still, a hiss of
 // grains). setPlace crossfades one ambience into the next.
+
+import { createRecordings } from '../../recordings.js';
+
+// `gain` is the loudness the owner heard each one at. They go straight to the shell's output, past
+// the game bus below (its master level and compressor).
+const RECORDED = {
+  thud: { src: 'cornhole/thud', takes: 3, gain: 0.495 },
+  slide: { src: 'cornhole/slide', gain: 0.148 },
+  hole: { src: 'cornhole/hole', gain: 0.302 },
+  scuff: { src: 'cornhole/scuff', gain: 0.425 },
+  grass: { src: 'cornhole/grass', gain: 0.169 },
+  whoosh: { src: 'cornhole/whoosh', takes: 3, gain: 0.142 },
+};
+const RIM_SECS = 0.165; // the hole recording from here on is the drop alone, without the rim
+// Shares for the sounds that borrow a recording, found by measuring them against the computed ones.
+const AIRMAIL = 0.89;
+const CARPET_A = 0.054;
+const CARPET_B = 0.101;
+const SAND_A = 0.48;
+const SAND_B = 0.84;
 
 const FLOOR = 0.0001; // never ramp an exponential to 0
 // The one master level every sound (effects, stings and the ambience under them) passes through, so their balance is
@@ -561,6 +583,8 @@ export const _bake = {
  * @returns {object} sounds: pickup, whoosh, thud, grass, scuff, slide, hole, foul, call, crickets, setPlace, dispose
  */
 export function createCornholeSounds(audio) {
+  const rec = createRecordings(audio, RECORDED);
+  const recEnds = []; // when each recorded short sound ends: they count towards MAX_EVENTS
   let bus = null; // { ctx, out, input } the game bus on the current context
   let disposed = false;
   const bakedArrays = new Map(); // key -> Float32Array (context independent)
@@ -649,6 +673,22 @@ export function createCornholeSounds(audio) {
     const p = ctx.createStereoPanner();
     p.pan.value = clamp(num(pan, 0), -1, 1);
     return p;
+  }
+
+  // A recording for a short sound, within the same limits as playBuf: at most MAX_EVENTS at once,
+  // none twice within `gap`. False when it cannot play, and then the computed one stands in.
+  function recorded(name, take, o, gap = MIN_GAP) {
+    const b = getBus();
+    if (!b) return false;
+    const t = b.ctx.currentTime;
+    for (let i = recEnds.length - 1; i >= 0; i--) if (recEnds[i] <= t) recEnds.splice(i, 1);
+    if (live + recEnds.length >= MAX_EVENTS) return true;
+    if (t - (lastStart[name] ?? -1) < gap) return true;
+    const v = rec.play(take, o);
+    if (!v) return false;
+    lastStart[name] = t;
+    recEnds.push(v.end);
+    return true;
   }
 
   // Play one baked buffer once. o = { gain, rate, lp (Hz), hp (Hz), pan, delay (s) }
@@ -1046,11 +1086,14 @@ export function createCornholeSounds(audio) {
     }),
 
     whoosh: safe((speed01) => {
-      whooshVoice(level01(speed01, 0.5));
+      const s = level01(speed01, 0.5);
+      if (recorded('whoosh', 'whoosh', { share: (0.16 + 0.5 * s * s) / 0.405 }, 0.08)) return;
+      whooshVoice(s);
     }),
 
     thud: safe((speed01) => {
       const s = level01(speed01, 0.5);
+      if (recorded('thud', 'thud', { share: (0.22 + 0.78 * Math.pow(s, 1.2)) / 0.685 })) return;
       const v = pick1(4);
       playBuf('thud', 'thud' + v, () => bakeThud(v), {
         gain: 0.22 + 0.78 * Math.pow(s, 1.2),
@@ -1063,6 +1106,12 @@ export function createCornholeSounds(audio) {
     // A landing off the board: on the place's own ground (grass, the arcade's carpet, sand).
     grass: safe((speed01) => {
       const s = level01(speed01, 0.5);
+      // Only the grass was recorded: the carpet borrows the hole's soft drop, the sand the grass, slower.
+      if (place === 'arcade') {
+        if (recorded('grass', 'hole', { share: CARPET_A + CARPET_B * s, from: RIM_SECS, lp: 1200 + 1000 * s })) return;
+      } else if (place === 'beach') {
+        if (recorded('grass', 'grass', { share: SAND_A + SAND_B * s, rate: 0.8, lp: 1500 + 2000 * s })) return;
+      } else if (recorded('grass', 'grass', { share: 0.75 + 0.7 * s * s })) return;
       const v = pick1(3);
       if (place === 'beach') playBuf('grass', 'sand' + v, () => bakeSand(v), { gain: 0.1 + 0.24 * s, rate: rand(0.92, 1.06), lp: 1400 + 2600 * s, pan: rand(-0.2, 0.2) });
       else if (place === 'arcade') playBuf('grass', 'carpet' + v, () => bakeCarpet(v), { gain: 0.12 + 0.28 * s, rate: rand(0.94, 1.06), lp: 600 + 1400 * s, pan: rand(-0.2, 0.2) });
@@ -1071,6 +1120,7 @@ export function createCornholeSounds(audio) {
 
     scuff: safe((speed01) => {
       const s = level01(speed01, 0.5);
+      if (recorded('scuff', 'scuff', { share: (0.16 + 0.5 * s) / 0.46 })) return;
       const v = pick1(3);
       playBuf('scuff', 'scuff' + v, () => bakeScuff(v), { gain: 0.16 + 0.5 * s, rate: rand(0.92, 1.08), lp: 1800 + 5000 * s, pan: rand(-0.25, 0.25) });
     }),
@@ -1079,6 +1129,16 @@ export function createCornholeSounds(audio) {
     // short smoothing time, and stops when the value is 0 or the calls stop.
     slide: safe((speed01) => {
       const s = level01(speed01, 0);
+      // louder and brighter the faster it slides, as recorded at s = 0.4 to 0.7
+      const share = Math.min(1.31, Math.pow(s / 0.7, 1.3));
+      const hz = clamp(2000 * Math.pow(4.5, (s - 0.4) / 0.3), 1200, 12000);
+      if (rec.roll('slide', { share, hz })) {
+        // a computed hiss that stood in while the file loaded fades out
+        slideTarget = 0;
+        slideLast = 0;
+        if (slide) slideApply();
+        return;
+      }
       slideTarget = s;
       if (s > 0.001) slideLast = Date.now();
       else slideLast = 0;
@@ -1100,6 +1160,8 @@ export function createCornholeSounds(audio) {
     // boxy thump from under the board.
     hole: safe((airmail) => {
       const air = airmail === true;
+      // one recording has the rim and the drop; an airmail starts after the rim
+      if (recorded('hole', 'hole', air ? { share: AIRMAIL, from: RIM_SECS } : { share: 1 })) return;
       const v = pick1(2);
       if (!air) playBuf('rim', 'rim' + v, () => bakeRim(v), { gain: rand(0.22, 0.3), rate: rand(0.95, 1.05), lp: 5000, pan: rand(-0.1, 0.1) });
       const u = pick1(3);
@@ -1174,6 +1236,7 @@ export function createCornholeSounds(audio) {
     dispose() {
       try {
         disposed = true;
+        rec.dispose();
         cricketsWanted = false;
         if (crickPoll) clearInterval(crickPoll);
         if (slideTimer) clearInterval(slideTimer);

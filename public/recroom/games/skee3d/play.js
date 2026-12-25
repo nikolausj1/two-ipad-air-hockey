@@ -391,7 +391,7 @@ export function createPlay(o) {
           const p = toScreenWith(holdCam(), 0, 1.45, 0);
           hud.hot('HOT HAND', `+${res.bonus} tickets`, p.x, p.y);
           lights.marquee('race', 2.2);
-          sfx.bell('hundred');
+          sfx.bell('fifty');
           hotCalled = true;
         } else {
           const p = toScreenWith(holdCam(), 0, 1.25, 0);
@@ -403,8 +403,8 @@ export function createPlay(o) {
     if (e.value >= 100) {
       if (!reducedMotion) lights.show100();
       else lights.ring('c100l');
-      sfx.bell('winner');
-    } else if (e.value >= 50) sfx.bell('hundred');
+      sfx.bell('hundred');
+    } else if (e.value >= 50) sfx.bell('fifty');
     hud.announce(`${e.value} points. Score ${rules.score}.${res.bonus ? ` ${res.bonus} bonus tickets.` : ''}`);
     // what comes next
     if (rules.over) lights.dimRoom(false);
@@ -848,6 +848,7 @@ export function createPlay(o) {
   let frameNow = 0;
   let lastTick = performance.now();
   let rollLevel = 0;
+  let rollFar = 0; // 0 where the ball is let go (the foul line) to 1 at the ramp's foot
   let overSince = 0;
 
   function countUp(dt) {
@@ -873,6 +874,7 @@ export function createPlay(o) {
     countUp(dt);
     const b = sim.ball;
     rollLevel = b && sim.live && b.state === 'lane' ? Math.min(1, Math.hypot(b.v[0], b.v[1]) / 4.5) : 0;
+    rollFar = b ? (b.p[1] - geo.foulY) / (geo.lane.y1 - geo.foulY) : 0;
   }
 
   const play = {
@@ -964,7 +966,7 @@ export function createPlay(o) {
         stepGlide(dt);
         lights.step(dt);
         if (press > 0) press = Math.max(0, press - dt / 0.26);
-        sfx.rolling(rollLevel);
+        sfx.rolling(rollLevel, rollFar);
         updateCamera(dt);
         if (overShown) placeFront();
       }

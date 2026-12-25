@@ -1,4 +1,5 @@
-// Bowling sound: Web Audio only, synthesised, no sample files.
+// Bowling sound: Web Audio only. Recorded sounds where the owner picked them on 2026-12-24
+// (sounds/SOURCES.md), computed ones elsewhere and while a recording is still loading.
 //
 //   const sounds = createBowlingSounds(audio);   // audio = the shell's createAudio()
 //   sounds.rolling(level01);                      // every frame while the ball rolls
@@ -7,7 +8,11 @@
 // Plays into audio.output ({ ctx, out } or null until the shell has unlocked sound). While output
 // is null every call is a silent no-op, and nothing here ever throws.
 //
-// How it is made. The short physical sounds (a pin, a ball landing, two balls on the rack, a
+// The recordings play straight into the shell's output (rack and back through a gain node of their
+// own, so the calls can dip them). A recorded crash holds the pins and the pit in it, so for a
+// moment the physics' small sounds are left out.
+//
+// How the computed ones are made. The short physical sounds (a pin, a ball landing, two balls on the rack, a
 // clunk of the machine) are small modal syntheses: a handful of damped sine partials at the
 // frequencies of the real object plus a snap of band-limited noise, computed ONCE in plain code
 // into short buffers (a few variants each, "baked" lazily at first use, no files). Playing one is
@@ -15,9 +20,40 @@
 // cheap sources rather than sixty oscillators. The continuous sounds (the rolling ball, the
 // gutter, the return track, the pinsetter's motor) are live node graphs. Everything goes through
 // one game bus (a gentle compressor) and one shared convolution room (a generated impulse
-// response, built once). Pure ES module: one import (the pinsetter's timing plan), no DOM access.
+// response, built once). Pure ES module: the imports are the pinsetter's timing plan and the
+// recording player, no DOM access.
 
 import { cyclePlan, returnPlan } from './cycle.js';
+import { createRecordings, slope } from '../../recordings.js';
+
+// The picked recordings; `gain` is the loudness the owner heard each at.
+const RECORDED = {
+  strike: { src: 'bowling/strike-1', gain: 1 },
+  strike2: { src: 'bowling/strike-2', gain: 0.58 },
+  few: { src: 'bowling/few', gain: 0.51 },
+  clack: { src: 'bowling/clack', takes: 4, gain: 0.21 },
+  fall: { src: 'bowling/fall', takes: 3, gain: 0.105 },
+  land: { src: 'bowling/land', gain: 0.31 },
+  roll: { src: 'bowling/roll', gain: 0.34, start: 0 },
+  pit: { src: 'bowling/pit', gain: 0.3 },
+  rack: { src: 'bowling/rack', gain: 0.145, bend: 0 },
+  back: { src: 'bowling/return', gain: 0.238, bend: 0 },
+  knock: { src: 'bowling/knock', gain: 0.306 },
+};
+// How long after a recorded crash begins the small sounds it already holds are left out, seconds.
+const CRASH_HAS_CLACKS = 0.45;
+const CRASH_HAS_THE_REST = 0.9; // pins falling and hitting the wall, the ball dropping off the deck
+const RACK_SETS = 2.2; // where the new pins touch down in the rack recording, s
+const RACK_LIFTED = 0.95; // the two later pieces of it for a 'spare' start here, s
+const RACK_SETTING = 1.95;
+const BACK_THUMP = 1.4; // where the ball arrives in the return recording, s
+// Sounds with no recording of their own borrow one. These bring each to the computed one's level.
+const WALL_SHARE = (L) => 0.215 + 0.647 * Math.pow(L, 1.4);
+const GUTTER_DROP = 1.13;
+const GUTTER_RUN = 1.13;
+const TAKE_FIRST = 0.66;
+const TAKE_NEXT = 1.1;
+const PUT_SHARE = 0.37;
 
 const FLOOR = 0.0001; // never ramp an exponential to 0
 const MAX_EVENTS = 16; // short sounds alive at once (a slot each); past this a new one is dropped
@@ -488,6 +524,9 @@ const irCache = new Map(); // rate -> impulse response channels
 export const _bake = { bakePins, bakeBall, bakeRollKit, bakeIR };
 
 export function createBowlingSounds(audio) {
+  const rec = createRecordings(audio, RECORDED);
+  let crashAt = -1e9; // ctx time the last recorded crash began
+  let rollSince = -1; // ctx time this roll began, or -1
   let ctx = null;
   let out = null;
   let rate = 44100;
@@ -504,6 +543,7 @@ export function createBowlingSounds(audio) {
   // the shared bus, built lazily on the first sound of a context
   let busIn = null; // everything dry goes in here
   let mach = null; // the pinsetter and the return track: a sub-bus the calls duck
+  let recMach = null; // the same for their recordings, which pass the bus by
   let sendBus = null; // the reverb input
   let conv = null;
   let wetG = null;
@@ -524,7 +564,9 @@ export function createBowlingSounds(audio) {
       bufs.clear();
       clackTimes.length = 0;
       noiseBuf = null;
-      busIn = mach = sendBus = conv = wetG = machSend = null;
+      crashAt = -1e9;
+      rollSince = -1;
+      busIn = mach = recMach = sendBus = conv = wetG = machSend = null;
       ports = {};
       trims = {};
       rate = ctx.sampleRate || 44100;
@@ -612,6 +654,9 @@ export function createBowlingSounds(audio) {
     const m = ctx.createGain();
     m.gain.value = MACH;
     m.connect(bi);
+    const rm = ctx.createGain();
+    rm.gain.value = 1;
+    rm.connect(out);
     let sb = null;
     let rv = null;
     let ms = null;
@@ -630,6 +675,7 @@ export function createBowlingSounds(audio) {
     }
     busIn = bi;
     mach = m;
+    recMach = rm;
     sendBus = sb;
     conv = rv ? rv.c : null;
     wetG = rv ? rv.w : null;
@@ -692,11 +738,13 @@ export function createBowlingSounds(audio) {
 
   // The calls and the buzzer sit above the machine: the pinsetter and the return track dip for them.
   function duck(len) {
-    if (!mach) return;
+    ensureBus(); // recordings need no bus, so a call may be the first to want one
     const now = ctx.currentTime;
-    mach.gain.cancelScheduledValues(now);
-    mach.gain.setTargetAtTime(MACH * 0.5, now, 0.04);
-    mach.gain.setTargetAtTime(MACH, now + len, 0.25);
+    for (const [g, rest] of [[mach, MACH], [recMach, 1]]) {
+      g.gain.cancelScheduledValues(now);
+      g.gain.setTargetAtTime(rest * 0.5, now, 0.04);
+      g.gain.setTargetAtTime(rest, now + len, 0.25);
+    }
   }
 
   // After quiet(): cut the room's tail too, by swapping the convolver for a fresh one.
@@ -1117,7 +1165,19 @@ export function createBowlingSounds(audio) {
         return;
       }
       if (L < 0.01) {
+        rollSince = -1;
+        rec.roll('roll', { share: 0 });
         dropRoll(false);
+        stopWatch();
+        return;
+      }
+      if (rollSince < 0) rollSince = ctx.currentTime;
+      const o = opts && typeof opts === 'object' ? opts : null;
+      const lb = clamp(num(o && o.lb, 14), 8, 16);
+      const far = o && typeof o.far === 'number' && Number.isFinite(o.far) ? clamp(o.far, 0, 1) : clamp((ctx.currentTime - rollSince) / 2.3, 0, 1) * 0.6;
+      const share = Math.pow(L / 0.75, 1.15) * (1 - 0.5 * far) * (0.85 + (0.3 * (lb - 8)) / 8);
+      if (rec.roll('roll', { share, hz: slope(9000, 1200, far) })) {
+        dropRoll(false); // the computed voice, if it stood in while the file loaded
         stopWatch();
         return;
       }
@@ -1126,9 +1186,6 @@ export function createBowlingSounds(audio) {
         if (L < 0.02) return;
         roll = buildRoll();
       }
-      const o = opts && typeof opts === 'object' ? opts : null;
-      const lb = clamp(num(o && o.lb, 14), 8, 16);
-      const far = o && typeof o.far === 'number' && Number.isFinite(o.far) ? clamp(o.far, 0, 1) : clamp((ctx.currentTime - roll.born) / 2.3, 0, 1) * 0.6;
       if (Math.abs(L - roll.level) > 0.02 || Math.abs(far - roll.far) > 0.03 || lb !== roll.lb) rollParams(roll, L, far, lb);
       rollNudge(roll, L);
       startWatch();
@@ -1143,6 +1200,9 @@ export function createBowlingSounds(audio) {
     try {
       dropRoll(true);
       stopWatch();
+      rec.quiet();
+      crashAt = -1e9;
+      rollSince = -1;
       if (!ctx) return;
       const now = ctx.currentTime;
       for (const [src, g] of Array.from(live)) {
@@ -1161,6 +1221,10 @@ export function createBowlingSounds(audio) {
         mach.gain.cancelScheduledValues(now);
         mach.gain.setValueAtTime(MACH, now);
       }
+      if (recMach) {
+        recMach.gain.cancelScheduledValues(now);
+        recMach.gain.setValueAtTime(1, now);
+      }
       resetReverb();
     } catch {
       /* ignore */
@@ -1178,6 +1242,7 @@ export function createBowlingSounds(audio) {
     const t = begin('release', 0.6, false, 2);
     if (t < 0) return;
     const g = Math.pow(L, 1.25);
+    if (rec.play('land', { t, share: (0.06 + 0.62 * g) / 0.457 })) return;
     const k = rand(0.95, 1.06);
     const pan = rand(-0.1, 0.1);
     play(V('landThump'), t, { gain: 0.06 + 0.62 * g, rate: k, pan, wet: 2 });
@@ -1190,15 +1255,26 @@ export function createBowlingSounds(audio) {
     }
   }
 
-  // The crash: the ball strikes. The heavy first impact (a body falling 100 to 58 Hz and a wide
+  // The crash: the ball strikes. `full` (the default): most of a rack goes over, one of two strike
+  // recordings; false: a few pins. A recording is the whole crash, pins and pit and all.
+  // The computed one, the same either way: the heavy first impact (a body falling 100 to 58 Hz and a wide
   // crack), at once a short burst of 4 to 10 bright pin knocks over about 110 ms, and under them
   // two stretches of the baked scatter (15 knocks each over about 0.5 s, some dull on the deck),
   // quieter as it goes, and a sliding rumble of pins on the boards. The runner's clacks add the
   // knocks of the real collisions.
-  function hit(level) {
+  function hit(level, opts) {
     const L = level01(level, 0.6);
+    // The ball touching another pin while a recorded crash still sounds is part of that crash, not a second one.
+    if (inCrash(CRASH_HAS_THE_REST)) return clack(L * 0.8);
     const t = begin('hit', 1.2, true, 5);
     if (t < 0) return;
+    const full = !(opts && opts.full === false);
+    const name = full ? (Math.random() < 0.6 ? 'strike' : 'strike2') : 'few';
+    const played = rec.play(name, { t, share: (0.5 + 0.5 * L) / (full ? 0.925 : 0.8) });
+    if (played) {
+      if (played.end) crashAt = t; // not when there was no voice free: then nothing is heard twice
+      return;
+    }
     const f = 0.5 + 0.5 * L;
     play(V('impact'), t, { gain: 0.7 * f + 0.12, rate: rand(0.95, 1.05), wet: 3 });
     const n = 4 + Math.round(6 * L);
@@ -1216,12 +1292,16 @@ export function createBowlingSounds(audio) {
     noise(t + 0.08, 0.5 + 0.2 * L, 'bandpass', 520, 0.012 + 0.03 * L, { q: 0.8, attack: 0.1, sweepTo: 300, wet: 3 });
   }
 
+  /** Is a recorded crash still sounding what this small sound would add? */
+  const inCrash = (secs) => ctx.currentTime < crashAt + secs;
+
   // Pin against pin: one or two bright wooden knocks. The more clacks arrive close together (a
   // strike sends ten or fifteen in 200 ms) the quieter each one is, and past nine in 120 ms a new
   // one is dropped: a crowd of knocks reads as a crash, not as mush. Every knock has its own pitch,
   // variant and pan; a harder one is followed by a second, softer knock as the pins part, or a
   // dull one on the deck.
   function clack(level) {
+    if (inCrash(CRASH_HAS_CLACKS)) return;
     const L = level01(level, 0.5);
     const now = ctx.currentTime;
     while (clackTimes.length && clackTimes[0] < now - 0.12) clackTimes.shift();
@@ -1232,6 +1312,7 @@ export function createBowlingSounds(audio) {
     clackTimes.push(now);
     const thin = 1 / (1 + 0.16 * recent);
     const gn = (0.06 + 0.3 * Math.pow(L, 1.2)) * thin;
+    if (rec.play('clack', { t, share: gn / 0.29 })) return;
     const pan = rand(-0.7, 0.7);
     play(V('pin'), t, { gain: gn, rate: rand(0.92, 1.14), pan, wet: 3 });
     if (L > 0.4 && Math.random() < 0.6) {
@@ -1244,9 +1325,12 @@ export function createBowlingSounds(audio) {
   // A pin or the ball against a kickback: a duller thump. A low body near 150 Hz, a woody
   // 340 to 620 Hz knock and a soft noise, nothing above 1.5 kHz; a hard one ends in a deck knock.
   function wall(level) {
+    if (inCrash(CRASH_HAS_THE_REST)) return;
     const L = level01(level, 0.5);
     const t = begin('wall', 0.35);
     if (t < 0) return;
+    // borrowed: the ball-return knock, lower and duller
+    if (rec.play('knock', { t, share: WALL_SHARE(L), rate: 0.85, lp: 1500 })) return;
     const pan = rand(-0.5, 0.5);
     play(V('wall'), t, { gain: 0.1 + 0.4 * Math.pow(L, 1.1), rate: rand(0.93, 1.08), pan, wet: 2 });
     if (L > 0.5) play(V('deck'), t + rand(0.035, 0.06), { gain: 0.12 * L, rate: rand(0.85, 1), pan, wet: 3 });
@@ -1255,8 +1339,10 @@ export function createBowlingSounds(audio) {
   // A pin going over for good: it lands on the deck, bounces twice smaller and lower, and rolls a
   // little on its side (one baked sequence, a few variants).
   function fall() {
+    if (inCrash(CRASH_HAS_THE_REST)) return;
     const t = begin('fall', 0.6);
     if (t < 0) return;
+    if (rec.play('fall', { t, share: rand(0.2, 0.34) / 0.27 })) return;
     play(V('fall'), t, { gain: rand(0.2, 0.34), rate: rand(0.9, 1.12), pan: rand(-0.7, 0.7), wet: 3 });
   }
 
@@ -1264,8 +1350,15 @@ export function createBowlingSounds(audio) {
   // higher, hollower and more plastic than the lane (two narrow resonances near 560 and 800 Hz
   // that fall as the ball slows, with a quick flutter) over a faint low rumble; the room rings it.
   function gutter() {
+    if (inCrash(CRASH_HAS_THE_REST)) return; // off the side of the deck, in the crash
     const t = begin('gutter', 1.3, false, 3);
     if (t < 0) return;
+    // borrowed: the landing for the drop, a piece of the roll, going dull, for the run down the channel
+    if (rec.has('land') && rec.has('roll')) {
+      rec.play('land', { t, share: GUTTER_DROP, rate: 0.9, lp: 1800 });
+      rec.play('roll', { t, at: 0.07, secs: 0.9, rise: 0.06, fall: 0.3, fade: 0.15, bright: [1400, 600], share: GUTTER_RUN });
+      return;
+    }
     const pan = rand(-0.2, 0.2);
     play(V('gutterDrop'), t, { gain: 0.5, rate: rand(0.95, 1.06), pan, wet: 3 });
     const tr = t + 0.07;
@@ -1280,9 +1373,11 @@ export function createBowlingSounds(audio) {
   // The ball into the pit: a dull, deep thump onto the padded cushion with no wood in it, and the
   // pins tumbling in behind it: a soft, muffled rattle of knocks over about 0.4 s. A harder drop is heavier.
   function pit(level) {
+    if (inCrash(CRASH_HAS_THE_REST)) return;
     const L = level01(level, 0.5);
     const t = begin('pit', 0.8, false, 2);
     if (t < 0) return;
+    if (rec.play('pit', { t, share: (0.14 + 0.5 * L) / 0.49 })) return;
     play(V('cushion'), t, { gain: 0.14 + 0.5 * L, rate: rand(0.95, 1.05), wet: 3 });
     play(V('scPit'), t + 0.03, { gain: 0.1 + 0.26 * L, rate: rand(0.92, 1.06), wet: 3 });
     play(V('deck'), t + 0.015, { gain: 0.03 + 0.1 * L, rate: 0.8, wet: 3 });
@@ -1306,6 +1401,7 @@ export function createBowlingSounds(audio) {
     const L = level01(level, 0.6);
     const t = begin('rackKnock', 0.6, false, 2, 0.05);
     if (t < 0) return;
+    if (rec.play('knock', { t, share: (0.1 + 0.5 * Math.pow(L, 1.1)) / 0.491 })) return;
     rackKnockAt(t, L);
   }
 
@@ -1319,6 +1415,11 @@ export function createBowlingSounds(audio) {
     const heavy = (w - 8) / 8;
     const k = Math.pow(14 / w, 0.55);
     const loud = 0.8 + 0.4 * heavy;
+    // borrowed: the ball-return knock twice, the ball off the rack and its neighbour arriving
+    if (rec.play('knock', { t, share: TAKE_FIRST * loud ** 1.5, rate: 1.15 * k })) {
+      rec.play('knock', { t: t + 0.34, share: TAKE_NEXT * loud ** 1.5, rate: 0.95 * k });
+      return;
+    }
     const pan = rand(-0.3, 0.3);
     play(B('rub', 0), t, { gain: 0.1 * loud, rate: k * rand(0.95, 1.05), pan, wet: 1 });
     play(B('slide', 0), t + 0.1, { gain: 0.16 * loud, rate: k * rand(0.95, 1.05), pan, wet: 2 });
@@ -1331,6 +1432,7 @@ export function createBowlingSounds(audio) {
   function put() {
     const t = begin('put', 0.5, false, 1, 0.06);
     if (t < 0) return;
+    if (rec.play('land', { t, share: PUT_SHARE, rate: 1.1, lp: 1200 })) return; // borrowed: a soft, dull landing
     play(V('put'), t, { gain: 0.32, rate: rand(0.95, 1.05), pan: rand(-0.15, 0.15), wet: 2 });
   }
 
@@ -1440,6 +1542,19 @@ export function createBowlingSounds(audio) {
     const t = begin('cycle', p.total + 0.9, true, 5);
     if (t < 0) return;
     const at = (s) => t + s;
+    if (rec.has('rack')) {
+      ensureBus();
+      // A piece of the recording from `from`, heard at `when` s into the cycle (before the start: cut in).
+      const piece = (from, when, o) => rec.play('rack', { ...o, t: at(Math.max(0, when)), from: from + Math.max(0, -when), out: recMach });
+      if (kind === 'rack') piece(0, p.downAt - RACK_SETS);
+      else {
+        // The machine takes longer to lift the standing pins: the recording in three overlapping pieces.
+        piece(0, 0.1, { secs: 1.75, fade: 0.15 });
+        piece(RACK_LIFTED, 1.7, { secs: 1.1, rise: 0.15, fade: 0.15 });
+        piece(RACK_SETTING, p.downAt - (RACK_SETS - RACK_SETTING), { rise: 0.1 });
+      }
+      return;
+    }
     const lifts = kind === 'spare' && p.liftedAt - p.liftAt > 0.1;
     const M = { mach: true };
     motor(t, p.total, [
@@ -1491,6 +1606,13 @@ export function createBowlingSounds(audio) {
     const t = begin('return', p.total + 0.9, true, 5);
     if (t < 0) return;
     const at = (s) => t + s;
+    // The recording ends on its own knock of ball on ball, so none is added.
+    if (rec.has('back')) {
+      ensureBus();
+      const when = p.total - BACK_THUMP;
+      rec.play('back', { t: at(Math.max(0, when)), from: Math.max(0, -when), out: recMach });
+      return;
+    }
     const M = { mach: true };
     // the lift
     clunk(at(p.liftAt), 0.1, 150);

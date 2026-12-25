@@ -239,7 +239,7 @@ export function createPlay(o) {
       if (type === 'coin') table.coin();
       else if (type === 'rack') table.rack(data.n);
       else if (type === 'coinPick') sfx.coinPick();
-      else if (type === 'ratchet') sfx.ratchet();
+      else if (type === 'ratchet') sfx.ratchet(data && data.step);
       else if (type === 'leverBack') sfx.leverBack();
     },
   });
@@ -557,15 +557,21 @@ export function createPlay(o) {
     for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   };
-  /** How fast the fastest ball rolling on the lane on this screen is going, 0 to 1: the rolling sound. */
+  /** Where that ball is: 0 where it is let go (the foul line) to 1 at the ramp's foot (more on the ramp). */
+  let laneFar = 0;
+  /** How fast the fastest ball rolling on this screen is going, 0 to 1: the rolling sound. Sets `laneFar`. */
   const laneRoll = () => {
     const list = sim.balls;
     let top = 0;
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
-      if (b.st !== ST.LANE || !here(b.y)) continue;
-      const v = Math.hypot(b.vx, b.vy);
-      if (v > top) top = v;
+      const board = b.st === ST.BOARD;
+      if ((b.st !== ST.LANE && !board) || !here(b.y)) continue;
+      const v = Math.hypot(b.vx, b.vy) * (board ? 0.06 : 1); // up on the target board it is faint, and dull
+      if (v > top) {
+        top = v;
+        laneFar = board ? 1 : (sim.geo.nearFoulY - b.y) / (sim.geo.nearFoulY - sim.geo.rampBaseY);
+      }
     }
     return Math.min(1, top / (table.tuning.maxSpeed * sim.geo.s));
   };
@@ -838,7 +844,8 @@ export function createPlay(o) {
       arcade.sync({ active: !stop && table.canPrep(), coin: match.prep.coin, racked: match.prep.racked, balls: match.game.balls });
       arcade.tick(now);
       const seat = step(now);
-      sfx.rolling(blocked ? 0 : laneRoll());
+      const speed = laneRoll(); // also sets laneFar
+      sfx.rolling(blocked ? 0 : speed, laneFar);
       if (scene.wantsDraw !== false) {
         draw(now, seat);
         if (typeof scene.afterDraw === 'function') scene.afterDraw();

@@ -1,16 +1,61 @@
-// Alley roller sound: Web Audio only, synthesised, no sample files.
+// Alley roller sound: Web Audio only. Recorded sounds where one was picked by ear on 2026-12-24
+// (sounds/SOURCES.md), computed ones elsewhere and while a recording is still loading. A few calls
+// with no pick of their own borrow a picked recording, softer, duller or slower, so that real and
+// computed knocks are not mixed.
 //
 //   const sounds = createAlleySounds(audio);   // audio = the shell's createAudio()
-//   sounds.rumble('ball1', speed01);            // every frame while a ball rolls
+//   sounds.rolling(speed01, far01);             // every frame while a ball rolls
 //   sounds.clack(0.7);  sounds.bell('hundred');
 //
 // Plays into audio.output ({ ctx, out } or null until the shell has unlocked sound; the Sound
 // toggle sits after `out`, so nothing here checks it). While output is null every call is a
-// silent no-op, and nothing here ever throws. Each sound is built from two or three layers (a
-// transient, a body resonance, a tail) so it reads as a material rather than a blip. Pure ES
-// module: one import (the balls' timing plan), no DOM access.
+// silent no-op, and nothing here ever throws. Each computed sound is built from two or three layers
+// (a transient, a body resonance, a tail) so it reads as a material rather than a blip. Pure ES
+// module: it imports the balls' timing plan and the recording player, no DOM access.
 
 import { loadPlan } from './load.js';
+import { createRecordings, slope } from '../../recordings.js';
+
+// `gain` is the loudness each was picked at; a call's `share` scales it for the hit at hand.
+const RECORDED = {
+  roll: { src: 'skee/roll', gain: 0.261, start: 0 },
+  load: { src: 'skee/load', gain: 0.232 },
+  thump: { src: 'skee/thump', takes: 4, gain: 0.649 },
+  ring: { src: 'skee/ring', takes: 4, gain: 0.479 },
+  drop: { src: 'skee/drop', gain: 0.2 },
+  knock: { src: 'skee/knock', gain: 0.197 },
+  coin: { src: 'skee/coin', gain: 0.351, bend: 0 },
+  ratchet: { src: 'skee/ratchet', gain: 0.0773, bend: 0 },
+  lever: { src: 'skee/lever', gain: 0.0953 },
+  bell: { src: 'skee/bell', gain: 0.577, bend: 0 },
+  net: { src: 'hoops/net', gain: 0.217 },
+};
+
+// The ratchet recording is one whole pull with its clicks at 0.08, 0.13, 0.19 and 0.23 s. Each of the
+// lever's six notches plays the next click ([from, seconds, rate, share]), so a pull at normal speed
+// sounds as recorded and a slow one clicks on. The second is the soft one, turned up a little.
+const NOTCH = [
+  [0.076, 0.054, 1, 1],
+  [0.13, 0.06, 1, 1.5],
+  [0.19, 0.038, 1, 1],
+  [0.229, 0.047, 1, 1],
+  [0.076, 0.054, 0.97, 1],
+  [0.19, 0.038, 0.97, 1],
+];
+const CLICK = NOTCH[2]; // one click alone
+
+// Borrowed pieces have no picked loudness: these shares bring each to its computed sound's level,
+// measured. The ones that are a function follow the strength of the hit.
+const setShare = (L) => 0.31 + 0.59 * L;
+const landShare = (L) => 0.87 * Math.pow(L, 0.47);
+const railShare = (L) => 0.376 * Math.pow(L, 0.485);
+const netShare = (L) => 0.09 + 0.19 * L;
+const GUTTER_SHARE = 0.205;
+const BACK_SHARE = 0.3; // the roll home and its knock
+const DOWN_SHARE = 0.59; // the same, into the chute
+const PICK_SHARE = 0.235;
+// The bell with more strikes in it is turned down to stay at the computed one's level.
+const WINNER_SHARE = 0.95;
 
 const FLOOR = 0.0001; // never ramp an exponential to 0
 const MAX_EVENTS = 12; // short sounds alive at once; past this a new one is dropped
@@ -49,6 +94,8 @@ function rand(a, b) {
 }
 
 export function createAlleySounds(audio) {
+  const rec = createRecordings(audio, RECORDED);
+  let rollSince = null; // ctx time this roll began, for a caller that does not say how far the ball is
   let ctx = null;
   let out = null;
   let noiseBuf = null;
@@ -306,7 +353,8 @@ export function createAlleySounds(audio) {
   }
 
   function rumble(id, level) {
-    const L = level01(level, 0);
+    // The recorded roll is the whole sound of the ball: this one, made for under the computed roll, is out.
+    const L = rec.has('roll') ? 0 : level01(level, 0);
     const key = String(id);
     let v = rumbles.get(key);
     if (L < 0.02) {
@@ -439,14 +487,25 @@ export function createAlleySounds(audio) {
     finish(r.lfoB, r.dB);
   }
 
-  function rolling(level) {
+  // `far`: where the ball is on the lane, 0 where it is let go to 1 at the ramp. The recording gets
+  // softer and duller as the ball goes away.
+  function rolling(level, far) {
     try {
       const L = level01(level, 0);
       if (!bind()) {
         dropRoll(true); // sound off: nothing keeps running
+        rollSince = null;
         return;
       }
       if (L < 0.01) {
+        rollSince = null;
+        rec.roll('roll', { share: 0 });
+        dropRoll(false);
+        return;
+      }
+      if (rollSince === null) rollSince = ctx.currentTime;
+      const u = level01(far, clamp((ctx.currentTime - rollSince) / 1.7, 0, 1));
+      if (rec.roll('roll', { share: Math.pow(L / 0.6, 0.8) * (1 - 0.31 * u), hz: slope(9000, 1200, u) })) {
         dropRoll(false);
         return;
       }
@@ -461,6 +520,8 @@ export function createAlleySounds(audio) {
   }
 
   function quietAll() {
+    rollSince = null;
+    rec.quiet();
     try {
       dropRoll(true);
     } catch {
@@ -478,6 +539,7 @@ export function createAlleySounds(audio) {
     const L = level01(level, 0.5);
     const t = begin('thump', 0.6);
     if (t < 0) return;
+    if (rec.play('thump', { t, share: (0.2 + 0.4 * L) / 0.44 })) return;
     tone(t, 'sine', 300 * rand(0.97, 1.03), 0.14 + 0.06 * L, 0.2 + 0.4 * L, { endFreq: 235, attack: 0.003 });
     tone(t, 'sine', 470, 0.07, 0.04 + 0.12 * L, { endFreq: 380, attack: 0.003 });
     noise(t, 0.05, 'lowpass', 520, 0.04 + 0.1 * L, { q: 0.7, attack: 0.003 });
@@ -491,6 +553,7 @@ export function createAlleySounds(audio) {
     const L = level01(level, 0.5);
     const t = begin('land', 0.4);
     if (t < 0) return;
+    if (rec.play('ring', { t, share: landShare(L), rate: 0.88, lp: 1800 + 2200 * L })) return;
     tone(t, 'sine', 650 * rand(0.96, 1.04), 0.08, 0.14 + 0.3 * L, { endFreq: 520, attack: 0.002 });
     tone(t, 'sine', 880, 0.05, 0.05 + 0.12 * L, { attack: 0.002 });
     noise(t, 0.04, 'bandpass', 700, 0.05 + 0.12 * L, { q: 0.8 });
@@ -512,6 +575,8 @@ export function createAlleySounds(audio) {
     const S = typeof size === 'number' && Number.isFinite(size) ? clamp(size, 0, 1) : 0.5;
     const t = begin('clack', 0.22);
     if (t < 0) return;
+    // a cup is a little louder than the big ring, as it was
+    if (rec.play('ring', { t, share: ((0.2 + 0.32 * L) / 0.392) * (1.2 - 0.4 * S), rate: 1 + (0.5 - S) * 0.16 })) return;
     const f0 = (950 - 520 * S) * rand(0.97, 1.03);
     const bodyLen = 0.1 + 0.08 * L; // 20 dB down at 30 to 55 ms
     const gn = 0.2 + 0.32 * L;
@@ -539,6 +604,7 @@ export function createAlleySounds(audio) {
     const L = level01(level, 0.5);
     const t = begin('knock', 0.09);
     if (t < 0) return;
+    if (rec.play('knock', { t, share: (0.08 + 0.26 * L) / 0.236 })) return;
     woodKnock(t, 0.08 + 0.26 * L, rand(0.95, 1.05));
   }
 
@@ -550,6 +616,7 @@ export function createAlleySounds(audio) {
     const L = level01(level, 0.5);
     const t = begin('set', 0.5);
     if (t < 0) return;
+    if (rec.play('thump', { t, share: setShare(L), lp: 1400, rate: 1.1 })) return;
     const gn = 0.1 + 0.3 * L;
     tone(t, 'sine', 350 * rand(0.97, 1.03), 0.08, gn, { attack: 0.0015, endFreq: 300 });
     tone(t, 'sine', 750 * rand(0.97, 1.03), 0.065, gn * 0.6, { attack: 0.0015 });
@@ -616,6 +683,7 @@ export function createAlleySounds(audio) {
     const L = level01(level, 0.5);
     const t = begin('rail', 0.2);
     if (t < 0) return;
+    if (rec.play('ring', { t, share: railShare(L), rate: 0.8, lp: 1600 })) return;
     tone(t, 'sine', 640, 0.04, 0.06 + 0.18 * L, { endFreq: 430, attack: 0.002, lp: 1400 });
     tone(t, 'sine', 185, 0.1, 0.06 + 0.2 * L, { endFreq: 150, attack: 0.003 });
     noise(t, 0.03, 'bandpass', 1300, 0.04 + 0.1 * L, { q: 1 });
@@ -626,6 +694,7 @@ export function createAlleySounds(audio) {
     const L = level01(level, 0.5);
     const t = begin('net', 0.4);
     if (t < 0) return;
+    if (rec.play('net', { t, share: netShare(L), lp: 3500 })) return;
     noise(t, 0.22, 'bandpass', 720, 0.08 + 0.18 * L, { q: 0.8, attack: 0.02, sweepTo: 320 });
     tone(t, 'sine', 140, 0.14, 0.05 + 0.12 * L, { endFreq: 90, attack: 0.012 });
     noiseTrain(t + 0.02, [0, 0.045, 0.1, 0.16], 0.03, 'bandpass', 1900, 6, [0.04, 0.03, 0.035, 0.02].map((x) => x * (0.5 + L)));
@@ -637,6 +706,7 @@ export function createAlleySounds(audio) {
     const b = clamp(num(value, 30) / 100, 0, 1);
     const t = begin('drop', 1.7);
     if (t < 0) return;
+    if (rec.play('drop', { t, share: 1, rate: 1 + (b - 0.4) * 0.15 })) return;
     tone(t, 'sine', 300 + 160 * b, 0.13, 0.22, { endFreq: 120 + 40 * b, attack: 0.004 });
     tone(t, 'triangle', 480 + 280 * b, 0.05, 0.05, { endFreq: 300, lp: 1500 });
     noise(t, 0.06, 'bandpass', 700 + 500 * b, 0.08, { q: 1 });
@@ -675,6 +745,7 @@ export function createAlleySounds(audio) {
   function gutter() {
     const t = begin('gutter', 0.6);
     if (t < 0) return;
+    if (rec.play('drop', { t, share: GUTTER_SHARE, rate: 0.82, lp: 1500 })) return;
     noise(t, 0.3, 'lowpass', 340, 0.16, { q: 0.9, attack: 0.03, sweepTo: 130 });
     tone(t, 'sine', 100, 0.3, 0.1, { endFreq: 58, attack: 0.03 });
     tone(t + 0.28, 'sine', 88, 0.14, 0.16, { endFreq: 50, attack: 0.004 });
@@ -685,6 +756,11 @@ export function createAlleySounds(audio) {
   function back() {
     const t = begin('back', 0.8);
     if (t < 0) return;
+    if (rec.has('load') && rec.has('knock')) {
+      rec.play('load', { t, share: BACK_SHARE, secs: 0.45, rise: 0.1, fall: 0.7, fade: 0.06, bright: [1500, 2600] });
+      rec.play('knock', { t: t + 0.42, share: BACK_SHARE, rate: 0.92 });
+      return;
+    }
     noise(t, 0.4, 'lowpass', 160, 0.2, { q: 1, attack: 0.15, sweepTo: 420 });
     const tc = t + 0.42;
     tone(tc, 'sine', 150, 0.12, 0.2, { endFreq: 80, attack: 0.003 });
@@ -702,9 +778,29 @@ export function createAlleySounds(audio) {
     noise(t + 0.013, 0.008, 'bandpass', 3800, 0.06, { q: 1.5 }); // the release
   }
 
-  // A real struck bell. 'hundred' one ring; 'winner' a run of rings that rings out; 'best' a
-  // longer run. Rapid strikes use fewer partials so a run stays cheap.
+  // The recorded bell is three strikes, 0.48 s end to end, and then it rings out. 'hundred' is all
+  // of it; 'fifty' the last strike alone; 'winner' the first two strikes' stretch and then all of it
+  // (five strikes, evenly spaced); 'best' that stretch twice and then all of it (seven). False while
+  // it is still loading.
+  function recordedBell(kind) {
+    if (!rec.has('bell')) return false;
+    const runs = kind === 'best' ? 2 : kind === 'winner' ? 1 : 0;
+    const t = begin('bell', runs * 0.48 + 3, true);
+    if (t < 0) return true;
+    // lp 0: a bell turned down stays bright
+    if (kind === 'fifty') rec.play('bell', { t, share: 1, from: 0.48, lp: 0 });
+    else {
+      const share = runs === 1 ? WINNER_SHARE : 1;
+      for (let i = 0; i < runs; i++) rec.play('bell', { t: t + i * 0.48, share, secs: 0.48, fade: 0.02, lp: 0 });
+      rec.play('bell', { t: t + runs * 0.48, share, lp: 0 });
+    }
+    return true;
+  }
+
+  // The computed bell: 'hundred' (and 'fifty') one ring; 'winner' a run of rings that rings out;
+  // 'best' a longer run. Rapid strikes use fewer partials so a run stays cheap.
   function bell(kind) {
+    if (recordedBell(kind)) return;
     const f0 = 1480;
     if (kind === 'winner' || kind === 'best') {
       const rings = kind === 'best' ? 9 : 5;
@@ -728,6 +824,7 @@ export function createAlleySounds(audio) {
   function coin() {
     const t = begin('coin', 0.7);
     if (t < 0) return;
+    if (rec.play('coin', { t, share: 1 })) return;
     for (const [f, gn, d] of [
       [3150, 0.1, 0.18],
       [4870, 0.07, 0.12],
@@ -752,15 +849,20 @@ export function createAlleySounds(audio) {
   function coinPick() {
     const t = begin('coinPick', 0.1);
     if (t < 0) return;
+    // one clink of the coin's recording
+    if (rec.play('coin', { t, share: PICK_SHARE, from: 0.585, secs: 0.12, fade: 0.06, lp: 0 })) return;
     tone(t, 'sine', 4300, 0.04, 0.06, { attack: 0.001 });
     tone(t, 'sine', 6400, 0.025, 0.03, { attack: 0.001 });
     noise(t, 0.012, 'highpass', 5500, 0.07);
   }
 
-  // One notch of the lever: a pawl dropping on a ratchet wheel, with a little spring ping.
-  function ratchet() {
+  // One notch of the lever: a pawl dropping on a ratchet wheel, with a little spring ping. `step` is
+  // the notch, 1 to 6; without one (the small ticket pops) it is a single click.
+  function ratchet(step) {
     const t = begin('ratchet', 0.1);
     if (t < 0) return;
+    const [from, secs, rate, share] = NOTCH[step - 1] || CLICK;
+    if (rec.play('ratchet', { t, share, from, secs, rate, fade: 0.008 })) return;
     noise(t, 0.012, 'bandpass', 1700, 0.24, { q: 3 });
     tone(t, 'square', 880, 0.012, 0.06, { attack: 0.001, lp: 2200 });
     tone(t, 'triangle', 300, 0.035, 0.16, { endFreq: 210, attack: 0.001 });
@@ -771,6 +873,7 @@ export function createAlleySounds(audio) {
   function leverBack() {
     const t = begin('leverBack', 0.5);
     if (t < 0) return;
+    if (rec.play('lever', { t, share: 1 })) return;
     const times = [];
     const gains = [];
     let at = 0;
@@ -793,6 +896,12 @@ export function createAlleySounds(audio) {
   function ballDown() {
     const t = begin('ballDown', 0.4);
     if (t < 0) return;
+    if (rec.has('load') && rec.has('knock')) {
+      rec.play('load', { t, share: DOWN_SHARE, secs: 0.14, rise: 0.03, fade: 0.03, lp: 2600 });
+      rec.play('knock', { t: t + 0.1, share: DOWN_SHARE });
+      rec.play('knock', { t: t + 0.155, share: DOWN_SHARE * 0.5 }); // the ball in front is knocked on
+      return;
+    }
     const p = rand(0.92, 1.08);
     noise(t, 0.1, 'bandpass', 520 * p, 0.1, { q: 0.9, attack: 0.05 });
     const t1 = t + 0.1;
@@ -815,6 +924,12 @@ export function createAlleySounds(audio) {
     if (!m) return;
     const t = begin('ballsLoad', plan.total / 1000 + 0.1, true);
     if (t < 0) return;
+    // the recorded roll down the chute, and a recorded knock as each ball comes home
+    if (rec.has('load') && rec.has('knock')) {
+      rec.play('load', { t, share: 0.8, secs: 0.67, rise: 0.06, fall: 0.55, fade: 0.12, bright: [9000, 1200] });
+      for (const ms of plan.arrive) rec.play('knock', { t: t + ms / 1000, share: 1.9 * rand(0.88, 1.05), rate: rand(0.95, 1.05) });
+      return;
+    }
     const at = plan.arrive.map((ms) => t + ms / 1000);
     const lastAt = at[m - 1];
     const stopAt = lastAt + 0.06;

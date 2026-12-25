@@ -22,6 +22,8 @@
 // listed in CORE for the same reason.
 // The set-up screen's pictures (setup-art/) are listed too: a picture row only
 // asks for the pictures of the game on screen, so one visit would not store them all.
+// So are the recorded sounds (sounds/), by a list of their own, sounds/files.json: a game only
+// asks for the ones it plays.
 //
 // Two iPads still need the internet to find each other (the relays); one-iPad
 // play works offline.
@@ -36,6 +38,7 @@ const CORE = [
   'setup.css',
   'menu.css',
   'main.js',
+  'recordings.js',
   'start.js',
   'start-boot.js',
   'load-guard.js',
@@ -107,14 +110,16 @@ const isDev = (url) => url.startsWith(new URL('dev/', scope()).href);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) =>
-      Promise.allSettled(
-        CORE.map((rel) => {
-          const url = new URL(rel, scope()).href;
-          return fetch(url, { cache: 'reload' }).then((res) => (res.ok ? cache.put(url, res) : null));
-        }),
-      ),
-    ),
+    caches.open(CACHE).then((cache) => {
+      const keep = (rel) => {
+        const url = new URL(rel, scope()).href;
+        return fetch(url, { cache: 'reload' }).then((res) => (res.ok ? cache.put(url, res) : null));
+      };
+      const sounds = fetch(new URL('sounds/files.json', scope()).href, { cache: 'reload' })
+        .then((res) => res.json())
+        .then((list) => Promise.allSettled(list.map((file) => keep(`sounds/${file}`))));
+      return Promise.allSettled([...CORE.map(keep), sounds]);
+    }),
   );
   self.skipWaiting();
 });
