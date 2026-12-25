@@ -210,8 +210,8 @@
 }
 
 /* ---------- More, and the screen-stays-on line ---------- */
-/* no row when none of its buttons is offered in this game */
-#menu .mn-extra:not(:has(.mn-key:not(.hidden))) { display: none; }
+/* no row when none of its buttons is offered in this game; but Ping Pong keeps it, for the credit of its net sound */
+body:not(.rr-tt) #menu .mn-extra:not(:has(.mn-key:not(.hidden))) { display: none; }
 #menu .mn-more {
   display: flex;
   align-items: center;
@@ -228,7 +228,7 @@
 #menu .mn-more::after { content: ""; width: .45em; height: .45em; margin-top: -.25em; border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
 #menu .mn-more[aria-expanded="true"]::after { margin-top: .25em; transform: rotate(-135deg); }
 #menu .mn-extra .mn-grid { padding-top: calc(var(--b) * .4); }
-/* the one recording whose licence asks for its maker's name (sounds/SOURCES.md) */
+/* the recordings whose licence asks for the maker's name (sounds/SOURCES.md) */
 #menu .mn-credit { grid-column: 1 / -1; margin: 0; font-size: .7em; line-height: 1.4; text-align: center; overflow-wrap: anywhere; color: #3c5a4f; }
 #menu .mn-wake { margin: 0; font-size: .78em; text-align: center; color: #3c5a4f; }
 

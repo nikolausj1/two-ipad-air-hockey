@@ -4,13 +4,16 @@ Every file here was cut from a recording on [freesound.org](https://freesound.or
 2026-12-24. Each was shortened, some were filtered or joined from two, and all were matched in loudness to the
 computed sound they replace. FLAC, 48 kHz, 16 bit.
 
-All are in the public domain (CC0) but one, whose maker must be named wherever the game is shown:
+All are in the public domain (CC0) but two, whose makers must be named wherever the game is shown:
 
 > **Skeeball.wav** by **RTB45**, https://freesound.org/s/165211/, licensed under
 > [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: cut into short pieces, filtered.
 
-The game names it in the menu, under More. If those files (`skee/thump-*`, `skee/ring-*`, `skee/drop`) are ever
-replaced, that line can go.
+> **Ping-pong.wav** by **tosha73**, https://freesound.org/s/527441/, licensed under
+> [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed: cut into short pieces, filtered.
+
+The game names both in the menu, under More. If the files cut from one of them (`skee/thump-*`, `skee/ring-*` and
+`skee/drop`; `pingpong/net-*`) are ever replaced, its name can go.
 
 | File | Recording | By | Licence |
 | --- | --- | --- | --- |
@@ -46,6 +49,9 @@ replaced, that line can go.
 | hoops/grab | [BallCatch](https://freesound.org/s/514989/) | ToastHatter | CC0 |
 | hockey/hit-arcade-1 to 5, hockey/wall-1 to 4, hockey/clack, hockey/serve | [air hockey smack](https://freesound.org/s/118604/) | krb21 | CC0 |
 | hockey/hit-retro-1 to 4, hockey/goalie | [AirHockey](https://freesound.org/s/877550/) | jinkybat | CC0 |
+| pingpong/paddle-1 to 6, pingpong/table-1 to 6 | [Ping Pong Sample.wav](https://freesound.org/s/265041/) | fattirewhitey | CC0 |
+| pingpong/net-1 to 6 | [Ping-pong.wav](https://freesound.org/s/527441/) | tosha73 | **CC BY 4.0** |
+| pingpong/floor-1 to 6 | [pingpong2.aif](https://freesound.org/s/1897/) | Timski | CC0 |
 
 `files.json` lists every file, for the offline copy (`sw.js`). `../recordings.js` plays them; each game's own
 table, at the top of its `sounds.js` (Air Hockey: `play.js`), says which and how loud.

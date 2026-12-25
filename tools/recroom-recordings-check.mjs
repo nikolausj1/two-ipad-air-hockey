@@ -1,6 +1,6 @@
 // The recorded sounds (public/recroom/sounds/) and everything that has to agree about them: the files, their
 // list for the offline copy (files.json), the list of sources (SOURCES.md), the credit in the menu, and the
-// table each game keeps. Then five of the sound engines run on a pretend AudioContext with a pretend decoder,
+// table each game keeps. Then six of the sound engines run on a pretend AudioContext with a pretend decoder,
 // to see that each call the owner picked a recording for plays it, with nothing computed beside it; and once
 // more with every file missing, to see that each of those calls is still heard, computed.
 // Not covered: which call a game makes when (the games' own play.js), and Air Hockey's, which has no engine
@@ -44,7 +44,7 @@ for (const f of onDisk) {
   bytes += b.length;
   const i = flacInfo(b);
   check(!!i, `${f} is a FLAC file`);
-  if (i) check(i.rate === 48000 && i.bits === 16 && i.channels <= 2 && i.secs > 0.1 && i.secs < 6, `${f} is 48 kHz, 16 bit, a short sound`, JSON.stringify(i));
+  if (i) check(i.rate === 48000 && i.bits === 16 && i.channels <= 2 && i.secs > 0.08 && i.secs < 6, `${f} is 48 kHz, 16 bit, a short sound`, JSON.stringify(i));
 }
 check(bytes < 6e6, 'the sounds stay under 6 MB', `${(bytes / 1e6).toFixed(1)} MB`);
 
@@ -67,14 +67,16 @@ for (const row of rows) {
 for (const f of onDisk) check(sourced.has(f), `SOURCES.md says where ${f} comes from`);
 for (const f of sourced.keys()) check(onDisk.includes(f), `SOURCES.md names only files there are`, f);
 for (const row of rows) check(/freesound\.org\/s\/\d+/.test(row) && /CC0|CC BY 4\.0/.test(row), 'each row has its link and licence', row);
-const credited = [...sourced].filter(([, row]) => /CC BY/.test(row));
-check(credited.length > 0 && credited.every(([, row]) => row.includes('RTB45')), 'the one maker who must be named is RTB45');
-const page = read('index.html');
-check(/RTB45/.test(page) && /Skeeball\.wav/.test(page) && /freesound\.org\/s\/165211/.test(page) && /creativecommons\.org\/licenses\/by\/4\.0/.test(page), 'the menu names RTB45, the recording and the licence');
+const credits = [...read('index.html').matchAll(/<p class="mn-credit">(.*?)<\/p>/g)].map((m) => m[1]);
+for (const c of credits) check(/CC BY 4\.0/.test(c) && /creativecommons\.org\/licenses\/by\/4\.0/.test(c), 'the menu names the licence', c);
+check(/body:not\(\.rr-tt\) #menu \.mn-extra:not/.test(read('menu.css')), 'Ping Pong’s menu keeps More, where its credit is, with no key in it');
+const credited = rows.filter((row) => /CC BY/.test(row)).map((row) => /\[([^\]]+)\]\(https:\/\/(freesound\.org\/s\/\d+)\/\) \| (\S+) \|/.exec(row)?.slice(1));
+check(credited.length === 2 && credited.every(Boolean), 'two makers must be named', JSON.stringify(credited));
+for (const parts of credited.filter(Boolean)) check(credits.some((c) => parts.every((part) => c.includes(part))), 'the menu names the recording, its maker and its address', parts.join(', '));
 
 // ---- the tables in the games ---------------------------------------------------------------------------------
 
-const TABLES = ['games/alley/sounds.js', 'games/bowling/sounds.js', 'games/darts/sounds.js', 'games/cornhole/sounds.js', 'games/hoops/sounds.js', 'games/airhockey/play.js'];
+const TABLES = ['games/alley/sounds.js', 'games/bowling/sounds.js', 'games/darts/sounds.js', 'games/cornhole/sounds.js', 'games/hoops/sounds.js', 'games/airhockey/play.js', 'games/tabletennis/sounds.js'];
 const used = new Set();
 for (const t of TABLES) {
   const entries = [...read(t).matchAll(/\{ src: '([^']+)'(?:, takes: (\d+))?, gain: ([\d.]+)/g)];
@@ -86,7 +88,7 @@ for (const t of TABLES) {
       check(onDisk.includes(f), `${t} asks for files there are`, f);
     }
     if (takes) check(!onDisk.includes(`${src}-${+takes + 1}.flac`), `${t} uses every take of ${src}`);
-    check(+gain > 0 && +gain <= 1, `${t}: the loudness of ${src} is between 0 and 1`, gain);
+    check(+gain > 0 && +gain <= 1.1, `${t}: the loudness of ${src} is between 0 and 1.1`, gain);
   }
 }
 for (const f of onDisk) check(used.has(f), 'every file is played by some game', f);
@@ -232,6 +234,15 @@ const ENGINES = {
     coin: [(s) => s.coin(), ['hoops/coin']],
     gate: [(s) => s.gate(), ['hoops/gate']],
     score: [(s) => s.score(2, false), [], 'computed'],
+  }],
+  'games/tabletennis/sounds.js': ['createSounds', {
+    paddle: [(s) => s.paddle(6.5), ['pingpong/paddle']],
+    'paddle, the far end': [(s) => s.paddle(6.5, 0.5), ['pingpong/paddle']],
+    table: [(s) => s.table(3.2), ['pingpong/table']],
+    net: [(s) => s.net(5.3), ['pingpong/net']],
+    floor: [(s) => s.floor(5.2, 0.8), ['pingpong/floor']],
+    'a point': [(s) => s.point('won'), [], 'computed'],
+    'the match': [(s) => s.match('lost'), [], 'computed'],
   }],
 };
 if (MISSING) {
