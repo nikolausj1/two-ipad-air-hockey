@@ -383,7 +383,7 @@ html:has(#lobby.st-setup:not(.hidden)) .rr-stack-them { color: #3c5a4f; font-wei
 }
 /* narrow phones: the computer's four levels in Air Hockey do not fit four to a line ("Impossible"), so two by two */
 @media (max-width: 430px) {
-  #lobby.st-setup #setup-ahlevel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #lobby.st-setup :is(#setup-ahlevel, #setup-ttlevel) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* iPad on its side and wider: pictures in the left column, plain rows in the right. A phone on its
    side (wider than 700) gets the two columns too, so a row of pictures is not taller than the room left
@@ -397,7 +397,7 @@ html:has(#lobby.st-setup:not(.hidden)) .rr-stack-them { color: #3c5a4f; font-wei
   }
   #lobby.st-setup .su-page.su-one { grid-template-columns: minmax(0, 1fr); max-width: calc(var(--b) * 36 + var(--safe-l) + var(--safe-r)); }
   /* Air Hockey's modes take the left column, so its four levels sit in the narrower right one: two by two, as on a phone */
-  #lobby.st-setup .su-page:not(.su-one) #setup-ahlevel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #lobby.st-setup .su-page:not(.su-one) :is(#setup-ahlevel, #setup-ttlevel) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #lobby.st-setup .su-head { padding: 10px 0 14px; }
   #lobby.st-setup .su-head h2 { font-size: calc(var(--b) * 1.9); }
 }

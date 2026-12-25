@@ -1,8 +1,10 @@
 // Rec Room: the games menu, the Room (id `room7`; CONTRACT-menu section 8). Brought in from the seven-wall
 // room mock (dev/room8/room8.js, plan 'seven') with the owner's layout baked in and the Rec Room logo
-// on a bigger rug. A lamplit seven-sided room with a game on each wall, the games around the rug with
-// clear floor between them. The seventh game, Air Hockey, is this look's own model
-// (./airhockey-mini.js, registered by prepare() below) and stays "Coming soon" until the lobby offers it.
+// on a bigger rug; since 2026-12-24 it has eight walls (the file and the id keep the old number: the id
+// is stored on devices). A lamplit eight-sided room with a game on each wall, the games around the rug
+// with clear floor between them. Two of the models are this look's own (./airhockey-mini.js and
+// ./tabletennis-mini.js, registered by prepare() below); either game shows as "Coming soon" while the
+// lobby does not offer it.
 // Drag to look around; a tap on a game (or its label) glides the camera in and its loop of play runs; a
 // second tap, or Play, picks it. With a game in focus, Back steps out again, and two faint labels at
 // the sides name the games next door. A wall the camera has gone behind drops to a kerb so it never
@@ -13,43 +15,54 @@ import { GAMES } from '../dev/concepts-2/minis/core.js';
 import { boxGeometry, planeGeometry, mergeGeometry, transformGeometry, latheGeometry, cylinderGeometry, canvas2d, rng, mat4 } from '../gl/kit.js';
 import { W as WORDS } from '../start.js';
 import { build as buildAirHockey } from './airhockey-mini.js';
+import { build as buildTableTennis } from './tabletennis-mini.js';
+import { NAME as TT_NAME, TAGLINE as TT_LINE } from '../games/tabletennis/name.js';
 
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const IDS = [...GAMES.map((g) => (typeof g === 'string' ? g : g.id)), 'airhockey'];
-// Seven walls; wall k stands at WALL0 + k * STEP degrees (0 is the side the camera starts from, 90 its
-// right). An odd room has a wall at the back and a corner at the front. Every machine is drawn at M times
-// its round 2 size and then at its own factor (SIZES), and stands its own distance off its wall (PLACES).
-// The order: the tall Pop-A-Shot at the back, the low tables at the front, and the two compact games
-// (darts, cornhole) splitting the five long ones.
-const NW = 7, STEP = 360 / NW, WALL0 = STEP / 2, M = 0.85;
+const IDS = [...GAMES.map((g) => (typeof g === 'string' ? g : g.id)), 'airhockey', 'tabletennis'];
+// Eight walls; wall k stands at k * STEP degrees (0 is the side the camera starts from, 90 its right).
+// An even room has a wall straight ahead at the back and one at the front, under the camera. Every
+// machine is drawn at M times its round 2 size and then at its own factor (SIZES), and stands its own
+// distance off its wall (PLACES). M was 0.85 with seven walls: every machine came down by the same 6
+// percent to make room for the eighth. The order: the tall Pop-A-Shot at the back, the low tables at the
+// front, and the two compact games (darts, cornhole) splitting the long ones.
+const NW = 8, STEP = 360 / NW, WALL0 = 0, M = 0.8;
 const RUG = 0.98;                     // the rug's radius (the mock's 0.9, made a bit bigger with the logo on it)
-const ANG = { airhockey: 360 / 14, cornhole: 360 / 14 * 3, bowling: 360 / 14 * 5, hoops: 180, darts: 360 / 14 * 9, alley: 360 / 14 * 11, shuffleboard: 360 / 14 * 13 };
-// The owner's layout, set on the mock's layout page 2026-12-20 (dev/room8/page.js, CHOSEN.seven): "Seven
+const ANG = Object.fromEntries(['tabletennis', 'airhockey', 'cornhole', 'bowling', 'hoops', 'darts', 'alley', 'shuffleboard'].map((id, k) => [id, WALL0 + k * STEP]));
+// Ping Pong stands side on to its wall, a quarter turn from the others. It has the front wall: side on it
+// leaves the floor before the rug open, clears both its neighbours, and shows its net and both halves
+// from the start. End on it reaches to within 0.1 m of the rug.
+const TURN = { tabletennis: 90 };
+// The owner's layout for the first seven, set on the mock's layout page 2026-12-20 (dev/room8/page.js, CHOSEN.seven): "Seven
 // walls. Air Hockey 103%, 0.13 m off the wall. Cornhole 115%, 0.36 m off the wall. Bowling 103%, 0.13 m
 // off the wall. Pop-A-Shot 103%, 0.13 m off the wall. Darts 103%. Skee Ball 118%, 0.13 m off the wall.
 // Shuffleboard 107%, 0.13 m off the wall. Everything else as it is." Sizes are factors of M; places
 // are metres from a machine's back to its wall's skirting (wall) and to the right along it (along).
+// Ping Pong has Air Hockey's size and gap, so the two tables are true to each other.
 // Darts keeps the default place (BACK, 0.30 m, for the back of its floor board).
-const SIZES = { airhockey: 1.03, cornhole: 1.15, bowling: 1.03, hoops: 1.03, darts: 1.03, alley: 1.18, shuffleboard: 1.07 };
+const SIZES = { airhockey: 1.03, cornhole: 1.15, bowling: 1.03, hoops: 1.03, darts: 1.03, alley: 1.18, shuffleboard: 1.07, tabletennis: 1.03 };
 const PLACES = {
   airhockey: { along: 0, wall: 0.13 }, cornhole: { along: 0, wall: 0.36 }, bowling: { along: 0, wall: 0.13 },
-  hoops: { along: 0, wall: 0.13 }, alley: { along: 0, wall: 0.13 }, shuffleboard: { along: 0, wall: 0.13 },
+  hoops: { along: 0, wall: 0.13 }, alley: { along: 0, wall: 0.13 }, shuffleboard: { along: 0, wall: 0.13 }, tabletennis: { along: 0, wall: 0.13 },
 };
-// Air Hockey is not a Rec Room game yet: while the lobby's state has no entry for it, the look shows this
-// one, unavailable, with its stamp. A lobby that sends its own airhockey entry wins.
+// While the lobby's state has no entry for one of these two, the look shows this one, unavailable, with
+// its stamp. A lobby that sends its own entry wins.
+const TABLETENNIS = { id: 'tabletennis', name: TT_NAME, line: TT_LINE, accent: '#f28c28', ok: false, stamp: 'Coming soon' };
 const AIRHOCKEY = { id: 'airhockey', name: 'Air Hockey', line: 'Mallets, a puck and a fast table', accent: '#39b7e6', ok: false, stamp: 'Coming soon' };
+const STAND_INS = [AIRHOCKEY, TABLETENNIS];
 
-// The kit that looks.js hands every look loads the six games; the air hockey model is this look's own.
+// The kit that looks.js hands every look loads the six games; the air hockey and table tennis models are this look's own.
 // looks.js calls prepare(kit) before mount. The kit's register() throws away a model it has built, so
 // it runs once per kit: a second call (a quick switch away and back) waits on the first.
 const PREPARED = new WeakMap();
 export function prepare(minis) {
-  if (!minis || minis.ready('airhockey')) return Promise.resolve();
+  if (!minis || (minis.ready('airhockey') && minis.ready('tabletennis'))) return Promise.resolve();
   if (!PREPARED.has(minis)) {
     PREPARED.set(minis, (async () => {
       minis.register('airhockey', () => buildAirHockey());
-      await minis.load(['airhockey']);
+      minis.register('tabletennis', () => buildTableTennis());
+      await minis.load(['airhockey', 'tabletennis']);
     })());
   }
   return PREPARED.get(minis);
@@ -423,6 +436,7 @@ const DEFAULT_BOUNDS = {
   alley: { min: [-0.64, 0, -1.98], max: [0.64, 2.03, 2.03] },
   hoops: { min: [-0.37, 0, -0.5], max: [0.37, 2.44, 0.54] },
   airhockey: { min: [-0.57, 0, -1.09], max: [0.57, 0.88, 1.09] },
+  tabletennis: { min: [-0.77, 0, -1.37], max: [0.77, 1.04, 1.37] },
 };
 const LIGHT = {
   key: { dir: [-0.28, 0.92, 0.28], color: [2.3, 1.55, 0.82] },
@@ -437,7 +451,7 @@ const A = 3.15;
 const BACK = 0.3;                     // from a machine's back to the wall's skirting
 const WH = 1.1;                       // the walls' height
 const KERB = 0.12;                    // what is left of a wall that has dropped, as a share of its height
-const SC0 = { shuffleboard: 0.7, darts: 1.15, bowling: 0.6, cornhole: 0.95, alley: 0.44, hoops: 0.85, airhockey: 0.85 };    // round 2's sizes
+const SC0 = { shuffleboard: 0.7, darts: 1.15, bowling: 0.6, cornhole: 0.95, alley: 0.44, hoops: 0.85, airhockey: 0.85, tabletennis: 0.85 };    // round 2's sizes
 // Each game's own size, times M (SIZES above).
 const F = SIZES;
 const fOf = (id) => (F[id] == null ? 1 : F[id]);
@@ -450,7 +464,11 @@ const MD = () => M * fOf('darts');      // the darts board, its panel and its fl
 const PL = PLACES;
 let EFF = {};
 const effOf = (id) => EFF[id] || { along: 0, wall: BACK };
-const FOCUS_PITCH = { airhockey: 44 };  // a flat table reads better from a little higher
+const FOCUS_PITCH = { airhockey: 44, tabletennis: 38 };  // a flat table reads better from a little higher
+// Side on to its wall, Ping Pong is seen from round past one end, and from a little farther back, so that
+// both paddles stay in a narrow screen's picture.
+const FOCUS_YAW = { tabletennis: 58 };  // degrees round from straight in front (26 for the others)
+const FOCUS_BACK = { tabletennis: 1.12 };
 const angOf = (id) => ANG[id] * DEG;
 // the darts board: a panel standing against its wall, on a floor board, both at M times round 2's size
 const TAG_GAP = { pad: 26, phone: 16 };   // px of clear space kept between name tags
@@ -739,7 +757,8 @@ export function mount(root, ctx) {
   const LAMP_R = 0.23;
   function limitsOf(id, gapAsked) {
     const s = scaleOf(id), m = minis.ready(id) ? minis.model(id) : null, Bd = m ? m.bounds : DEFAULT_BOUNDS[id];
-    let hw = (Bd.max[0] - Bd.min[0]) * s / 2, deep = (Bd.max[2] - Bd.min[2]) * s;
+    const sizeX = (Bd.max[0] - Bd.min[0]) * s, sizeZ = (Bd.max[2] - Bd.min[2]) * s;
+    let hw = (TURN[id] ? sizeZ : sizeX) / 2, deep = TURN[id] ? sizeX : sizeZ;
     if (id === 'darts') { hw = Math.max(hw, (0.785 * M + 0.05) * fOf('darts')); deep = 0.46 * MD(); }
     const wall = [0, Math.max(0, Math.min(BACK + 1.5, A - 0.03 - deep))];
     const gap = clamp(gapAsked == null || !Number.isFinite(gapAsked) ? BACK : gapAsked, wall[0], wall[1]);
@@ -762,11 +781,11 @@ export function mount(root, ctx) {
       const along = clamp(Number.isFinite(asked.along) ? asked.along : 0, lim.along[0], lim.along[1]);
       const gap = clamp(Number.isFinite(asked.wall) ? asked.wall : BACK, lim.wall[0], lim.wall[1]);
       EFF[id] = { along, wall: gap };
-      const yaw = th + Math.PI;
+      const yaw = th + Math.PI + (TURN[id] || 0) * DEG;
       const cx = (Bd.min[0] + Bd.max[0]) / 2 * s, cz = (Bd.min[2] + Bd.max[2]) / 2 * s;
       const c = Math.cos(yaw), sn = Math.sin(yaw);
       const ox = c * cx + sn * cz, oz = -sn * cx + c * cz;
-      const len = (Bd.max[2] - Bd.min[2]) * s;
+      const len = (TURN[id] ? Bd.max[0] - Bd.min[0] : Bd.max[2] - Bd.min[2]) * s;      // front to back, as it stands
       let rr = A - 0.03 - gap - len / 2, y = 0;
       if (id === 'darts') { rr = dpanelR() - 0.035 - len / 2; y = 1.22 * MD() - ((Bd.min[1] + Bd.max[1]) / 2) * s; }
       const px = Math.sin(th) * rr - Math.cos(th) * along, pz = Math.cos(th) * rr + Math.sin(th) * along;      // (-cos, sin) is to the right
@@ -780,7 +799,7 @@ export function mount(root, ctx) {
 
   // ---- the camera: it orbits a point; k scales the distance
   const GROW = A / 2.85;              // the room is this much bigger than the six-wall one: the shot backs off to match
-  const START_YAW = 0;                // looking in from the front, over the corner between two games
+  const START_YAW = 0;                // looking in over the front wall and Ping Pong, Pop-A-Shot straight ahead
   // As today's room, a phone backs off less (2.55 against 3.0) and lets the side walls run off the screen.
   const ROOM_SHOT = () => ({ tx: 0, ty: 0.3, tz: 0, r: (roomSize.w < 640 ? 2.55 : 3.0) * GROW, pitch: 52 });
   const cam = { yaw: START_YAW, pitch: 52, tx: 0, ty: 0.3, tz: 0, r: 3.0 * GROW, k: 1 };
@@ -804,9 +823,9 @@ export function mount(root, ctx) {
   }
   function focusShot(id) {
     const it = items[id], c = worldOf(id, [(it.bounds.min[0] + it.bounds.max[0]) / 2, (it.bounds.min[1] + it.bounds.max[1]) / 2, (it.bounds.min[2] + it.bounds.max[2]) / 2]);
-    const rr = Math.max(0.6, it.radius * it.scale * 0.9);      // the machines are drawn smaller: so is the shot, and the close-up stays full
+    const rr = Math.max(0.6, it.radius * it.scale * 0.9 * (FOCUS_BACK[id] || 1));      // the machines are drawn smaller: so is the shot, and the close-up stays full
     const shift = 0.08 * distFor(rr, roomSize.w / Math.max(1, roomSize.h));      // the Play panel covers the foot of the picture
-    return { tx: c[0], ty: c[1] - shift, tz: c[2], r: rr, pitch: FOCUS_PITCH[id] || 34, k: 1, yaw: it.th * 180 / Math.PI + 180 + 26 };
+    return { tx: c[0], ty: c[1] - shift, tz: c[2], r: rr, pitch: FOCUS_PITCH[id] || 34, k: 1, yaw: it.th * 180 / Math.PI + 180 + (FOCUS_YAW[id] || 26) };
   }
   function tween(to, dur) {
     const from = { yaw: cam.yaw, pitch: cam.pitch, tx: cam.tx, ty: cam.ty, tz: cam.tz, r: cam.r, k: cam.k };
@@ -1004,14 +1023,15 @@ export function mount(root, ctx) {
       if (f.l < 0 || f.t < 0 || f.r > vr.width || f.b > vr.height) rows.push({ what: 'tag off screen', pair: byName(f.id), gap: -1, need: 0, ids: [f.id] });
     }
     for (const r of rows) r.ok = r.gap >= r.need;
-    return { plan: 'seven', walls: NW, scale: M, sizes: Object.fromEntries(IDS.map((id) => [id, fOf(id)])), places: Object.fromEntries(IDS.map((id) => [id, effOf(id)])), rugStyle: RUG_STYLE, scales: Object.fromEntries(IDS.map((id) => [id, +scaleOf(id).toFixed(3)])), rug: RUG, back: BACK, view: [Math.round(vr.width), Math.round(vr.height)], rows, pass: rows.every((r) => r.ok) };
+    return { plan: 'eight', walls: NW, scale: M, sizes: Object.fromEntries(IDS.map((id) => [id, fOf(id)])), places: Object.fromEntries(IDS.map((id) => [id, effOf(id)])), rugStyle: RUG_STYLE, scales: Object.fromEntries(IDS.map((id) => [id, +scaleOf(id).toFixed(3)])), rug: RUG, back: BACK, view: [Math.round(vr.width), Math.round(vr.height)], rows, pass: rows.every((r) => r.ok) };
   }
   const byName = (id) => (byId[id] && byId[id].name) || id;
 
-  // The lobby's state with the Air Hockey stand-in added when it has none (the caller's object is not changed).
-  function withAirHockey(s) {
-    if (!s || !Array.isArray(s.games) || s.games.some((g) => g && g.id === 'airhockey')) return s;
-    return Object.assign({}, s, { games: [...s.games, AIRHOCKEY] });
+  // The lobby's state with a stand-in added for each game it does not send (the caller's object is not changed).
+  function withStandIns(s) {
+    if (!s || !Array.isArray(s.games)) return s;
+    const add = STAND_INS.filter((g) => !s.games.some((o) => o && o.id === g.id));
+    return add.length ? Object.assign({}, s, { games: [...s.games, ...add] }) : s;
   }
 
   // ---- input
@@ -1087,7 +1107,7 @@ export function mount(root, ctx) {
 
   return {
     update(s) {
-      state = withAirHockey(s);
+      state = withStandIns(s);
       if (disposed) return;
       apply();
     },

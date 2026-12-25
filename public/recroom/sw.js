@@ -18,7 +18,8 @@
 // ../vendor/*). Pages under dev/ are passed straight through and not stored.
 // Every game module is a static import of main.js, so one online visit
 // stores the whole room. What is loaded on demand, shuffleboard's first-person
-// view and Air Hockey (its runner, the core it imports and its scenes), is
+// view, Air Hockey (its runner, the core it imports and its scenes) and Ping
+// Pong (its runner and everything it imports), is
 // listed in CORE for the same reason.
 // The set-up screen's pictures (setup-art/) are listed too: a picture row only
 // asks for the pictures of the game on screen, so one visit would not store them all.
@@ -64,6 +65,9 @@ const CORE = [
   'setup-art/scene-corn-cosmic.jpg',
   'setup-art/shuffle-fp.jpg',
   'setup-art/shuffle-overhead.jpg',
+  'setup-art/tt-arcade.jpg',
+  'setup-art/tt-cosmic.jpg',
+  'setup-art/tt-retro.jpg',
   'setup-art/view-bowl-fp.jpg',
   'setup-art/view-bowl-over.jpg',
   'setup-art/view-corn-far.jpg',
@@ -74,6 +78,8 @@ const CORE = [
   'setup-art/view-hoops-fp.jpg',
   'setup-art/view-skee-fp.jpg',
   'setup-art/view-skee-over.jpg',
+  'setup-art/view-tt-above.jpg',
+  'setup-art/view-tt-behind.jpg',
   'games/shuffleboard/view3d.js',
   'games/shuffleboard/camera3d.js',
   'games/airhockey/play.js',
@@ -100,6 +106,31 @@ const CORE = [
   'games/airhockey/scenes/mallet3d.js',
   'games/airhockey/scenes/mallet-shapes.js',
   'games/airhockey/scenes/mallet-glsl.js',
+  'games/tabletennis/play.js',
+  'games/tabletennis/court.js',
+  'games/tabletennis/bot.js',
+  'games/tabletennis/hud.js',
+  'games/tabletennis/link.js',
+  'games/tabletennis/result.js',
+  'games/tabletennis/shot.js',
+  'games/tabletennis/sim.js',
+  'games/tabletennis/sounds.js',
+  'games/tabletennis/tuning.js',
+  'games/tabletennis/name.js',
+  'games/tabletennis/view.js',
+  'games/tabletennis/view-layout.js',
+  'games/tabletennis/view-live.js',
+  'games/tabletennis/view-score.js',
+  'games/tabletennis/view-trace.js',
+  'games/tabletennis/view-fx.js',
+  'games/tabletennis/view-sky.js',
+  'games/tabletennis/scene-arcade.js',
+  'games/tabletennis/scene-retro.js',
+  'games/tabletennis/scene-cosmic.js',
+  'games/tabletennis/scene-parts.js',
+  'gl/kit.js',
+  'games/hoops/cosmic.js',
+  'menu/tabletennis-mini.js',
   '../transport.js',
   '../vendor/trystero.js',
   '../vendor/qrcode.js',

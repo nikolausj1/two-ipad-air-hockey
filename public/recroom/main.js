@@ -59,6 +59,7 @@ import { createPlay as createCornholePlay } from './games/cornhole/play.js';
 import { createPlay as createHoopsPlay } from './games/hoops/play.js';
 import { NAME as HOOPS_NAME } from './games/hoops/name.js';
 import { NAME as ALLEY_NAME } from './games/alley/name.js';
+import { NAME as TT_NAME } from './games/tabletennis/name.js';
 import { createBooth } from './tickets/booth.js';
 import { payout } from './tickets/payout.js';
 import { waitForTickets } from './ticketlock.js';
@@ -188,31 +189,32 @@ const RUNNERS = {
   // Air Hockey's code is loaded when it is wanted (below): it counts as a runner before then, and
   // startRunner fetches it first, so this is only called once `airhockey` is set.
   airhockey: (o) => airhockey.createPlay(o),
+  tabletennis: (o) => tabletennis.createPlay(o), // loaded on demand the same way
 };
 
-// Air Hockey (CONTRACT section 46) is brought in on demand, as the 3D Skee Ball machine is: the fetch
-// starts when it is the game being set up or chosen for the table, and startRunner waits for it.
+// Air Hockey (CONTRACT section 46) and Ping Pong (CONTRACT-tabletennis) are brought in on demand, as the
+// 3D Skee Ball machine is: the fetch starts when it is the game being set up or chosen for the table,
+// and startRunner waits for it.
 let airhockey = null; // games/airhockey/play.js, once loaded
-let airhockeyLoad = null; // the fetch under way
-function loadAirhockey() {
-  if (airhockey) return Promise.resolve(airhockey);
-  if (!airhockeyLoad) {
-    airhockeyLoad = import('./games/airhockey/play.js').then(
-      (m) => {
-        airhockey = m;
-        return m;
-      },
-      (err) => {
-        airhockeyLoad = null; // a later try may work
-        throw err;
-      },
-    );
+let tabletennis = null; // games/tabletennis/play.js, once loaded
+const LAZY = {
+  airhockey: { name: 'Air Hockey', fetch: () => import('./games/airhockey/play.js'), got: (m) => (airhockey = m), ready: () => !!airhockey },
+  tabletennis: { name: TT_NAME, fetch: () => import('./games/tabletennis/play.js'), got: (m) => (tabletennis = m), ready: () => !!tabletennis },
+};
+/** Fetch an on-demand game's runner, once; a failed fetch may be tried again. */
+function loadGame(game) {
+  const g = LAZY[game];
+  if (!g.load) {
+    g.load = g.fetch().then(g.got, (err) => {
+      g.load = null; // a later try may work
+      throw err;
+    });
   }
-  return airhockeyLoad;
+  return g.load;
 }
 /** Start the fetch without waiting on it (a failure shows when the game is started). */
-function prefetchAirhockey() {
-  loadAirhockey().catch(() => {});
+function prefetchGame(game) {
+  if (LAZY[game]) loadGame(game).catch(() => {});
 }
 /** The modes of Air Hockey a choice may name (the owner's eleven; lobby.js and the runner list the same). */
 const AH_MODES = ['classic', 'bumpers', 'bombs', 'glitch', 'battle', 'twinpuck', 'movinggoals', 'blackout', 'shrinking', 'turbo', 'random'];
@@ -333,7 +335,7 @@ window.__menu = lobby.looks; // for checks, like __rr
 
 /** Sound on or off, from the lobby or the pause menu. */
 function applySettings() {
-  if (lobby.settings.game === 'airhockey') prefetchAirhockey();
+  prefetchGame(lobby.settings.game);
   const on = lobby.settings.sound !== false;
   audio.setEnabled(on);
   if (el.mSound) el.mSound.textContent = on ? 'Sound: on' : 'Sound: off';
@@ -447,7 +449,12 @@ function cleanChoice(c) {
     const a = c.ah && typeof c.ah === 'object' ? c.ah : {};
     ah = { target: [5, 7, 11].includes(Number(a.target)) ? Number(a.target) : 7, comeback: a.comeback !== false, mode: AH_MODES.includes(a.mode) ? a.mode : AH_MODES[0] };
   }
-  return { game, target, scoring: DEFAULT_RULE, frames, darts, ah, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
+  let tt;
+  if (game === 'tabletennis') {
+    const p = c.tt && typeof c.tt === 'object' ? c.tt : {};
+    tt = { target: [7, 11, 21].includes(Number(p.target)) ? Number(p.target) : 11, level: ['easy', 'medium', 'hard', 'impossible'].includes(p.level) ? p.level : 'medium' };
+  }
+  return { game, target, scoring: DEFAULT_RULE, frames, darts, ah, tt, wind: c.wind === true, look: cleanLook(c.look), style: cleanStyle(c.style) };
 }
 
 /** A game and its options in a few words, for the other iPad's notice. */
@@ -461,6 +468,7 @@ function describeChoice(c) {
     const m = c.ah.mode !== 'classic' && AH_MODE_NAMES[c.ah.mode];
     return `Air Hockey, ${m ? `${m}, ` : ''}first to ${c.ah.target}`;
   }
+  if (c.game === 'tabletennis') return `${TT_NAME}, first to ${c.tt.target}`;
   const d = c.darts || {};
   const o = d.opts || {};
   if (d.game === 'cricket') return o.points === false ? 'Darts: Cricket, no points' : 'Darts: Cricket';
@@ -505,8 +513,8 @@ function hostStartGame(choice, by) {
   endGame();
   inRoom = false;
   lobby.hide();
-  Object.assign(session, { game: c.game, target: c.target, scoring: c.scoring, frames: c.frames, darts: c.darts, ah: c.ah, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
-  if (c.game === 'airhockey') prefetchAirhockey();
+  Object.assign(session, { game: c.game, target: c.target, scoring: c.scoring, frames: c.frames, darts: c.darts, ah: c.ah, tt: c.tt, wind: c.wind, look: c.look, style: c.style, bot: null, pass: false });
+  prefetchGame(c.game);
   session.what = describeChoice(c);
   gameSeq += 1;
   // Ahead of the game's own `cfg` and `state`, which carry its number.
@@ -527,7 +535,7 @@ function guestGame(msg) {
   gameSeq = n;
   gameLive = true;
   session.game = typeof msg.game === 'string' ? msg.game : 'shuffleboard';
-  if (session.game === 'airhockey') prefetchAirhockey();
+  prefetchGame(session.game);
   pendingNote = msg.by === 'host' && typeof msg.what === 'string' ? `The other iPad picked ${msg.what}.` : '';
   toast('Starting…', 0);
   // A way out if the host never sends the game.
@@ -584,10 +592,10 @@ function buildGuest(msg) {
  * host builds the world from its own screen, a guest from the host's `cfg` message.
  */
 function startRunner(s, cfgMsg) {
-  // Air Hockey's code is fetched first, if it has not come yet.
-  if (s.game === 'airhockey' && !airhockey) {
+  // An on-demand game's code is fetched first, if it has not come yet.
+  if (LAZY[s.game] && !LAZY[s.game].ready()) {
     const note = pendingNote; // buildGuest clears it before the fetch is over
-    loadAirhockey()
+    loadGame(s.game)
       .then(
         () => true,
         (err) => {
@@ -600,7 +608,7 @@ function startRunner(s, cfgMsg) {
         if (!ok) {
           // The way out of a game: one iPad goes to the games screen, two iPads back to the room.
           changeGame();
-          return toast('Air Hockey could not load. Check the connection and try again.', 4000);
+          return toast(`${LAZY[s.game].name} could not load. Check the connection and try again.`, 4000);
         }
         startRunner(s, cfgMsg);
         // A guest: the host's state that came while the game was loading.
@@ -674,6 +682,9 @@ function startRunner(s, cfgMsg) {
       darts: s.darts,
       // Air Hockey: the match length, comeback goals and mode (the host's or the only iPad's; a guest takes the host's from its `cfg`).
       ah: guest ? cfgMsg.ah : s.ah,
+      // Ping Pong: the match length and level, the same way. Its view is this device's own choice, never the host's.
+      tt: guest ? cfgMsg.tt : s.tt,
+      view: s.game === 'tabletennis' ? lobby.styleOf('tabletennis', s.mode !== 'solo') : undefined,
       // Cornhole: the breeze follows the scene (on in Backyard and Beach, off in Cosmic): the host's or the only iPad's game works it
       // out from its scene (left out here); a guest takes the host's from its `cfg`.
       wind: guest ? !!cfgMsg.wind : undefined,
@@ -1834,7 +1845,7 @@ function viewChoice() {
       cur: cleanStyle(play.style),
       set: (i) => {
         const line = play.setStyle(i);
-        rememberStyle();
+        rememberStyle(true);
         return line;
       },
     };
@@ -1898,10 +1909,15 @@ if (el.mBounce) {
   });
 }
 
-/** The style in use goes back to the lobby's settings too (a guest remembers the host's, like the scene). */
-function rememberStyle() {
+/**
+ * The style in use goes back to the lobby's settings too (a guest remembers the host's, like the scene).
+ * A game whose default differs by the way it is played (Ping Pong) is only written when a player
+ * `chose` it: a default written back would become the other way's choice.
+ */
+function rememberStyle(chose) {
   if (!session || !play || !lobby.settings.styles) return;
   const g = session.game;
+  if (!chose && STYLES[g] && typeof STYLES[g].def === 'object') return;
   let i;
   if (g === 'alley') i = isSolo() ? undefined : playIs3d ? 1 : 0;
   else i = play.styles && play.setStyle ? cleanStyle(play.style) : undefined;

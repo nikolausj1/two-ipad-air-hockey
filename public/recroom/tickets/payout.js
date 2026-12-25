@@ -53,6 +53,11 @@ export const RATES = {
     shutout: 5, // you won and they scored 0
     win: 3,
   },
+  tabletennis: {
+    perPoint: 1, // these games score more often than air hockey, so a point pays one and not two
+    shutout: 5, // you won and they scored 0
+    win: 3,
+  },
 };
 
 export const MIN_TICKETS = 2;
@@ -205,10 +210,20 @@ function airhockey(f) {
   return lines;
 }
 
-const GAMES = { alley, shuffleboard, bowling, darts, cornhole, hoops, airhockey };
+function tabletennis(f) {
+  const r = R.tabletennis;
+  const { lines, add } = lineList();
+  const p = num(f.points);
+  add(p * r.perPoint, `${p} ${p === 1 ? 'point' : 'points'}`);
+  if (f.won === true && num(f.against) === 0) add(r.shutout, 'a shutout');
+  if (f.won === true) add(r.win, 'the win');
+  return lines;
+}
+
+const GAMES = { alley, shuffleboard, bowling, darts, cornhole, hoops, airhockey, tabletennis };
 
 /**
- * @param {'alley'|'shuffleboard'|'bowling'|'darts'|'cornhole'|'hoops'|'airhockey'} game
+ * @param {'alley'|'shuffleboard'|'bowling'|'darts'|'cornhole'|'hoops'|'airhockey'|'tabletennis'} game
  * @param {object} facts
  * @returns {{ total: number, lines: {text: string, n: number}[] }}
  */

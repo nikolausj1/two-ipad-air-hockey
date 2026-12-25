@@ -241,6 +241,19 @@
             <span class="game-sub">Mallets, a puck and a fast table</span>
             <span class="stamp hidden"></span>
           </button>
+          <button class="game-card" type="button" data-game="tabletennis" aria-pressed="false">
+            <svg class="game-art" viewBox="0 0 96 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <g transform="rotate(-38 40 26)">
+                <circle cx="40" cy="23" r="17" fill="#f28c28" stroke="#f3e6c8" stroke-width="1.6"/>
+                <path d="M36.500 39.500h7v13a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2z" fill="#131316" stroke="#e6c877" stroke-width="1.8"/>
+              </g>
+              <circle cx="73" cy="20" r="6" fill="#f3e6c8" stroke="#e6c877" stroke-width="1.4"/>
+              <path d="M70 31l-4 6M77 30l-1 5" stroke="#f3e6c8" stroke-width="1.2" opacity=".55"/>
+            </svg>
+            <span class="game-name">Ping Pong</span>
+            <span class="game-sub">First to eleven, win by two</span>
+            <span class="stamp hidden"></span>
+          </button>
         </div>
 
         <button id="btn-games-back" class="btn quiet" type="button">Back</button>
@@ -339,6 +352,14 @@
                 <button class="su-key seg-btn" type="button" data-level="hard" aria-pressed="false">Hard</button>
               </div>
             </div>
+            <div id="setup-tttarget-row" class="su-row hidden">
+              <div class="su-lab" id="setup-tttarget-label">First to</div>
+              <div id="setup-tttarget" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-tttarget-label">
+                <button class="su-key seg-btn" type="button" data-tttarget="7" aria-pressed="false">7</button>
+                <button class="su-key seg-btn" type="button" data-tttarget="11" aria-pressed="true">11</button>
+                <button class="su-key seg-btn" type="button" data-tttarget="21" aria-pressed="false">21</button>
+              </div>
+            </div>
             <div id="setup-ahtarget-row" class="su-row hidden">
               <div class="su-lab" id="setup-ahtarget-label">First to</div>
               <div id="setup-ahtarget" class="su-keys" style="--n:3" role="group" aria-labelledby="setup-ahtarget-label">
@@ -354,6 +375,15 @@
                 <button class="su-key seg-btn" type="button" data-ahlevel="medium" aria-pressed="true">Medium</button>
                 <button class="su-key seg-btn" type="button" data-ahlevel="hard" aria-pressed="false">Hard</button>
                 <button class="su-key seg-btn" type="button" data-ahlevel="impossible" aria-pressed="false">Impossible</button>
+              </div>
+            </div>
+            <div id="setup-ttlevel-row" class="su-row hidden">
+              <div class="su-lab" id="setup-ttlevel-label">The computer plays</div>
+              <div id="setup-ttlevel" class="su-keys" style="--n:4" role="group" aria-labelledby="setup-ttlevel-label">
+                <button class="su-key seg-btn" type="button" data-ttlevel="easy" aria-pressed="false">Easy</button>
+                <button class="su-key seg-btn" type="button" data-ttlevel="medium" aria-pressed="true">Medium</button>
+                <button class="su-key seg-btn" type="button" data-ttlevel="hard" aria-pressed="false">Hard</button>
+                <button class="su-key seg-btn" type="button" data-ttlevel="impossible" aria-pressed="false">Impossible</button>
               </div>
             </div>
           </div>
@@ -432,6 +462,7 @@
             <button id="m-gap" class="mn-key" type="button">Seam gap</button>
             <button id="m-best" class="mn-key hidden" type="button">Clear high score</button>
             <p class="mn-credit">Some Skee Ball sounds are cut from “Skeeball.wav” by RTB45: freesound.org/s/165211, CC BY 4.0, creativecommons.org/licenses/by/4.0</p>
+            <p class="mn-credit">Some Ping Pong sounds are cut from “Ping-pong.wav” by tosha73: freesound.org/s/527441, CC BY 4.0, creativecommons.org/licenses/by/4.0</p>
           </div>
         </div>
         <p id="m-wake" class="mn-wake hidden"></p>

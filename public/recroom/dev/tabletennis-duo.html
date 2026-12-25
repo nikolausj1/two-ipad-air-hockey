@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>Ping Pong on two iPads (dev)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0c0a12; color: #d8d2e8; font: 13px/1.35 ui-monospace, Menlo, monospace; }
+  #bar { position: fixed; left: 0; top: 0; bottom: 0; width: 286px; box-sizing: border-box; padding: 10px; overflow: auto; background: #15121d; border-right: 1px solid #2c2640; z-index: 2; }
+  #bar h1 { font-size: 14px; margin: 0 0 8px; }
+  #bar button { display: block; width: 100%; box-sizing: border-box; margin: 0 0 6px; padding: 9px 8px; min-height: 44px; border-radius: 8px; border: 1px solid #4a4062; background: #231e33; color: #efeaff; font: inherit; cursor: pointer; }
+  #bar button:active { background: #3a3156; }
+  #bar label { display: block; margin: 8px 0 2px; color: #9d94b8; }
+  #bar input[type=range] { width: 100%; }
+  #stat { white-space: pre-wrap; color: #b9b0d4; margin-top: 8px; font-size: 12px; }
+  #wrap { position: absolute; left: 286px; right: 0; top: 0; bottom: 0; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  iframe { position: absolute; left: 0; border: 0; background: #000; width: 820px; height: 1180px; }
+  iframe.top { transform: rotate(180deg); }
+  body.ui0 #bar { display: none; } body.ui0 #wrap { left: 0; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <h1>Ping Pong on two iPads</h1>
+  <div>Top: the guest, turned half a turn. Bottom: the host. Head to toe, a gap between like the seam.</div>
+  <button id="cut">Cut the link</button>
+  <button id="restore">Restore the link</button>
+  <button id="reloadTop">Reload the top frame (guest)</button>
+  <button id="reloadBottom">Reload the bottom frame (host)</button>
+  <label>Added delay each way: <span id="latv"></span> ms (reloads the frames)</label>
+  <input id="lat" type="range" min="0" max="300" step="10">
+  <div id="stat"></div>
+</div>
+<div id="wrap"><div id="stage"></div></div>
+<script type="module" src="tabletennis-duo.js"></script>
+</body>
+</html>
