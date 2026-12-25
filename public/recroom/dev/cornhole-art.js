@@ -4,6 +4,8 @@
 // URL: ?frame=all|pair|near|far|solo|tall|tallfar|close &scene=show|styles|lip|pile|air|replay &look=0..2
 //      &place=yard|arcade|beach &angle=0|90|180 (the table's turn) &wind=-0.5..0.5 (m/s^2)
 //      &range=m &aim=x (the replayed throw) &t=seconds &dpr=1|2 &shot=1 (no controls, for screenshots) &foul=1 &w=&h= (the tall frame's CSS px)
+//      &style=1 the Far view &clock=seconds (the scenery's own clock in a still; the sky moves by it) &bag=0..5 (scene=one: that style alone on the deck)
+//      &reduced=1 reduced motion
 // 'tall' is a phone held upright with the game's own camera (camera.js: the picture takes the
 // screen's shape). 'tallfar' is the same screen with the camera pitched until its top edge meets
 // the ground 11.5 m past the foul line, the most any camera may see (CONTRACT.md 38.4), so the far
@@ -41,10 +43,11 @@ if (qs.get('light')) {
   }
 }
 
-const tuning = { ...TUNING };
+const tuning = { ...TUNING, view: qs.get('style') === '1' ? 1 : 0 };
 const geo = yardGeometry(tuning);
 const F = deckFrame(geo);
 const R = geo.bagR;
+const SH = geo.shift; // the Far view: the board stands this much further off
 
 // ---------------------------------------------------------------------------------------------
 // Fake bags: the sim's data shape ({ id, owner, st, p }) in poses made here.
@@ -170,15 +173,15 @@ function rackRow(owner, n) {
 
 function buildModel(scene, tS) {
   nextId = 1;
-  const m = { bags: [], styles: [0, 1], rack: [], rackOther: 0, held: null, dropped: null, wind: +$('wind').value, foulFlash: $('foul').checked ? 1 : 0, holeGlow: 0, timeS: tS, reducedMotion: false };
+  const m = { bags: [], styles: [0, 1], rack: [], rackOther: 0, held: null, dropped: null, wind: +$('wind').value, foulFlash: $('foul').checked ? 1 : 0, holeGlow: 0, timeS: qs.has('clock') ? +qs.get('clock') : tS, reducedMotion: qs.get('reduced') === '1' };
   if (scene === 'show') {
     m.styles = [0, 1];
     m.bags.push(bag(1, onDeck(0.09, 0.36, 1.35, 11)));
     m.bags.push(bag(0, onDeck(-0.12, 0.6, 1.9, 12)));
     m.bags.push(bag(1, onLip(0.035, -geo.holeR - 0.03, 1.5, 13)));
     m.bags.push(bag(0, poseBag(new Float64Array(48), geo, 0.02, geo.holeY + 0.02, R, 0.7, 0, 0, 14)));
-    m.bags.push(bag(1, onGrass(0.26, 0.3, 0.4, 15)));
-    m.bags.push(bag(0, inAir(-0.02, 0.62, 0.62, 1.2, 0.35, 16)));
+    m.bags.push(bag(1, onGrass(0.26, 0.3 + SH, 0.4, 15)));
+    m.bags.push(bag(0, inAir(-0.02, 0.62 + SH, 0.62, 1.2, 0.35, 16)));
     m.rack = rackRow(0, 1);
     m.rack[0].x = -0.12;
     m.held = { owner: 0, x: 0.1, y: -0.22, z: geo.handZ, yaw: 1.62, tilt: 0.08 };
@@ -190,6 +193,14 @@ function buildModel(scene, tS) {
     spots.forEach(([x, s], i) => m.bags.push(bag(i, onDeck(x, s, 1.57 + (i - 2.5) * 0.12, 20 + i))));
     m.rack = rackRow(0, 4);
     m.rack.forEach((r, i) => { r.owner = i % 6; });
+  } else if (scene === 'one') {
+    // one style, twice: flat in the galaxy's bright arms below the hole, and beside the hole
+    m.styles = [+(qs.get('bag') || 0), 0];
+    m.bags.push(bag(0, onDeck(-0.1, 0.32, 1.45, 61)));
+    m.bags.push(bag(0, onDeck(0.09, 0.66, 1.9, 62)));
+    m.bags.push(bag(0, onDeck(-0.18, F.sh + 0.03, 1.2, 63)));
+  } else if (scene === 'empty') {
+    // the board alone
   } else if (scene === 'lip') {
     m.styles = [2, 3];
     m.bags.push(bag(0, onLip(-0.02, -geo.holeR - 0.035, 1.45, 31)));
@@ -206,8 +217,8 @@ function buildModel(scene, tS) {
   } else if (scene === 'air') {
     m.styles = [0, 1];
     const z = 0.12 + tS * 0.22;
-    m.bags.push(bag(0, inAir(0.02, 0.35 + tS * 0.12, z, 1.4 + tS, 0.3, 51)));
-    m.bags.push(bag(1, inAir(-0.1, 1.15, 0.26 + tS * 0.1, 0.5, -0.4, 52)));
+    m.bags.push(bag(0, inAir(0.02, 0.35 + SH + tS * 0.12, z, 1.4 + tS, 0.3, 51)));
+    m.bags.push(bag(1, inAir(-0.1, 1.15 + SH, 0.26 + tS * 0.1, 0.5, -0.4, 52)));
     m.bags.push(bag(1, onDeck(0.1, 0.5, 1.2, 53)));
     m.rack = rackRow(0, 3);
   } else if (scene === 'replay') {

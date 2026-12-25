@@ -10,6 +10,10 @@
 // ray, no shadow map) and ambient occlusion from them. The lacquer, the brass and the resin reflect
 // the two bars (room) and the brass wall reflects the wood round it (below). It redraws only when
 // something it shows has changed.
+//
+// The Cosmic scene (the tuning's `scene` 1) has its own room, table, pucks and lights in cosmic-3d.js, loaded
+// the first time it is asked for: `C` below, null in Classic. The geometry, the camera, the poses and the
+// falls into the gutter are the same in both. Its sky moves, so it redraws about 30 times a second at rest.
 
 import { createKit, latheGeometry, mat4 } from '../../gl/kit.js';
 import { createLane } from '../../lane.js';
@@ -19,6 +23,9 @@ import { bakeTable, pkVeins, pkInlay, createView } from './view.js';
 import {
   VIEW3D, worldSizes, liftOf, makeCamera3d, project, pictureToLane, pictureMatrix3d, screenMatrix, mul4,
 } from './camera3d.js';
+
+let cosmicMod = null; // cosmic-3d.js, once loaded
+let cosmicBroken = false; // it would not load or build here: Classic
 
 const TAU = Math.PI * 2;
 const GHOST_MS = 500;
@@ -457,7 +464,7 @@ export function createView3d({ canvas, geo, tuning }) {
   let tu = tuning;
   let sz = worldSizes(g);
   const lane = createLane({ W: g.W, H: g.H, G: g.G });
-  const seamHelper = createView({ geo: g, tuning: tu });
+  const seamHelper = createView({ geo: g, tuning: { ...tu, scene: 0 } }); // only its seam target is used
 
   let cssW = canvas.clientWidth || 820;
   let cssH = canvas.clientHeight || 1180;
@@ -472,6 +479,8 @@ export function createView3d({ canvas, geo, tuning }) {
   let draws = 0;
   let lastBuildMs = 0;
   let lost = false;
+  let C = null; // the Cosmic scene's things (cosmic-3d.js) while it is on
+  let gone = false; // disposed
 
   const cam = makeCamera3d(g, 0);
   const tmpP = { u: 0, v: 0, d: 0 };
@@ -506,9 +515,23 @@ export function createView3d({ canvas, geo, tuning }) {
     if (kit) kit.dispose();
     kit = null;
     res = null;
+    C = null;
   }
 
   function build() {
+    const cosmic = !!tu && tu.scene === 1 && !cosmicBroken;
+    if (cosmic && !cosmicMod) {
+      // Its code is on the way: what is on screen (Classic, or nothing yet) stays until it is here.
+      import('./cosmic-3d.js').then(
+        (m) => { cosmicMod = m; },
+        (err) => { console.error(err); cosmicBroken = true; },
+      ).then(() => {
+        if (gone || lost || C) return;
+        build();
+        dirty = true;
+      });
+      return;
+    }
     const t0 = performance.now();
     disposeRes();
     kit = createKit(canvas, {
@@ -525,11 +548,14 @@ export function createView3d({ canvas, geo, tuning }) {
     res = {};
 
     // programs
-    res.world = kit.program(VS, FS_WORLD);
-    res.puck = kit.program(VS, FS_PUCK);
+    if (!cosmic) {
+      res.world = kit.program(VS, FS_WORLD);
+      res.puck = kit.program(VS, FS_PUCK);
+    }
     res.decal = kit.program(VS, FS_DECAL);
     res.full = kit.program(VS_FULL, FS_DECAL);
 
+    if (!cosmic) {
     // the table, baked by the 2D view (without its painted lamps) and used as the colour of every surface
     // At most 4000 px along the table; the long table keeps its width's detail (a finer scale across).
     const want = Math.min(1.5, 4000 / (L + rw * 3.2));
@@ -541,6 +567,7 @@ export function createView3d({ canvas, geo, tuning }) {
     const hl = L + tb.margin * 2;
     res.map = [tb.margin / wl, tb.margin / hl, 1 / wl, 1 / hl];
     tb.canvas.width = tb.canvas.height = 0;
+    }
 
     // static geometry
     const x0 = g.x0, x1 = g.x1, y0 = g.y0, y1 = g.y1;
@@ -629,6 +656,23 @@ export function createView3d({ canvas, geo, tuning }) {
     }
     res.cap = kit.mesh(latheGeometry(prof, 64));
     res.capR = capR;
+    res.tags = new Map();
+    res.overlay = null;
+    if (cosmic) {
+      try {
+        C = cosmicMod.createCosmic3d({ kit, g, sz, VS, quadMesh, ring: ringQuads });
+      } catch (err) {
+        console.error(err);
+        cosmicBroken = true;
+        return build();
+      }
+      res.map = [0, 0, 1, 1];
+      res.puck = C.puck;
+      res.capTex = C.capTex;
+      lastBuildMs = performance.now() - t0;
+      dirty = true;
+      return;
+    }
 
     // resin cap textures: flat colour, veins and the brass inlay (the lamp is real light here)
     res.capTex = [0, 1].map((seat) => {
@@ -674,8 +718,6 @@ export function createView3d({ canvas, geo, tuning }) {
       x.beginPath(); x.arc(0, 0, 102, Math.PI * 1.05, Math.PI * 1.65); x.stroke();
       res.ring = kit.texture(c, { mipmap: true });
     }
-    res.tags = new Map();
-    res.overlay = null;
     lastBuildMs = performance.now() - t0;
     dirty = true;
   }
@@ -684,6 +726,11 @@ export function createView3d({ canvas, geo, tuning }) {
     const key = String(value);
     let t = res.tags.get(key);
     if (t) return t;
+    if (C) {
+      t = C.tag(value);
+      res.tags.set(key, t);
+      return t;
+    }
     const w = 180;
     const h = 160;
     const c = canvasOf(w, h);
@@ -787,7 +834,7 @@ export function createView3d({ canvas, geo, tuning }) {
     gl.uniform4fv(u.uPk, pkA);
     gl.uniform2fv(u.uPkH, pkH);
     gl.uniform1i(u.uSelf, -1);
-    kit.bindTexture(u.uTab, 0, res.tab);
+    if (res.tab) kit.bindTexture(u.uTab, 0, res.tab);
   }
 
   function drawPuckAt(model, seat, opt) {
@@ -799,6 +846,7 @@ export function createView3d({ canvas, geo, tuning }) {
     gl.uniform1f(u.uAlpha, opt.alpha);
     gl.uniform1f(u.uMirror, opt.mirror ? 1 : 0);
     gl.uniform1i(u.uSelf, opt.self);
+    if (C) gl.uniform1i(u.uSeat, seat);
     gl.uniform1i(u.uMat, 0);
     res.brass.draw();
     gl.uniform1i(u.uMat, 1);
@@ -1046,6 +1094,8 @@ export function createView3d({ canvas, geo, tuning }) {
     gl.disable(gl.BLEND);
 
     // ---- the room and the table
+    if (C) drawCosmicRoom(frame, n, list, waiting);
+    else {
     const w = res.world;
     w.use();
     setCommon(w, n);
@@ -1061,6 +1111,7 @@ export function createView3d({ canvas, geo, tuning }) {
     mode(4, res.railWall);
     gl.depthMask(false); // the board's top leaves no depth, so the pucks' reflections can show through it
     mode(0, res.board);
+    }
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -1069,7 +1120,7 @@ export function createView3d({ canvas, geo, tuning }) {
     const dc = res.decal;
     dc.use();
     gl.uniformMatrix4fv(dc.u.uVP, false, VP);
-    if (waiting) {
+    if (waiting && !C) {
       const br = 0.5 + 0.5 * Math.sin(nowMs / 520);
       const hs = r * (4.6 + 0.35 * br);
       gl.blendFunc(gl.ONE, gl.ONE);
@@ -1100,6 +1151,7 @@ export function createView3d({ canvas, geo, tuning }) {
       for (const p of pucks) {
         if (p.st === ST.FALLING || !isCounted(p.id)) continue;
         const s2 = r * (3.07 + 0.08 * pulse);
+        if (C) { decal(C.light('ring', 3), p.x, p.y, 0.4, 1, 0, 0, 1, s2 * 0.97, s2 * 0.97, 1); decal(C.light('halo', 3), p.x, p.y, 0.4, 1, 0, 0, 1, s2 * 1.5, s2 * 1.5, 0.35 + 0.25 * pulse); continue; }
         decal(res.ring, p.x, p.y, 0.4, 1, 0, 0, 1, s2, s2, 0.8 + 0.2 * pulse);
       }
     }
@@ -1107,7 +1159,7 @@ export function createView3d({ canvas, geo, tuning }) {
     // ---- the pucks
     gl.depthMask(true);
     pk.use();
-    kit.bindTexture(pk.u.uTab, 0, res.tab);
+    if (res.tab) kit.bindTexture(pk.u.uTab, 0, res.tab);
     for (const it of list) {
       puckModel(MD, it.x, it.y, it.z, it.spin, it.ax, it.ay, it.tilt, it.k, ph / 2);
       drawPuckAt(MD, it.seat, { dim: it.dim, alpha: it.alpha, mirror: false, self: it.oi });
@@ -1137,6 +1189,35 @@ export function createView3d({ canvas, geo, tuning }) {
 
     gl.disable(gl.BLEND);
     gl.depthMask(true);
+  }
+
+  /** Cosmic: the sky, the floor and the table, then the light lying on the glass and in the gutters. */
+  function drawCosmicRoom(frame, n, list, waiting) {
+    const gl = kit.gl;
+    const nowMs = frame.nowMs || 0;
+    const r = g.r;
+    C.room({ lane, cfg: { W: g.W, H: g.H, G: g.G }, w: cssW, h: cssH, solo: mode === 'solo', meshes: res, common: (p) => setCommon(p, n), ident: IDENT });
+    // additive from here: C.room leaves the blending so, and the depth unwritten
+    C.trails(nowMs, VP, IDENT);
+    const dc = res.decal;
+    dc.use();
+    gl.uniformMatrix4fv(dc.u.uVP, false, VP);
+    for (const it of list) {
+      // each puck's own light, on what it lies on
+      const z = it.z < -1 ? flatGutterZ() + 0.4 : 0.3;
+      decal(C.light('glow', it.seat), it.x, it.y, z, 1, 0, 0, 1, r * 4.4, r * 4.4, 0.6 * it.alpha * it.dim);
+    }
+    if (waiting) {
+      const br = 0.5 + 0.5 * Math.sin(nowMs / 300);
+      const hs = r * (4.7 + 0.5 * br);
+      decal(C.light('halo', waiting.owner === 0 ? 0 : 1), waiting.x, waiting.y, 0.4, 1, 0, 0, 1, hs, hs, 0.4 + 0.5 * br);
+    }
+    C.fx.each(nowMs, (kind, x, y, size, turn, alpha, i) => {
+      const c = Math.cos(turn);
+      const s = Math.sin(turn);
+      const off = x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1;
+      decal(C.light(kind, i), x, y, off ? 1 : 0.5, c, s, -s, c, size, size, alpha);
+    });
   }
 
   /** Base height of a puck lying flat on the felt. */
@@ -1189,6 +1270,8 @@ export function createView3d({ canvas, geo, tuning }) {
       if (typeof p.a === 'number') mix(p.a);
     }
     for (const m of mem.values()) { mix(m.id); mix(m.x); mix(m.y); }
+    // Cosmic: the sky moves on about 30 times a second, and with every frame while there is light to fade
+    if (C) mix(Math.floor((frame.nowMs || 0) / (C.fx.live(frame.nowMs || 0) ? 8 : HALO_MS)));
     const h = frame.hand;
     if (h) { mix(h.x); mix(h.y); mix(h.held ? 1 : 0); mix(h.owner); mix(typeof frame.handSpin === 'number' ? frame.handSpin : 0.6); } else mix(-1);
     const counted = frame.summary && frame.summary.counted ? frame.summary.counted : [];
@@ -1244,6 +1327,7 @@ export function createView3d({ canvas, geo, tuning }) {
       const v = frame.view || { w: cssW, h: cssH };
       setPose(frame.angle || 0, frame.mode || 'host', v.w, v.h);
       remember(frame);
+      if (C) C.fx.watch(g, frame);
       const sig = signature(frame);
       if (!dirty && sig === lastSig) return false;
       lastSig = sig;
@@ -1280,6 +1364,7 @@ export function createView3d({ canvas, geo, tuning }) {
 
     /** Free every GL object. */
     dispose() {
+      gone = true;
       if (kit && res && res.overlay) kit.gl.deleteTexture(res.overlay);
       disposeRes();
     },

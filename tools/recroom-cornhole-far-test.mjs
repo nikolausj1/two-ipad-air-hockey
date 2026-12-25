@@ -303,7 +303,7 @@ for (const [name, tune] of [['Classic', CLASSIC], ['Far', FARV]]) {
     w.host.match.thrown === 0 && w.guest.match.thrown === 0 && w.host.sim.bags.length === 0 && w.guest.sim.bags.length === 0,
     `${w.host.phase}/${w.guest.phase} thrown ${w.host.match.thrown} epoch ${epochBefore}->${w.host.epoch}/${w.guest.epoch}`);
   check('the two iPads still agree on the board', J(w.host.sim.geo) === J(w.guest.sim.geo));
-  // Cosmic in Far: a long bag thumps into the cabinets, and both iPads see it rest in the same place
+  // Cosmic in Far: a long bag lies on the open glass past the board, short of the cabinets, in the same place on both iPads
   w.host.setLook(2);
   run(300);
   for (let k = 0; k < 30 && !w.host.canThrow() && !w.guest.canThrow(); k++) run(500);
@@ -314,9 +314,9 @@ for (const [name, tune] of [['Classic', CLASSIC], ['Far', FARV]]) {
   run(8000);
   const hb = w.host.sim.bags[w.host.sim.bags.length - 1], gb = w.guest.sim.bags[w.guest.sim.bags.length - 1];
   const hc = hb && w.host.sim.centre(hb.id), gc = gb && w.guest.sim.centre(gb.id);
-  const cab = keepOutFor(2, g)[0];
-  console.log(`info a long bag in Cosmic rests at y ${hc ? f2(hc.y) : '-'} (the cabinets' fronts at ${f2(cab[2])})`);
-  check('a long bag in Cosmic stops at the cabinets, the same on both iPads', !!hc && !!gc && hc.y < cab[2] && J(w.host.sim.getState()) === J(w.guest.sim.getState()));
+  const cabY = Math.min(...keepOutFor(2, g).map((b) => b[2])); // the nearest cabinet's front
+  console.log(`info a long bag in Cosmic rests at y ${hc ? f2(hc.y) : '-'} (the board's back at ${f2(g.boardY1)}, the nearest cabinet's front at ${f2(cabY)})`);
+  check('a long bag in Cosmic rests on the open glass past the board and short of the cabinets, the same on both iPads', !!hc && !!gc && hc.y > g.boardY1 && hc.y < cabY && hc.z < 0.06 && J(w.host.sim.getState()) === J(w.guest.sim.getState()));
   check('style messages that pick a bag colour are left alone', w.host.setYardView(1) === true && w.host.yardView === 1);
 }
 

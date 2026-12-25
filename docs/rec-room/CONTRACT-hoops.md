@@ -2083,3 +2083,19 @@ The owner's decision (2026-12-23): one ball on every machine is a bonus ball wor
 **Side effects.** Best scores and ticket payouts can come out slightly higher than before; the ticket rules are unchanged.
 
 **Checked (2026-12-23):** all eight hoops test files and the smoke test; one live Cosmic round in headless Chrome on a Mac GPU, where the robot's bonus basket showed "+4" and "Bonus ball!" at 60 frames a second with no page errors. **Not verified:** the chime by ear, real iPads, Safari.
+
+## 47. The Cosmic sky moves (as built, 2026-12-24)
+
+The owner, of every Cosmic scene: "let's have the nebula, galaxies, and shooting stars animate a bit to make it look more interesting. Enough to notice it. Feel free to push it a bit for effect - we can always dial it down later if we find it distracting." This replaces section 45's drift (one galaxy turn in about nine minutes, a shooting star every 11 s).
+
+- **One number:** `cosmic.js` exports `COSMIC_MOTION` (1 as shipped, 0 still, 2 double). Reduced motion (`model.reducedMotion`) is still.
+- **Nebula:** churns like smoke by reading the painted texture at coordinates that move, cross-faded; brightness 15% up and down over 9.5 s. No noise is worked out per frame.
+- **Galaxies:** the backboard's turns once in 46 s, the ramp's in 58 s; the inner part runs ahead, and the core glows every 6.5 s.
+- **Stars:** a fifth twinkle; two nearer layers drift against the far one.
+- **Shooting stars:** about every 5.5 s (gaps of 1 to 12 s), a big slow one every 30 s. They cross the board, the open sky or the ramp's reflection and dim behind the hoop's opening.
+- Only `cosmic.js` changed. `makeCosmicTextures(kit)` and its two textures are as before (Ping Pong uses them).
+
+**Checked (2026-12-24, builder):** all eight hoops test files and the smoke test; both views and the two-device page in headless Chrome with no errors; `COSMIC_MOTION` 0, 1 and 2. A frame cost 0.1 to 1.5 ms more than before, measured on a Mac at load 200 to 400, so 60 frames a second is not proven. **Not checked:** an iPad, Safari, a hidden page.
+
+**Known weak points:** in First person the backboard galaxy is small, so its turn shows less. Balls do not reflect shooting stars, and the glass ball's nebula drifts without churning.
+

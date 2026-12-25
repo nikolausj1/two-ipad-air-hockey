@@ -957,3 +957,19 @@ What is true now:
   checks that `fpscene.js` and `view-fp3d.js` export nothing for a hand, an elbow, a sleeve or skin and that a dart to
   draw carries no hand pose.
 - The Classic view is untouched.
+
+## As built: Cosmic: the sky on the wall, the sides and the floor, and hit effects (2026-12-24)
+
+The owner chose four of seven suggestions: "build the darts wall, sides, floor and hit effects". Not chosen, and left as they were: art on the board's face, new flights or a trail on the dart, a new scoreboard. Pub and Arcade are untouched (all 48 canvases compared match the old pixels).
+
+- **Wall:** the collection's drifting nebula, a galaxy and stars behind the board, dimmer close round it. Shooting stars pass behind the board, never across its face.
+- **Sides:** the same sky fills the bands left and right of the play column, also on a phone and in landscape.
+- **Floor (First person):** dark glass panes over the sky, with a glowing neon bar as the throw line. The Overhead floor is unchanged.
+- **Hits:** a small burst (0.5 s) under the dart; a bigger one (0.9 s) for a treble 20 or the 50 bull; a 180 sends shooting stars out from behind the board for 2 s. A miss, a bounce-out and a bust get nothing. The outer bull (25) gets the small burst.
+- **Files:** new `games/darts/cosmic.js` (29 KB; exports `COSMIC_MOTION`: 1 as shipped, 0 still, 2 double), loaded on demand the first time the scene is Cosmic and listed in `sw.js`; hooks in `view.js` and `view-fp.js`. `play.js` passes the view the last scoring dart, the time of a 180 and the room's position; rules, turns, messages and sounds are unchanged. The first load grows by 3.7 KB. `setup-art/darts-cosmic.jpg` is retaken.
+- The sky is capped near 30 pictures a second. Reduced motion: a still sky and only a brief glow on a hit.
+
+**Checked (2026-12-24):** the nine darts test files (lead and builder) and the smoke test; both views in headless Chrome at 820 x 1180, on a phone size and on the two-device dev page (builder). Both views held 60 frames a second before and after on the Mac; script time for an idle frame went from about 0.45 to 0.55 ms (Overhead) and 0.55 to 0.7 ms (First person). **Not checked:** an iPad, Safari, a real paired two-device game, a device without WebGL2 or a lost graphics context, the table in the middle of a turn.
+
+**Known weak points:** on two devices only the wall's corners show sky. The Overhead floor looks like a plain slab between the bright sides. One stall of about 0.2 s during the opening, not compared with the old version.
+

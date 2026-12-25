@@ -269,3 +269,260 @@ export function eachStar(p0, p1, q0, q1, perCell, put) {
     }
   }
 }
+
+// --- the living nebula --------------------------------------------------------------
+// The same clouds, moving. The noise is worked out once, on the GPU, into one tile that repeats
+// every 8 units; a frame only reads that tile eight times a pixel, at places that slide past each
+// other: a slow warp, the soft clouds, the bright filaments and the dust each go their own way, so
+// the clouds roll and change shape instead of sliding like a picture. The picture is a function of
+// (p, q, time) and nothing else, so two screens with the same clock meet at the seam.
+const TILE = 8;
+const VERT = `#version 300 es
+in vec2 a; out vec2 v;
+void main() { v = a * 0.5 + 0.5; gl_Position = vec4(a, 0.0, 1.0); }`;
+
+// Whole-number hashing, so every GPU makes the same tile.
+const TILE_FRAG = `#version 300 es
+precision highp float; precision highp int;
+in vec2 v; out vec4 o;
+vec2 grad(ivec2 c, int per, uint sd) {
+  uvec2 u = uvec2(((c % per) + per) % per);
+  uint h = u.x * 73856093u ^ u.y * 19349663u ^ sd * 83492791u;
+  h ^= h >> 13; h *= 1540483477u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+  float a = float(h & 1023u) * 0.00613592315;
+  return vec2(cos(a), sin(a));
+}
+float gn(vec2 p, int per, uint sd) {
+  vec2 f0 = floor(p); ivec2 i = ivec2(f0); vec2 f = p - f0;
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = dot(grad(i, per, sd), f);
+  float b = dot(grad(i + ivec2(1, 0), per, sd), f - vec2(1, 0));
+  float c = dot(grad(i + ivec2(0, 1), per, sd), f - vec2(0, 1));
+  float d = dot(grad(i + ivec2(1, 1), per, sd), f - vec2(1, 1));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float fbm(vec2 p, int oct, uint sd) {
+  float a = 0.5, s = 0.0; int per = ${TILE};
+  for (int i = 0; i < oct; i++) { s += a * gn(p, per, sd + uint(i)); p = p * 2.0 + 0.37; per *= 2; a *= 0.5; }
+  return s;
+}
+float ridge(vec2 p, int oct, uint sd) {
+  float a = 0.5, s = 0.0, w = 1.0; int per = ${TILE};
+  for (int i = 0; i < oct; i++) {
+    float n = max(0.0, 1.0 - abs(gn(p, per, sd + uint(i))) * 1.9);
+    n *= n * w; s += a * n; w = min(1.0, n * 1.6);
+    p = p * 2.0 + 0.61; per *= 2; a *= 0.52;
+  }
+  return s;
+}
+void main() {
+  vec2 p = v * ${TILE}.0;
+  o = vec4(fbm(p, 5, 11u) * 0.5 + 0.5, ridge(p, 4, 31u), fbm(p, 3, 51u) * 0.5 + 0.5, fbm(p, 3, 71u) * 0.5 + 0.5);
+}`;
+
+const NEB_FRAG = `#version 300 es
+precision highp float;
+in vec2 v; out vec4 o;
+uniform sampler2D tile, mask;
+uniform vec4 win;                  // p0, q0 (top left of the screen), p1, q1
+uniform vec2 oWarp, oSoft, oFil, oDust, oHue;
+uniform float spot, gain, churn;
+const float T = 1.0 / ${TILE}.0;
+const mat2 R1 = mat2(0.819, 0.574, -0.574, 0.819);
+const mat2 R2 = mat2(0.454, -0.891, 0.891, 0.454);
+float cloud(vec2 x, out float soft) {
+  soft = 0.5 + (texture(tile, (R1 * x * 2.1 + oSoft) * T).r * 2.0 - 1.0) * 1.5;
+  float fil = texture(tile, (R2 * x * 1.9 + oFil) * T).g;
+  return max(0.0, soft * 0.62 + fil * 0.62 - 0.3);
+}
+float dust(vec2 x, float soft, float env) {
+  return smoothstep(0.56, 0.98, texture(tile, (R1 * x * 1.45 + oDust) * T).g + 0.18 * soft) * smoothstep(0.1, 0.65, env);
+}
+void main() {
+  vec4 m = texture(mask, v);
+  if (m.r < 0.004) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  vec2 z = mix(win.xy, win.zw, vec2(v.x, 1.0 - v.y));
+  vec2 w = texture(tile, (z * 1.7 + oWarp) * T).ba * 2.0 - 1.0;
+  vec2 x = z + w * churn;
+  float d = z.x * 0.86 - z.y * 0.42 + 0.13 * sin(z.y * 3.4) + w.x * 0.25;
+  float env = 0.2 + 0.95 * exp(-(d * d) / 0.075);
+  float sq = abs(z.y) - spot;
+  env *= 1.0 - 0.5 * exp(-(z.x * z.x + sq * sq) / 0.045);
+  env *= 1.0 - 0.72 * exp(-dot(z, z) / 0.026);   // the galaxy needs dark behind it, and so does the puck
+  float s1, s2;
+  float D = cloud(x, s1) * env * 1.5;
+  float ds = dust(x, s1, env);
+  vec2 y = x - z / (length(z) + 0.05) * 0.011;   // a step toward the galaxy, which lights the clouds
+  float D2 = cloud(y, s2) * env * 1.5;
+  float ds2 = dust(y, s2, env);
+  float lit = clamp(1.0 + (D - D2) * 5.2 + (ds2 - ds) * 0.5, 0.35, 2.4);
+  float e = D * D * 1.15 * lit;
+  float hz = D * 0.16 + 0.035;
+  float hue = w.y * 1.5 + (texture(tile, (z * 1.1 + oHue) * T).b * 2.0 - 1.0) * 1.3 + z.y * 0.42 - 0.1;
+  float t = smoothstep(-0.42, 0.42, hue);
+  float vv = max(0.0, 1.0 - abs(t - 0.5) * 1.5);
+  vec3 c = vec3(hz * 0.42 + e * (0.02 + t * 1.02 + vv * 0.2),
+                hz * 0.16 + e * ((1.0 - t) * 0.72 + 0.05),
+                hz * 1.05 + e * ((1.0 - t) * 0.84 + t * 0.66 + vv * 0.62));
+  c += max(0.0, e - 0.62) * 0.3 * vec3(1.0, 0.6, 0.95);
+  c = c * (1.0 - ds * 0.86) * gain;
+  c = 1.0 - exp(-c * 1.12);
+  float top = max(c.r, max(c.g, c.b));
+  c *= 1.0 - 0.55 * max(0.0, top - 0.45) / max(top, 0.01);   // a soft ceiling: never as bright as the puck
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  o = vec4(c * m.r + n / 255.0, 1.0);
+}`;
+
+/**
+ * The moving nebula, on a small WebGL canvas (`cv`) to be drawn over a black sky with 'lighter'.
+ * Null where WebGL2 is missing or refuses.
+ *   ready()  false while the browser is still compiling (ask again next frame); the rest wait for it
+ *   layout(w, h, mask)  the canvas size, and a canvas (white: the sky shows, black: it does not)
+ *   draw(win, spot, tm, breath)  win = [p0, q0, p1, q1] of the screen's corners, tm in seconds
+ *   lost                true once the context is gone: go back to the still sky
+ */
+export function createNebula() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 4;
+  const gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
+  if (!gl) return null;
+  const prog = (fs) => {
+    const p = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, fs]]) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      gl.attachShader(p, s);
+    }
+    gl.bindAttribLocation(p, 0, 'a');
+    gl.linkProgram(p);
+    return p;
+  };
+  const tex = (unit, wrap) => {
+    const t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+    return t;
+  };
+  const self = { cv, lost: false };
+  cv.addEventListener('webglcontextlost', () => (self.lost = true));
+  const loc = {};
+  const mk = prog(TILE_FRAG);
+  const main = prog(NEB_FRAG);
+  const par = gl.getExtension('KHR_parallel_shader_compile');
+  let made = false;
+  function make() {
+    for (const p of [mk, main]) {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('cosmic-sky: ' + (gl.getProgramInfoLog(p) || 'shader refused'));
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const n = 1024;
+    const t = tex(0, gl.REPEAT);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    const half = gl.getExtension('EXT_color_buffer_half_float') || gl.getExtension('EXT_color_buffer_float');
+    if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, n, n, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    if (!half || gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+    gl.viewport(0, 0, n, n);
+    gl.useProgram(mk);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fb);
+    gl.deleteProgram(mk);
+    tex(1, gl.CLAMP_TO_EDGE);
+    gl.useProgram(main);
+    for (const k of ['tile', 'mask', 'win', 'oWarp', 'oSoft', 'oFil', 'oDust', 'oHue', 'spot', 'gain', 'churn']) loc[k] = gl.getUniformLocation(main, k);
+    gl.uniform1i(loc.tile, 0);
+    gl.uniform1i(loc.mask, 1);
+  }
+  self.ready = () => {
+    if (made) return true;
+    if (self.lost || (par && !(gl.getProgramParameter(mk, par.COMPLETION_STATUS_KHR) && gl.getProgramParameter(main, par.COMPLETION_STATUS_KHR)))) return false;
+    try {
+      make();
+      made = true;
+    } catch (e) {
+      console.warn(String(e && e.message));
+      self.lost = true;
+    }
+    return made;
+  };
+  self.layout = (w, h, mask) => {
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
+    gl.activeTexture(gl.TEXTURE1);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mask);
+  };
+  // Offsets are wrapped to the tile here, in doubles: a clock in seconds is too long for a float.
+  const off = (name, x, y, vx, vy, tm) => gl.uniform2f(loc[name], (x + ((vx * tm) % TILE) + TILE) % TILE, (y + ((vy * tm) % TILE) + TILE) % TILE);
+  self.draw = (win, spot, tm, breath) => {
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.uniform4f(loc.win, win[0], win[1], win[2], win[3]);
+    // Tile units a second (about half as many table widths).
+    off('oWarp', 3.1, 6.3, 0.058, -0.036, tm);
+    off('oSoft', 3.2, 2.9, 0.02, -0.088, tm);
+    off('oFil', 7.7, 3.6, 0.056, -0.02, tm);
+    off('oDust', 3.6, 3.9, -0.02, -0.04, tm);
+    off('oHue', 0.2, 7.7, -0.018, 0.028, tm);
+    gl.uniform1f(loc.spot, spot);
+    gl.uniform1f(loc.churn, 0.62);
+    gl.uniform1f(loc.gain, breath);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  self.destroy = () => {
+    self.lost = true;
+    const x = gl.getExtension('WEBGL_lose_context');
+    if (x) x.loseContext();
+    cv.width = cv.height = 1;
+  };
+  return self;
+}
+
+// --- shooting stars -----------------------------------------------------------------
+const frac = (n, k) => {
+  let h = Math.imul(n ^ (k * 1013), 2654435761) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+};
+
+/**
+ * The shooting star of one lane at time `tm` (seconds, any clock both screens share), or null.
+ * Each slot of `every` seconds holds one, at a random moment. `q` is the table's half length.
+ * Fills and returns `out`: head p, q, direction dp, dq, len (table widths), a (0..1).
+ */
+export function shootingStar(tm, lane, every, life, run, q, out) {
+  const n = Math.floor(tm / every);
+  const id = (n % 1000003) * 4 + lane;
+  const t = (tm - n * every - frac(id, 1) * (every - life)) / life;
+  if (t < 0 || t >= 1) return null;
+  const a = frac(id, 2) * TAU;
+  let dx = Math.cos(a);
+  let dy = Math.sin(a);
+  const x = (frac(id, 3) - 0.5) * 0.8;
+  const y = (frac(id, 4) - 0.5) * 1.7 * q;
+  if (Math.abs(x + dx * run) > 0.5 && x * dx > 0) dx = -dx; // turn back into the table
+  if (Math.abs(y + dy * run) > q && y * dy > 0) dy = -dy;
+  const ease = (v) => 1 - (1 - v) * (1 - v);
+  const head = ease(Math.min(1, t / 0.75)) * run;
+  const tail = ease(Math.max(0, (t - 0.28) / 0.72)) * run;
+  out.p = x + dx * head;
+  out.q = y + dy * head;
+  out.dp = dx;
+  out.dq = dy;
+  out.len = head - tail;
+  out.a = Math.min(1, t / 0.12) * Math.min(1, (1 - t) / 0.45);
+  return out;
+}

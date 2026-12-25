@@ -20,7 +20,7 @@ const num = (k, d) => (qs.has(k) && Number.isFinite(Number(qs.get(k))) ? Number(
 const MODE = qs.get('mode') || 'solo';
 const cfg = { W: num('w', 820), H: num('h', 1180), G: num('gap', MODE === 'solo' ? 0 : 83) };
 const CHAN = qs.get('chan') || 's3d';
-const tuning = sanitizeTuning({ ...TUNING, view3d: num('view', 2) === 1 ? 1 : 2 }); // view=2 (default): the long table; view=1: the old short table
+const tuning = sanitizeTuning({ ...TUNING, view3d: num('view', 2) === 1 ? 1 : 2, scene: num('scene', 0) }); // view=2 (default): the long table; view=1: the old short table
 const stage = $('stage');
 
 // VIEW3D sliders (any frame; the duo page forwards them by reloading nothing: it just posts them)

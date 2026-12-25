@@ -9,8 +9,29 @@
 // not paint it again), the lines and the frame, all in the view's background canvas.
 // Moving: the galaxy's slow turn, a few dozen twinkling stars, a shooting star, light running down
 // the tubes, the portals, the trail and its dust. All of it from sprites made once per layout.
+//
+// The living sky (COSMIC_MOTION): the background canvas then holds a black sky with the far stars,
+// the lines and the frame, and `under` adds the moving nebula on top as light, from a small WebGL
+// canvas (cosmic-sky.js, createNebula) that a mask keeps off the frame and out of its shadow. The
+// near stars, the twinkling ones, the galaxy and the shooting stars are sprites. Everything in the
+// sky runs on Date.now(), the one clock two iPads share. Without WebGL2 the clouds stay still and
+// the rest moves; with reduced motion, or at 0, the sky is the older one, painted once.
 
-import { paintNebula, paintGalaxy, eachStar, STAR_RGB } from './cosmic-sky.js';
+import { paintNebula, paintGalaxy, eachStar, STAR_RGB, createNebula, shootingStar } from './cosmic-sky.js';
+
+/** How much the sky moves: 1 as shipped, 0 the still sky, 2 twice the speed and depth. */
+export let COSMIC_MOTION = 1;
+/** For the dev page; takes effect when the next view is built. */
+export function setCosmicMotion(n) {
+  if (Number.isFinite(n)) COSMIC_MOTION = Math.max(0, n);
+}
+const stillWanted = () => {
+  try {
+    return matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+};
 
 const TAU = Math.PI * 2;
 const CYAN = '64,236,255';
@@ -34,6 +55,9 @@ const BIG = [
 // --- shared between views -------------------------------------------------------
 let sky = null; // the last sky painted: { key, cv (device px), tw (the stars that twinkle) }
 let galaxy = null; // { px, cv }
+let nebula; // the WebGL clouds, one for every view: undefined not tried, null not to be had
+let nebulaUsers = 0;
+let nebulaDrop = 0;
 // Sprites by layout, newest first. Dropped ones are left to the garbage collector: a view that is
 // still on the screen may be drawing with them.
 const sets = [];
@@ -181,6 +205,18 @@ export function createSkin() {
   let S = null; // everything built for the current layout
   let warnT = -1e9; // glitch mode: the last warning
   let skyTop = 0; // where the top of the sky's bitmap sits on this screen, px
+  const motion = stillWanted() ? 0 : COSMIC_MOTION;
+  let live = false; // the clouds are the moving ones
+  let holds = false; // this view counts as a user of the WebGL clouds
+  const win = [0, 0, 0, 0];
+  const shot = {};
+  // The clouds are drawn a few times a second and cross-faded: handing a WebGL picture to a 2D
+  // canvas makes the browser wait for the GPU, whatever its size, so it must not happen every frame.
+  const KEY = 0.25; // seconds between two pictures; both screens use the same moments
+  const keys = [{ cv: null, k: -1 }, { cv: null, k: -1 }];
+  let mask = null; // where the clouds show
+  let since = 0; // when the clouds were first drawn: they come up softly
+  let stars = null; // the stars drawn live (paintLiveSky)
   const dust = { n: 40, i: 0, x: new Float32Array(56), y: new Float32Array(56), vx: new Float32Array(56), vy: new Float32Array(56), t: new Float32Array(56), c: new Uint8Array(56), carry: 0 };
   let seed = 1234567;
   const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -480,6 +516,216 @@ export function createSkin() {
     }
     c.restore();
     return tw;
+  }
+
+  // Where the nebula shows, as a small picture of the screen: not on the frame, weaker in the
+  // frame's shadow and outside the table. The same shadow and dimming as paintGlass and paintSky.
+  function skyMask(api, w, h) {
+    const { screenW, screenH, fw, framePath, rx, rw, scale, G, goals, goalW0, ry, rh } = api;
+    const cv = mk(w, h);
+    const c = cv.getContext('2d');
+    c.fillStyle = '#808080';
+    c.fillRect(0, 0, w, h);
+    c.scale(w / screenW, h / screenH);
+    c.save();
+    c.beginPath();
+    framePath(c, 0);
+    c.clip();
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, screenW, screenH);
+    c.shadowColor = 'rgba(0,0,0,0.85)';
+    c.shadowBlur = (fw * 0.8 * w) / screenW;
+    c.fillStyle = '#000';
+    c.beginPath();
+    c.rect(-200, -300, screenW + 400, screenH + 600);
+    framePath(c, 0);
+    c.fill('evenodd');
+    c.shadowColor = 'transparent';
+    // Calmer in front of the goals, where a puck must never be lost.
+    for (const g of goals) {
+      const y = g.top ? ry : ry + rh;
+      const R = goalW0 * scale * 0.85;
+      const k = c.createRadialGradient(rx + rw / 2, y, 0, rx + rw / 2, y, R);
+      k.addColorStop(0, 'rgba(0,0,0,0.4)');
+      k.addColorStop(0.6, 'rgba(0,0,0,0.25)');
+      k.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = k;
+      c.fillRect(rx, y - R, rw, R * 2);
+    }
+    if (api.solo && G > 0) {
+      const y = api.syw(api.H);
+      const y2 = api.syw(api.H + G);
+      c.fillStyle = '#000';
+      c.fillRect(rx, Math.min(y, y2), rw, Math.abs(y2 - y));
+    }
+    c.restore();
+    c.fillStyle = '#000';
+    c.beginPath();
+    framePath(c, fw);
+    framePath(c, 0);
+    c.fill('evenodd');
+    return cv;
+  }
+
+  // The black sky with the far stars, and the lists of the stars that move or twinkle.
+  function paintLiveSky(api, c) {
+    const { screenW, screenH, scale, W, H, G, X0, Y0, kx, ky, u, dpr, rx, ry, rw, rh, fw, solo } = api;
+    const mid = H + G / 2;
+    win[0] = ((0 - X0) / kx - W / 2) / W;
+    win[1] = ((0 - Y0) / ky - mid) / W;
+    win[2] = ((screenW - X0) / kx - W / 2) / W;
+    win[3] = ((screenH - Y0) / ky - mid) / W;
+    const f = Math.min(0.62, Math.sqrt(260000 / (screenW * screenH)));
+    const w = Math.round(screenW * f);
+    const h = Math.round(screenH * f);
+    mask = skyMask(api, w, h);
+    for (const o of keys) {
+      if (!o.cv || o.cv.width !== w || o.cv.height !== h) o.cv = mk(w, h);
+      o.k = -1;
+    }
+
+    c.fillStyle = 'rgb(3,2,9)';
+    c.fillRect(0, 0, screenW, screenH);
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    const px = 1 / dpr;
+    const near = [];
+    const tiny = [];
+    const inRink = (x, y, d) => x > rx + d && x < rx + rw - d && y < ry + rh - d && (!solo || y > ry + d);
+    const offTable = (x, y, d) => x < rx - fw - d || x > rx + rw + fw + d || y > ry + rh + fw + d || (solo && y < ry - fw - d);
+    const e = 0.06; // the near stars wander in from outside the screen
+    const g = (a, b) => (a < b ? [a - e, b + e] : [a + e, b - e]);
+    const [p0, p1] = g(win[0], win[2]);
+    const [q0, q1] = g(win[1], win[3]);
+    eachStar(p0, p1, q0, q1, 24, (p, q, m, tint, sd) => {
+      const x = X0 + kx * (W / 2 + p * W);
+      const y = Y0 + ky * (mid + q * W);
+      const inside = inRink(x, y, 0);
+      if (!inside && sd < 0.45) return;
+      const dim = inside ? 1 : 0.5;
+      if (m >= 0.42) {
+        near.push({ x, y, z: (0.6 + 7.4 * m) * Math.max(0.58, u), a: Math.min(1, 0.45 + (0.14 + 0.95 * Math.sqrt(m)) * 0.6), c: tint, f: sd * TAU, v: 1.3 + 2.4 * ((sd * 7.13) % 1), tw: (sd * 31.7) % 1 < 0.35 });
+        return;
+      }
+      const a = 0.14 + 0.95 * Math.sqrt(m);
+      const z = Math.max(px, (0.55 + m * 2) * Math.max(0.75, u));
+      if ((sd * 53.1) % 1 < 0.2 && a > 0.17 && tiny.length < 320) {
+        if (inside || offTable(x, y, 1)) tiny.push({ x, y, z: z * 1.25, a: Math.min(1, 0.3 + a) * dim, c: tint, f: sd * 97, v: 0.9 + 2.6 * ((sd * 11.9) % 1) });
+        return;
+      }
+      c.globalAlpha = Math.min(1, a * 1.05) * dim;
+      c.fillStyle = S.starCol[tint];
+      c.fillRect(x - z / 2, y - z / 2, z, z);
+    });
+    const big = [];
+    for (const [p, q, z, tint] of BIG) {
+      const x = X0 + kx * (W / 2 + p * W);
+      const y = Y0 + ky * (mid + q * W);
+      const s = W * scale * 0.052 * z;
+      if (x < -s || x > screenW + s || y < -s || y > screenH + s) continue;
+      const inside = inRink(x, y, 0);
+      c.globalAlpha = inside ? 0.7 : 0.4;
+      c.drawImage(S.big[tint % 2 ? 'a' : 'b'], x - s, y - s, s * 2, s * 2);
+      if (inRink(x, y, s * 0.3)) big.push({ x, y, s, c: tint % 2 ? 'a' : 'b', f: p * 40 + q * 17, v: 0.7 + z * 0.5 });
+    }
+    c.restore();
+    tiny.sort((a, b) => a.c - b.c); // fewer changes of colour
+    stars = { near, tiny, big, inRink, offTable };
+  }
+
+  // The moving clouds and stars. tm: seconds on the shared clock, times the strength.
+  function drawLiveSky(api, tm) {
+    const { ctx, screenW, screenH, W, H, scale, u } = api;
+    if (nebula.ready()) {
+      if (mask) {
+        nebula.layout(mask.width, mask.height, mask);
+        mask = null;
+      }
+      const at = Date.now() / 1000 / KEY;
+      if (!since) since = performance.now();
+      const fade = Math.min(1, (performance.now() - since) / 400);
+      const n = Math.floor(at);
+      for (let i = 0; i < 2; i++) {
+        const o = keys[(n + i) & 1];
+        if (o.k !== n + i) {
+          const t = (n + i) * KEY * motion;
+          nebula.draw(win, H / 2 / W, t, 1 + 0.15 * Math.min(1.6, motion) * Math.sin((t / 10) * TAU));
+          const c = o.cv.getContext('2d');
+          c.globalCompositeOperation = 'copy';
+          c.drawImage(nebula.cv, 0, 0);
+          o.k = n + i;
+        }
+        ctx.globalAlpha = (i ? at - n : 1 - at + n) * fade;
+        ctx.drawImage(o.cv, 0, 0, screenW, screenH);
+      }
+    }
+    const { near, tiny, big, inRink, offTable } = stars;
+    let col = -1;
+    for (let i = 0; i < tiny.length; i++) {
+      const s = tiny[i];
+      const k = 0.5 + 0.5 * Math.sin(tm * s.v + s.f);
+      const a = s.a * (0.08 + 1.1 * k * k);
+      if (s.c !== col) ctx.fillStyle = S.starCol[(col = s.c)];
+      ctx.globalAlpha = a > 1 ? 1 : a;
+      const z = s.z * (0.8 + 0.5 * k);
+      ctx.fillRect(s.x - z / 2, s.y - z / 2, z, z);
+    }
+    // The near stars wander on a slow loop, all together, over the far ones.
+    const r = W * scale * 0.035 * Math.min(1.6, motion) * Math.sign(api.kx);
+    const dx = r * Math.sin((tm / 37) * TAU);
+    const dy = r * Math.cos((tm / 29) * TAU);
+    for (let i = 0; i < near.length; i++) {
+      const s = near[i];
+      const x = s.x + dx;
+      const y = s.y + dy;
+      let a = s.a;
+      if (!inRink(x, y, s.z * 0.4)) {
+        if (!offTable(x, y, s.z * 0.4)) continue;
+        a *= 0.5;
+      }
+      let z = s.z;
+      if (s.tw) {
+        const k = 0.5 + 0.5 * Math.sin(tm * s.v + s.f);
+        a *= 0.25 + 0.9 * k;
+        z *= 0.85 + 0.6 * k * k;
+      }
+      light(ctx, S.starSpr[s.c], x, y, z, z, a);
+    }
+    for (let i = 0; i < big.length; i++) {
+      const s = big[i];
+      const k = 0.5 + 0.5 * Math.sin(tm * s.v + s.f);
+      light(ctx, S.big[s.c], s.x, s.y, s.s, s.s, 0.55 * k * k);
+    }
+  }
+
+  // Dimmer and far thinner than the puck, and dimmer still near a goal mouth or the puck itself.
+  function drawShot(api, snap, o, wide, bright) {
+    const { ctx, W, H, G, scale, kx, ky, u } = api;
+    const wx = W / 2 + o.p * W;
+    const wy = H + G / 2 + o.q * W;
+    const gd = Math.hypot(Math.max(0, Math.abs(o.p) - 0.18), (H + G / 2) / W - Math.abs(o.q));
+    let a = bright * o.a * clamp((gd - 0.1) / 0.25, 0, 1);
+    if (snap && snap.p) a *= 0.2 + 0.8 * clamp((Math.hypot(wx - snap.p[0], wy - snap.p[1]) / W - 0.08) / 0.14, 0, 1);
+    if (a < 0.01) return;
+    const len = o.len * W * scale;
+    const t = 4.6 * wide * Math.max(0.7, u);
+    ctx.save();
+    ctx.translate(api.sxw(wx), api.syw(wy));
+    ctx.rotate(Math.atan2(o.dq * Math.sign(ky), o.dp * Math.sign(kx)));
+    ctx.globalAlpha = a;
+    ctx.drawImage(S.shoot, -len, -t, len + 2, t * 2);
+    ctx.restore();
+    light(ctx, S.starSpr[3], api.sxw(wx), api.syw(wy), t * 1.9, t * 1.9, a * 0.8);
+  }
+
+  function drawShots(api, snap, tm) {
+    const q = (api.H + api.G / 2) / api.W;
+    // The table on two iPads is twice as long, so it gets a few more.
+    const every = api.solo ? 5.5 : 4;
+    let o = shootingStar(tm, 0, every, 0.85 * motion, 0.5, q, shot);
+    if (o) drawShot(api, snap, o, 1, 0.95);
+    o = shootingStar(tm, 1, 30, 1.9 * motion, 0.85, q, shot);
+    if (o) drawShot(api, snap, o, 1.6, 0.95);
   }
 
   function paintSky(api, c) {
@@ -947,7 +1193,18 @@ export function createSkin() {
 
     paintBg(api, c) {
       if (!S) return false;
-      paintSky(api, c);
+      live = false;
+      if (motion > 0) {
+        if (nebula === undefined || (nebula && nebula.lost && !holds)) nebula = createNebula();
+        live = !!nebula && !nebula.lost;
+        if (live && !holds) {
+          holds = true;
+          nebulaUsers++;
+          clearTimeout(nebulaDrop);
+        }
+      }
+      if (live) paintLiveSky(api, c);
+      else paintSky(api, c);
       c.save();
       c.beginPath();
       api.framePath(c, 0);
@@ -1083,9 +1340,16 @@ export function createSkin() {
       const cx = rx + rw / 2;
       const ccy = api.syw(H + G / 2);
       ctx.globalCompositeOperation = 'lighter';
+      const tm = (Date.now() / 1000) * motion;
+      if (live) {
+        if (nebula.lost) {
+          live = false;
+          api.repaint(); // the painted sky from the next frame on
+        } else drawLiveSky(api, tm);
+      }
 
       // Twinkling stars: a second, brighter star over the painted one, coming and going.
-      const tw = S.tw;
+      const tw = live ? null : S.tw;
       for (let i = 0; tw && i < tw.n; i++) {
         const s = Math.sin(now * tw.v[i] + tw.f[i]);
         if (s < 0.05) continue;
@@ -1098,8 +1362,9 @@ export function createSkin() {
       ctx.rect(rx, ry, rw, rh);
       ctx.clip();
 
-      // The galaxy turns once in five minutes. Wall-clock time, so two iPads agree.
-      const ang = ((Date.now() % 300000) / 300000) * TAU;
+      // The galaxy turns once in 50 seconds, its arms trailing, and its heart once in 31 (in five
+      // minutes on the still sky). Wall-clock time, so two iPads agree.
+      const ang = motion ? -((tm % 50) / 50) * TAU : ((Date.now() % 300000) / 300000) * TAU;
       const gr = W * 0.205 * scale;
       ctx.save();
       ctx.translate(cx, ccy);
@@ -1109,6 +1374,13 @@ export function createSkin() {
       ctx.rotate(ang);
       ctx.globalAlpha = 0.74 + 0.06 * Math.sin(now / 2300);
       ctx.drawImage(galaxy.cv, -gr, -gr, gr * 2, gr * 2);
+      if (motion) {
+        const g = Math.min(1.6, motion) * Math.sin((tm / 7) * TAU);
+        ctx.rotate(-((tm % 31) / 31) * TAU - ang);
+        ctx.globalAlpha = 0.24;
+        ctx.drawImage(galaxy.cv, -gr * 0.5, -gr * 0.5, gr, gr);
+        light(ctx, S.magDot, 0, 0, gr * 0.42, gr * 0.42, 0.13 + 0.12 * g);
+      }
       ctx.restore();
 
       // Small moons on the orbits.
@@ -1164,10 +1436,11 @@ export function createSkin() {
         light(ctx, S.trail[dust.c[i]], dust.x[i], dust.y[i], z, z, Math.min(1, t * 1.7));
       }
 
-      // A shooting star every eleven seconds, at a new place each time.
+      // Shooting stars; on the still sky one every eleven seconds, at a new place each time.
+      if (motion) drawShots(api, snap, tm);
       const lap = 11000;
       const n = Math.floor(now / lap);
-      const t = (now - n * lap) / 620;
+      const t = motion ? 1 : (now - n * lap) / 620;
       if (t < 1) {
         const h = Math.imul(n + 11, 2654435761) >>> 0;
         const a = 0.35 + ((h & 255) / 255) * 0.6 + (h & 256 ? Math.PI / 2 : 0);
@@ -1569,6 +1842,17 @@ export function createSkin() {
 
     destroy() {
       S = null;
+      for (const o of keys) if (o.cv) o.cv.width = 0;
+      if (!holds) return;
+      holds = false;
+      // The next view (a scene change, a seam-gap step) usually follows at once and wants it again.
+      if (--nebulaUsers > 0) return;
+      clearTimeout(nebulaDrop);
+      nebulaDrop = setTimeout(() => {
+        if (nebulaUsers > 0 || !nebula) return;
+        nebula.destroy();
+        nebula = undefined;
+      }, 4000);
     },
   };
 }

@@ -38,3 +38,29 @@ export const FONT = {
   serif: '"Hoefler Text", Baskerville, "Baskerville Old Face", Georgia, serif',
   chalk: 'Chalkduster, "Marker Felt", "Bradley Hand", cursive',
 };
+
+// ---------------------------------------------------------------- scenes
+
+/** The scenes, in the order of the tuning's `scene` (CONTRACT-scenes): 0 the Walnut Bar, 1 deep space. */
+export const LOOKS = ['Classic', 'Cosmic'];
+
+/** How much the Cosmic sky moves: 1 as shipped, 0 stands still, 2 double (speeds, the breath, how often a star falls). */
+export const COSMIC_MOTION = 1;
+
+/** The Cosmic colours, [r, g, b] 0..255: the neon of the collection's other Cosmic scenes. */
+export const COSMIC = {
+  cyan: [64, 236, 255],
+  mag: [255, 62, 206],
+  vio: [150, 104, 255],
+  lime: [226, 255, 96],
+  amber: [255, 176, 72],
+  white: [240, 250, 255],
+  glass: [5, 5, 20], // the smoked glass and the black gloss of the rails
+  bg: '#04020c',
+};
+
+/** The Cosmic pucks: seat 0 pale ice that glows, seat 1 near black with a glowing rim, so they differ by lightness. */
+export const COSMIC_PUCK = [
+  { name: 'ice', fill: '#e4fbff', edge: '#8fd6ec', body: '#c9f2ff', glow: COSMIC.cyan },
+  { name: 'void', fill: '#1d0b33', edge: '#0a0316', body: '#150726', glow: COSMIC.mag },
+];

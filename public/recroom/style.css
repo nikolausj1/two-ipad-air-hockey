@@ -455,3 +455,30 @@ button { font-family: var(--serif); font-variant-numeric: lining-nums; }
   .wait-code { font-size: 46px; }
   .tune-row { grid-template-columns: 1fr 1.2fr 3.5em; }
 }
+
+/* Shuffleboard's Cosmic scene (main.js, dressHud): the same scoreboard as dark glass with a neon edge. */
+body.rr-shuf-cosmic { background: #04020c; }
+body.rr-shuf-cosmic .hud {
+  --slate: rgba(8, 6, 26, 0.9);
+  --slate-light: rgba(70, 48, 150, 0.3);
+  --walnut: #3a2a86;
+  --brass: #8f7cff;
+  --brass-light: #e2ff60;
+  --brass-dark: rgba(64, 236, 255, 0.75);
+  --chalk: #f2f6ff;
+  --dim: #b9b4ea;
+  --chalk-font: ui-rounded, "SF Pro Rounded", "Avenir Next", "Helvetica Neue", sans-serif;
+  font-weight: 600;
+}
+body.rr-shuf-cosmic .hud :is(.hud-bar, .hud-card, .hud-banner, .hud-over-card) {
+  background: radial-gradient(60% 90% at 20% 10%, var(--slate-light), rgba(0, 0, 0, 0) 75%), var(--slate);
+  border-width: 1px;
+  box-shadow: 0 0 0 1px rgba(64, 236, 255, 0.35), 0 0 16px rgba(150, 104, 255, 0.45), inset 0 0 14px rgba(150, 104, 255, 0.18);
+}
+body.rr-shuf-cosmic .hud .hud-card { border-radius: 14px; }
+body.rr-shuf-cosmic .hud :is(.hud-score, .hud-over-score) { font-family: var(--chalk-font); font-weight: 700; }
+/* the puck dots: ice for seat 0, dark with a pink rim for seat 1 */
+body.rr-shuf-cosmic .hud .hud-dot:not(.used) .body { stroke: #ffffff; }
+body.rr-shuf-cosmic .hud .hud-dot[style*="efe3c4"] { --c: #c9f4ff !important; }
+body.rr-shuf-cosmic .hud .hud-dot:not([style*="efe3c4"]) { --c: #1d0b33 !important; }
+body.rr-shuf-cosmic .hud .hud-dot:not([style*="efe3c4"]):not(.used) .body { stroke: #ff5ad2; stroke-width: 1.8; }

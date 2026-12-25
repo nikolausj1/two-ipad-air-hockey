@@ -18,6 +18,7 @@ import { NAME, TAGLINE } from './games/alley/name.js';
 import { NAME as HOOPS_NAME, TAGLINE as HOOPS_TAGLINE } from './games/hoops/name.js';
 import { NAME as TT_NAME, TAGLINE as TT_TAGLINE } from './games/tabletennis/name.js';
 import { createMenuLooks, ACCENTS } from './menu/looks.js';
+import { LOOKS as SHUFFLE_LOOKS } from './games/shuffleboard/theme.js';
 import { LOOKS as BOWL_LOOKS } from './games/bowling/tuning.js';
 import { LOOKS as DART_LOOKS } from './games/darts/tuning.js';
 import { LOOKS as CORN_LOOKS } from './games/cornhole/tuning.js';
@@ -36,15 +37,15 @@ const DEFAULT_GAME = 'shuffleboard';
 const DART_GAMES = ['301', '501', '701', 'cricket', 'clock', 'countup'];
 const DEFAULT_DART_GAME = '501';
 const LEVELS = ['easy', 'medium', 'hard'];
-// Shuffleboard's saved tuning (main.js reads and writes it); its `view3d` is the view the game last used.
+// Shuffleboard's saved tuning (main.js reads and writes it); its `scene` and `view3d` are the scene and view the game last used.
 export const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller pucks
 // The games with scenes (CONTRACT-scenes): the row's label, the names, and for the games that keep
 // their scene in their own saved tuning, where to read it (`saved`, and `field` when it is not `look`)
-// before this iPad has chosen here. Shuffleboard's "scene" is its view: overhead, first person, or the long table (First person; a saved 2 is choice 1).
+// before this iPad has chosen here.
 // `art`: the set-up screen's picture for each name, in the same order (setup-art/, CONTRACT.md section 47).
-// `caps`: a short line under each name, on a View row only (shuffleboard's row is one).
+// `caps`: a short line under each name, on a View row only.
 export const SCENES = {
-  shuffleboard: { label: 'View', names: ['Overhead', 'First person'], saved: TUNING_KEY, field: 'view3d', art: ['shuffle-overhead', 'shuffle-fp'], caps: ['From above', 'Down the table'] },
+  shuffleboard: { label: 'Scene', names: SHUFFLE_LOOKS, saved: TUNING_KEY, field: 'scene', art: ['shuffle-classic', 'shuffle-cosmic'] },
   bowling: { label: 'Scene', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1', art: ['bowl-fifties', 'bowl-seventies', 'bowl-cosmic'] },
   darts: { label: 'Scene', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1', art: ['darts-pub', 'darts-arcade', 'darts-cosmic'] },
   cornhole: { label: 'Scene', names: CORN_LOOKS, art: ['scene-corn-backyard', 'scene-corn-beach', 'scene-corn-cosmic'] },
@@ -105,6 +106,7 @@ const PICKS = {
 // row is offered (two iPads, one iPad), and `pass: false` leaves it off for two players on one screen.
 // `art` and `caps`: the set-up screen's pictures and the line under each name, as for SCENES. Every one is a View row.
 export const STYLES = {
+  shuffleboard: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: true, art: ['shuffle-overhead', 'shuffle-fp'], caps: ['From above', 'Down the table'] },
   hoops: { label: 'View', names: ['Close up', 'First person'], def: 0, duo: true, one: true, art: ['view-hoops-close', 'view-hoops-fp'], caps: ['The hoop fills the screen', 'Standing at the rail'] },
   bowling: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: true, art: ['view-bowl-over', 'view-bowl-fp'], caps: ['From above', 'Down the lane'] },
   darts: { label: 'View', names: ['Overhead', 'First person'], def: 0, duo: true, one: true, art: ['view-darts-over', 'view-darts-fp'], caps: ['From above', 'From behind the dart'] },
@@ -167,30 +169,34 @@ export function watchPictures(root, p) {
 }
 
 /** Which meaning the saved style numbers have (see cleanStyles). */
-const STYLES_REV = 2;
+const STYLES_REV = 3;
 
 /** The style chosen for each game on this iPad: an index, or null where none has been chosen here yet. */
-function cleanStyles(v, rev) {
+function cleanStyles(v, rev, looks) {
   const src = v && typeof v === 'object' ? v : {};
   const out = {};
   for (const g of Object.keys(STYLES)) {
     let n = src[g] === null || src[g] === undefined ? NaN : Number(src[g]);
     // Pop-A-Shot's choices were Own hoop, Flat and One view; they are the views Classic and 3D now, so
     // a number saved before then (settings without `stylesRev` 2) means something else and is dropped.
-    if (g === 'hoops' && rev !== STYLES_REV) n = NaN;
-    if (g === 'shuffleboard' && n === 2) n = 1; // the long table was choice 2 last round: it is First person now
+    if (g === 'hoops' && !(rev >= 2)) n = NaN;
+    if (g === 'shuffleboard') {
+      // Before `stylesRev` 3 shuffleboard's view was kept with the scenes (its scene now has that place).
+      if (!(rev >= 3)) n = looks && Number.isInteger(looks[g]) ? looks[g] : NaN;
+      if (n === 2) n = 1; // the long table was choice 2 once: it is First person now
+    }
     out[g] = Number.isInteger(n) && n >= 0 && n < STYLES[g].names.length ? n : null;
   }
   return out;
 }
 
 /** The scene chosen for each game on this iPad: an index, or null where none has been chosen here yet. */
-function cleanLooks(v, place) {
+function cleanLooks(v, place, rev) {
   const src = v && typeof v === 'object' ? v : {};
   const out = {};
   for (const g of Object.keys(SCENES)) {
     let n = src[g] === null || src[g] === undefined ? NaN : Number(src[g]);
-    if (g === 'shuffleboard' && n === 2) n = 1; // the long table was choice 2 last round: it is First person now
+    if (g === 'shuffleboard' && !(rev >= 3)) n = NaN; // it was the view then: see cleanStyles
     out[g] = Number.isInteger(n) && n >= 0 && n < SCENES[g].names.length ? n : null;
   }
   // An iPad that chose where cornhole is played before there were scenes: the arcade's room is the blacklight one now.
@@ -217,8 +223,8 @@ function sanitize(s) {
     dartGame: DART_GAMES.includes(src.dartGame) ? src.dartGame : DEFAULT_DART_GAME,
     dartCricket: src.dartCricket === 'quick' ? 'quick' : 'points',
     dartSolo: src.dartSolo === 'bot' ? 'bot' : 'score',
-    looks: cleanLooks(src.looks, src.place), // the scene of each game that has scenes
-    styles: cleanStyles(src.styles, src.stylesRev), // the style of each game that has styles
+    looks: cleanLooks(src.looks, src.place, src.stylesRev), // the scene of each game that has scenes
+    styles: cleanStyles(src.styles, src.stylesRev, src.looks), // the style of each game that has styles
     stylesRev: STYLES_REV,
     cornSolo: src.cornSolo === 'score' ? 'score' : 'bot',
     ahTarget: AH_TARGETS.includes(Math.round(Number(src.ahTarget))) ? Math.round(Number(src.ahTarget)) : 7,
@@ -649,8 +655,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (Number.isInteger(own) && own >= 0 && own < sc.names.length) return own;
     if (sc.saved) {
       try {
-        let n = Number((JSON.parse(localStorage.getItem(sc.saved)) || {})[sc.field || 'look']);
-        if (game === 'shuffleboard' && n === 2) n = 1; // saved view3d 2 (the long table) is choice 1; a saved 1 is choice 1 already
+        const n = Number((JSON.parse(localStorage.getItem(sc.saved)) || {})[sc.field || 'look']);
         if (Number.isInteger(n) && n >= 0 && n < sc.names.length) return n;
       } catch {
         /* nothing saved, or storage is off */
@@ -668,6 +673,14 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (!st || !(duo ? st.duo : st.one)) return undefined;
     const own = settings.styles ? settings.styles[game] : null;
     if (Number.isInteger(own) && own >= 0 && own < st.names.length) return own;
+    if (game === 'shuffleboard') {
+      // Not chosen here yet: the view its own saved tuning holds (`view3d` 1 or 2 is First person).
+      try {
+        if (Number((JSON.parse(localStorage.getItem(TUNING_KEY)) || {}).view3d) > 0) return 1;
+      } catch {
+        /* nothing saved, or storage is off */
+      }
+    }
     return typeof st.def === 'object' ? st.def[duo ? 'duo' : 'one'] : st.def;
   }
 
@@ -699,8 +712,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       pass: (bowling || darts || corn || ah || tt) && mode === 'solo' && way === 'pass', // bowling, darts, cornhole, air hockey or ping pong, one iPad, two players
       frames: settings.frames, // a guest's is ignored: the host's cfg decides
       wind: corn && windOn(), // cornhole's breeze
-      style: styleOf(game, mode !== 'solo'), // the style, for a game that has styles here
-      look: lookOf(game || (mode === 'solo' ? 'shuffleboard' : null)), // the scene (shuffleboard: its view), for a game that has scenes
+      style: styleOf(game || (mode === 'solo' ? 'shuffleboard' : null), mode !== 'solo'), // the style, for a game that has styles here
+      look: lookOf(game || (mode === 'solo' ? 'shuffleboard' : null)), // the scene, for a game that has scenes
     };
     if (darts) session.darts = dartsConfig();
     if (ah) session.ah = ahConfig();

@@ -112,13 +112,13 @@ export const SCHEMES = [
     clear: false,
   },
   {
-    // A UV room: a near-black violet deck, neon bands that fluoresce (the glow map is painted in
-    // board.js from `glow`), a glowing ring round the hole, glowing edges.
+    // A UV room: the deck is a piece of space in fluorescent paint (spacedeck.js: a galaxy round the
+    // hole, nebula, stars), with neon trim, a glowing ring round the hole, glowing edges.
     name: 'Cosmic',
     deck: [0.035, 0.02, 0.08],
-    bands: [[1.0, 0.2, 0.78], [0.18, 0.92, 1.0], [0.7, 1.0, 0.16]], // magenta, cyan, lime
+    bands: [[0.7, 1.0, 0.16], [1.0, 0.2, 0.78]], // the trim: lime at the edge, magenta inside it
     ring: [0.18, 0.92, 1.0],
-    frame: { paint: [0.04, 0.025, 0.09], edge: [0.55, 0.22, 1.0] }, // `edge`: the frame's arrises glow
+    frame: { paint: [0.05, 0.03, 0.12], edge: [0.55, 0.22, 1.0] }, // `edge`: the frame's arrises glow
     clear: false,
     glow: true,
   },

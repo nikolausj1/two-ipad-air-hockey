@@ -417,6 +417,8 @@ ${GLSL}
 ${BOARD_GLSL}
 uniform sampler2D uDeck;
 uniform sampler2D uGlow;  // the deck's fluorescent paint (blacklight): rgb glow, a halo; black elsewhere
+uniform float uGlowK;     // the paint's glow, a slow shimmer about 1 (blacklight)
+uniform float uSpace;     // 1: the whole board is painted as a piece of space (its frame, its cut edges and the hole too)
 uniform vec3 uEdgeGlow;   // the frame's arrises glow in this colour (linear; 0 outside the blacklight scene)
 uniform vec4 uDeckDim;   // width, length along the slope, hole centre along the slope, hole radius
 uniform vec4 uFrameFin;  // frame colour (linear) and 1 painted / 0 stained
@@ -483,12 +485,19 @@ void main() {
     bk = 0.00055;
     // under UV the neon paint glows on its own; where it has chipped or scuffed thin it glows less
     vec4 gl = texture(uGlow, tuv);
-    emit = gl.rgb * gl.a * (0.7 * cover * (1.0 - 0.45 * smoothstep(0.2, 0.9, scuff)) + 0.12);
+    emit = gl.rgb * gl.a * (0.7 * cover * (1.0 - 0.45 * smoothstep(0.2, 0.9, scuff)) + 0.12) * uGlowK;
+    if (uSpace > 0.5) albedo = mix(vec3(0.02, 0.012, 0.05), pc, cover); // chipped to its dark primer, not to bare wood
   } else if (mat == 1) {
     // raw ply: the cut edges and the underside
     albedo = plyEdge(vUV.x, vUV.y) * 0.85;
     gloss = 0.05; specK = 0.05;
     if (N.z < -0.5) { albedo = plyColour(plyFigure(vUV), 0.4) * 0.6; ao = 0.3; } // underside
+    if (uSpace > 0.5) {
+      // painted: the cut edge a line of neon under the deck's border, the underside the frame's dark violet
+      bool side = N.z > -0.5;
+      albedo = uFrameFin.rgb * (side ? 1.0 : 0.6);
+      emit = side ? uEdgeGlow * 0.75 * uGlowK : vec3(0.0);
+    }
   } else if (mat == 2) {
     // the frame and legs: pine 2x4s, painted or stained
     float g = pineFigure(vUV.x, vEx.yz, vEx.w);
@@ -508,6 +517,20 @@ void main() {
       h = g;
     }
     bk = 0.0003;
+    if (uSpace > 0.5) {
+      // the deck's paint carried on down the rails, dimmer; the legs plain dark violet with a glowing edge
+      float ar = 1.0 - smoothstep(0.82, 0.97, max(max(abs(N.x), abs(N.y)), abs(N.z)));
+      bool sideRail = abs(vEx.w - 0.13) < 0.01 || abs(vEx.w - 0.71) < 0.01, endRail = abs(vEx.w - 0.37) < 0.01 || abs(vEx.w - 0.53) < 0.01;
+      vec2 q = sideRail ? vec2(vEx.w < 0.4 ? 0.84 - 0.6 * (0.0445 - vEx.y) : 0.16 + 0.6 * (0.0445 - vEx.y), clamp(vUV.x / uDeckDim.y + 0.5, 0.07, 0.93))
+        : vec2(clamp(vUV.x / uDeckDim.x + 0.5, 0.14, 0.86), vEx.w < 0.45 ? 0.06 + 0.8 * (0.0445 - vEx.z) : 0.94);
+      vec3 pt = sideRail || endRail ? texture(uGlow, q).rgb : vec3(0.0);
+      albedo = uFrameFin.rgb + pt * 0.3;
+      // only what faces out is painted: the inside, seen through the hole, stays dark
+      float outw = sideRail ? step(0.0, vEx.w < 0.4 ? N.x : -N.x) : endRail ? step(0.0, vEx.w < 0.45 ? -N.y : N.y) : 0.4;
+      albedo *= 0.15 + 0.85 * outw;
+      emit = (pt * 0.4 + uEdgeGlow * smoothstep(0.55, 0.93, ar) * 0.8) * uGlowK * outw;
+      gloss = 0.42; specK = 0.45; h = 0.0;
+    }
     // the legs and rails meet the grass: damp and darker at the foot
     albedo *= mix(0.55, 1.0, smoothstep(0.0, 0.05, vPos.z));
   } else if (mat == 3) {
@@ -522,6 +545,11 @@ void main() {
     ao = mix(1.0, 0.25, smoothstep(0.0, 0.02, depth));
     gloss = 0.12; specK = 0.1;
     emit = vec3(1.0, 0.5, 0.18) * uHoleGlow * 0.5 * smoothstep(0.004, 0.018, depth);
+    if (uSpace > 0.5) {
+      // the rim catches the ring's light, then nothing: the dark heart of the galaxy
+      albedo = vec3(0.012, 0.008, 0.03);
+      emit = uEdgeGlow * 0.5 * (1.0 - smoothstep(0.002, 0.011, depth)) + vec3(0.1, 0.62, 1.0) * uHoleGlow * 0.8 * smoothstep(0.004, 0.018, depth);
+    }
   } else {
     // steel: a galvanised bolt head
     albedo = vec3(0.45, 0.45, 0.46) * (0.8 + 0.3 * vnoise(vPos.xy * 900.0));
@@ -724,6 +752,8 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     fillDir[0] = d[0] / l; fillDir[1] = d[1] / l; fillDir[2] = d[2] / l;
     const p = LIGHT.pool || [0, 0, 0, 1];
     pool[0] = p[0]; pool[1] = p[1]; pool[2] = p[2]; pool[3] = p[3];
+    // the Far view: the UV tubes reach from the thrower to the board where it stands
+    if (LIGHT.pool && geo && geo.shift) { pool[1] += geo.shift * 0.75; pool[2] += geo.shift * 0.75; }
   }
   lightDirs();
   let shadowTexel = 1 / shadowSize;
@@ -731,6 +761,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
   const pileAt = { x: 0.31, y: -0.16 };
   let used = 0; // bag slots filled this frame
   let anyChanged = false;
+  let shadowUsed = -1; // how many bags are in the shadow map, where it can be kept (-1: draw it)
 
   function init() {
     kit = createKit(canvas, {
@@ -848,6 +879,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
   // The key light's box (x0, x1, y0, y1, z1): for the yard, from behind the thrower to past the
   // board, up to the lights.
   function fitShadow(box) {
+    shadowUsed = -1;
     const c = [0, 1.0, 0.4];
     const e = [c[0] + keyDir[0] * 10, c[1] + keyDir[1] * 10, c[2] + keyDir[2] * 10];
     mat4.lookAt(e, c, [0, 0, 1], lightView);
@@ -997,10 +1029,54 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     depth: null,
     timeS: 0,
     wind: 0,
+    cam: null,
+    drawMirror: null,
     bindLighting: (p) => setLighting(p),
     bindGround: (p, model) => bindGround(p, model),
     geo: null,
   };
+
+  // The bags seen again in a glass floor (arcade.js): upside down under it, those that are over it
+  // (centre past y0), before the floor is drawn over them.
+  const mirM = new Float32Array(16);
+  propsU.drawMirror = (y0) => {
+    let any = false;
+    for (let k = 0; k < used; k++) if (blobs[k * 4 + 1] > y0) any = true;
+    if (!any) return;
+    mirM.set(vpM);
+    for (let i = 8; i < 12; i++) mirM[i] = -vpM[i];
+    drawBags(mirM, y0, 0.3);
+  };
+
+  /** The bags (those past y0), `level` of their brightness. */
+  function drawBags(vp, y0, level) {
+    const p = res.pBag;
+    p.use();
+    setLighting(p);
+    if (level < 1) gl.uniform1f(p.u.uKExposure, LIGHT.exposure * level);
+    gl.uniformMatrix4fv(p.u.uVP, false, vp);
+    kit.bindTexture(p.u.uCloth, 0, res.cloth.tex, gl.TEXTURE_2D_ARRAY);
+    if (SCHEMES[lookI].glow) gl.uniform4f(p.u.uUVBag, UV_BAG.sat, UV_BAG.base, UV_BAG.gain, UV_BAG.k);
+    else gl.uniform4f(p.u.uUVBag, 0, 0, 0, 0);
+    for (let k = 0; k < used; k++) {
+      if (slotFade[k] <= 0 || blobs[k * 4 + 1] <= y0) continue;
+      gl.uniform1f(p.u.uLayer, slotStyle[k]);
+      gl.uniform1f(p.u.uFade, slotFade[k]);
+      gl.uniform1f(p.u.uSeed, slotSeed[k]);
+      res.bags.draw(gl.TRIANGLES, mesher.I, k * mesher.I);
+    }
+  }
+
+  // Does this screen show any of the picture above the picture line of ground point y (the far side of it)?
+  function seesPast(y, lane) {
+    if (lane.angle % Math.PI !== 0) return true; // the table is turning
+    const v = project(cam, 0, y, 0, tmpP).v;
+    for (let i = 0; i < 4; i++) {
+      lane.screenToLane(i & 1 ? cw : 0, i & 2 ? ch : 0, tmpL);
+      if (tmpL.y < v) return true;
+    }
+    return false;
+  }
 
   /**
    * One frame.
@@ -1014,6 +1090,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     if (!r.stage || r.stage.id !== placeI) makeStage();
     const st = r.stage;
     const props = st.props;
+    if (props.setSeen) props.setSeen(seesPast(props.edgeY, model.lane));
     const moving = props.update ? props.update(model, model.timeS || 0) : false;
     const sig = signature(model) + cw * 0.001 + ch * 0.0007 + canvas.width * 1e-6;
     if (!dirty && !moving && sig === lastSig) return;
@@ -1038,7 +1115,9 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     gl.disable(gl.CULL_FACE);
     gl.disable(gl.BLEND);
 
-    // ---- the key light's shadow map ----
+    // ---- the key light's shadow map (kept when only the scenery moved and none of it casts) ----
+    if (props.casters !== false || anyChanged || used !== shadowUsed) {
+    shadowUsed = props.casters === false ? used : -1;
     r.shadow.begin();
     gl.colorMask(false, false, false, false);
     gl.enable(gl.POLYGON_OFFSET_FILL);
@@ -1053,6 +1132,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     props.draw('shadow', propsU, model);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.colorMask(true, true, true, true);
+    }
 
     // ---- the picture ----
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1066,6 +1146,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     eye[0] = cam.ex; eye[1] = cam.ey; eye[2] = cam.ez;
 
     propsU.geo = geo;
+    propsU.cam = cam;
     if (st.id !== 'yard') {
       // the place's own floor
       propsU.viewProj = vpM;
@@ -1103,6 +1184,8 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     kit.bindTexture(b.u.uDeck, 0, r.deckTex);
     kit.bindTexture(b.u.uGlow, 1, r.glowTex);
     gl.uniform3fv(b.u.uEdgeGlow, frameGlow(lookI));
+    gl.uniform1f(b.u.uSpace, SCHEMES[lookI].glow ? 1 : 0);
+    gl.uniform1f(b.u.uGlowK, props.glow == null ? 1 : props.glow);
     const F = deckFrame(geo);
     gl.uniform4f(b.u.uDeckDim, F.w, F.len, F.sh, geo.holeR);
     const ff = frameFinish(lookI);
@@ -1112,22 +1195,7 @@ export function createView({ canvas, tuning, look = 0, shadowSize = 2048, place 
     r.board.draw();
 
     // the bags
-    if (used) {
-      const p = r.pBag;
-      p.use();
-      setLighting(p);
-      gl.uniformMatrix4fv(p.u.uVP, false, vpM);
-      kit.bindTexture(p.u.uCloth, 0, r.cloth.tex, gl.TEXTURE_2D_ARRAY);
-      if (SCHEMES[lookI].glow) gl.uniform4f(p.u.uUVBag, UV_BAG.sat, UV_BAG.base, UV_BAG.gain, UV_BAG.k);
-      else gl.uniform4f(p.u.uUVBag, 0, 0, 0, 0);
-      for (let k = 0; k < used; k++) {
-        if (slotFade[k] <= 0) continue;
-        gl.uniform1f(p.u.uLayer, slotStyle[k]);
-        gl.uniform1f(p.u.uFade, slotFade[k]);
-        gl.uniform1f(p.u.uSeed, slotSeed[k]);
-        r.bags.draw(gl.TRIANGLES, mesher.I, k * mesher.I);
-      }
-    }
+    if (used) drawBags(vpM, -1e9, 1);
 
     propsU.viewProj = vpM;
     props.draw('colour', propsU, model);

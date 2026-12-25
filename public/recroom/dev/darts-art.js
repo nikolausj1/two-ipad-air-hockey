@@ -1,4 +1,6 @@
 // Dev page for the darts view: the three looks on hand-made fake states.
+// Cosmic's effects: scene=hit (an ordinary dart), hitbig (a treble 20), hitbull, max (a 180), each at t ms after the
+// dart landed; skyt=<s> pins the sky's clock; guest=1 draws the far screen as the guest's iPad has it, turned half round.
 // Options (URL): look=0|1|2|all, scene=<name>, t=<ms>, screen=far|near|both, half=1 (one iPad: the whole
 // table at half size) or mode=two|solo, dpr=1|2, shot=1 (no controls), play=1, w=<css width of a canvas>,
 // zoom=board|mat|holder|lamp|shelf (a 2.2x close view), set=0|1|2 (the thrower's house darts), now=<ms> (freeze the clock),
@@ -13,7 +15,8 @@ import { createView } from '../games/darts/view.js';
 
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search);
-const SCENES = ['empty', 'flickmat', 'three', 'flight', 'bounce', 'pull', 'intro', 'label', 'full', 'rest'];
+const SCENES = ['empty', 'flickmat', 'three', 'flight', 'bounce', 'pull', 'intro', 'label', 'full', 'rest', 'hit', 'hitbig', 'hitbull', 'max'];
+if (qs.has('skyt')) window.__skyT = Number(qs.get('skyt'));
 
 const state = {
   look: qs.get('look') || 'all',
@@ -154,6 +157,19 @@ function makeModel(rig, now) {
       m.label = { x: m.darts[0].x, y: m.darts[0].y, text: 'T20', t: Math.min(LABEL_MS, t * 0.4) };
       m.holder.left = 0;
       break;
+    case 'hit':
+    case 'hitbig':
+    case 'hitbull':
+    case 'max': {
+      const at = { hit: ['single', 5, '5'], hitbig: ['treble', 20, 'T20'], hitbull: ['bull', 25, 'BULL'], max: ['treble', 20, 'T20'] }[state.scene];
+      const p = tp(at[0], at[1], 3, -2);
+      m.darts = state.scene === 'max' ? [stuck(tp('treble', 20, -22, 6), 0), stuck(tp('treble', 20, 25, 4), 1), stuck(p, 2)] : [stuck(p, 2)];
+      m.hit = { x: p.x, y: p.y, ring: at[0], big: state.scene !== 'hit', seed: 1154, t };
+      if (state.scene === 'max') m.shower = { t };
+      m.label = { x: p.x, y: p.y, text: at[2], t: Math.min(LABEL_MS, t) };
+      m.holder.left = 0;
+      break;
+    }
     case 'full':
       m.darts = three();
       m.aim = tp('single', 18);
@@ -199,6 +215,9 @@ function frame(now) {
       if (zf) {
         const { z, cx, cy } = zf(g);
         ctx.setTransform(dpr * z, 0, 0, dpr * z, (410 - cx * z) * dpr, (590 - cy * z) * dpr);
+      } else if (rig.screen === 'far' && qs.get('guest') === '1') {
+        ctx.setTransform(-dpr, 0, 0, -dpr, g.W * dpr, g.H * dpr);
+        model.room = { x: g.W * dpr, y: g.H * dpr, k: -dpr };
       } else ctx.setTransform(dpr, 0, 0, dpr, 0, -off * dpr);
     }
     rig.view.draw(ctx, model);

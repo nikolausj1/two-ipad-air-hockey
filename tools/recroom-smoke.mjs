@@ -3,6 +3,7 @@
 import { TUNING, TUNING_META, sanitizeTuning, laneGeometry } from '../public/recroom/tuning.js';
 import { createSim, DT, FALL_S, ST } from '../public/recroom/games/shuffleboard/sim.js';
 import { createTurns, PHASE } from '../public/recroom/turns.js';
+import { LOOKS, COSMIC_MOTION } from '../public/recroom/games/shuffleboard/theme.js';
 import { PUCKS_EACH, TARGETS, DEFAULT_TARGET, puckValue, scoreRound, createMatch } from '../public/recroom/games/shuffleboard/rules.js';
 // These checks are the Table rules (the original scoring); the Difference rule has its own test, tools/recroom-shuffle-rules-test.mjs.
 const scoreTable = (geo, pucks) => scoreRound(geo, pucks, 'table');
@@ -479,6 +480,8 @@ function rest(sim, owner, x, y) {
   check(JSON.stringify(sanitizeTuning(null)) === def && JSON.stringify(sanitizeTuning(42)) === def && JSON.stringify(sanitizeTuning('s')) === def, 'sanitizeTuning: survives null and non-objects');
   check(!('shotsPerRound' in TUNING) && TUNING.summaryMs === 3500 && TUNING_META.some((m) => m.key === 'summaryMs' && m.min === 1000 && m.max === 8000 && m.step === 100) && !TUNING_META.some((m) => m.key === 'shotsPerRound'), 'tuning: shotsPerRound is gone, summaryMs 3500 has a 1000 to 8000 slider');
   check(sanitizeTuning({ summaryMs: 99999 }).summaryMs === 8000 && !('shotsPerRound' in sanitizeTuning({ shotsPerRound: 3 })), 'sanitizeTuning: clamps summaryMs and drops shotsPerRound');
+  check(TUNING.scene === 0 && sanitizeTuning({ scene: 1 }).scene === 1 && [undefined, null, '1', true, 2, -1, 0.5, NaN].every((v) => sanitizeTuning({ scene: v }).scene === 0), 'sanitizeTuning: scene is 0 or 1, and anything else (or an old save) is Classic');
+  check(LOOKS.join() === 'Classic,Cosmic' && COSMIC_MOTION >= 0, 'theme: the two scenes, in the order of the tuning');
   check(TUNING_META.every((m) => m.key in TUNING && m.min < m.max && m.step > 0), 'TUNING_META: entries are valid');
 }
 

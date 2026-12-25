@@ -814,3 +814,20 @@ in Far (empty board, 400 throws): easy 12.0% in the hole, medium 25.8%, hard 53.
 the moved board, the picture at three sizes, one iPad and a phone, the flick sweep against Classic, the slip, the breeze, a long
 throw on the grass, and two tables agreeing and changing the view from either side). `recroom-cornhole-bot-test.mjs --far` runs the
 computer's rates in Far (slow, so a separate run).
+
+## As built: the Cosmic board and the open far end (2026-12-24)
+
+The owner: "cornhole: make the board space/galaxy/nebula themed. Remove the games behind the board (or at least move them back)". Backyard and Beach are untouched (10 of 12 comparison stills identical; two Beach Near stills differ by one pixel by one colour level, cause not found).
+
+- **The board (`spacedeck.js`, `board.js`, `theme.js`):** the deck is fluorescent paint of a spiral galaxy whose dark heart is the hole, with nebula and stars, a cyan ring round the hole and lime and magenta edges; the sides and legs match. It is paint: it does not move. All six cosmic bags were checked lying on it; the deck was toned down for the purple Star field bag, which is still the weakest.
+- **Behind the board (`arcade.js`, `sky.js`, `placekit.js`, `keepout.js`):** the carpet ends at a lit strip 11 cm behind the board. Beyond it the floor is glass over moving space (`sky.js`: nebula, a galaxy, stars, shooting stars; it uses `games/hoops/cosmic.js` `makeCosmicTextures`). The counter, stools, cup and fan are gone. Six dim cabinets stand far to the left and right. Chevrons of light in the glass, left of the board, show the breeze.
+- **`COSMIC_MOTION`** is exported from `sky.js` (1 as shipped, 0 still, 2 double). Reduced motion is completely still.
+- **Where a long bag stops:** on the glass, in view, the same on both iPads. `tools/recroom-cornhole-far-test.mjs` changed one check to match: past the board and short of the cabinets, where it said "stops at the cabinets". Cosmic test F1 passes but its label still says "arcade fan".
+- The set-up picture `setup-art/scene-corn-cosmic.jpg` is retaken.
+
+**Checked (2026-12-24):** the seven `recroom-cornhole-*` test files and the smoke test (lead and builder); Cosmic Near and Far and Backyard started through the real lobby in headless Chrome with no errors (lead). **Not proven:** 60 frames a second (a bag in flight measured 19.1 ms before and 21.7 ms after in Near, 17.4 and 16.2 in Far, on a very busy Mac). **Not checked:** an iPad, Safari.
+
+**Known weak points:** Near on two iPads shows only a sliver of sky. A very long Near bag still leaves the picture, as in every scene. The carpet is still busy. Far on one iPad cuts the side cabinets off at the edges.
+
+**The idle sky in the app (2026-12-24, lead).** In the Mac build of the app (WebKit, as on the iPads) the Cosmic scene at rest had 25 to 35% of frames late (over 20 ms) with the sky redrawn 30 times a second, against 2 to 7% in the build before this section's changes; Backyard has about 19% in both builds on the same loaded Mac. Leaving the sky's own drawing out changed nothing: a whole picture of this scene is what costs, and the late frames go with how often it is drawn. So `IDLE_FPS` in `arcade.js` is 15, and 30 (`STAR_FPS`) only while a shooting star flies (`sky.flying`). Measured after that: about 17% late. What in the scene's picture is heavier than before was not found. Not known on an iPad.
+

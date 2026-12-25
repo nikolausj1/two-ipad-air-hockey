@@ -144,3 +144,17 @@ Shuffleboard has no style row: its view is the scene row, now three names, `Over
   is gone from the menu; shuffleboard always plays Difference.
 - Darts' bounce-outs are a button in the in-game menu (`#m-bounce`), from `play.bounceOuts` and
   `play.setBounceOuts(on)`. Off by default; not on the set-up screen.
+
+## 8. Shuffleboard has a scene: Classic and Cosmic (as built, 2026-12-24)
+
+The owner: "shuffle board: add cosmic theme". This replaces what sections 4 and 6 say about Shuffleboard's row: its Scene row is now a real scene, and its view is a View row like the other games'.
+
+- **The scene** is `scene` in Shuffleboard's tuning (`public/recroom/tuning.js` `sanitizeTuning`: 0 Classic, 1 Cosmic, anything else 0), saved and sent with `view3d`, so both devices show one scene. A guest asks with `look`; the host's `cfg` answers. A change in the middle of a shot waits until the puck stops (the toast shows at once). Settings saved before today mean Classic, and a saved view carries over.
+- **Shell:** `lobby.js` has `SCENES.shuffleboard` (Classic, Cosmic; pictures `setup-art/shuffle-classic.jpg`, `shuffle-cosmic.jpg`) and `STYLES.shuffleboard` (Overhead, First person), with `stylesRev` 3. `main.js` carries the launch, the two menu rows, the guest's ask and the scoreboard's class; `style.css` has the Cosmic scoreboard.
+- **Files:** `games/shuffleboard/theme.js` exports `LOOKS = ['Classic', 'Cosmic']`, the Cosmic palette and `COSMIC_MOTION` (1 as shipped, 0 still, 2 double). The Cosmic code loads on demand the first time the scene is Cosmic: `cosmic-table.js` (Overhead), `cosmic-3d.js` (First person), `cosmic-sky.js`, `cosmic-fx.js`; all four are in `sw.js`. Physics, rules, the computer and the sounds are unchanged.
+- **The look:** smoked glass over a moving nebula and two galaxies; neon rails, lines and numerals; a neon scoreboard. Pucks are ice white-cyan and dark with a magenta rim (they differ by lightness). First person stands the same table on a neon grid floor. Under the pucks: a trail behind a sliding puck, a ring where two knock, a burst for a puck that stops in the 3, a fizzle in the gutter. Overhead on two devices is one sky across both screens, on `Date.now()`.
+
+**Checked (2026-12-24):** the smoke test (113, two new checks), the three shuffle tests and the table test (builder); Classic compared before and after (15 of 18 frames identical; the three one-device first-person frames already varied between runs); a fake-link pair and the seam; the seven other games' rows and menus (builder). Cosmic in both views and Classic in First person started through the real lobby with no errors, with Darts and Bowling beside them (lead). All four pairs held 60 frames a second on the Mac (builder: 8.3 to 11.4 ms a frame including a read-back). **Not checked:** an iPad, Safari, the fallback without WebGL, a guest rejoining, stillness under reduced motion, shooting stars staying off the seam.
+
+**Known weak points:** in First person on one device the far pucks are small and the dark ones blend with the numerals. The nebula is bright under the waiting puck. The knock ring is faint. The View pictures, the toast and the menu button keep the Classic look.
+

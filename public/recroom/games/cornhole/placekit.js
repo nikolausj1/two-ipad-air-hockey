@@ -16,7 +16,7 @@
 import { mat4, transformGeometry } from '../../gl/kit.js';
 
 /**
- * Where the breeze is shown in every place: the yard's pennant, the beach flag and the arcade's fan
+ * Where the breeze is shown in every place: the yard's pennant, the beach flag and the chevrons of light in Cosmic's glass
  * stand at this ground point (metres: x right, y forward from the foul line). It is behind the
  * board and to the LEFT of it, in the thrower's view. The scoreboards sit at each player's own
  * bottom-left corner, which on the far iPad is the picture's top right, so the right side was

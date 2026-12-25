@@ -24,6 +24,7 @@ export const TUNING = {
   spinMs: 1000, // table spin duration
   summaryMs: 3500, // how long the round summary shows
   view3d: 0, // 0 Overhead: the table from straight above; 2 First person: from the shooter's end, on a table LONG.k times as long (games/shuffleboard/view3d.js). 1 (the old short first-person table) is no longer offered: a stored or received 1 becomes 2 (migrateTuning, table.js). One for both iPads.
+  scene: 0, // 0 Classic, 1 Cosmic (LOOKS in games/shuffleboard/theme.js). One for both iPads.
 };
 
 /** Allowed range of every key (used by sanitizeTuning). */
@@ -47,6 +48,7 @@ const RANGES = {
   spinMs: [200, 4000, 50],
   summaryMs: [1000, 8000, 100],
   view3d: [0, 2, 1],
+  scene: [0, 1, 1],
 };
 
 const LABELS = {
@@ -91,6 +93,7 @@ export function sanitizeTuning(obj) {
     v = Math.min(hi, Math.max(lo, v));
     out[key] = v;
   }
+  out.scene = src.scene === 1 ? 1 : 0; // a scene is one or the other: anything else is Classic
   return out;
 }
 

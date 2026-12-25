@@ -363,6 +363,10 @@ export function createView(opts) {
   let backdrop = null;
   let builds = 0;
   let lastBuildMs = 0;
+  let cosmic = null; // look 2's sky and effects (cosmic.js), fetched when the look is first Cosmic
+  let cosmicAsked = false;
+  let gone = false; // disposed: a late answer to that fetch is dropped
+  let skyOn = false; // the sky is under the table: the far wall and the first-person floor are baked open
   let retryAt = 0; // a bake that found no 2d context waits until this time before the next try
   let introSeen = false; // an intro has been drawn: warm() no longer bakes the doors ahead
   let saveDepth = 0; // ctx.save() calls the view has made and not yet undone (draw unwinds them on a throw)
@@ -1341,16 +1345,16 @@ export function createView(opts) {
     const ys = by + R + 9;
     const rs = rng(29);
     c.fillStyle = lin(c, 0, 0, 0, H, [[0, th.wall.hi], [0.25, th.wall.base], [1, th.wall.lo]]);
-    c.fillRect(0, 0, W, H);
+    if (!skyOn) c.fillRect(0, 0, W, H); // over the moving sky the wall is open, and has no paint on it
     // ultraviolet haze from the tubes above
     c.save();
     c.globalCompositeOperation = 'lighter';
     c.fillStyle = rad(c, W / 2, sy, 20, W / 2, sy, 760, [[0, 'rgba(120,70,255,0.18)'], [1, 'rgba(120,70,255,0)']]);
-    c.fillRect(0, sy, W, H - sy);
+    if (!skyOn) c.fillRect(0, sy, W, H - sy);
     c.restore();
     // paint splatter that only shows under the black light
     const cols = [N.cyan, N.magenta, N.lime, N.orange, N.violet, N.yellow];
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < (skyOn ? 0 : 70); i++) {
       const x = rs() * W;
       const y = sy + rs() * (H - sy);
       if (Math.hypot(x - bx, y - by) < R + 24 || inFarHud(x, y, 8)) continue;
@@ -2922,13 +2926,44 @@ export function createView(opts) {
     if (clamp(Math.round(num(tn.look, 0)), 0, 2) !== look) view.setGeo(g, tn);
   }
 
+  /** Look 2: fetch the sky the first time; take it in or give it back as it comes and goes (the open layers are baked anew). */
+  function syncSky() {
+    if (look === 2 && !cosmicAsked && typeof document !== 'undefined') {
+      cosmicAsked = true;
+      import('./cosmic.js').then(
+        (mod) => {
+          if (!gone && cosmicAsked) cosmic = mod.createCosmic();
+        },
+        () => {}, // offline before it was ever fetched: the plain black wall stays
+      );
+    }
+    const on = look === 2 && !!cosmic && cosmic.ready();
+    if (on === skyOn) return;
+    skyOn = on;
+    dropStatics();
+    if (backdrop) dropCanvas(backdrop.cv);
+    backdrop = null;
+  }
+  function dropSky() {
+    if (cosmic) cosmic.dispose();
+    cosmic = null;
+    cosmicAsked = false;
+    skyOn = false;
+  }
+
   /** The body of draw, between its save and its restore. */
   function drawAll(ctx, m, now, intro, it) {
     const W = g.W;
     // ---- the far screen
+    if (skyOn && (bandVisible(ctx, 0, g.H) || fpOn)) cosmic.drawSky(ctx, ctx.getTransform(), m.room || null, g, fpOn, now, m.shower || null);
     if (look === 2 && intro && it < INTRO_MS) {
       ctx.fillStyle = '#010103';
-      ctx.fillRect(0, 0, W, g.H);
+      if (skyOn) {
+        // the sky is there from the start; the board is a dark disc on it until the power is on
+        ctx.beginPath();
+        ctx.arc(g.bx, g.by, g.R + 8, 0, TAU);
+        ctx.fill();
+      } else ctx.fillRect(0, 0, W, g.H);
       ctx.globalAlpha = introLevel(it);
     }
     drawLayer(ctx, far);
@@ -2955,6 +2990,7 @@ export function createView(opts) {
     // First person draws the darts in 3D when it can (view-fp3d.js); while they are pulled they are drawn with
     // what moves, last, since they come out toward the thrower and across the seam.
     const fp3 = fpOn && fp.has3d();
+    if (m.hit && skyOn) cosmic.drawBurst(ctx, g, m.hit); // under the darts and the label
     if (!fp3) drawStuck(ctx, darts, pullOn);
     else if (!pullOn) fp.drawStuck3d(ctx, darts);
     drawLabel(ctx, m.label);
@@ -2970,7 +3006,7 @@ export function createView(opts) {
     // ---- the thrower's screen
     if (look === 2 && intro && it < INTRO_MS) {
       ctx.fillStyle = '#010103';
-      ctx.fillRect(0, g.H + g.G, W, g.L - g.H - g.G);
+      if (!skyOn || !fpOn) ctx.fillRect(0, g.H + g.G, W, g.L - g.H - g.G);
       ctx.globalAlpha = introLevel(it);
     }
     drawLayer(ctx, fpOn ? nearFp : near);
@@ -3024,6 +3060,7 @@ export function createView(opts) {
     neonLine,
     paintHolder,
     paintChips,
+    sky: () => (skyOn ? cosmic : null),
   });
 
   const view = {
@@ -3061,6 +3098,7 @@ export function createView(opts) {
       sig = s;
       dropStatics();
       if (oldLook !== look) dropTiles();
+      if (look !== 2) dropSky();
       if (backdrop) dropCanvas(backdrop.cv);
       backdrop = null;
     },
@@ -3073,6 +3111,7 @@ export function createView(opts) {
     draw(ctx, m) {
       syncLook();
       if (!sig) sig = signature();
+      syncSky();
       prepare(ctx);
       const now = num(m.nowMs, 0);
       const intro = m.intro && num(m.intro.dur, 0) > 0 ? m.intro : null;
@@ -3133,6 +3172,11 @@ export function createView(opts) {
       syncLook();
       const w = Math.max(1, Math.round(num(wPx, 1)));
       const h = Math.max(1, Math.round(num(hPx, 1)));
+      if (skyOn) {
+        ctx.fillStyle = '#010102'; // draw() lays the sky over all of it
+        ctx.fillRect(0, 0, w, h);
+        return;
+      }
       const key = `${w}x${h}x${look}`;
       if (!backdrop || backdrop.key !== key) {
         if (backdrop) dropCanvas(backdrop.cv);
@@ -3198,6 +3242,8 @@ export function createView(opts) {
     dispose() {
       dropStatics();
       dropTiles();
+      gone = true;
+      dropSky();
       fp.dispose3d();
       if (backdrop) dropCanvas(backdrop.cv);
       backdrop = null;

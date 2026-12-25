@@ -18,7 +18,7 @@
 // ../vendor/*). Pages under dev/ are passed straight through and not stored.
 // Every game module is a static import of main.js, so one online visit
 // stores the whole room. What is loaded on demand, shuffleboard's first-person
-// view, Air Hockey (its runner, the core it imports and its scenes) and Ping
+// view and its Cosmic scene, Darts' Cosmic sky, Air Hockey (its runner, the core it imports and its scenes) and Ping
 // Pong (its runner and everything it imports), is
 // listed in CORE for the same reason.
 // The set-up screen's pictures (setup-art/) are listed too: a picture row only
@@ -63,6 +63,8 @@ const CORE = [
   'setup-art/scene-corn-backyard.jpg',
   'setup-art/scene-corn-beach.jpg',
   'setup-art/scene-corn-cosmic.jpg',
+  'setup-art/shuffle-classic.jpg',
+  'setup-art/shuffle-cosmic.jpg',
   'setup-art/shuffle-fp.jpg',
   'setup-art/shuffle-overhead.jpg',
   'setup-art/tt-arcade.jpg',
@@ -82,6 +84,11 @@ const CORE = [
   'setup-art/view-tt-behind.jpg',
   'games/shuffleboard/view3d.js',
   'games/shuffleboard/camera3d.js',
+  'games/shuffleboard/cosmic-table.js',
+  'games/shuffleboard/cosmic-3d.js',
+  'games/shuffleboard/cosmic-sky.js',
+  'games/shuffleboard/cosmic-fx.js',
+  'games/darts/cosmic.js',
   'games/airhockey/play.js',
   'games/airhockey/result.js',
   'games/airhockey/core/audio.js',

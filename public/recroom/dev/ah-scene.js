@@ -20,6 +20,7 @@
 //   goal=host|guest with anim=1: fire a goal event for that side's goal every 4 s (flash, lights).
 //   t=<ms>          a fixed clock for the frame (stills of animated layers).
 //   mallet=0..4    one mallet style on every table (0: the scenes' own sprites). Default: each table's own.
+//   motion=<k>      Cosmic: how much the sky moves (COSMIC_MOTION; 0 still, 1 as shipped, 2 double).
 //   quiet=1         hide the note in the corner.
 // Console: __scene.view, __scene.snap, __scene.draw(), __scene.ms (the last frame's draw time).
 //   __scene.paused = true holds the last frame, so a moving puck and its trail can be photographed.
@@ -27,6 +28,7 @@
 import { createSim } from '../games/airhockey/core/sim.js';
 import { createView } from '../games/airhockey/core/view.js';
 import { skinFor, LOOK_IDS, setMalletStyle } from '../games/airhockey/scenes/index.js';
+import { setCosmicMotion } from '../games/airhockey/scenes/cosmic.js';
 
 const qs = new URLSearchParams(location.search);
 const pair = (name, dx, dy) => {
@@ -72,6 +74,8 @@ function buildCfg() {
 }
 
 if (qs.has('mallet')) setMalletStyle(Number(qs.get('mallet')));
+
+if (qs.has('motion')) setCosmicMotion(Number(qs.get('motion')));
 
 const canvas = document.getElementById('rink');
 const note = document.getElementById('note');

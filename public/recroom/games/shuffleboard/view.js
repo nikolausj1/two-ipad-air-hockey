@@ -5,11 +5,26 @@
 // into an offscreen canvas and blitted with one drawImage per frame. Pucks are
 // pre-rendered sprites. Every random choice comes from a seeded generator, so
 // both iPads show the same grain and a rebuild never changes the wood.
+//
+// The Cosmic scene (the tuning's `scene` 1) has its own table, pucks, marks and moving sky in cosmic-table.js,
+// loaded the first time it is drawn; until it arrives a plain dark table shows. Classic never asks for it.
 
 import { ST, FALL_S } from './sim.js';
 import { PALETTE, PUCK, INK, FONT } from './theme.js';
 
 export const GHOST_MS = 500;
+
+let cosmicMod = null; // cosmic-table.js, once loaded
+let cosmicLoad = null; // its fetch
+let cosmicBroken = false; // it would not load here: Classic
+function loadCosmic() {
+  if (!cosmicLoad) {
+    cosmicLoad = import('./cosmic-table.js').then(
+      (m) => { cosmicMod = m; },
+      (err) => { console.error(err); cosmicBroken = true; },
+    );
+  }
+}
 
 const TAU = Math.PI * 2;
 const MAX_PIXELS = 6e6; // cap for the offscreen table
@@ -963,6 +978,41 @@ export function createView({ geo, tuning }) {
   let backdrop = null; // { key, canvas }
   let builds = 0;
   let lastBuildMs = 0;
+  let cosmic = null; // the Cosmic scene's painter while it is on
+
+  /** What is to be drawn: null for Classic, the Cosmic painter, or 'wait' while its code is on the way. */
+  function scene() {
+    if (!tu || tu.scene !== 1 || cosmicBroken) {
+      if (cosmic) dropCosmic();
+      return null;
+    }
+    if (!cosmicMod) {
+      loadCosmic();
+      return 'wait';
+    }
+    if (!cosmic) {
+      release();
+      cosmic = cosmicMod.createCosmic();
+    }
+    return cosmic;
+  }
+
+  function dropCosmic() {
+    release();
+    cosmic.dispose();
+    cosmic = null;
+  }
+
+  /** The dark table shown for the moment the Cosmic code takes to come. */
+  function plainTable(ctx) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#04020c';
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+    ctx.fillStyle = '#0b0920';
+    ctx.fillRect(g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0);
+  }
 
   function geoKey() {
     return [g.W, g.H, g.G, g.L, g.r, g.x0, g.x1, g.y0, g.y1, g.zone3Y, g.zone2Y, g.farFoulY, g.nearFoulY].map((v) => Math.round(v * 100)).join(',');
@@ -995,7 +1045,7 @@ export function createView({ geo, tuning }) {
     if (!table || table.key !== key || table.want !== want) {
       const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
       release(); // hand the old bitmaps back now; Safari is slow to collect canvases
-      table = bakeTable(g, want);
+      table = cosmic ? cosmic.bakeTable(g, want) : bakeTable(g, want);
       table.key = key;
       table.want = want;
       sprites = null;
@@ -1004,9 +1054,10 @@ export function createView({ geo, tuning }) {
     }
     if (!sprites) {
       const sc = table.scale;
+      const bake = cosmic ? cosmic.bakePuck : bakePuck;
       sprites = {
         scale: sc,
-        items: [0, 1].map((o) => ({ norm: bakePuck(o, g.r * sc, false), lift: bakePuck(o, g.r * sc, true) })),
+        items: [0, 1].map((o) => ({ norm: bake(o, g.r * sc, false), lift: bake(o, g.r * sc, true) })),
       };
     }
   }
@@ -1076,7 +1127,7 @@ export function createView({ geo, tuning }) {
     ctx.drawImage(spr.canvas, -side / 2, -side / 2, side, side);
     ctx.restore();
     // Down in the gutter it sits in the shade of the board and the rail.
-    ctx.fillStyle = `rgba(8,5,3,${0.26 * drop})`;
+    ctx.fillStyle = cosmic ? `rgba(4,2,16,${0.16 * drop})` : `rgba(8,5,3,${0.26 * drop})`;
     ctx.beginPath();
     ctx.arc(0, 0, g.r * sc, 0, TAU);
     ctx.fill();
@@ -1089,6 +1140,7 @@ export function createView({ geo, tuning }) {
   }
 
   function dimOverlay(ctx, p) {
+    if (cosmic) return cosmic.dim(ctx, g, p);
     ctx.fillStyle = 'rgba(10,6,3,0.55)';
     ctx.beginPath();
     ctx.arc(p.x, p.y, g.r * 1.0, 0, TAU);
@@ -1097,6 +1149,7 @@ export function createView({ geo, tuning }) {
 
   // Warm brass ring around a counted puck, breathing gently.
   function highlight(ctx, p, nowMs) {
+    if (cosmic) return cosmic.highlight(ctx, g, p, nowMs);
     const pulse = 0.5 + 0.5 * Math.sin(nowMs / 320);
     const r = g.r * (1.2 + 0.03 * pulse);
     ctx.save();
@@ -1172,6 +1225,7 @@ export function createView({ geo, tuning }) {
     const at = placeLabel(p, upright, side, pucks);
     const lx = at.x;
     const ly = at.y;
+    if (cosmic) return cosmic.label(ctx, g, value, lx, ly, upright);
     const w = r * 1.8;
     const h = r * 1.6;
     ctx.save();
@@ -1201,6 +1255,7 @@ export function createView({ geo, tuning }) {
   }
 
   function cutLine(ctx, y) {
+    if (cosmic) return cosmic.cutLine(ctx, g, y);
     ctx.save();
     ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(241,239,230,0.16)';
@@ -1244,9 +1299,16 @@ export function createView({ geo, tuning }) {
      * @param {{ pucks: object[], hand: null|{owner:number,x:number,y:number,held:boolean}, turn: number, phase: string, nowMs: number }} frame
      */
     draw(ctx, frame) {
+      const sc = scene();
+      if (sc === 'wait') return plainTable(ctx);
+      if (sc) {
+        if (!sc.due(ctx, g, frame)) return; // the canvas still holds the last frame
+        sc.sky(ctx, g, frame);
+      }
       ensure(ctx);
       const tm = table;
       ctx.drawImage(tm.canvas, -tm.margin, -tm.margin, tm.canvas.width / tm.scale, tm.canvas.height / tm.scale);
+      if (sc) sc.lights(ctx, g, frame);
 
       const sum = frame.summary || null;
       const counted = sum && sum.counted ? sum.counted : [];
@@ -1296,13 +1358,14 @@ export function createView({ geo, tuning }) {
           puck(ctx, h.owner, h.x, h.y, 1, 1, upright, true);
         } else {
           const pulse = Math.sin(nowMs / 260);
-          puck(ctx, h.owner, h.x, h.y, 1 + 0.045 * pulse, 0.88 + 0.12 * pulse, upright, false);
+          puck(ctx, h.owner, h.x, h.y, 1 + 0.045 * pulse, sc ? 1 : 0.88 + 0.12 * pulse, upright, false);
         }
       }
     },
 
     /** Free the cached bitmaps. The view bakes them again if it is drawn after this. */
     dispose() {
+      if (cosmic) dropCosmic();
       release();
       if (backdrop) backdrop.canvas.width = backdrop.canvas.height = 0;
       backdrop = null;
@@ -1315,6 +1378,7 @@ export function createView({ geo, tuning }) {
      * @param {number} hPx canvas height in device pixels
      */
     drawBackdrop(ctx, wPx, hPx) {
+      if (scene()) return; // Cosmic: draw() paints the sky over the whole canvas, when there is something new
       const w = Math.max(1, Math.round(wPx));
       const h = Math.max(1, Math.round(hPx));
       const key = `${w}x${h}`;

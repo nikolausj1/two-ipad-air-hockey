@@ -4,12 +4,16 @@
 // ported to a shader here). See docs/rec-room/CONTRACT-hoops.md section 45.
 //
 // What it costs: two textures, painted once when the scene is chosen (the nebula on the GPU by
-// `kit.bake`, the galaxy on a canvas), and no render pass. A sky pixel is one or two texture reads
-// and three star cells. Nothing here is noise worked out per frame.
+// `kit.bake`, the galaxy on a canvas), and no render pass. A sky pixel is two reads of the nebula (two
+// more where a galaxy is) and three star cells. Nothing here is noise worked out per frame: the clouds churn
+// because the painted nebula is read at places that move (nebulaFlow).
 //
 //   makeCosmicTextures(kit)  { nebTex, galTex }: dispose both when the scene is left
-//   createCosmicState()      the small moving things: a slow drift, the shooting star, the warm hot
-//                            seconds; `step(model, tS, eye)` fills `u`, which setCosmic() hands to a program
+//   COSMIC_MOTION            how much the sky moves: the one number to dial
+//   createCosmicState()      the moving things: the clouds' flow and breath, the galaxies' turn, the star
+//                            layers, the shooting stars, the warm hot seconds; `step(model, tS, eye)` fills
+//                            `u`, which setCosmic() hands to a program. All of it is worked out from the time
+//                            alone, so a change of view or a shot never makes it jump
 //   COSMIC_GLSL              the shader side, put in front of view.js's lighting under `#if LOOK == 2`
 
 import { paintGalaxy } from '../airhockey/scenes/cosmic-sky.js';
@@ -113,20 +117,75 @@ export function makeCosmicTextures(kit) {
 // ---------------------------------------------------------------------------------------------
 // The moving things
 
-const SHOOT_EVERY = 11; // s between shooting stars
-const SHOOT_FOR = 1.1; // s one takes
+/** How much the sky moves: 1 as shipped, 0 still, 2 double (speeds, the breath, how often a star falls). */
+export const COSMIC_MOTION = 1;
+
+const TAU = Math.PI * 2;
+const FLOW_FOR = 8.5; // s a piece of cloud is carried before it has faded into the next
+const FLOW_BY = 0.06; // how far it is carried in that time (sky plane; about 0.0006 to a CSS px)
+const BREATH = 0.15, BREATH_S = 9.5; // the clouds' brightness, up and down, and how long one breath is (s)
+const TURN_S = 46; // s a turn of the galaxy behind the board
+const TURN2_S = 58; // the far one, seen in the ramp
+const WIND_S = 12; // s over which a galaxy's inner part runs ahead before that fades into the next
+const CORE_S = 6.5; // s from one glow of the core to the next
+const NEAR_V = 0.0022, MID_V = 0.0007; // the two nearer star layers' drift, sky plane a second (the far one stays)
+const SHOOT_EVERY = 6; // s between shooting stars, on average
+const SHOOT_FOR = 0.95; // s one takes, its tail's fading included
+const BIG_EVERY = 30; // the big slow ones
+const BIG_FOR = 2.3;
 const h1 = (n) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+const frac = (v) => v - Math.floor(v);
+const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export function createCosmicState() {
   const u = {
     cos: new Float32Array(4), // time, warm 0..1, the basket's flash, the tubes' breath
     drift: new Float32Array(2), // cos, sin of the sky's slow turn
+    flow: new Float32Array(4), // the clouds: where in the carry, how far, the breath's depth, the stars' twinkle
+    wave: new Float32Array(4), // the phases of the three swirls that carry them, and of the breath
+    turn: new Float32Array(4), // the near and far galaxies' angles, the inner part's lead, the core's glow
+    layer: new Float32Array(4), // the near and the middle star layers' offsets
     shoot: new Float32Array(4), // the head (sky plane), the tail's vector
-    shootK: 0,
+    shootK: new Float32Array(3), // the tail's light, the head's, the width
+    rim: new Float32Array(3), // the hoop's opening on the sky plane, and its half width: a shooting star dims behind it
     g1: new Float32Array(9), // the near galaxy's frame: across, down its short side, toward it
     glow: new Float32Array(4), // the Galaxy ball: centre and strength (0: not on the machine)
   };
   let warm = 0, lastT = -1;
+  const pt = [0, 0], see = { bw: 0, mid: 0, top: 0 };
+
+  // One star at a time, each from its turn's number alone: when, where, which way. `see`: the board as this
+  // eye sees it on the sky plane (half its width, its middle, its top). Three places: behind the board, wide across the open sky, and overhead (seen in the ramp).
+  function shootingStar(tm, m) {
+    u.shootK.fill(0);
+    if (m <= 0) return;
+    let k = Math.floor(tm / BIG_EVERY);
+    let e = (tm - (k + 0.1 + 0.6 * h1(k + 0.17)) * BIG_EVERY) / m / BIG_FOR;
+    const big = e >= 0 && e < 1;
+    if (!big) {
+      k = Math.floor(tm / SHOOT_EVERY);
+      e = (tm - (k + 0.7 * h1(k + 0.41)) * SHOOT_EVERY) / m / SHOOT_FOR;
+      if (e < 0 || e >= 1) return;
+    }
+    const r = (j) => h1(k * 1.37 + j + (big ? 50.5 : 0));
+    const where = big ? (r(1) < 0.65 ? 1 : 2) : r(1) < 0.42 ? 0 : r(1) < 0.75 ? 1 : 2;
+    const len = (where === 0 ? 2.5 * see.bw : where === 1 ? 5 * see.bw : 0.2) * (0.8 + 0.4 * r(2));
+    // the middle of its path. From low down there is open sky over the board; from high up the board fills the top
+    const cx = (r(3) - 0.5) * (where === 0 ? 0.7 * see.bw : where === 1 ? 2.4 * see.bw : 0.06);
+    const cy = where === 2 ? 0.3 + 0.12 * r(4) : see.mid + (see.top - see.mid) * (0.1 + 0.6 * r(4)) + (where === 1 ? Math.max(0, see.top) * 0.75 * r(4) : 0);
+    const an = (0.12 + 0.75 * r(5)) * (where === 1 ? 0.55 : where === 0 ? 0.7 : 1); // how steeply it falls
+    const dx = Math.cos(an) * (r(6) < 0.5 ? -1 : 1), dy = -Math.sin(an);
+    // the head crosses in the first two thirds and burns out; the tail is left and fades from its far end
+    const go = Math.min(1, e / 0.66), s = (go - 0.5) * len;
+    const tail = len * (big ? 0.5 : 0.6) * Math.min(1, go * 2.2) * (1 - 0.55 * smooth(0.66, 1, e));
+    u.shoot[0] = cx + dx * s; u.shoot[1] = cy + dy * s;
+    u.shoot[2] = -dx * tail; u.shoot[3] = -dy * tail;
+    const dim = where === 2 ? 0.8 : 1;
+    u.shootK[0] = smooth(0, 0.12, e) * (1 - smooth(0.62, 1, e)) * dim * (big ? 1.25 : 1);
+    u.shootK[1] = smooth(0, 0.1, e) * (1 - smooth(0.58, 0.72, e)) * dim * (big ? 1.4 : 1);
+    u.shootK[2] = big ? 1.7 : 1;
+  }
+
   return {
     u,
     /** eye: the camera; ball: { x, y, z } or null, the Galaxy ball. */
@@ -141,27 +200,28 @@ export function createCosmicState() {
       u.cos[1] = warm;
       u.cos[2] = model.flashScore01 || 0;
       u.cos[3] = 0.97 + 0.03 * Math.sin(t * 2.1);
-      const a = 0.14 * Math.sin(t * 0.021);
+      const m = still ? 0 : COSMIC_MOTION, tm = t * m;
+      const a = 0.14 + 0.3 * Math.sin(tm * 0.03);
       u.drift[0] = Math.cos(a); u.drift[1] = Math.sin(a);
-      // a shooting star, turn about: behind the board, then over the machine (seen in the ramp)
-      const k = Math.floor(t / SHOOT_EVERY), e = (t - k * SHOOT_EVERY) / SHOOT_FOR;
-      u.shootK = 0;
-      if (!still && e < 1) {
-        const dir = h1(k) < 0.5 ? 1 : -1;
-        const over = k % 2 === 1;
-        // the sky plane's point behind the middle of the board, from this eye
-        const by = MACHINE.backY - eye[1], bz = 0.95 - eye[2], bl = Math.hypot(by, bz);
-        const cy = over ? 0.42 : bz / (bl + by);
-        const len = over ? 0.3 : 0.11;
-        const ax = dir, ay = -0.35 - 0.4 * h1(k + 0.3);
-        const al = Math.hypot(ax, ay);
-        const s = (e - 0.45) * len * 1.5;
-        u.shoot[0] = (ax / al) * s + (h1(k + 0.6) - 0.5) * 0.03;
-        u.shoot[1] = cy + (ay / al) * s + (h1(k + 0.8) - 0.5) * 0.03;
-        u.shoot[2] = -(ax / al) * len * 0.45;
-        u.shoot[3] = -(ay / al) * len * 0.45;
-        u.shootK = Math.sin(Math.PI * e);
-      }
+      u.flow[0] = frac(tm / FLOW_FOR);
+      u.flow[1] = m > 0 ? FLOW_BY : 0;
+      u.flow[2] = Math.min(0.6, BREATH * m);
+      u.flow[3] = Math.min(1, m);
+      u.wave[0] = (tm * 0.11) % TAU; u.wave[1] = (tm * -0.083) % TAU; u.wave[2] = (tm * 0.137) % TAU;
+      u.wave[3] = (t * TAU / BREATH_S) % TAU;
+      u.turn[0] = (0.6 + tm * TAU / TURN_S) % TAU;
+      u.turn[1] = (0.4 + tm * TAU / TURN2_S) % TAU;
+      u.turn[2] = m > 0 ? frac(tm / WIND_S) : 0.5;
+      u.turn[3] = Math.min(1, m) * Math.sin(t * TAU / CORE_S);
+      u.layer[0] = tm * NEAR_V; u.layer[1] = tm * NEAR_V * 0.45;
+      u.layer[2] = tm * MID_V; u.layer[3] = tm * MID_V * 0.45;
+      // the board and the hoop's opening, as this eye sees them on the sky plane
+      const at = (y, z, out) => { const by = y - eye[1], bz = z - eye[2], l = Math.hypot(by, bz) + by; out[0] = 1 / l; out[1] = bz / l; };
+      at(MACHINE.backY, MACHINE.boardZ1, pt); see.top = pt[1];
+      at(MACHINE.backY, 0.95, pt); see.mid = pt[1]; see.bw = MACHINE.boardHalfW * pt[0];
+      at(MACHINE.rimY, MACHINE.rimZ, pt);
+      u.rim[0] = -eye[0] * pt[0]; u.rim[1] = pt[1]; u.rim[2] = MACHINE.rimR * pt[0];
+      shootingStar(tm, m);
       // the near galaxy hangs behind the board's upper left, whichever view looks at it
       let dx = -0.135 - eye[0], dy = MACHINE.backY + 0.25 - eye[1], dz = 0.93 - eye[2];
       let l = Math.hypot(dx, dy, dz) || 1;
@@ -186,8 +246,13 @@ export function setCosmic(kit, p, st, tex) {
   kit.bindTexture(u.uGalTex, 9, tex.galTex);
   gl.uniform4fv(u.uCos, s.cos);
   gl.uniform2fv(u.uDrift, s.drift);
+  gl.uniform4fv(u.uFlow, s.flow);
+  gl.uniform4fv(u.uWave, s.wave);
+  gl.uniform4fv(u.uTurn, s.turn);
+  gl.uniform4fv(u.uLayer, s.layer);
   gl.uniform4fv(u.uShoot, s.shoot);
-  gl.uniform1f(u.uShootK, s.shootK);
+  gl.uniform3fv(u.uShootK, s.shootK);
+  gl.uniform3fv(u.uRimP, s.rim);
   gl.uniformMatrix3fv(u.uG1, false, s.g1);
   gl.uniform4fv(u.uGlowBall, s.glow);
 }
@@ -210,8 +275,13 @@ uniform sampler2D uNebTex;   // the nebula (square roots; alpha: starlight let t
 uniform sampler2D uGalTex;   // the spiral, face on, on black
 uniform vec4 uCos;           // time, warm (the hot seconds), a basket's flash, the tubes' breath
 uniform vec2 uDrift;
+uniform vec4 uFlow;          // the clouds: where in the carry 0..1, how far, the breath's depth, the twinkle's
+uniform vec4 uWave;          // the swirls' phases, the breath's
+uniform vec4 uTurn;          // near and far galaxy angles, the inner part's lead 0..1, the core's glow -1..1
+uniform vec4 uLayer;         // near and middle star layers' offsets
 uniform vec4 uShoot;
-uniform float uShootK;
+uniform vec3 uShootK;        // the tail's light, the head's, the width
+uniform vec3 uRimP;          // the hoop's opening, its half width
 uniform mat3 uG1;
 uniform vec4 uGlowBall;      // the Galaxy ball: centre, strength
 const vec3 C_CYAN = ${v3(NEON.cyan)};
@@ -228,21 +298,37 @@ vec3 warmSky(vec3 c) {
   float l = dot(c, vec3(0.4, 0.3, 0.3));
   return mix(c, vec3(1.9, 0.2, 0.03) * l + vec3(0.9, 0.75, 0.06) * l * l * 2.6, uCos.y * 0.88);
 }
-// The nebula: one read. The middle of the sky, where the game looks, gets most of the texture.
+// Where the nebula's texture holds a place of the sky: the middle, where the game looks, gets most of it.
+vec2 nebUV(vec2 p) { return 0.5 + p * (0.52 / (length(p) + 0.3)); }
+vec2 nebTurn(vec2 p) { return vec2(uDrift.x * p.x - uDrift.y * p.y, uDrift.y * p.x + uDrift.x * p.y); }
+// The nebula for a dull or a bent reflection: one read, it drifts and breathes with the rest.
 vec4 nebula(vec2 p) {
-  p = vec2(uDrift.x * p.x - uDrift.y * p.y, uDrift.y * p.x + uDrift.x * p.y);
-  vec4 t = texture(uNebTex, 0.5 + p * (0.52 / (length(p) + 0.3)));
-  return vec4(warmSky(t.rgb * t.rgb), t.a);
+  vec4 t = texture(uNebTex, nebUV(nebTurn(p)));
+  return vec4(warmSky(t.rgb * t.rgb) * (1.0 + uFlow.z * sin(uWave.w)), t.a);
 }
-vec3 galaxy(vec3 d, mat3 g, float size, float squash, float spin) {
+// The nebula as smoke. Three swirls (a flow with no sources, so nothing is squeezed or stretched open) carry the
+// picture along; before it is pulled out of shape it has faded into a second reading that set off half a carry
+// later. The two change over at a different moment in each part of the sky, so no beat shows.
+vec4 nebulaFlow(vec2 p) {
+  p = nebTurn(p);
+  vec4 w = cos(vec4(dot(p, vec2(13.0, 5.5)), dot(p, vec2(-6.0, 15.5)), dot(p, vec2(17.0, -19.0)), dot(p, vec2(5.0, 3.0))) + uWave);
+  vec2 v = vec2(-0.39, 0.92) * w.x + vec2(-0.93, -0.36) * w.y + vec2(0.75, 0.67) * w.z * 0.35;
+  float a = fract(uFlow.x + dot(p, vec2(1.7, 1.1))), b = fract(a + 0.5);
+  vec4 t = mix(texture(uNebTex, nebUV(p - v * uFlow.y * (b - 0.5))), texture(uNebTex, nebUV(p - v * uFlow.y * (a - 0.5))), 1.0 - abs(2.0 * a - 1.0));
+  return vec4(warmSky(t.rgb * t.rgb) * (1.0 + uFlow.z * w.w), t.a);
+}
+// A galaxy, turned by a. Its inner part runs ahead: wound up a little, and faded into a second reading before it shows.
+vec3 galaxy(vec3 d, mat3 g, float size, float squash, float a) {
   float k = dot(d, g[2]);
   if (k < 0.8) return vec3(0.0);
   vec2 q = vec2(dot(d, g[0]), dot(d, g[1]) / squash) / (k * size);
-  float e = 1.0 - smoothstep(0.86, 0.97, dot(q, q)); // gone before its edge: the texture's level is not to be trusted there
+  float r2 = dot(q, q), e = 1.0 - smoothstep(0.86, 0.97, r2); // gone before its edge: the texture's level is not to be trusted there
   if (e <= 0.0) return vec3(0.0);
-  float a = uCos.x * spin, c = cos(a), s = sin(a);
-  q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
-  return texture(uGalTex, 0.5 + 0.5 * q).rgb * e;
+  float in1 = max(1.0 - r2 * 1.8, 0.0), lead = 0.62 * in1 * in1, f2 = fract(uTurn.z + 0.5);
+  vec2 an = a + lead * (vec2(uTurn.z, f2) - 0.5), c = cos(an), s = sin(an);
+  vec3 t = mix(texture(uGalTex, 0.5 + 0.5 * vec2(c.y * q.x - s.y * q.y, s.y * q.x + c.y * q.y)).rgb,
+    texture(uGalTex, 0.5 + 0.5 * vec2(c.x * q.x - s.x * q.y, s.x * q.x + c.x * q.y)).rgb, 1.0 - abs(2.0 * uTurn.z - 1.0));
+  return t * e * (1.0 + uTurn.w * (0.06 + 0.3 * exp(-r2 * 14.0)));
 }
 // One star to a cell, sized in pixels: sharp and round at any distance, faded out where cells get too small.
 vec3 starCells(vec2 p, float px, float den, float share, float amp, bool spikes) {
@@ -254,7 +340,9 @@ vec3 starCells(vec2 p, float px, float den, float share, float amp, bool spikes)
   vec2 d = (g - i - 0.25 - 0.5 * r) / w;
   float m = h / share; // 0..1, most of them faint
   float mag = amp * (0.12 + pow(m, 7.0));
-  float tw = 0.72 + 0.28 * sin(uCos.x * (0.7 + 2.2 * r.x) + r.y * 40.0);
+  // a fifth of them twinkle, each at its own pace; the rest burn steady
+  float tw = 0.8;
+  if (fract(r.y * 7.0) < 0.2) { float q = 0.5 + 0.5 * sin(uCos.x * (1.6 + 4.2 * r.x) + r.y * 40.0); tw = mix(0.8, 0.1 + 2.0 * q * q, uFlow.w); }
   float s = exp(-dot(d, d) / (0.9 + 2.0 * m * m)) ;
   if (spikes) {
     float len = 5.0 + 13.0 * m;
@@ -264,21 +352,25 @@ vec3 starCells(vec2 p, float px, float den, float share, float amp, bool spikes)
   return c * s * mag * tw * smoothstep(0.3, 0.12, w);
 }
 vec3 stars(vec2 p, float px) {
-  return starCells(p, px, 76.0, 0.42, 1.5, false) + starCells(p + 3.1, px, 170.0, 0.4, 0.5, false) + starCells(p + 7.7, px, 17.0, 0.2, 1.3, true);
+  return starCells(p, px, 76.0, 0.42, 1.5, false) + starCells(p + 3.1 + uLayer.zw, px, 170.0, 0.4, 0.5, false) + starCells(p + 7.7 + uLayer.xy, px, 17.0, 0.2, 1.3, true);
 }
+// A shooting star: a hot head, a tail that thins and dims to nothing. Behind the hoop's opening it all but goes out.
 vec3 shooting(vec2 p, float px) {
-  if (uShootK <= 0.0) return vec3(0.0);
+  if (uShootK.x <= 0.0) return vec3(0.0);
   vec2 a = p - uShoot.xy;
-  float l = clamp(dot(a, uShoot.zw) / dot(uShoot.zw, uShoot.zw), 0.0, 1.0);
-  float d = length(a - uShoot.zw * l) / (px * (2.2 - 1.6 * l));
-  float head = exp(-dot(a, a) / (px * px * 30.0));
-  return (vec3(0.6, 0.85, 1.0) * exp(-d * d) * (1.0 - l) * (1.0 - l) * 2.5 + head * 0.8) * uShootK;
+  float l = clamp(dot(a, uShoot.zw) / max(dot(uShoot.zw, uShoot.zw), 1e-8), 0.0, 1.0);
+  float wd = px * uShootK.z, d = length(a - uShoot.zw * l) / (wd * (2.6 - 1.9 * l));
+  if (d > 12.0) return vec3(0.0);
+  float hd = dot(a, a) / (wd * wd), k = 1.0 - l;
+  vec3 c = mix(vec3(0.35, 0.55, 1.0), vec3(0.85, 0.95, 1.0), k) * (exp(-d * d) * 2.6 + exp(-d * 0.9) * 0.22) * k * k * uShootK.x;
+  c += vec3(1.0, 0.97, 0.9) * (exp(-hd / 9.0) * 3.0 + exp(-hd / 70.0) * 0.5) * uShootK.y;
+  return c * mix(0.08, 1.0, smoothstep(1.1, 1.6, length((p - uRimP.xy) * vec2(1.0, 1.7)) / uRimP.z));
 }
 // The whole sky in direction d. px: how much of the sky plane a pixel covers (fwidth of skyP).
 vec3 sky(vec3 d, float px) {
   vec2 p = skyP(d);
-  vec4 n = nebula(p);
-  vec3 g = galaxy(d, uG1, 0.098, 0.6, 0.012) * 1.0 + pow(galaxy(d, G2, 0.2, 0.62, -0.01), vec3(1.3)) * 0.8;
+  vec4 n = nebulaFlow(p);
+  vec3 g = galaxy(d, uG1, 0.098, 0.6, uTurn.x) * 1.12 + pow(galaxy(d, G2, 0.2, 0.62, uTurn.y), vec3(1.3)) * 0.8;
   g = mix(g, warmSky(g), 0.55);
   return n.rgb * 0.66 + g + (stars(p, px) + shooting(p, px)) * n.a;
 }

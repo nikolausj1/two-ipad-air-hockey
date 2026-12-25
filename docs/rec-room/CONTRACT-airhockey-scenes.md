@@ -361,3 +361,17 @@ table (`img/`, taken from the stage with `__stage.picture(n)`), and Pick buttons
 event before the view hears it, since the view would wipe the table's picture and nothing draws it again.
 Checked in headless Chrome on a Mac at desktop and phone sizes, light and dark. Not checked on a phone or iPad.
 
+## 9. The Cosmic sky moves (as built, 2026-12-24)
+
+The owner, of every Cosmic scene: "let's have the nebula, galaxies, and shooting stars animate a bit to make it look more interesting. Enough to notice it. Feel free to push it a bit for effect - we can always dial it down later if we find it distracting."
+
+- **One number:** `scenes/cosmic.js` exports `COSMIC_MOTION` (1 as shipped, 2 double). At 0, and with reduced motion, the skin runs the code it had before: a still nebula, the slow galaxy and a shooting star every 11 s.
+- **How:** one noise tile is made once on the GPU. A small WebGL layer reads it through sliding offsets, so the clouds roll and change shape. It makes four pictures a second and the 2D canvas cross-fades them, because handing a WebGL picture to the 2D canvas every frame cost 5 to 13 ms. Without WebGL, or after a lost context, the clouds are still.
+- **Speeds:** clouds about 4% of the table's width a second, breathing 15% over 10 s; the galaxy one turn in 50 s (its inner part in 31 s); a shooting star every 5.5 s on average (4 s across two devices), a big one every 30 s. Shooting stars dim near the goals and near the puck.
+- **Two devices:** clouds, stars and galaxy join at the seam. The clock is `Date.now()`, so two iPads whose clocks differ are out of step by that much.
+- `cosmic-sky.js` gained functions; its old exports are unchanged (Pop-A-Shot uses `paintGalaxy`). `dev/ah-scene.html` takes `motion=<number>`.
+
+**Checked (2026-12-24):** the core check and the smoke test; the game in headless Chrome with no errors (lead and builder); stills of six of the eleven modes. Live play costs 0.4 to 0.6 ms of CPU a frame, as before; building the table fell from about 145 ms to 82 ms. **Not proven:** a steady 60 frames a second (57.6 on average over 8 s on a heavily loaded Mac). **Not checked:** an iPad, Safari, the other five modes.
+
+**Known weak points:** the brightest cloud reaches about 168 of 255, near the seam or the corners (the puck is far whiter). Small shooting stars are easy to miss. Dust no longer hides stars.
+

@@ -37,6 +37,7 @@ const BOT_FIRST_MAX_MS = 1500;
 const BOT_NEXT_MIN_MS = 450; // and a shorter one between darts
 const BOT_NEXT_MAX_MS = 800;
 const BOT_WIND_MS = 520; // the dart from the holder to the release point, a draw back and the throw
+const FX_MS = 2500; // a burst or a 180's shower is over by then (cosmic.js has their own times)
 const SCORE_SOUND_MS = 650; // chalk on the slate or the digits counting, per dart
 
 function loadJson(key) {
@@ -160,6 +161,8 @@ export function createPlay(o) {
 
   let hand = null; // { x, y, set }: the dart held under a finger (or the computer's, held)
   let call = null; // { kind, text, t0, spots } while a call is up
+  let hitFx = null; // { x, y, ring, big, seed, t0 } Cosmic: the burst where a scoring dart landed
+  let maxAt = 0; // Cosmic: when a 180 was thrown, or 0
   let label = null; // { x, y, text, t0 } the last dart's score beside it
   let intro = null; // { t0 } while the match opens
   let introDue = true; // an intro starts at the next frame (the clock is the frame's)
@@ -840,6 +843,8 @@ export function createPlay(o) {
         dropHand();
         call = null;
         label = null;
+        hitFx = null;
+        maxAt = 0;
         botPlan = null;
         pullSound = null;
         scoreSoundAt = 0;
@@ -860,6 +865,7 @@ export function createPlay(o) {
         if (!d) break;
         label = { x: d.x, y: d.y, text: d.hit ? d.hit.label : '', t0: clockMs };
         if (!boardHere()) break;
+        if (d.hit && d.hit.score > 0) hitFx = { x: d.x, y: d.y, ring: d.hit.ring, big: d.hit.label === 'T20' || d.hit.ring === 'bull', seed: d.seed | 0, t0: clockMs };
         if (d.bounce) {
           sfx.wire();
           sfx.floor();
@@ -874,6 +880,8 @@ export function createPlay(o) {
       case 'result': {
         countVisit(data);
         changedAt = clockMs;
+        if (data.bust) hitFx = null; // nothing festive for a bust (the dart landed a moment ago, in this same frame)
+        else if (data.visitEnd && data.visitTotal === 180 && boardHere()) maxAt = clockMs;
         sumKey = '';
         stripKey = '';
         if (boardHere()) scoreSoundAt = clockMs + 160; // after the dart itself is heard
@@ -1002,11 +1010,15 @@ export function createPlay(o) {
   const introModel = { t: 0, dur: INTRO_MS };
   const labelModel = { x: 0, y: 0, text: '', t: 0 };
   const aimModel = { x: 0, y: 0 };
+  const hitModel = { x: 0, y: 0, ring: '', big: false, seed: 0, t: 0 };
+  const showerModel = { t: 0 };
+  const roomModel = { x: 0, y: 0, k: 1 };
   const holderModel = { left: 0, set: 1 };
   const chipsModel = { pick: 1, on: false };
   const frameModel = {
     nowMs: 0, darts: null, flight: null, hand: null, aim: null, mat: '', holder: holderModel, chips: chipsModel,
     pull: null, intro: null, canThrow: false, mine: true, label: null, scorer: scorerModel,
+    hit: null, shower: null, room: null, // Cosmic only: the last dart's burst, the 180, the room on this canvas
   };
 
   function fillScorer(now) {
@@ -1134,6 +1146,21 @@ export function createPlay(o) {
       m.label = labelModel;
     } else {
       m.label = null;
+    }
+    m.hit = m.shower = m.room = null;
+    if (look() === 2) {
+      if (hitFx && now - hitFx.t0 < FX_MS) m.hit = Object.assign(hitModel, hitFx, { t: now - hitFx.t0 });
+      if (maxAt && now - maxAt < FX_MS) {
+        showerModel.t = now - maxAt;
+        m.shower = showerModel;
+      }
+      // the sky stays with the room while the table turns
+      lane.roomToScreen(0, 0, spot);
+      roomModel.x = spot.x * pixelRatio;
+      roomModel.y = spot.y * pixelRatio;
+      lane.roomToScreen(1, 0, spot);
+      roomModel.k = spot.x * pixelRatio - roomModel.x;
+      m.room = roomModel;
     }
     fillScorer(now);
 

@@ -412,11 +412,12 @@ function start(s) {
 function launchGame() {
   if (RUNNERS[session.game]) return startRunner(session);
   measure();
-  // The view chosen on the set-up screen (CONTRACT-scenes section 6): in the tuning before the table and the first `cfg`.
-  const pick = cleanLook(session.look);
-  const pickView = pick === undefined ? undefined : viewOfChoice(pick); // the row's choice 0 or 1 is view3d 0 or 2
-  if (pickView !== undefined && pickView !== tuning.view3d) {
-    tuning = sanitizeTuning({ ...tuning, view3d: pickView });
+  // The scene and view chosen on the set-up screen (CONTRACT-scenes section 6): in the tuning before the table and the first `cfg`.
+  const pick = cleanStyle(session.style);
+  const pickView = pick === undefined ? tuning.view3d : viewOfChoice(pick); // the row's choice 0 or 1 is view3d 0 or 2
+  const pickScene = cleanLook(session.look) === undefined ? tuning.scene : session.look;
+  if (pickView !== tuning.view3d || pickScene !== tuning.scene) {
+    tuning = sanitizeTuning({ ...tuning, view3d: pickView, scene: pickScene });
     saveTuning();
   }
   build(ownCfg(), tuning);
@@ -795,6 +796,10 @@ function build(newCfg, newTuning) {
   show(el.mClear, true);
   show(el.mTune, isAuthority());
   show(el.mGap, session.mode === 'host');
+  show(el.mLook, true);
+  wordLook();
+  markLook();
+  dressHud();
   markView();
   if (el.mClear) el.mClear.textContent = 'Restart match';
   markMenu();
@@ -839,6 +844,7 @@ function endGame() {
   if (play) play.dispose();
   play = null;
   table = null;
+  dressHud();
   flick = null;
   lastStateMsg = null;
   botPlan = null;
@@ -894,7 +900,9 @@ function onTableEvent(type, data) {
       if (view) view.setGeo(table.sim.geo, table.tuning);
       if (view3d) view3d.setGeo(table.sim.geo, table.tuning);
       syncView3d(); // the view is part of the tuning (`view3d`): a guest gets it from the host here
-      rememberLook();
+      rememberLook(); // so is the scene
+      rememberStyle();
+      dressHud();
       measureLane();
       break;
     case 'rule': {
@@ -1051,6 +1059,11 @@ function onMessage(msg) {
   // Skee Ball's two machines are two runners, so the shell changes them: a guest's ask reaches the host here.
   if (msg.t === 'style' && session.game === 'alley') {
     if (session.mode === 'host') duoMachine(msg.style === 1 ? 1 : 0, 'guest');
+    return;
+  }
+  // Shuffleboard's scene is in the host's tuning: a guest's ask is answered by the `cfg` that follows.
+  if (msg.t === 'look' && !play) {
+    if (session.mode === 'host') setShuffleScene(msg.look);
     return;
   }
   if (play) play.onMessage(msg);
@@ -1245,6 +1258,7 @@ function draw(now) {
     upright2: isSolo() && !hasBot() ? upright + Math.PI : undefined,
     summary: turns.phase === PHASE.PAUSE ? table.summary : null,
     ghosts,
+    mode: session.mode, // Cosmic: which end of the one sky this screen shows
   };
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (view3d) {
@@ -1603,11 +1617,11 @@ el.mGap.addEventListener('click', () => {
 });
 /** The theme row in the game's own words: its label and the names of its three looks. */
 function wordLook() {
-  if (!el.mLook || !play || !play.setLook) return;
+  if (!el.mLook || (play ? !play.setLook : !table)) return;
   const label = el.mLook.querySelector('.mn-lab');
-  if (label) label.textContent = play.lookLabel || 'Scene';
-  const names = play.looks || [];
-  const { art = [], caps = [] } = SCENES[session.game] || {};
+  if (label) label.textContent = (play && play.lookLabel) || 'Scene';
+  const names = play ? play.looks || [] : SCENES.shuffleboard.names;
+  const { art = [], caps = [] } = (play ? SCENES[session.game] : SCENES.shuffleboard) || {};
   for (const b of el.mLook.querySelectorAll('[data-look]')) {
     const i = Number(b.dataset.look);
     // A game with fewer looks than the row has tiles hides the spare ones.
@@ -1816,7 +1830,24 @@ function setShuffleView(v) {
   tuning = sanitizeTuning({ ...tuning, view3d: to });
   saveTuning();
   table.requestCfg(ownCfg(), tuning);
+  rememberStyle();
+}
+
+/** Shuffleboard: the Classic (0) or Cosmic (1) scene, for both iPads (tuning `scene`). A guest asks the host. Says what happened, or nothing for no change. */
+function setShuffleScene(i) {
+  // `tuning` and not the table's: a change waits for the puck to stop, and may be changed back before it does.
+  if (!running || play || !table || (i !== 0 && i !== 1) || i === (isAuthority() ? tuning : table.tuning).scene) return '';
+  if (!isAuthority()) return send({ t: 'look', look: i }) ? 'The other iPad is asked to change the scene.' : '';
+  tuning = sanitizeTuning({ ...tuning, scene: i });
+  saveTuning();
+  table.requestCfg(ownCfg(), tuning);
   rememberLook();
+  return `Scene: ${SCENES.shuffleboard.names[i]}`;
+}
+
+/** The scoreboard's Cosmic colours (style.css) while shuffleboard is in that scene. */
+function dressHud() {
+  document.body.classList.toggle('rr-shuf-cosmic', !!(!play && table && table.tuning.scene === 1));
 }
 
 /** The row for the game on screen: { label, names, cur, set(i), said(i) }, or null when it has none. */
@@ -1860,8 +1891,7 @@ function markView() {
   if (!c) return;
   const label = el.mView.querySelector('.mn-lab');
   if (label) label.textContent = c.label;
-  // Shuffleboard's view is its set-up screen's "scene" row; the other games' views are styles.
-  const { art = [], caps = [] } = (play ? STYLES[session.game] : SCENES.shuffleboard) || {};
+  const { art = [], caps = [] } = (play ? STYLES[session.game] : STYLES.shuffleboard) || {};
   for (const b of el.mView.querySelectorAll('[data-view]')) {
     const i = Number(b.dataset.view);
     setTile(b, c.names[i], art[i], caps[i], 'mn');
@@ -1915,11 +1945,12 @@ if (el.mBounce) {
  * `chose` it: a default written back would become the other way's choice.
  */
 function rememberStyle(chose) {
-  if (!session || !play || !lobby.settings.styles) return;
-  const g = session.game;
+  if (!session || !lobby.settings.styles) return;
+  const g = play ? session.game : 'shuffleboard';
   if (!chose && STYLES[g] && typeof STYLES[g].def === 'object') return;
   let i;
-  if (g === 'alley') i = isSolo() ? undefined : playIs3d ? 1 : 0;
+  if (!play) i = table ? choiceOfView(table.tuning.view3d) : undefined; // shuffleboard keeps its view in the table's tuning
+  else if (g === 'alley') i = isSolo() ? undefined : playIs3d ? 1 : 0;
   else i = play.styles && play.setStyle ? cleanStyle(play.style) : undefined;
   if (!(g in lobby.settings.styles) || i === undefined || lobby.settings.styles[g] === i) return;
   lobby.settings.styles = { ...lobby.settings.styles, [g]: i };
@@ -1929,18 +1960,18 @@ function rememberStyle(chose) {
 /** The scene in use goes back to the lobby's settings, so the next game of this kind starts in it. */
 function rememberLook() {
   if (!session || !lobby.settings.looks) return;
-  // Shuffleboard (no `play`, and no game name in its session) keeps its view in the table's tuning.
+  // Shuffleboard (no `play`, and no game name in its session) keeps its scene in the table's tuning.
   const g = play ? session.game : 'shuffleboard';
-  const i = play ? (play.setLook ? cleanLook(play.look) : undefined) : table ? choiceOfView(table.tuning.view3d) : undefined;
+  const i = play ? (play.setLook ? cleanLook(play.look) : undefined) : table ? table.tuning.scene : undefined;
   if (!(g in lobby.settings.looks) || i === undefined || lobby.settings.looks[g] === i) return;
   lobby.settings.looks = { ...lobby.settings.looks, [g]: i };
   lobby.saveSettings();
 }
 
-/** Mark the theme in use on the menu's row (bowling, darts). */
+/** Mark the theme in use on the menu's row. */
 function markLook() {
-  if (!el.mLook || !play || !play.setLook) return;
-  const cur = play.look;
+  if (!el.mLook || (play ? !play.setLook : !table)) return;
+  const cur = play ? play.look : table.tuning.scene;
   for (const b of el.mLook.querySelectorAll('[data-look]')) {
     const on = Number(b.dataset.look) === cur;
     b.classList.toggle('selected', on);
@@ -1953,6 +1984,11 @@ if (el.mLook) {
   for (const b of el.mLook.querySelectorAll('[data-look]')) {
     b.addEventListener('click', () => {
       closeMenu();
+      if (running && !play && table) {
+        const line = setShuffleScene(Number(b.dataset.look));
+        if (line) toast(line);
+        return;
+      }
       if (!running || !play || !play.setLook) return;
       const name = play.setLook(Number(b.dataset.look));
       if (!name) return;
@@ -2115,7 +2151,7 @@ function tuneSource() {
       pushTuning();
     },
     reset: () => {
-      tuning = sanitizeTuning({ ...TUNING });
+      tuning = sanitizeTuning({ ...TUNING, scene: tuning.scene }); // the sliders go back, the scene stays
       pushTuning();
     },
   };

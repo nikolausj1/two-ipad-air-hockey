@@ -490,10 +490,14 @@ export function createFirstPerson(env) {
     const look = env.look();
     const L = layout();
     const { W } = g;
-    if (look === 0) wallPub(c);
-    else if (look === 1) wallArcade(c);
-    else wallCosmic(c);
-    blitFloor(c);
+    const sky = env.sky && env.sky();
+    if (sky) sky.paintGlassFloor(c, env, L); // Cosmic over the moving sky: an open wall and a floor of dark glass
+    else {
+      if (look === 0) wallPub(c);
+      else if (look === 1) wallArcade(c);
+      else wallCosmic(c);
+      blitFloor(c);
+    }
     // where the wall meets the floor, a darkening in the corner
     c.fillStyle = env.lin(c, 0, L.ys, 0, L.ys + 26, [[0, 'rgba(0,0,0,0.5)'], [1, 'rgba(0,0,0,0)']]);
     c.fillRect(0, L.ys, W, 26);
@@ -505,7 +509,7 @@ export function createFirstPerson(env) {
     else if (look === 1) env.softPatch(c, g.cx, cy, 0.7 * W, 0.2 * g.H, '255,214,128', 0.06);
     else env.softPatch(c, g.cx, cy, 0.7 * W, 0.2 * g.H, '120,80,255', 0.07);
     c.restore();
-    c.fillStyle = env.rad(c, g.cx, cy, 0.25 * W, g.cx, cy, 0.95 * W, [[0, 'rgba(0,0,0,0)'], [1, look === 0 ? 'rgba(2,1,0,0.55)' : 'rgba(0,0,6,0.55)']]);
+    c.fillStyle = env.rad(c, g.cx, cy, 0.25 * W, g.cx, cy, 0.95 * W, [[0, 'rgba(0,0,0,0)'], [1, look === 0 ? 'rgba(2,1,0,0.55)' : sky ? 'rgba(0,0,6,0.25)' : 'rgba(0,0,6,0.55)']]);
     c.fillRect(0, L.ys, W, L.yb - L.ys);
     // the thrower's score strip goes on the wall or the floor near the seam: keep it calm
     env.softPatch(c, g.hudNear.x, g.hudNear.y, 190, 56, look === 0 ? '10,18,12' : '2,3,10', 0.55);
