@@ -36,7 +36,9 @@ final class WebViewController: UIViewController {
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController.addUserScript(
-            PageScript.make(hasLink: bridges.contains { $0.name == "recroomLink" }))
+            PageScript.make(
+                hasLink: bridges.contains { $0.name == "recroomLink" },
+                hasStore: bridges.contains { $0.name == "recroomStore" }))
         for bridge in bridges {
             configuration.userContentController.add(BridgeRelay(bridge), name: bridge.name)
         }

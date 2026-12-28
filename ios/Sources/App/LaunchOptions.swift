@@ -17,6 +17,10 @@ enum LaunchOptions {
     /// `-rrSplashShots <folder>`: save pictures of the whole screen while the splash plays (see `SplashShots`).
     static var splashShotsFolder: String? { value(after: "-rrSplashShots") }
 
+    /// `-rrStore real|fake`: how the unlock behaves in a debug build (see `StoreBridge`). Without it a
+    /// debug build owns every game.
+    static var store: String? { value(after: "-rrStore") }
+
     /// Mac Catalyst window size in points: an iPad held upright, unless `-rrSize <w>x<h>` says otherwise.
     static var windowSize: CGSize {
         if let parts = value(after: "-rrSize")?.lowercased().split(separator: "x"), parts.count == 2,

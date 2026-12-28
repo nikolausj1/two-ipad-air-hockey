@@ -262,3 +262,6 @@ body:not(.rr-tt) #menu .mn-extra:not(:has(.mn-key:not(.hidden))) { display: none
 @media (prefers-reduced-motion: reduce) {
   :is(#menu, #confirm, #options) button { transition: none; }
 }
+
+/* A game that needs the unlock (unlock.js), in the plain list of games. */
+#game-picker .game-card.locked .game-name::after { content: " · locked"; font-weight: 700; opacity: .7; }

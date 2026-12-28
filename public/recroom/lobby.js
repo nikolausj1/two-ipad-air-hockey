@@ -26,6 +26,7 @@ import { LOOKS as CORN_LOOKS } from './games/cornhole/tuning.js';
 import { LOOKS as HOOPS_LOOKS } from './games/hoops/tuning.js';
 import { W, say, initStart, startMode, inApp } from './start.js';
 import { MODE_ICONS } from './setup-icons.js';
+import { isLocked, onUnlockChange, openUnlock, FREE } from './unlock.js';
 
 const DEFAULT_GAP_MM = 16;
 const TARGETS = [11, 15, 21];
@@ -759,7 +760,15 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     return choice;
   }
 
+  /** The chosen game needs the unlock: show the sheet instead of starting. */
+  function askUnlock() {
+    if (!isLocked(settings.game)) return false;
+    openUnlock({ locked: GAMES.filter((g) => !FREE.includes(g)).map(gameName), other: W.other });
+    return true;
+  }
+
   function startSolo() {
+    if (askUnlock()) return;
     if (settings.game === 'hoops') return startHoops();
     cancelPairing();
     finish(makeSession('solo', null, null, settings.game === 'bowling' || settings.game === 'darts' || settings.game === 'cornhole' || settings.game === 'airhockey' || settings.game === 'tabletennis' || settings.game === 'foosball' ? settings.game : undefined));
@@ -1045,7 +1054,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       if (!GAMES.includes(g)) continue;
       const ok = offered(g);
       const text = (sel) => ((c.querySelector(sel) || {}).textContent || '').trim();
-      games.push({ id: g, name: text('.game-name') || gameName(g), line: text('.game-sub'), accent: ACCENTS[g] || '#e6c877', ok, stamp: ok ? '' : g === 'alley' || g === 'hoops' ? 'Not pass and play' : 'Coming soon' });
+      games.push({ id: g, name: text('.game-name') || gameName(g), line: text('.game-sub'), accent: ACCENTS[g] || '#e6c877', ok, locked: isLocked(g), stamp: ok ? '' : g === 'alley' || g === 'hoops' ? 'Not pass and play' : 'Coming soon' });
     }
     let count = null;
     try {
@@ -1093,6 +1102,7 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
       c.disabled = !ok;
       if (ok) c.removeAttribute('aria-disabled');
       else c.setAttribute('aria-disabled', 'true');
+      c.classList.toggle('locked', isLocked(g));
       const on = ok && g === settings.game;
       c.classList.toggle('selected', on);
       c.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1159,7 +1169,17 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     $('setup-dcricket-row').classList.toggle('hidden', !(dart && settings.dartGame === 'cricket'));
     $('setup-solo-row').classList.toggle('hidden', !((bowl || dart || corn) && way === 'bot'));
     $('setup-solo').querySelector('[data-solo="score"]').textContent = dart ? 'On my own' : 'For a high score';
-    $('btn-start').textContent = bowl ? 'Start bowling' : 'Start';
+    const lockedNow = isLocked(settings.game);
+    $('btn-start').textContent = lockedNow ? 'Unlock to play' : bowl ? 'Start bowling' : 'Start';
+    // The room's Start keeps its own words (start.js writes them per device); they are put back when the lock goes.
+    const rs = $('btn-room-start');
+    if (lockedNow && rs.dataset.words == null) {
+      rs.dataset.words = rs.textContent;
+      rs.textContent = 'Unlock to play';
+    } else if (!lockedNow && rs.dataset.words != null) {
+      rs.textContent = rs.dataset.words;
+      delete rs.dataset.words;
+    }
     // The band: the game's name, and under it the way it is being played.
     $('setup-title').textContent = gameName(settings.game);
     $('setup-way').textContent = wayLine(room ? 'duo' : way, settings.game);
@@ -1366,7 +1386,11 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     if (screen !== 'pair' || $('lobby').classList.contains('hidden')) return;
     if (pairPhase === 'failed' && failure && failure.settings) startLooking('');
   });
-  $('btn-room-start').addEventListener('click', () => callSafe(onPick, roomChoice()));
+  $('btn-room-start').addEventListener('click', () => {
+    if (!askUnlock()) callSafe(onPick, roomChoice());
+  });
+  // Bought, restored, or the paired device owns it: the locks come off wherever they show.
+  onUnlockChange(() => refresh());
   $('btn-setup-back').addEventListener('click', () => {
     refresh();
     showScreen('games');

@@ -138,6 +138,9 @@ const CSS = `
 .ml-room7 .tag .face::after { content: ""; position: absolute; left: calc(50% - 6px); bottom: -9px; width: 0; height: 0; border: 6px solid transparent; border-top-color: var(--cream); border-bottom-width: 0; }
 .ml-room7 .tag:active .face { transform: scale(.94); }
 .ml-room7 .tag[aria-pressed="true"] .face { min-height: 36px; padding: 2px 14px; font-size: 15.5px; background: var(--fill, var(--pop)); color: var(--on, var(--ink)); box-shadow: 0 0 0 2px #fff6dc, 0 0 0 4px rgba(34,18,4,.6), 0 8px 18px rgba(0,0,0,.55); }
+.ml-room7 .tag.lock .nm::before { content: ""; display: inline-block; width: .8em; height: .9em; margin-right: .32em; vertical-align: -.08em; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18'%3E%3Cpath d='M3 8V5.5a5 5 0 0 1 10 0V8h.5A1.5 1.5 0 0 1 15 9.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 16.5v-7A1.5 1.5 0 0 1 2.500 8zm2.200 0h5.600V5.500a2.800 2.800 0 0 0-5.600 0z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18'%3E%3Cpath d='M3 8V5.5a5 5 0 0 1 10 0V8h.5A1.5 1.5 0 0 1 15 9.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 16.5v-7A1.5 1.5 0 0 1 2.500 8zm2.200 0h5.600V5.500a2.800 2.800 0 0 0-5.600 0z'/%3E%3C/svg%3E") center / contain no-repeat; }
 .ml-room7 .tag.gone { visibility: hidden; pointer-events: none; }
 .ml-room7 .tag .rm-stamp { display: none; font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .ml-room7 .tag.off { cursor: default; pointer-events: none; }
@@ -581,7 +584,8 @@ export function mount(root, ctx) {
       b.querySelector('.rm-stamp').textContent = g.ok ? '' : g.stamp || 'Not available';
       b.disabled = !g.ok;
       b.setAttribute('aria-disabled', g.ok ? 'false' : 'true');
-      b.setAttribute('aria-label', g.ok ? g.name : g.name + ', ' + (g.stamp || 'not available'));
+      b.setAttribute('aria-label', g.ok ? (g.locked ? g.name + ', locked' : g.name) : g.name + ', ' + (g.stamp || 'not available'));
+      b.classList.toggle('lock', !!g.locked && g.ok);
       b.classList.toggle('off', !g.ok);
       b.setAttribute('aria-pressed', String(g.ok && g.id === chosen));
     }

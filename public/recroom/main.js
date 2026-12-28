@@ -64,6 +64,7 @@ import { NAME as FB_NAME } from './games/foosball/name.js';
 import { createBooth } from './tickets/booth.js';
 import { payout } from './tickets/payout.js';
 import { waitForTickets } from './ticketlock.js';
+import { isLocked, owned as unlockOwned, setPeerOwned, onUnlockChange } from './unlock.js';
 
 const APP_ID = 'rec-room';
 const SETTINGS_KEY = 'recRoom.settings.v1';
@@ -522,6 +523,8 @@ function pickGame(choice) {
 function hostStartGame(choice, by) {
   const c = cleanChoice(choice);
   if (!c) return;
+  // Neither device owns the unlock (the lobby asks before it gets here; this is the host's own check).
+  if (isLocked(c.game)) return void (inRoom && lobby.setRoomStatus('That game is locked.'));
   endGame();
   inRoom = false;
   lobby.hide();
@@ -888,6 +891,7 @@ function endGame() {
 /** The game and the link both end: back to the lobby (Home, or `screen` 'games' on one iPad). */
 function stop(message, screen) {
   endGame();
+  setPeerOwned(false); // the pairing is over, and its shared unlock with it
   inRoom = false;
   clearTimeout(leaveTimer);
   leaving = false;
@@ -1131,6 +1135,7 @@ function linkMessage(msg) {
       // The other iPad's own tally tonight.
       if (Number.isFinite(Number(msg.n))) booth.setThem(Math.max(0, Math.floor(Number(msg.n))));
       themOut(msg.out === true);
+      setPeerOwned(msg.own === true);
       return;
     default:
   }
@@ -1420,11 +1425,17 @@ function playersKind() {
 }
 
 /** This iPad's own tally, to the other iPad. A link message: no game number. */
+// This device's unlock changed (bought or restored): the paired device hears at once.
+onUnlockChange((what) => {
+  if (what.owned) sendTix();
+});
+
 function sendTix() {
   if (!session || isSolo() || !session.transport) return;
   try {
     // `out`: this iPad's tickets are still on their strip, so the other iPad's Play again and Leave wait (CONTRACT 39.3)
-    session.transport.send({ t: 'tix', n: booth.wallet.session('me'), out: !!booth.out });
+    // `own`: this device owns the unlock, which then covers the other one too while they are paired (unlock.js)
+    session.transport.send({ t: 'tix', n: booth.wallet.session('me'), out: !!booth.out, own: unlockOwned() });
   } catch {
     /* the link is down: it is sent again when the other iPad comes back */
   }

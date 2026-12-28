@@ -34,6 +34,6 @@ protocol WebBridge: AnyObject {
 enum Bridges {
     /// Every bridge the app has.
     static func make() -> [WebBridge] {
-        [LinkBridge()]
+        [LinkBridge(), StoreBridge()]
     }
 }

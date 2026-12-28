@@ -3,11 +3,11 @@ import WebKit
 
 /// The script that runs at document start, before any of the page's own.
 enum PageScript {
-    static func make(hasLink: Bool) -> WKUserScript {
-        WKUserScript(source: source(hasLink: hasLink), injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    static func make(hasLink: Bool, hasStore: Bool) -> WKUserScript {
+        WKUserScript(source: source(hasLink: hasLink, hasStore: hasStore), injectionTime: .atDocumentStart, forMainFrameOnly: true)
     }
 
-    private static func source(hasLink: Bool) -> String {
+    private static func source(hasLink: Bool, hasStore: Bool) -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let native: [String: Any] = [
             "platform": "ios",
@@ -16,6 +16,7 @@ enum PageScript {
             "idiom": idiom,
             "model": model,
             "link": hasLink,
+            "store": hasStore,
         ]
         let json = (try? JSONSerialization.data(withJSONObject: native, options: [.sortedKeys]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"

@@ -29,6 +29,7 @@ targets:
       - path: Sources/App
       - path: Sources/Link
       - path: Assets.xcassets
+      - path: Resources
     settings:
       base:
         PRODUCT_NAME: RecRoom
