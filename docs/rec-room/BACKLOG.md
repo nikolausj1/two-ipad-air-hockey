@@ -3,6 +3,39 @@
 Things the owner has asked for that are not being built yet. Newest first. Each item says what is
 wanted, why, and what is already known, so it can be picked up without the conversation it came from.
 
+## A performance review of the app and the website (the owner, 2026-12-29)
+
+**Wanted:** a review of how well Rec Room runs, and changes that make it run better, in both the
+iOS app and the web version.
+
+**Why:** it struggled on two of the three iPads that belong to the owner's nieces (the daughters of
+his brother-in-law Jake).
+
+**Known so far:**
+
+- Of the three iPads, two had the app installed that day and one used the web version. The two
+  with the app are both named "Jake's iPad": a 9th-generation iPad on iPadOS 26.5, and an iPad
+  Air 2 (2014, 2 GB of memory) on iPadOS 15.8.8. The model of the third is not recorded.
+- Which two struggled is not recorded, so it is not known whether the trouble was in the app, the
+  web version, or both. Ask the owner which two, which games, and what it looked like (slow
+  frames, a long load, a blank screen, the app closing).
+- The Air 2 runs a special build. The app's minimum is iPadOS 17; that one was built with the
+  minimum lowered to 15 and has never been seen running by anyone but the owner.
+- Speed has only been measured on the Mac so far. No game has a frame-time measurement from a real
+  iPad.
+- The likely heavy parts are the real-time 3D views and the Cosmic scenes, whose skies move. The
+  first switch to Cosmic in Skee Ball is already known to hitch.
+- The app and the website run the same game code, so most gains reach both. The app adds its own
+  web view; the website adds the download and the offline list (`public/recroom/sw.js`).
+
+**To decide when it is picked up:**
+
+- The oldest device the games must run well on. This also settles whether the App Store minimum
+  stays at iPadOS 17.
+- Whether slow devices get a lighter picture on their own (lower resolution, simpler skies), a
+  switch in the settings, or both.
+- What to measure first: frame time per game and scene on a real iPad, load time, and memory.
+
 ## An announcer with a recorded voice (the owner, 2026-12-22)
 
 **Wanted:** an announcer who calls the game out loud, in a male voice with a British accent, made
