@@ -118,7 +118,7 @@ const play9 = (values) => {
   forgetMemBest();
   check(readBest(fake) === 0, 'a junk value reads as 0');
   mem[BEST_KEY] = '99999';
-  check(readBest(fake) === 900, 'and a silly one is held to 900, the most nine balls can score');
+  check(readBest(fake) === 1000, 'and a silly one is held to 1000, the most nine balls can score (Cosmic: the sun pays double)');
   const broken = {
     getItem() {
       throw new Error('no storage');

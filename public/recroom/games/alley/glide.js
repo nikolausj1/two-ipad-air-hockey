@@ -124,6 +124,7 @@ uniform float uExact;
 uniform float uBias;
 uniform float uFog;
 uniform vec2 uFogR;
+uniform vec3 uFogC;
 ${PIC}
 out vec4 o;
 void main() {
@@ -139,7 +140,7 @@ void main() {
   vec3 fb = uFb[m] * (0.42 + 0.7 * max(dot(N, lamp), 0.0));
   vec3 col = mix(fb, pic(vPos), w);
   float k = smoothstep(uFogR.x, uFogR.y, vD);
-  col = mix(col, vec3(0.025, 0.015, 0.03), uFog * k * 0.85);
+  col = mix(col, uFogC, uFog * k * 0.85);
   o = vec4(col, 1.0);
 }`;
 
@@ -156,6 +157,7 @@ uniform float uLight;
 uniform float uAlpha;
 uniform float uFog;
 uniform vec2 uFogR;
+uniform vec3 uFogC;
 out vec4 o;
 void main() {
   vec4 t = vec4(0.0, 0.0, 0.0, 1.0);
@@ -166,7 +168,7 @@ void main() {
   float l = uLight > 0.5 ? 0.6 + 0.5 * max(dot(N, lamp), 0.0) : 1.0;
   col *= l;
   float k = smoothstep(uFogR.x, uFogR.y, vD);
-  col = mix(col, vec3(0.025, 0.015, 0.03), uFog * k * 0.85);
+  col = mix(col, uFogC, uFog * k * 0.85);
   o = vec4(col, t.a * uAlpha);
 }`;
 
@@ -183,6 +185,7 @@ uniform vec3 uPool; // x, y of the light's centre, and its radius
 uniform float uFirst;
 uniform float uFog;
 uniform vec2 uFogR;
+uniform vec3 uFogC;
 uniform float uMachineW;
 uniform float uMachineL;
 ${PIC}
@@ -200,11 +203,13 @@ void main() {
   float outside = (vPos.x < 0.0 || vPos.x > uMachineW || yl > uMachineL) ? 1.0 : 0.0;
   c = mix(c, pc, uFirst * outside * smoothstep(0.0, 6.0, edge));
   float k = smoothstep(uFogR.x, uFogR.y, vD);
-  c = mix(c, vec3(0.025, 0.015, 0.03), uFog * k * 0.6);
+  c = mix(c, uFogC, uFog * k * 0.6);
   o = vec4(c, 1.0);
 }`;
 
 // ---------------------------------------------------------------------------- the cabinet's geometry
+
+const FOG = [0.025, 0.015, 0.03];
 
 const PAL = [
   [0.85, 0.66, 0.09], // 0 yellow enamel
@@ -335,6 +340,7 @@ function flatQuad(p0, p1, p2, p3, n) {
  * @param {() => object} o.geo the lane's geometry (tuning.js alleyGeometry)
  * @param {() => ({tiles: object[], scale: number}|null)} [o.bake] the view's baked machine, for the part this screen did not show
  * @param {() => {w: number, h: number, dpr: number}} o.size the screen
+ * @param {() => (object|null)} [o.skin] the scene's own front (cosmic-front.js), or null for Classic's
  * @param {object} o.front front3d.js: the words, the buttons, the paper's layer
  */
 export function createGlideScene(o) {
@@ -367,6 +373,7 @@ export function createGlideScene(o) {
   const R = { progs: {}, tex: {}, mesh: {}, size: '', key: '' };
   let worldKey = '';
   let geoNow = null;
+  let skin = null; // what the textures in use were painted from: the scene's front, or null for Classic
   let cam = null; // { st0, st1, vw, vh, dpr, W..., uPX, uPY, uSh, near, far, rects }
   const pics = { a: null, b: null, w: 0, h: 0 };
 
@@ -409,6 +416,7 @@ export function createGlideScene(o) {
 
   /** The textures that do not depend on the machine's size: painted once. */
   function buildStatic() {
+    skin = o.skin ? o.skin() : null;
     const mk = (w, h) => {
       const cv = document.createElement('canvas');
       cv.width = w;
@@ -416,16 +424,18 @@ export function createGlideScene(o) {
       return cv;
     };
     const atlas = mk(ATLAS_W, ATLAS_H);
-    paintFaceAtlas(atlas);
+    if (skin) skin.atlas(atlas);
+    else paintFaceAtlas(atlas);
     R.tex.atlas = kit.texture(atlas, { mipmap: true, aniso: 8 });
     R.cv = { window: mk(WINDOW_W, WINDOW_H), plate: mk(PLATE_W, PLATE_H), leave: [mk(LEAVE_W, LEAVE_H), mk(LEAVE_W, LEAVE_H)], play: [mk(PLAY_W, PLAY_H), mk(PLAY_W, PLAY_H)] };
     R.tex.window = kit.texture(R.cv.window, { mipmap: true, aniso: 4 });
     R.tex.plate = kit.texture(R.cv.plate, { mipmap: true, aniso: 4 });
-    R.tex.leave = [0, 1].map((i) => kit.texture(paintLeaveTex(R.cv.leave[i], i === 1), { mipmap: true, aniso: 4 }));
-    R.tex.play = [0, 1].map((i) => kit.texture(paintPlayTex(R.cv.play[i], i === 0), { mipmap: true, aniso: 4 }));
-    R.tex.carpet = kit.texture(paintCarpetTile(1024), { mipmap: true, repeat: true, aniso: 8 });
+    R.tex.leave = [0, 1].map((i) => kit.texture((skin ? skin.leave : paintLeaveTex)(R.cv.leave[i], i === 1), { mipmap: true, aniso: 4 }));
+    R.tex.play = [0, 1].map((i) => kit.texture((skin ? skin.play : paintPlayTex)(R.cv.play[i], i === 0), { mipmap: true, aniso: 4 }));
+    R.tex.carpet = kit.texture((skin ? skin.floor : paintCarpetTile)(1024), { mipmap: true, repeat: true, aniso: 8 });
     const wall = mk(1600, 1000);
-    paintWallTex(wall, paintRoom);
+    if (skin) skin.wall(wall);
+    else paintWallTex(wall, paintRoom);
     R.tex.wall = kit.texture(wall, { mipmap: true });
     R.tex.worn = kit.texture(paintWornDecal(mk(512, 256), paintWorn), { mipmap: true });
     R.tex.shadow = kit.texture(paintShadowDecal(mk(256, 128)), { mipmap: true });
@@ -505,6 +515,10 @@ export function createGlideScene(o) {
     cv.width = Math.max(1, Math.round(g.W * sc));
     cv.height = Math.max(1, Math.round(g.L * sc));
     const c = cv.getContext('2d');
+    if (b.bg) {
+      c.fillStyle = b.bg; // Cosmic's machine is part clear
+      c.fillRect(0, 0, cv.width, cv.height);
+    }
     for (const t of b.tiles) c.drawImage(t.canvas, 0, t.y0 * sc, cv.width, t.h * sc);
     return kit.texture(cv, { mipmap: true, aniso: 4 });
   }
@@ -617,9 +631,9 @@ export function createGlideScene(o) {
     if (!R.textDirty) return;
     R.textDirty = false;
     const s = front.state || {};
-    paintWindow(R.cv.window, { headline: s.headline, sub: s.sub, receipt: s.receipt, note: s.note });
+    (skin ? skin.window : paintWindow)(R.cv.window, { headline: s.headline, sub: s.sub, receipt: s.receipt, note: s.note });
     uploadCanvas(R.tex.window, R.cv.window);
-    paintPlateTex(R.cv.plate, s.count, s.tear);
+    (skin ? skin.plate : paintPlateTex)(R.cv.plate, s.count, s.tear);
     uploadCanvas(R.tex.plate, R.cv.plate);
   }
 
@@ -653,7 +667,8 @@ export function createGlideScene(o) {
     const eye = [st.T[0] - B0[0] * st.D, st.T[1] - B0[1] * st.D, st.T[2] - B0[2] * st.D];
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, glc.width, glc.height);
-    gl.clearColor(0.025, 0.015, 0.03, 1);
+    const fogC = skin ? skin.fog : FOG;
+    gl.clearColor(fogC[0], fogC[1], fogC[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -669,6 +684,7 @@ export function createGlideScene(o) {
       gl.uniform3f(p.u.uFwd, B0[0], B0[1], B0[2]);
       gl.uniform3f(p.u.uOff, 0, 0, 0);
       if (p.u.uFog) gl.uniform1f(p.u.uFog, fog);
+      if (p.u.uFogC) gl.uniform3f(p.u.uFogC, fogC[0], fogC[1], fogC[2]);
       if (p.u.uFogR) gl.uniform2f(p.u.uFogR, fogR[0], fogR[1]);
     };
     const picUniforms = (p) => {
@@ -690,7 +706,7 @@ export function createGlideScene(o) {
       kit.bindTexture(p.u.uVis, 4, R.vis, gl.TEXTURE_2D);
       gl.uniformMatrix4fv(p.u.uSh, false, cam.uSh);
       gl.uniform3f(p.u.uView0, 0, SA, CA);
-      gl.uniform3fv(p.u.uFb, MAT_INFO.flatMap((m) => m.fb).concat(new Array(24 - MAT_INFO.length * 3).fill(0)));
+      gl.uniform3fv(p.u.uFb, (skin ? skin.fb.flat() : MAT_INFO.flatMap((m) => m.fb)).concat(new Array(24 - MAT_INFO.length * 3).fill(0)));
       gl.uniform1fv(p.u.uProj, MAT_INFO.map((m) => m.proj).concat(new Array(8 - MAT_INFO.length).fill(0)));
       gl.uniform1f(p.u.uVisOn, Math.min(1, Math.max(0, (e - 0.02) / 0.06)));
       gl.uniform1f(p.u.uExact, 1 - Math.min(1, e / 0.04));
@@ -713,7 +729,7 @@ export function createGlideScene(o) {
     // painted things
     const p = R.progs.paint;
     common(p);
-    gl.uniform3fv(p.u.uPal, PAL.flat());
+    gl.uniform3fv(p.u.uPal, (skin ? skin.pal : PAL).flat());
     gl.uniform1f(p.u.uAlpha, 1);
     gl.uniform1f(p.u.uLight, 1);
     kit.bindTexture(p.u.uTex, 0, R.tex.wall);
@@ -739,8 +755,10 @@ export function createGlideScene(o) {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
-    kit.bindTexture(p.u.uTex, 0, R.tex.worn);
-    R.mesh.worn.draw();
+    if (!skin) {
+      kit.bindTexture(p.u.uTex, 0, R.tex.worn);
+      R.mesh.worn.draw();
+    }
     kit.bindTexture(p.u.uTex, 0, R.tex.shadow);
     R.mesh.shadow.draw();
     gl.depthMask(true);
@@ -946,6 +964,17 @@ export function createGlideScene(o) {
         console.error('alley glide:', err);
         finishDown();
       }
+    },
+
+    /** The scene changed: the front is painted again in the new one, at once where it is showing. */
+    reskin() {
+      if (dead || lost || !kit || skin === (o.skin ? o.skin() : null)) return;
+      for (const t of Object.values(R.tex).flat()) t.dispose();
+      R.tex = {};
+      if (R.vis && R.vis.dispose) R.vis.dispose();
+      R.depthDirty = true;
+      buildStatic();
+      scene.relayout();
     },
 
     /** The screen changed size or turned: lay everything out again where it stands. */

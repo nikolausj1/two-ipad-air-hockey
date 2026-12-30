@@ -104,3 +104,31 @@ export const MATS = {
   carpet: [0.03, 0.026, 0.062],
   carpetInk: [[0.85, 0.1, 0.55], [0.1, 0.7, 0.85], [0.95, 0.8, 0.15], [0.45, 0.2, 0.85]],
 };
+
+// ---------------------------------------------------------------- scenes
+
+/** The scenes, in the order of `look` (CONTRACT-scenes section 9): 0 the arcade, 1 deep space. */
+export const LOOKS = ['Classic', 'Cosmic'];
+
+/** How much the Cosmic sky moves: 1 as shipped, 0 stands still, 2 double (speeds, the breath, how often a star falls). */
+export const COSMIC_MOTION = 1;
+
+/** The Cosmic colours, [r, g, b] 0..255: the neon of the collection's other Cosmic scenes. */
+export const COSMIC = {
+  cyan: [64, 236, 255],
+  mag: [255, 62, 206],
+  vio: [150, 104, 255],
+  lime: [226, 255, 96],
+  amber: [255, 176, 72],
+  white: [240, 250, 255],
+  glass: [5, 5, 20], // the smoked glass and the black gloss of the rails
+  bg: '#04020c',
+  sun: [255, 150, 48], // the last ball's light
+};
+
+/** Each ring's neon by its value; a 100 is white-hot with a magenta halo. */
+export const RING_NEON = { 10: COSMIC.vio, 20: COSMIC.cyan, 30: COSMIC.lime, 40: COSMIC.amber, 50: COSMIC.mag, 100: COSMIC.white };
+export const HUNDRED_HALO = COSMIC.mag;
+
+/** The scene number a value means: 1 for Cosmic, 0 for anything else. */
+export const cleanLook = (v) => (v === 1 ? 1 : 0);

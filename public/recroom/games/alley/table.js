@@ -17,7 +17,7 @@
 
 import { createLane } from '../../lane.js';
 import { createSim, DT } from './sim.js';
-import { createMatch } from './rules.js';
+import { BALLS, createMatch, pocketValue } from './rules.js';
 import { sanitizeTuning } from './tuning.js';
 
 export const HOLD_MS = 1400; // the score holds after a run's last ball
@@ -51,6 +51,7 @@ const finite = (...ns) => ns.every((n) => typeof n === 'number' && Number.isFini
  * @param {() => boolean} [o.peerPresent]
  * @param {() => number} [o.random]
  * @param {() => number} [o.now] the clock `tick` is driven by
+ * @param {number} [o.look] the scene: 1 Cosmic, anything else Classic (a guest passes the host's)
  * @param {(type: string, data?: object) => void} [o.on] events, see CONTRACT-alley section 11
  */
 export function createAlleyTable(o) {
@@ -117,6 +118,12 @@ export function createAlleyTable(o) {
   // Driver bookkeeping.
   let lastBeat = sim.tick; // the tick of the last message that carried one
   let acc = 0; // sim time owed, seconds
+  // The scene (CONTRACT-scenes 9.2). It is the table's because in Cosmic the ninth ball, the sun, pays double (9.6).
+  let look = o.look === 1 ? 1 : 0;
+  // Which ball of the run each one in the sim is, 1 to 9: a ball that came back keeps its number, so there is one sun.
+  const nth = new Map(); // ball id -> its number
+  let freed = []; // numbers of balls that came back and are to be rolled again, low to high
+  let sunHeld = null; // { e, i } the match and run in which the roller has the sun in hand
   let lastTick = clock();
 
   const localSeat = () => ownSeat;
@@ -136,7 +143,7 @@ export function createAlleyTable(o) {
   }
 
   // `k` is the tick the host changed at: its table was empty then, and so is the guest's at that tick.
-  const cfgMsg = () => ({ t: 'cfg', game: 'alley', W: cfg.W, H: cfg.H, G: cfg.G, tuning, k: sim.tick });
+  const cfgMsg = () => ({ t: 'cfg', game: 'alley', W: cfg.W, H: cfg.H, G: cfg.G, tuning, look, k: sim.tick });
 
   function stateMsg() {
     const now = clock();
@@ -148,6 +155,9 @@ export function createAlleyTable(o) {
       facing,
       match: match.getState(),
       sim: sim.getState(),
+      nth: [...nth],
+      freed: [...freed],
+      look,
       spin: spin ? { from: spin.from, to: spin.to, elapsed: now - spin.startMs, dur: spin.durMs } : null,
       calib: calibOn ? 1 : 0,
       wait: hostRun,
@@ -164,22 +174,80 @@ export function createAlleyTable(o) {
   // -------------------------------------------------------------------------
   // The run: balls entering, steps, rules
 
+  /** The number in this run of the next ball to be rolled, 1 to 9 (past the last: none is left). */
+  const nextNth = () => (freed.length ? freed[0] : match.game.played + 1);
+
+  function forgetNumbers() {
+    nth.clear();
+    freed = [];
+    sunHeld = null;
+  }
+
+  /** The sun is in play: held, next up with nothing else moving, or rolling. Its pockets pay double. */
+  function sunUp() {
+    if (look !== 1 || match.game.balls !== BALLS || match.stage === 'over') return false;
+    for (let i = 0; i < sim.balls.length; i++) if (nth.get(sim.balls[i].id) === BALLS) return true;
+    if (phase !== 'roll' || !match.ready || nextNth() !== BALLS) return false;
+    return !sim.moving || (!!sunHeld && sunHeld.e === epoch && sunHeld.i === match.inning);
+  }
+
+  /** This device's roller has picked the sun up, or put it back: both screens show its numbers. */
+  function holdSun(on) {
+    if (on === !!sunHeld) return;
+    sunHeld = on ? { e: epoch, i: match.inning } : null;
+    send({ t: 'sun', e: epoch, i: match.inning, on: on ? 1 : 0 });
+  }
+
+  // -------------------------------------------------------------------------
+  // The scene: one for both devices, and the host decides
+
+  function takeLook(v) {
+    const next = v === 1 ? 1 : 0;
+    if (next === look) return;
+    look = next;
+    emit('look', { look });
+  }
+
+  /** Authority: change it at once and tell the other device. Guest: ask. Nothing on the table moves. */
+  function setLook(v) {
+    const next = v === 1 ? 1 : 0;
+    if (!authority) {
+      send({ t: 'look', look: next });
+      return;
+    }
+    takeLook(next);
+    send({ t: 'look', look });
+  }
+
   /** One step of the sim, with the rules and the events applied on this device. */
   function stepOnce() {
     const evs = sim.step();
     const seat = match.turn;
     for (let i = 0; i < evs.length; i++) {
       const e = evs[i];
-      if (e.type === 'score') match.onScore(e.value);
-      else if (e.type === 'back') match.onBack();
+      if (e.type === 'score') {
+        const pays = pocketValue(e.value, nth.get(e.id) || 0, match.game.balls, look);
+        match.onScore(pays);
+        emit(e.type, { ...e, seat, pays });
+        continue;
+      }
+      if (e.type === 'back') {
+        match.onBack();
+        if (nth.has(e.id)) freed = [...freed, nth.get(e.id)].sort((a, b) => a - b);
+        nth.delete(e.id);
+      }
       emit(e.type, { ...e, seat });
     }
   }
 
   /** Put a ball in the sim. Used by the roller and by the follower alike. */
   function addBall(s, local) {
+    const n = nextNth();
     match.onRoll();
     const b = sim.shoot({ x: s.x, y: s.y, vx: s.vx, vy: s.vy });
+    if (freed.length) freed = freed.slice(1);
+    nth.set(b.id, n);
+    if (nth.size > 24) for (const id of nth.keys()) if (id < b.id - 12) nth.delete(id);
     emit('roll', { seat: match.turn, local, id: b.id });
     return b;
   }
@@ -455,6 +523,12 @@ export function createAlleyTable(o) {
       case 'prep':
         receivePrep(msg);
         break;
+      case 'sun':
+        if (match.turn !== ownSeat) sunHeld = msg.on ? { e: msg.e, i: msg.i } : null;
+        break;
+      case 'look':
+        setLook(msg.look); // always answered, so a guest that asked for what already is hears so
+        break;
       case 'again':
         // A second press, or one that crossed the host's own restart, is stale.
         if (msg.e === epoch) again();
@@ -465,7 +539,11 @@ export function createAlleyTable(o) {
 
   function guestMessage(msg) {
     switch (msg.t) {
+      case 'look':
+        takeLook(msg.look);
+        break;
       case 'cfg':
+        if (msg.look !== undefined) takeLook(msg.look); // the scene need not wait for an empty table
         cfgHeld.push(msg);
         applyHeldCfg(false);
         break;
@@ -487,6 +565,9 @@ export function createAlleyTable(o) {
         break;
       case 'prep':
         receivePrep(msg);
+        break;
+      case 'sun':
+        if (match.turn !== ownSeat) sunHeld = msg.on ? { e: msg.e, i: msg.i } : null;
         break;
       case 'calib':
         calibOn = !!msg.on;
@@ -520,6 +601,10 @@ export function createAlleyTable(o) {
     const mine = { epoch, inning: match.inning, prep: { coin: match.prep.coin, racked: match.prep.racked } };
     sim.setState(msg.sim);
     match.setState(msg.match);
+    if (msg.look !== undefined) takeLook(msg.look);
+    nth.clear();
+    for (const [id, n] of msg.nth || []) nth.set(id, n);
+    freed = Array.isArray(msg.freed) ? [...msg.freed] : [];
     if (msg.epoch === mine.epoch && match.inning === mine.inning && match.turn === ownSeat && match.mergePrep(mine.prep)) sendPrep();
     epoch = msg.epoch;
     gen = typeof msg.gen === 'number' ? msg.gen : 0;
@@ -604,6 +689,7 @@ export function createAlleyTable(o) {
   /** The hold is over: the other seat's run, a tie-break, or the end. */
   function endHold(now) {
     const r = match.endInning();
+    forgetNumbers();
     if (r.over) {
       phase = 'over';
       send(stateMsg());
@@ -658,6 +744,7 @@ export function createAlleyTable(o) {
     spin = null;
     holdUntil = 0;
     emit('cancelInput');
+    forgetNumbers();
     match.reset({ firstSeat: solo ? 0 : 1 - match.first });
     if (facing !== match.turn) {
       phase = 'spin';
@@ -740,6 +827,26 @@ export function createAlleyTable(o) {
     },
     get waiting() {
       return waiting;
+    },
+    /** The scene: 0 Classic, 1 Cosmic. */
+    get look() {
+      return look;
+    },
+    setLook,
+    get sunUp() {
+      return sunUp();
+    },
+    holdSun,
+    get nextNth() {
+      return nextNth();
+    },
+    /** The number of a ball in the sim, 1 to 9 (0: not known). */
+    nthOf: (id) => nth.get(id) || 0,
+    /** The numbers of the balls still to be rolled, in order. */
+    order() {
+      const out = [...freed];
+      for (let n = match.game.played + freed.length + 1; n <= match.game.balls; n++) out.push(n);
+      return out;
     },
     /** True while this device is the one stepping the run (the roller's, or the host after a takeover). */
     get driving() {

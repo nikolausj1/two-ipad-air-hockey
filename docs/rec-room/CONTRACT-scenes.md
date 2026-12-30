@@ -158,3 +158,131 @@ The owner: "shuffle board: add cosmic theme". This replaces what sections 4 and 
 
 **Known weak points:** in First person on one device the far pucks are small and the dark ones blend with the numerals. The nebula is bright under the waiting puck. The knock ring is faint. The View pictures, the toast and the menu button keep the Classic look.
 
+
+## 9. Skee Ball has a scene: Classic and Cosmic (round of 2026-12-29)
+
+The owner: "add cosmic to skee ball". Written by the lead before the build; "as built" notes go at the end.
+
+### 9.1 Who owns what
+
+- `games/alley/**` (Overhead, one device and two): the alley builder.
+- `games/skee3d/**` (First person, one device and two): the 3D builder.
+- `lobby.js`, `main.js`, `index.html`, `style.css`, `sw.js`, `setup-art/`: the lead. Builders do not touch them; a
+  builder that adds a module loaded on demand names it in its report so the lead lists it in `sw.js`.
+- Neither folder imports from the other (as now). Each keeps its own copy of the Cosmic palette.
+
+### 9.2 The runner's side (both `games/alley/play.js` and `games/skee3d/play.js`, section 2's contract)
+
+- Each `theme.js` exports `LOOKS = ['Classic', 'Cosmic']` and `COSMIC_MOTION` (1 as shipped, 0 still, 2 double).
+- `createPlay(o)`: `o.look` 0 or 1 starts in that scene (anything else: 0). `play.looks` (the names),
+  `play.lookLabel` (`'Scene'`), `play.look`, `play.setLook(i)` (returns the name, or `''` for no scene; at any
+  time, also mid-game; never restarts a game or moves a ball).
+- Two iPads: one scene for both. The host decides; a guest's `setLook` sends `{ t: 'look', look }`, the host
+  applies it and tells both. The runner's `cfg` message carries `look`, and a guest that is built from a `cfg`
+  starts in it (the shell passes `o.look` from `cfgMsg.look`).
+- Neither runner saves the scene: the shell keeps it (`settings.looks.alley`) and passes it in.
+- Classic must stay exactly as it is: same pixels, same frame cost. Cosmic code loads on demand the first time
+  the scene is Cosmic (as Shuffleboard's `cosmic-*.js`), and a failure to load keeps Classic and says so through
+  `o.onNotice`.
+- Physics, rules, scoring, tickets, sounds and the computer of the link are unchanged.
+
+### 9.3 The look (both views show the same machine, so both follow this)
+
+The collection's Cosmic, as Shuffleboard's (`games/shuffleboard/theme.js` `COSMIC`, values to copy): cyan
+`[64, 236, 255]`, magenta `[255, 62, 206]`, violet `[150, 104, 255]`, lime `[226, 255, 96]`, amber
+`[255, 176, 72]`, white `[240, 250, 255]`, smoked glass `[5, 5, 20]`, background `#04020c`.
+
+- **The place:** the machine floats in deep space. A nebula and galaxies that move slowly behind it; the sky
+  runs on `Date.now()` so two devices show one sky. No arcade room, carpet or other cabinets.
+- **Runway:** smoked black glass, not cork: the sky shows faintly through it. Rails: black gloss with a neon
+  tube, magenta on the left, cyan on the right. The ramp's lip is a line of light.
+- **Board:** dark glass. Each ring is a neon tube: 10 violet, 20 cyan, 30 lime, 40 amber, 50 magenta, the two
+  100 pockets white-hot with a magenta halo. Numerals are neon outlines in the ring's colour. A ring flashes
+  when a ball drops in it.
+- **Balls:** eight moons and a sun in place of the nine woods (same sizes, same order by ball id). The owner,
+  2026-12-29: "make the other eight moons". Balls 1 to 8 are eight different moons, each easy to tell from the
+  others by colour and surface, for example: a grey cratered moon, a sulphur yellow volcanic moon, a white ice
+  moon with cracks, an orange hazy moon, a rust red moon, a blue-white moon with dark seas, a pale green moon
+  with a great scar, a violet moon with bright rays. Moons, not planets: rocky or icy bodies with craters,
+  cracks, seas and rays; no gas bands and no rings. They must be easy to see on the dark runway (each has a
+  faint glow rim) and must be seen to roll (surface detail that turns).
+- **The last ball is a sun** (owner, 2026-12-29: "the last ball can be a very awesome looking sun"). Ball 9,
+  the last of a game, is the show piece: a white-hot core, a boiling surface of gold and orange that moves by
+  itself as well as with the roll, a corona and flares that reach past its edge, and its light on what is near
+  it (the rails and runway glow warm as it passes; in First person it is a real light). Its trail is fire, and
+  the pocket it drops in gets the largest burst. It stays the same size for the physics and the pockets: only
+  the glow reaches past the ball. While it waits in the ball return it already burns, so the player sees it
+  coming. Under reduced motion the surface still turns with the roll; the boil and flares stand still.
+- **Marquee, score and ball count:** neon on black glass: cyan digits for the score, magenta for balls left.
+  The game's name in neon script. The red enamel front becomes black gloss with a neon trim.
+- **Effects, light only (no new sounds):** a short trail behind a rolling ball, a ring of light where a ball
+  lands in a pocket, a larger burst for a 100, a falling star now and then (never across the seam).
+- Under `prefers-reduced-motion`, and with `COSMIC_MOTION` 0, the sky stands still and there are no falling
+  stars; the trail and the pocket flash stay.
+- Cosmic may be playful (owner, 2026-12-24); it must still read at once as the same Skee Ball machine, with
+  every ring where it is in Classic.
+
+### 9.6 The sun pays double (owner, 2026-12-29, after the build began)
+
+The owner: "lets increase the point values on the cups when you grab the last sun ball." The lead's reading:
+
+- In Cosmic only, the last ball of a nine-ball game (the sun) scores **double**: 20, 40, 60, 80, 100 and 200.
+  The other eight balls, Classic, and a tie-break ball score as before. A perfect Cosmic game is 1,000.
+- The rule is one function, already in `games/alley/rules.js` (added by the lead; do not change its
+  signature): `pocketValue(value, nth, balls, look)` and `SUN_TIMES`. `nth` is the ball's number in the game,
+  1 to 9. Every place that adds a pocket to the score calls it with the scene in force when the ball drops.
+  The double belongs to the sun itself: a moon still rolling when the sun is picked up scores once.
+- **The cups show it.** From the moment the sun is the ball in hand (picked up, or next up in the return
+  when that is how the view shows "in hand") until it has dropped, every pocket's numeral reads its doubled
+  value (20, 40, 60, 80, 100, 200), with a short flare as the numbers change, and the numerals burn in the
+  sun's gold instead of their ring's colour. When the sun has dropped they go back. Both views.
+- Two iPads: the host scores, as now; both devices show the same doubled numerals and the same total.
+- Tickets follow the score as before (`ticketsFor`), so the sun can earn a few more.
+- The pocket-by-pocket readout, the result panel and any "last ball" call-out show the doubled value.
+
+### 9.4 As built: Overhead
+
+- **Files** (`public/recroom/games/alley/`). Always loaded: `theme.js` gained `LOOKS`, `COSMIC_MOTION` and the palette;
+  `table.js`, `play.js`, `view.js` and `glide.js` gained hooks. Loaded the first time the scene is Cosmic, by
+  `import('./cosmic.js')` in `play.js`: `cosmic.js` (entry), `cosmic-sky.js`, `cosmic-balls.js`, `cosmic-machine.js`,
+  `cosmic-fx.js`, `cosmic-front.js`; they also use `gl/kit.js`. If any fails, or there is no WebGL2, the scene stays
+  Classic and `o.onNotice` says so.
+- **How it draws.** One hidden WebGL2 canvas makes the sky and a sheet of the nine lit balls each frame, copied into
+  the game's 2D canvas. The machine is baked once by `cosmic-machine.js` from Classic's own layout, so every ring and
+  plate is where Classic has it. `view.setScene(cosmic | null)` swaps the scene; Classic's paths do not change.
+- **`look` in the runner.** The table owns it, because the sun's pay depends on it: `table.look`, `table.setLook`. The
+  host applies a change at once and sends `{ t: 'look', look }`; a guest sends the same to ask, and the host always
+  answers. `cfg` and `state` carry `look`; a guest takes it at once, even with a ball rolling.
+- **Which ball is which.** `table.nthOf(id)` is a ball's number in the run. A ball that comes back "too soft" keeps its
+  number, so there is always one sun. A tie-break ball is a moon, since it pays once.
+- **The sun's double** (9.6). `score` events keep `value` (the pocket) and add `pays` (what it scored); the sounds and
+  the tickets' "a 100" lines still go by the pocket. `table.sunUp` says when the pockets show their doubled numbers:
+  the sun is rolling, or is in hand, or is next with nothing else moving. `{ t: 'sun', e, i, on }` tells the other
+  device that the roller has it in hand.
+- **The result's front** has a Cosmic face too (`glide.js` takes it from `o.skin()`). The CSS front, used only where
+  WebGL2 is missing, stays Classic; Cosmic needs WebGL2, so the two do not meet.
+- **Checks.** `tools/recroom-alley-cosmic-test.mjs`; by eye, `public/recroom/dev/alley-cosmic.html`.
+
+### 9.5 As built: First person
+
+- **Files** (`public/recroom/games/skee3d/`). Always loaded: `theme.js` gained `LOOKS`, `COSMIC_MOTION` and the
+  palette; `table.js`, `rules.js`, `play.js`, `playduo.js`, `hud.js` and `view.js` gained hooks. Loaded the first time
+  the scene is Cosmic, by `import('./cosmic-view.js')` in `view.js`: `cosmic-view.js` (entry), `cosmic-glsl.js`,
+  `cosmic-art.js`, `cosmic-sky.js`, `cosmic-balls.js`, `cosmic-fx.js`. If any fails, the scene stays Classic and
+  `o.onNotice` says so; choosing Cosmic again tries again.
+- **How it draws.** The same canvas and the same meshes as Classic (`machine.js`), so every ring, rail and button is
+  where Classic has it. `view.setScene(i)` picks the scene and `view.draw` hands the frame over at its top; Classic's
+  own path does not change. Order: sky, the balls mirrored in the glass, the smoked glass, the solid parts, the
+  balls, then light only. There is no shadow map, room or neighbour machine, so a frame costs less than Classic's.
+- **The sun is a light.** Its place and strength go to every shader of the machine, the board and the other balls. It
+  burns in the ball return at half strength, and its light stays for a moment in the pocket it fell in. For the last
+  ball the neon goes down (`lights.js` `dim`), so the sun has the machine.
+- **`look` in the runners.** One device: `play.js` keeps it. Two: the table owns it (`table.look`, `table.setLook`);
+  a guest sends `{ t: 'look', look }`, the host applies it and sends `cfg` and `state`, which both carry `look`. A
+  host that cannot load Cosmic puts both devices back on Classic; a guest that cannot shows Classic alone.
+- **The sun's double** (9.6). A `drop` keeps `value` (the pocket) and adds `pays` (what it scored); the host's sum
+  counts. Sounds, the hot hand and the tickets' "a 100" lines go by the pocket. `scene.sunHand` tells the view to show
+  the doubled numbers: from when the eighth ball has dropped until the ninth has. A thousand points gets a fourth
+  digit on the sign, and the saved best may now be 1000.
+- **Which ball is which.** The number of balls that have dropped, so one that comes back stays the same moon.
+- **Checks.** `tools/recroom-skee3d-cosmic-test.mjs`; by eye, `dev/skee3d.html?look=1` and `dev/skee3d-duo.html?look=1`.

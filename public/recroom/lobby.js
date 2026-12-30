@@ -48,6 +48,9 @@ export const TUNING_KEY = 'recRoom.tuning.v2'; // v2: wider gutters, smaller puc
 // `caps`: a short line under each name, on a View row only.
 export const SCENES = {
   shuffleboard: { label: 'Scene', names: SHUFFLE_LOOKS, saved: TUNING_KEY, field: 'scene', art: ['shuffle-classic', 'shuffle-cosmic'] },
+  // Skee Ball's two machines are two runners with the same two scenes (CONTRACT-scenes section 9); the names are
+  // games/alley/theme.js's LOOKS, written out: the 3D machine loads with the game, not with the lobby.
+  alley: { label: 'Scene', names: ['Classic', 'Cosmic'], art: ['skee-classic', 'skee-cosmic'] },
   bowling: { label: 'Scene', names: BOWL_LOOKS, saved: 'recRoom.bowling.tuning.v1', art: ['bowl-fifties', 'bowl-seventies', 'bowl-cosmic'] },
   darts: { label: 'Scene', names: DART_LOOKS, saved: 'recRoom.darts.tuning.v1', art: ['darts-pub', 'darts-arcade', 'darts-cosmic'] },
   cornhole: { label: 'Scene', names: CORN_LOOKS, art: ['scene-corn-backyard', 'scene-corn-beach', 'scene-corn-cosmic'] },
@@ -770,14 +773,15 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
   function startSolo() {
     if (askUnlock()) return;
     if (settings.game === 'hoops') return startHoops();
+    if (settings.game === 'alley') return startAlley();
     cancelPairing();
     finish(makeSession('solo', null, null, settings.game === 'bowling' || settings.game === 'darts' || settings.game === 'cornhole' || settings.game === 'airhockey' || settings.game === 'tabletennis' || settings.game === 'foosball' ? settings.game : undefined));
   }
 
-  /** Alley: one iPad, no setup screen. */
+  /** Alley: one iPad. Its set-up screen has the scene and nothing else. */
   function startAlley() {
     cancelPairing();
-    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'alley', bot: null, pass: false, frames: settings.frames, wind: false });
+    finish({ mode: 'solo', transport: null, code: null, gapMm: settings.gap, target: settings.target, game: 'alley', bot: null, pass: false, frames: settings.frames, wind: false, look: lookOf('alley') });
   }
 
   /** The basketball machine: one iPad, one player. Its set-up screen has the scene and nothing else. */
@@ -1315,10 +1319,8 @@ export function createLobby({ appId, settingsKey, handlers, onStart, onSettings,
     settings.game = g;
     way = pick === 'one' ? 'bot' : pick; // 'one' at shuffleboard is the computer
     changed();
-    // The alley on its own has nothing to set and starts at once (its view is a row in its menu).
-    // In the room it has its view to choose, overhead or first person, so it gets the set-up screen like the rest.
-    if (g === 'alley' && pick === 'one') startAlley();
-    else showScreen('setup');
+    // The alley has its scene to choose (and in the room its view too), so it gets the set-up screen like the rest.
+    showScreen('setup');
   }
 
   /** The games screen's Back (or Leave table). One device goes back to Who's playing. */

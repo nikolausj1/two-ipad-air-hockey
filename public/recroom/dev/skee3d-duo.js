@@ -9,6 +9,7 @@
 //   ?bare=1               no dev buttons    ?status=1   a status line
 //   ?lat=<ms>             this tab delays what it sends by this long (a slow link)
 //   ?seed=<n>             the sim's seed
+//   ?look=0|1             the scene, host only (Classic or Cosmic); the guest is told by the host's cfg, as in the app
 // Console: window.__h = { play, table, roll(speed, aim, spin, x), shot('seam'|'seamfar'|'hop'|'drop', speed, aim) stands both tabs still with the ball there, unfreeze(), ... }
 // Rolling: tap the buttons, or flick the ball with a finger when it is this tab's turn.
 // See docs/rec-room/CONTRACT-skee3d.md section 10.
@@ -90,7 +91,7 @@ bc.onmessage = (ev) => {
     }
     return;
   }
-  if (mode === 'guest' && msg.t === 'cfg' && !play) startRunner({ W: msg.W, H: msg.H, G: msg.G });
+  if (mode === 'guest' && msg.t === 'cfg' && !play) startRunner({ W: msg.W, H: msg.H, G: msg.G }, msg.look);
   if (play) play.onMessage(msg);
 };
 
@@ -103,7 +104,7 @@ const frameTimes = [];
 let lastFrameAt = 0;
 const statusEl = document.getElementById('dev-status');
 
-function startRunner(cfg) {
+function startRunner(cfg, look = Number(qs.get('look')) || 0) {
   if (play) play.dispose();
   measure();
   startedCfg = cfg;
@@ -119,6 +120,7 @@ function startRunner(cfg) {
     onLeave: () => toast('Leave (the lobby would show the games here).'),
     mode,
     cfg,
+    look,
     send,
     rtt: () => (lat ? 2 * lat : 10),
     peerPresent: () => peer,
@@ -247,6 +249,7 @@ btn('Roll a 40', () => play && play.testRoll({ speed: 3.3, aimDeg: 0 }));
 btn('Roll a 100', () => play && play.testRoll({ speed: 4.6, aimDeg: 4.6 }));
 btn('Roll soft', () => play && play.testRoll({ speed: 1.8, aimDeg: 0 }));
 btn('View', () => play && play.cycleView());
+btn('Scene', () => play && toast(play.setLook(play.look ? 0 : 1)));
 btn('New game', () => play && play.restart());
 btn('Seam on/off', () => play && mode === 'host' && play.setCalib(!play.calibOn));
 btn('Unfreeze', () => h.unfreeze());

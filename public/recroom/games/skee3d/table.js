@@ -31,7 +31,7 @@
 //   table.onMessage(msg)       a game message from the other device
 
 import { createSim, DT } from './sim.js';
-import { createMatch } from '../alley/rules.js';
+import { createMatch, pocketValue } from '../alley/rules.js';
 
 /** The views a two-iPad picture can have (duocam.js DUO_VIEWS). */
 export const DUO_VIEW_NAMES = Object.freeze(['classic', 'stand', 'top']);
@@ -79,6 +79,7 @@ const arr = (a, n) => Array.isArray(a) && a.length >= n && a.every((x) => typeof
  * @param {(type: string, data?: object) => void} [o.on]
  * @param {boolean} [o.ritual] the coin and the lever start each run (section 11)
  * @param {string} [o.view] the view a new table starts with (one of DUO_VIEW_NAMES; default 'stand')
+ * @param {number} [o.look] the scene it starts in (theme.js LOOKS: 0 Classic, 1 Cosmic; default 0)
  */
 export function createSkeeTable(o) {
   const mode = o.mode === 'guest' ? 'guest' : 'host';
@@ -124,6 +125,7 @@ export function createSkeeTable(o) {
   let holdUntil = 0;
   let calibOn = false;
   let view = isView(o.view) ? o.view : 'stand'; // the picture's view, one for both iPads (the host's word)
+  let look = o.look === 1 ? 1 : 0; // the scene, one for both iPads (the host's word)
   let waiting = false; // guest: the host is still playing out a ball it took over
   let peerAway = false; // host: the guest has left
   let stateSeq = 0; // host: numbers its states
@@ -154,7 +156,7 @@ export function createSkeeTable(o) {
   // -------------------------------------------------------------------------
   // Messages out
 
-  const cfgMsg = () => ({ t: 'cfg', game: 'alley', style: 1, W: cfg.W, H: cfg.H, G: cfg.G, view });
+  const cfgMsg = () => ({ t: 'cfg', game: 'alley', style: 1, W: cfg.W, H: cfg.H, G: cfg.G, view, look });
 
   function ballNow() {
     // The newest thing known about a ball this device runs (for a `state`).
@@ -176,6 +178,7 @@ export function createSkeeTable(o) {
       spin: spin ? { from: spin.from, to: spin.to, elapsed: now - spin.startMs, dur: spin.durMs } : null,
       calib: calibOn ? 1 : 0,
       view,
+      look,
       wait: hostRun,
       n: curN,
       res: lastRes,
@@ -211,10 +214,12 @@ export function createSkeeTable(o) {
   function countResult(n, res, now) {
     if (ended.has(n)) return false;
     countRoll(n);
+    // what the pocket pays this ball: Cosmic's ninth, the sun, twice its number. The host's sum is the one that counts.
+    if (res.how === 'drop') res.pays = pocketValue(res.value, match.game.played, match.game.balls, look);
     ended.set(n, res);
-    if (res.how === 'drop') match.onScore(res.value);
+    if (res.how === 'drop') match.onScore(res.pays);
     else match.onBack();
-    lastRes = { n, how: res.how, ring: res.ring == null ? null : res.ring, value: res.value == null ? 0 : res.value };
+    lastRes = { n, how: res.how, ring: res.ring == null ? null : res.ring, value: res.value == null ? 0 : res.value, pays: res.pays || 0 };
     lastEndAt = now;
     return true;
   }
@@ -243,11 +248,11 @@ export function createSkeeTable(o) {
     const res = e.t === 'drop' ? { how: 'drop', ring: e.ring, value: e.value } : { how: 'back', ring: null, value: 0 };
     const seat = match.turn;
     countResult(n, res, now);
-    const msg = { t: 'end', e: epoch, g: gen, n, how: res.how, ring: res.ring, value: res.value, tm: r5(sim.time), p: e.p.map(r3), gutter: !!(e.t === 'back' && e.p && e.p[1] > geo.hop.y1 - 0.02) };
+    const msg = { t: 'end', e: epoch, g: gen, n, how: res.how, ring: res.ring, value: res.value, pays: res.pays || 0, tm: r5(sim.time), p: e.p.map(r3), gutter: !!(e.t === 'back' && e.p && e.p[1] > geo.hop.y1 - 0.02) };
     unacked = { msg, tries: 0, at: now };
     live.clearAt = now + (res.how === 'back' ? BACK_CLEAR_MS : DROP_CLEAR_MS);
     send(msg);
-    emit(res.how === 'drop' ? 'drop' : 'back', { seat, n, ring: res.ring, value: res.value, p: msg.p, gutter: msg.gutter, local: true });
+    emit(res.how === 'drop' ? 'drop' : 'back', { seat, n, ring: res.ring, value: res.value, pays: res.pays || 0, p: msg.p, gutter: msg.gutter, local: true });
     if (authority) send(stateMsg());
   }
 
@@ -533,7 +538,7 @@ export function createSkeeTable(o) {
   /** What the other iPad's roller did with a ball: the lights and the sounds, here. */
   function announce(r, local) {
     const seat = match.turn;
-    if (r.how === 'drop') emit('drop', { seat, n: r.n, ring: r.ring, value: r.value, p: r.p || null, local });
+    if (r.how === 'drop') emit('drop', { seat, n: r.n, ring: r.ring, value: r.value, pays: r.pays, p: r.p || null, local });
     else emit('back', { seat, n: r.n, ring: null, value: 0, p: r.p || null, gutter: !!r.gutter, local });
   }
 
@@ -542,7 +547,7 @@ export function createSkeeTable(o) {
     if (!finite(msg.n) || (msg.how !== 'drop' && msg.how !== 'back')) return;
     // acknowledge always (the roller resends until it hears this)
     send({ t: 'ack', e: epoch, g: gen, n: msg.n });
-    const res = { how: msg.how, ring: msg.ring == null ? null : msg.ring, value: finite(msg.value) ? msg.value : 0 };
+    const res = { how: msg.how, ring: msg.ring == null ? null : msg.ring, value: finite(msg.value) ? msg.value : 0, pays: finite(msg.pays) ? msg.pays : finite(msg.value) ? msg.value : 0 };
     const first = !ended.has(msg.n);
     if (first) {
       if (authority) {
@@ -550,11 +555,11 @@ export function createSkeeTable(o) {
       } else {
         // a guest takes the score from the host's `state`; it only records the result and shows it
         ended.set(msg.n, res);
-        lastRes = { n: msg.n, how: res.how, ring: res.ring, value: res.value };
+        lastRes = { n: msg.n, how: res.how, ring: res.ring, value: res.value, pays: res.pays };
         lastEndAt = now;
       }
       curN = Math.max(curN, msg.n);
-      const ev = { kind: 'res', tm: finite(msg.tm) ? msg.tm : 0, how: res.how, ring: res.ring, value: res.value, n: msg.n, p: arr(msg.p, 3) ? msg.p : null, gutter: !!msg.gutter };
+      const ev = { kind: 'res', tm: finite(msg.tm) ? msg.tm : 0, how: res.how, ring: res.ring, value: res.value, pays: res.pays, n: msg.n, p: arr(msg.p, 3) ? msg.p : null, gutter: !!msg.gutter };
       if (track && track.n === msg.n && track.running && ev.tm > track.disp) {
         track.evq.push(ev);
         track.evq.sort((a, b) => a.tm - b.tm);
@@ -646,6 +651,9 @@ export function createSkeeTable(o) {
       case 'view':
         if (isView(msg.v)) setView(msg.v);
         break;
+      case 'look':
+        if (isLook(msg.look)) setLook(msg.look);
+        break;
       default:
     }
   }
@@ -696,6 +704,7 @@ export function createSkeeTable(o) {
     if (isView(msg.view)) view = msg.view;
     if (changed) emit('cfg');
     if (view !== was) emit('view', { view });
+    takeLook(msg.look);
   }
 
   function askForSync(now) {
@@ -767,6 +776,7 @@ export function createSkeeTable(o) {
     waiting = !!msg.wait;
     if (finite(msg.n) && msg.n > curN) curN = msg.n;
     if (isView(msg.view)) view = msg.view;
+    takeLook(msg.look);
     const calibWas = calibOn;
     calibOn = !!msg.calib;
     if (calibOn !== calibWas) emit('calib', { on: calibOn });
@@ -776,11 +786,11 @@ export function createSkeeTable(o) {
       if (unacked && r.n >= unacked.msg.n) unacked = null;
       for (let n = 1; n <= r.n; n++) rolled.add(n);
       if (!ended.has(r.n)) {
-        ended.set(r.n, { how: r.how, ring: r.ring, value: r.value });
-        lastRes = { n: r.n, how: r.how, ring: r.ring, value: r.value };
+        ended.set(r.n, { how: r.how, ring: r.ring, value: r.value, pays: r.pays });
+        lastRes = { n: r.n, how: r.how, ring: r.ring, value: r.value, pays: r.pays };
         lastEndAt = now;
         // a result this device never heard of (a lost `end`): show it, unless it is old news (a rejoin)
-        if (!(msg.ago > 2500)) announce({ how: r.how, ring: r.ring, value: r.value, n: r.n, p: null, gutter: false }, false);
+        if (!(msg.ago > 2500)) announce({ how: r.how, ring: r.ring, value: r.value, pays: r.pays, n: r.n, p: null, gutter: false }, false);
       }
     }
     // the host's own ball, if it has one in the air
@@ -952,6 +962,29 @@ export function createSkeeTable(o) {
     send(stateMsg());
   }
 
+  const isLook = (v) => v === 0 || v === 1;
+
+  /** Guest: the host's word on the scene. */
+  function takeLook(v) {
+    if (!isLook(v) || v === look) return;
+    look = v;
+    emit('look', { look });
+  }
+
+  /** The scene (0 Classic, 1 Cosmic): the host decides and tells both, a guest asks. Nothing in the match changes. */
+  function setLook(v) {
+    if (!isLook(v)) return;
+    if (!authority) {
+      send({ t: 'look', look: v });
+      return;
+    }
+    if (v === look) return;
+    look = v;
+    emit('look', { look });
+    send(cfgMsg());
+    send(stateMsg());
+  }
+
   // -------------------------------------------------------------------------
   // Loop
 
@@ -1068,6 +1101,9 @@ export function createSkeeTable(o) {
     get view() {
       return view;
     },
+    get look() {
+      return look;
+    },
     /** The coin and the lever start each run on this table. */
     ritual,
     /** How far the roller has got with the coin and the lever: `{ coin, racked }` (read only). */
@@ -1105,6 +1141,7 @@ export function createSkeeTable(o) {
     sync,
     stateMsg,
     setView,
+    setLook,
     /** Guest: take a `state` message kept from before the table existed. */
     applyState(msg) {
       adopt(msg, clock());

@@ -924,7 +924,19 @@ export function lookCamera(eye, target, W, L, hfovDeg = 55, out) {
 /**
  * @param {{ canvas: HTMLCanvasElement, geo?: object, tuning?: object, look?: object }} o
  */
-export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
+// The Cosmic scene is loaded the first time it is asked for (cosmic-view.js and what it brings): Classic never pays for it.
+let cosmicMod = null;
+let cosmicLoad = null;
+function loadCosmic() {
+  if (!cosmicLoad) {
+    cosmicLoad = import('./cosmic-view.js').then((m) => { cosmicMod = m; });
+    cosmicLoad.catch(() => { cosmicLoad = null; }); // a later choice of Cosmic tries again
+  }
+  return cosmicLoad;
+}
+
+/** `scene`: theme.js LOOKS, 0 Classic, 1 Cosmic. `onSceneFail()`: Cosmic could not be loaded or built; the view is back on Classic. */
+export function createView({ canvas, geo: geoIn, tuning, look = {}, scene: sceneAt = 0, onSceneFail }) {
   const geo = geoIn || geometry(tuning);
   const shadowSize = look.shadow || 2048;
   const dprMax = look.dprMax || 2;
@@ -944,7 +956,7 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
   let loadMs = 0;
   const stats = { calls: 0, tris: 0 };
   // the painted pieces, kept so a lost context can be rebuilt without painting again
-  const art = { lane: null, board: null, nums: null, face: null, carpet: null, wear: null, steel: null, labels: null, near: null, disp: canvas2d(8, 8), dispKey: '' };
+  const art = { lane: null, board: null, nums: null, face: null, carpet: null, wear: null, steel: null, labels: null, near: null, disp: canvas2d(8, 8), dispKey: '', dispText: displayText(null) };
   paintDisplay(art.disp, displayText(null));
 
   const picM = new Float32Array(16);
@@ -978,10 +990,57 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
   let hoodL = null;
   let machine = null;
 
+  let sceneWant = 0; // the scene asked for
+  let cosmic = null; // cosmic-view.js's machine, once built
+  let duoRoom = null;
+  let dead = false;
+
+  function setScene(i) {
+    sceneWant = i === 1 ? 1 : 0;
+    if (!sceneWant || cosmic) return;
+    if (cosmicMod) buildCosmic();
+    else loadCosmic().then(() => { if (!dead && sceneWant && !cosmic) buildCosmic(); }, cosmicFailed);
+  }
+
+  function cosmicFailed(e) {
+    if (dead || !sceneWant) return;
+    if (typeof console !== 'undefined') console.warn('Skee Ball: Cosmic did not load', e);
+    if (cosmic) cosmic.dispose();
+    cosmic = null;
+    sceneWant = 0;
+    // told a moment later: it can fail while the runner is still being made
+    if (onSceneFail) Promise.resolve().then(() => { if (!dead) onSceneFail(); });
+  }
+
+  function buildCosmic() {
+    if (!res || kit.lost) return; // build() comes back to it
+    try {
+      cosmic = cosmicMod.createCosmic({ kit, geo, duo, machine, duoOpts, ball: res.ball, board: res.board, net: res.net, halo: res.halo, knob: res.knob, dime: res.dime, sc: Math.min(2, Math.max(1, dprMax)) });
+      cosmic.setDisplay(art.dispText);
+      cosmic.setRoom(duoRoom);
+    } catch (e) {
+      cosmicFailed(e);
+    }
+  }
+
+  function drawCosmic(cam, scene) {
+    if (!cosmic) {
+      // still loading, and nothing drawn yet: dark, so Classic does not flash up first
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.clearColor(0.0157, 0.0078, 0.047, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      return;
+    }
+    cosmic.draw(cam, scene, { cw, ch, bw, bh, st: lights ? lights.state : null, now: scene.time != null ? scene.time : performance.now() / 1000 });
+    stats.calls = cosmic.stats.calls;
+    stats.tris = cosmic.stats.tris;
+    framesDrawn++;
+  }
+
   function init() {
     kit = createKit(canvas, {
       antialias: true,
-      onLost() { res = null; },
+      onLost() { res = null; cosmic = null; },
       onRestored() { build(); },
     });
     gl = kit.gl;
@@ -1058,6 +1117,7 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     res = r;
     fitShadow();
     if (typeof performance !== 'undefined') loadMs = performance.now() - t0;
+    if (sceneWant && cosmicMod) buildCosmic();
   }
 
   // The key light's box: the machine and the floor its shadow falls on.
@@ -1266,6 +1326,7 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
    */
   function draw(cam, scene) {
     if (!res || !cam || kit.lost) return;
+    if (sceneWant && (cosmic || !framesDrawn)) { drawCosmic(cam, scene || {}); return; }
     stats.calls = 0;
     stats.tris = 0;
     scene = scene || {};
@@ -1466,8 +1527,21 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
   const NB_DIG = new Float32Array([10, 10, 0, 9]);
 
   init();
+  setScene(sceneAt);
 
   const view = {
+    /** The scene: 0 Classic, 1 Cosmic. While Cosmic loads the picture stays as it is. */
+    setScene,
+    /** The scene in the picture. */
+    get look() { return sceneWant && cosmic ? 1 : 0; },
+    /** A ball dropped in ring `id`: Cosmic's light in the pocket (Classic has only its lamp, lights.js). */
+    drop(id, value, wood) { if (sceneWant && cosmic) cosmic.drop(id, value, wood); },
+    clearFx() { if (cosmic) cosmic.clear(); },
+    /** Two iPads: the whole picture's sizes (duocam.js duoWorld), and whether this is the guest's half. */
+    setRoom(w, guest) {
+      duoRoom = { W: w.W, H: w.H, G: w.G, guest: !!guest };
+      if (cosmic) cosmic.setRoom(duoRoom);
+    },
     /** The SCREEN's size in CSS px and the device pixel ratio (the backing store is capped). */
     resize(w, h, ratio) {
       cw = w; ch = h;
@@ -1489,6 +1563,8 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
       if (key === art.dispKey) return;
       art.dispKey = key;
       paintDisplay(art.disp, text);
+      art.dispText = text;
+      if (cosmic) cosmic.setDisplay(text);
       if (res && res.dispTex && gl && !kit.lost) {
         gl.bindTexture(gl.TEXTURE_2D, res.dispTex.tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, art.disp);
@@ -1504,6 +1580,8 @@ export function createView({ canvas, geo: geoIn, tuning, look = {} }) {
     get geo() { return geo; },
     get info() { return machine ? { rings: machine.rings, hood: machine.hood, bounds: machine.bounds } : null; },
     dispose() {
+      dead = true;
+      cosmic = null; // the kit frees what it made
       if (kit) kit.dispose();
       res = null;
       kit = null;

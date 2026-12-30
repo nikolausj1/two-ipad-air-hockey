@@ -49,3 +49,21 @@ export const WOODS = [
   { name: 'dark walnut swirl', base: '#4a2a14', dark: '#0e0602', light: '#a8733f', seed: 808, rings: 3.6, burl: 2.4, eyes: 2, warp: 0.75, axis: [0.7, 0.6, -0.2], off: [0.9, 0.8, 0.3], streak: 0.25, fibre: 0.7 },
   { name: 'chestnut arches', base: '#b06a36', dark: '#4e240c', light: '#ecb878', seed: 909, rings: 4.4, burl: 1.2, eyes: 0, warp: 0.35, axis: [0, 1, 0.3], off: [1.6, 0, 0.9], streak: 0, fibre: 0.8 },
 ];
+
+/** The scenes of the Overhead view (CONTRACT-scenes.md section 9). */
+export const LOOKS = ['Classic', 'Cosmic'];
+
+/** How much the Cosmic sky and the sun move: 1 as shipped, 0 still, 2 double. */
+export const COSMIC_MOTION = 1;
+
+/** Cosmic's colours, 0 to 255: Air Hockey's and Shuffleboard's neon. */
+export const COSMIC = {
+  cyan: [64, 236, 255],
+  mag: [255, 62, 206],
+  vio: [150, 104, 255],
+  lime: [226, 255, 96],
+  amber: [255, 176, 72],
+  white: [240, 250, 255],
+  glass: [5, 5, 20],
+  bg: '#04020c',
+};

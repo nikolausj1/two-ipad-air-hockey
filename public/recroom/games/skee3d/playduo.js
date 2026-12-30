@@ -27,6 +27,7 @@ import { duoWorld, duoCamera, deviceCamera, blendDuo, copyDuo, DUO_VIEWS } from 
 import { createThrow } from './throw.js';
 import { createView } from './view.js';
 import { createLights } from './lights.js';
+import { pocketValue } from '../alley/rules.js';
 import { createGame as createStreak } from './rules.js';
 import { frontPose, slotPoint, buttonFace, faceRect, displayText, ease, FRONT, PAPER_SCALE } from './front.js';
 import { createSkeeHud } from './hud.js';
@@ -35,6 +36,7 @@ import { createAlleySounds } from '../alley/sounds.js';
 import { NAME, TICKET_TITLE } from '../alley/name.js';
 import { createFrontResult } from '../hoops/result.js';
 import { payout } from '../../tickets/payout.js';
+import { LOOKS, cleanLook } from './theme.js';
 
 export const DUO_TUNING_KEY = 'recRoom.skee3d.tuning';
 const VIEW_BLEND_S = 0.5;
@@ -88,16 +90,24 @@ export function createDuoPlay(o) {
   if (canvas && canvas.parentNode) canvas.after(glCanvas);
   else document.body.prepend(glCanvas);
 
+  let look = cleanLook(o.look); // the scene this iPad shows (theme.js LOOKS); the host's word, by the table
   let view;
   try {
     // no vignette: it would darken the two screens' edges at the seam and break the one picture
-    view = createView({ canvas: glCanvas, geo, tuning: tune, look: { vignette: 0, duo: true } });
+    view = createView({ canvas: glCanvas, geo, tuning: tune, look: { vignette: 0, duo: true }, scene: look, onSceneFail });
   } catch (err) {
     glCanvas.remove();
     throw err;
   }
   const lights = createLights({ geo });
   view.setLights(lights);
+  /** Cosmic could not be loaded or built here: this iPad stays Classic, and if it is the host, so do both. */
+  function onSceneFail() {
+    if (disposed) return;
+    if (o.onNotice) o.onNotice('Cosmic did not load. The scene stays Classic.');
+    if (authority && ready) table.setLook(0);
+    showLook(0);
+  }
 
   // --- the table (the match, the messages, the ball) -------------------------------------------------
   const streaks = [createStreak(), createStreak()]; // per seat: the hot hand, counted as the balls drop
@@ -118,6 +128,7 @@ export function createDuoPlay(o) {
     on: onEvent,
     ritual: true,
     view: 'classic',
+    look,
   });
   table = table0;
   const match = table.match;
@@ -155,6 +166,7 @@ export function createDuoPlay(o) {
 
   function refit() {
     world = duoWorld(table.cfg);
+    view.setRoom(world, me === 1);
     bases = {};
     for (const v of DUO_VIEWS) bases[v] = duoCamera(world, geo, v);
     viewKind = table.view;
@@ -172,6 +184,7 @@ export function createDuoPlay(o) {
 
   // --- the DOM: the hud (pops, notices, the hot hand, the view button), the readout, the seam target ----
   const hud = createSkeeHud({ onView: () => cycleView(), reducedMotion });
+  hud.setLook(look);
   hud.showPlate(false);
   hud.showView(true);
   hud.setView(viewKind);
@@ -207,6 +220,20 @@ export function createDuoPlay(o) {
     'font-size:17px;line-height:1.3;text-align:center;display:none;opacity:0.94;max-width:min(86vw,380px);';
   document.body.append(hint);
   let hintTimer = 0;
+  /** The boxes of words in the scene's colours. */
+  function dressHint() {
+    hint.style.background = look ? 'rgba(7,5,26,0.86)' : 'var(--slate,#1b1712)';
+    hint.style.borderColor = look ? 'rgba(64,236,255,0.6)' : 'var(--brass-dark,#7a5f2c)';
+    hint.style.color = look ? '#eafaff' : 'var(--chalk,#f4efe6)';
+  }
+  if (look) dressHint();
+  function showLook(i) {
+    look = i;
+    hud.setLook(i);
+    dressHint();
+    boardKey = '';
+    view.setScene(i);
+  }
   function setHint(text, ms = 0) {
     clearTimeout(hintTimer);
     hint.textContent = text || '';
@@ -416,15 +443,17 @@ export function createDuoPlay(o) {
     const seat = e.seat === 1 ? 1 : 0;
     const res = streaks[seat].onDrop(e.value);
     if (e.value >= 100) hundreds[seat] += 1;
-    lastBall[seat] = e.value || 0;
+    lastBall[seat] = e.value || 0; // the pocket's own number: tickets/payout.js asks whether it was a 100
+    const pays = e.pays == null ? e.value : e.pays; // Cosmic's sun is paid double
     lights.ring(e.ring);
+    view.drop(e.ring, e.value, liveBall);
     const rg = geo.rings.find((q) => q.id === e.ring) || geo.rings[0];
     const w = geo.fromBoard(rg.c[0], rg.c[1], 0.03, [0, 0, 0]);
     const visible = here(w, 20);
     if (visible) {
       sfx.drop(e.value);
       const p = toScreen(w[0], w[1], w[2], tmpA);
-      pop(`+${e.value}`, p.x, p.y - 8, e.value >= 100 ? 'big' : '');
+      pop(`+${pays}`, p.x, p.y - 8, pays >= 100 ? 'big' : '');
     }
     if (e.value >= 100) {
       if (!reducedMotion) lights.show100();
@@ -446,7 +475,7 @@ export function createDuoPlay(o) {
         }
       });
     }
-    hud.announce(`${e.value} points${seat === me ? '' : ' for them'}.`);
+    hud.announce(`${pays} points${seat === me ? '' : ' for them'}.`);
     if (match.game.left === 1) lights.dimRoom(true);
   }
 
@@ -470,6 +499,9 @@ export function createDuoPlay(o) {
         }
         break;
       }
+      case 'look':
+        showLook(data.look);
+        break;
       case 'cancelInput':
         cancelHold();
         arcade.cancel();
@@ -498,6 +530,7 @@ export function createDuoPlay(o) {
         shownScore = 0;
         countAcc = 0;
         hotCalled = false;
+        view.clearFx();
         lights.reset();
         lights.dimRoom(false);
         hud.clear();
@@ -735,6 +768,8 @@ export function createDuoPlay(o) {
   let chuteWas = 0;
   let rackedSeen = 0; // the balls let down that the picture has shown coming
   const lastHand = [NaN, NaN];
+  let liveN = -1; // the table's number of the ball in play
+  let liveBall = 0; // and which of the run's nine it is (Cosmic: the moon, or the sun)
   const SHIFT_MS = 220;
 
   function startLoad(n) {
@@ -855,12 +890,19 @@ export function createDuoPlay(o) {
       b.p[1] = bp.p[1];
       b.p[2] = bp.p[2];
       for (let i = 0; i < 4; i++) b.q[i] = bp.q[i];
-      b.wood = (bp.n - 1 + 9) % 9;
+      if (bp.n !== liveN) {
+        liveN = bp.n;
+        liveBall = Math.min(8, match.game.dropped); // as many have dropped before it (the guest hears of a roll late)
+      }
+      // a ball that came back is rolled again under a new number: in Cosmic it stays the moon it was
+      b.wood = look ? liveBall : (bp.n - 1 + 9) % 9;
       sceneBalls.push(b);
     }
     if (ballWas && !out) handAnim = reducedMotion ? 1 : 0;
     ballWas = out;
     const g = match.game;
+    // from the moment the sun is next until it has dropped, the numbers are what they pay it
+    scene.sunHand = match.ready && g.played >= g.balls - 1 && pocketValue(1, g.dropped + 1, g.balls, look) > 1;
     const handWas = handShown;
     handShown = table.phase === 'roll' && !out && match.canRoll && match.stage !== 'over' && !table.waiting;
     // the lever's first ball reaches the stop before one comes out to the hand
@@ -910,7 +952,7 @@ export function createDuoPlay(o) {
     const g = match.game;
     const side = table.facing === me; // this iPad has the lane half
     const ballText = match.stage === 'over' ? '-' : String(Math.min(g.balls, g.played + (match.canRoll ? 1 : 0)));
-    const key = [side, viewW, viewH, viewKind, match.scores[0], match.scores[1], match.turn, match.stage, ballText].join('|');
+    const key = [look, side, viewW, viewH, viewKind, match.scores[0], match.scores[1], match.turn, match.stage, ballText].join('|');
     if (key === boardKey) return;
     boardKey = key;
     cells.you.value.textContent = String(match.scores[me]);
@@ -931,18 +973,18 @@ export function createDuoPlay(o) {
       board.style.background = 'none';
       board.style.border = '0';
       board.style.padding = '0';
-      board.style.color = '#2a1c0c';
-      for (const key in cells) cells[key].label.style.color = '#4a3518';
+      board.style.color = look ? '#40ecff' : '#2a1c0c';
+      for (const key in cells) cells[key].label.style.color = look ? '#ff9ee6' : '#4a3518';
     } else {
       // the board's iPad: in a corner by the board's near edge
       board.style.left = '8px';
       board.style.top = '8px';
       board.style.transform = '';
-      board.style.background = 'var(--slate,#1b1712)';
-      board.style.border = '1px solid var(--brass-dark,#7a5f2c)';
+      board.style.background = look ? 'rgba(7,5,26,0.8)' : 'var(--slate,#1b1712)';
+      board.style.border = look ? '1px solid rgba(64,236,255,0.6)' : '1px solid var(--brass-dark,#7a5f2c)';
       board.style.padding = '6px 10px';
-      board.style.color = 'var(--chalk,#f4efe6)';
-      for (const key in cells) cells[key].label.style.color = 'var(--dim,#bba98a)';
+      board.style.color = look ? '#eafaff' : 'var(--chalk,#f4efe6)';
+      for (const key in cells) cells[key].label.style.color = look ? '#ff9ee6' : 'var(--dim,#bba98a)';
     }
   }
 
@@ -1085,6 +1127,21 @@ export function createDuoPlay(o) {
       return lastTick;
     },
 
+    /** The scenes (CONTRACT-scenes section 9): one for both iPads. */
+    looks: LOOKS,
+    lookLabel: 'Scene',
+    get look() {
+      return look;
+    },
+    /** Another scene, at any time. The host changes both iPads; a guest asks the host. Returns its name, '' for no such scene. */
+    setLook(i) {
+      if (disposed || !LOOKS[i]) return '';
+      const v = cleanLook(i);
+      if (v === table.look && v !== look) showLook(v); // it had not loaded: try again
+      else table.setLook(v);
+      return LOOKS[v];
+    },
+
     frame(now, blocked) {
       if (disposed) return;
       lastTick = now;
@@ -1183,7 +1240,7 @@ export function createDuoPlay(o) {
       table.onMessage(msg);
     },
     cfgMessage() {
-      return { t: 'cfg', game: 'alley', style: 1, W: table.cfg.W, H: table.cfg.H, G: table.cfg.G, view: table.view };
+      return { t: 'cfg', game: 'alley', style: 1, W: table.cfg.W, H: table.cfg.H, G: table.cfg.G, view: table.view, look: table.look };
     },
 
     /** Dev and tests: freeze the table (the picture still draws and the camera still follows the table's angle). */

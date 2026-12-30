@@ -1688,7 +1688,8 @@ function duoMachine(to, by) {
   if (!s || s.mode !== 'host' || s.game !== 'alley' || !running) return;
   if ((playIs3d ? 1 : 0) === to) return;
   if (to === 1 && skee3dBroken) return toast('First person cannot run on this iPad.');
-  hostStartGame({ game: 'alley', style: to }, by);
+  // The scene stays: the other machine has the same two.
+  hostStartGame({ game: 'alley', style: to, look: play && play.setLook ? cleanLook(play.look) : s.look }, by);
   // After the old game has ended (ending it writes the machine it was on back to the settings).
   if (lobby.settings.styles) {
     lobby.settings.styles = { ...lobby.settings.styles, alley: to };
@@ -1745,6 +1746,8 @@ function changeMachine(s, to) {
   // The game under way is given up: the other machine starts a fresh one.
   const go = () => {
     if (session !== s || !running) return;
+    // The scene stays: the other machine has the same two.
+    if (play && play.setLook && cleanLook(play.look) !== undefined) s.look = play.look;
     startRunner(s);
     if (to === '3d' && !skee3dBroken) toast('First person view. Change back in this menu at any time.');
   };

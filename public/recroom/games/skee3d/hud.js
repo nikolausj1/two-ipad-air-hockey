@@ -81,6 +81,22 @@ const CSS = `
 .sk-foul.on { opacity: 0.95; animation: sk-blink 0.5s steps(2, start) infinite; }
 .sk-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0);
   clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* the Cosmic scene: dark glass and neon (CONTRACT-scenes section 9.3) */
+.sk-cosmic .sk-plate { background: rgba(7, 5, 26, 0.72); border-color: rgba(64, 236, 255, 0.55); box-shadow: 0 0 12px rgba(64, 236, 255, 0.22); }
+.sk-cosmic .sk-lab { color: #ff9ee6; }
+.sk-cosmic .sk-score { color: #40ecff; text-shadow: 0 0 10px rgba(64, 236, 255, 0.7); }
+.sk-cosmic .sk-pip { background: radial-gradient(circle at 35% 30%, #ffffff, #9fb4ff 55%, #3a3f7a); }
+.sk-cosmic .sk-pip:last-child { background: radial-gradient(circle at 45% 42%, #fffbe6, #ffb02e 55%, #d84a08); box-shadow: 0 0 6px #ff9a30; }
+.sk-cosmic .sk-pip:last-child.gone { box-shadow: none; }
+.sk-cosmic .sk-run { color: #d9c8ff; }
+.sk-cosmic .sk-view { border-color: rgba(64, 236, 255, 0.75); color: #aef6ff; background: radial-gradient(circle at 35% 30%, #232058, #080618);
+  box-shadow: inset 0 1px 0 rgba(160, 220, 255, 0.35), 0 0 10px rgba(64, 236, 255, 0.3); }
+.sk-cosmic .sk-view-tag { color: #aef6ff; }
+.sk-cosmic .sk-notice { background: rgba(7, 5, 26, 0.84); border-color: rgba(64, 236, 255, 0.6); color: #eafaff; }
+.sk-cosmic .sk-notice.warn { border-color: #ff3eb0; color: #ffd6f2; }
+.sk-cosmic .sk-pop { color: #e6fbff; text-shadow: 0 0 10px #40ecff, 0 0 22px rgba(64, 236, 255, 0.6), 0 2px 4px #000; }
+.sk-cosmic .sk-pop.big { color: #fff; text-shadow: 0 0 10px #ff3ece, 0 0 26px #ff3ece, 0 2px 4px #000; }
+.sk-cosmic .sk-pop.small { color: #e2ff60; text-shadow: 0 0 8px rgba(226, 255, 96, 0.6), 0 2px 4px #000; }
 @media (prefers-reduced-motion: reduce) {
   .sk-pop, .sk-hot.show, .sk-notice.show, .sk-score.bump { animation-duration: 0.01s; animation-delay: 0s; }
   .sk-foul.on, .sk-replay::before { animation: none; }
@@ -205,6 +221,10 @@ export function createSkeeHud({ onView, reducedMotion = false, balls = 9 }) {
     scoreEl: score,
     noticeEl: notice,
 
+    /** The scene's colours: 0 Classic, 1 Cosmic (theme.js LOOKS). */
+    setLook(i) {
+      layer.classList.toggle('sk-cosmic', i === 1);
+    },
     showPlate(on) {
       plate.style.display = on ? 'block' : 'none';
     },

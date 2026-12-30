@@ -498,10 +498,15 @@ export function layoutOf(g) {
   const bz = 0.3 * r;
   const ix0 = bz;
   const ix1 = W - bz;
-  const iy0 = bz;
   const iy1 = glassH - bz;
   const iw = ix1 - ix0;
+  // A screen much taller than it is wide (a phone's world on two devices) has a taller glass than any iPad's.
+  // There the fittings start a little lower, clear of the home indicator at that edge of the watcher's screen,
+  // and the bottom row (BALLS PLAYED, TO BEAT) is sized by the width, so its words never run off the sides.
+  const tall = glassH - 2 * bz > 0.235 * W;
+  const iy0 = bz + (tall ? 0.076 * W : 0);
   const ih = iy1 - iy0;
+  const rowH = tall ? Math.min(ih, 0.216 * W) : ih; // the bottom row's measure
   const cx = W / 2;
   const lampY = iy0 + 0.16 * ih;
   const lampR = 0.118 * ih;
@@ -514,12 +519,12 @@ export function layoutOf(g) {
   const digits = [];
   for (let i = 0; i < 3; i++) digits.push({ x: cx + (i - 1) * pitch - dw / 2, y: scoreCy - dh / 2 });
   const pCy = iy0 + 0.865 * ih;
-  const pWinH = 0.17 * ih;
+  const pWinH = 0.17 * rowH;
   const pdh = 0.74 * pWinH;
   const pdw = 0.5 * pdh;
   const pWinW = pdw + pdh * 0.7;
   return {
-    nbS, nbB, sideW, glassH, bz, ix0, ix1, iy0, iy1, iw, ih, cx,
+    nbS, nbB, sideW, glassH, bz, ix0, ix1, iy0, iy1, iw, ih, rowH, cx,
     lampY, lampR,
     loz: { cx, cy: lampY, rx: 0.135 * W, ry: 0.082 * ih },
     left: { cx: ix0 + 0.115 * W, cy: lampY, rx: lampR, ry: lampR },
@@ -2778,7 +2783,8 @@ function paintWindow(c, r, x, y, w, h) {
 function paintGlass(c, g, Lo, rng) {
   const W = g.W;
   const r = g.r;
-  const { glassH, bz, ix0, ix1, iy0, iy1, iw, ih, cx } = Lo;
+  const { glassH, bz, ix0, ix1, iy1, iw, ih, rowH, cx } = Lo;
+  const paneH = iy1 - bz; // the black glass itself fills the bezel; on a tall screen the fittings start lower
   // Enamel bezel.
   c.fillStyle = lin(c, 0, 0, W, 0, [[0, '#d9a91a'], [0.1, '#f6d44e'], [0.5, '#e2b21f'], [0.9, '#d0a017'], [1, '#8a6208']]);
   c.fillRect(0, 0, W, glassH);
@@ -2786,33 +2792,33 @@ function paintGlass(c, g, Lo, rng) {
   c.fillRect(0, glassH - 2, W, 2);
   // Black glass.
   c.save();
-  roundRectPath(c, ix0, iy0, iw, ih, 0.3 * r);
+  roundRectPath(c, ix0, bz, iw, paneH, 0.3 * r);
   c.clip();
-  c.fillStyle = lin(c, 0, iy0, 0, iy1, [[0, '#08070a'], [0.55, '#0e0c10'], [1, '#08070a']]);
-  c.fillRect(ix0, iy0, iw, ih);
+  c.fillStyle = lin(c, 0, bz, 0, iy1, [[0, '#08070a'], [0.55, '#0e0c10'], [1, '#08070a']]);
+  c.fillRect(ix0, bz, iw, paneH);
   // Warm light from behind the lettering.
-  glow(c, cx, iy0 + ih * 0.52, iw * 0.46, ih * 0.56, [90, 30, 40], 0.18);
+  glow(c, cx, bz + paneH * 0.52, iw * 0.46, paneH * 0.56, [90, 30, 40], 0.18);
   // Diagonal reflection across the glass.
-  const rg = c.createLinearGradient(ix0, iy0, ix0 + iw * 0.5, iy0 + ih * 1.6);
+  const rg = c.createLinearGradient(ix0, bz, ix0 + iw * 0.5, bz + paneH * 1.6);
   rg.addColorStop(0, 'rgba(255,255,255,0.0)');
   rg.addColorStop(0.18, 'rgba(255,250,240,0.075)');
   rg.addColorStop(0.3, 'rgba(255,250,240,0.0)');
   c.fillStyle = rg;
-  c.fillRect(ix0, iy0, iw, ih);
+  c.fillRect(ix0, bz, iw, paneH);
   c.restore();
   c.strokeStyle = 'rgba(0,0,0,0.8)';
   c.lineWidth = 1.5;
-  roundRectPath(c, ix0, iy0, iw, ih, 0.3 * r);
+  roundRectPath(c, ix0, bz, iw, paneH, 0.3 * r);
   c.stroke();
   // Double pinstripe, cream and gold, with little corner quarter circles.
   const pin = 0.12 * r;
   c.lineWidth = 1.6;
   c.strokeStyle = 'rgba(239,230,207,0.85)';
-  roundRectPath(c, ix0 + pin, iy0 + pin, iw - 2 * pin, ih - 2 * pin, 0.2 * r);
+  roundRectPath(c, ix0 + pin, bz + pin, iw - 2 * pin, paneH - 2 * pin, 0.2 * r);
   c.stroke();
   c.lineWidth = 0.8;
   c.strokeStyle = 'rgba(201,162,74,0.9)';
-  roundRectPath(c, ix0 + pin * 1.7, iy0 + pin * 1.7, iw - 3.4 * pin, ih - 3.4 * pin, 0.14 * r);
+  roundRectPath(c, ix0 + pin * 1.7, bz + pin * 1.7, iw - 3.4 * pin, paneH - 3.4 * pin, 0.14 * r);
   c.stroke();
 
   // Lamps (unlit state).
@@ -2831,11 +2837,11 @@ function paintGlass(c, g, Lo, rng) {
   const P = Lo.played;
   paintWindow(c, r, P.cx - P.w / 2, P.cy - P.h / 2, P.w, P.h);
   paintSegments(c, P.x, P.y, P.dw, P.dh, null, false);
-  c.font = `bold ${0.12 * ih}px ${FONT.plate}`;
+  c.font = `bold ${0.12 * rowH}px ${FONT.plate}`;
   c.textBaseline = 'middle';
   c.textAlign = 'left';
-  const track = 0.12 * ih * 0.18;
-  const ty = P.cy + 0.004 * ih;
+  const track = 0.12 * rowH * 0.18;
+  const ty = P.cy + 0.004 * rowH;
   const bw = spacedWidth(c, 'BALLS', track);
   const gap = 0.045 * W;
   for (const [txt, x] of [['BALLS', P.cx - P.w / 2 - gap - bw], ['PLAYED', P.cx + P.w / 2 + gap]]) {
@@ -2923,7 +2929,7 @@ function bakeGlassSprites(g, Lo, sc) {
   // is a score to show, so a game with neither has no empty box.
   const P = Lo.played;
   const probe = makeCanvas(4, 4).getContext('2d');
-  const fs0 = 0.12 * Lo.ih;
+  const fs0 = 0.12 * Lo.rowH;
   probe.font = `bold ${fs0}px ${FONT.plate}`;
   const ballsLeft = P.cx - P.w / 2 - 0.045 * g.W - spacedWidth(probe, 'BALLS', fs0 * 0.18);
   const pitch = P.dw * 1.3;
@@ -2963,9 +2969,9 @@ function bakeGlassSprites(g, Lo, sc) {
     fc.textBaseline = 'middle';
     fc.textAlign = 'left';
     fc.fillStyle = 'rgba(0,0,0,0.8)';
-    spaced(fc, label, labelX + 1, P.cy + 0.004 * Lo.ih + 1.2, fs * 0.18, false);
+    spaced(fc, label, labelX + 1, P.cy + 0.004 * Lo.rowH + 1.2, fs * 0.18, false);
     fc.fillStyle = '#f0c030';
-    spaced(fc, label, labelX, P.cy + 0.004 * Lo.ih, fs * 0.18, false);
+    spaced(fc, label, labelX, P.cy + 0.004 * Lo.rowH, fs * 0.18, false);
     return { frame: { canvas: fcv, x: fx, y: fy, w: fw, h: fh }, slots };
   };
   const digits = bakeDigits(P.dw, P.dh, 0.62);
@@ -3133,6 +3139,7 @@ export function bakeBackdrop(w, h, opt = {}) {
  */
 export function createView({ geo, tuning }) {
   let g = geo;
+  let cosmic = null; // the Cosmic scene's pieces (cosmic.js), or null: everything below is Classic
   let tu = tuning;
 
   let machine = null; // { tiles, scale, layout, sprites, slot, key, want }
@@ -3173,7 +3180,10 @@ export function createView({ geo, tuning }) {
 
   function releaseMachine() {
     if (machine) {
-      for (const t of machine.tiles) drop(t.canvas);
+      for (const t of machine.tiles) {
+        drop(t.canvas);
+        if (t.sun) drop(t.canvas === t.sun ? t.plain : t.sun);
+      }
       drop(machine.slot.canvas);
       if (machine.sprites.toBeat) {
         drop(machine.sprites.toBeat.frame.canvas);
@@ -3204,15 +3214,23 @@ export function createView({ geo, tuning }) {
 
   function ensure(ctx) {
     const want = pixelScale(ctx);
-    const key = geoKey();
+    const key = cosmic ? `c${geoKey()}` : geoKey();
     if (!machine || machine.key !== key || machine.want !== want) {
       const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
       releaseMachine();
-      machine = bakeMachine(g, want);
+      machine = cosmic ? cosmic.bake(g, want) : bakeMachine(g, want);
       machine.key = key;
       machine.want = want;
       builds += 1;
       lastBuildMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+    }
+    if (cosmic) {
+      const rpx = Math.max(10, Math.min(cosmic.MAX_BALL_PX, Math.round(g.r * machine.scale)));
+      if (!ballGfx || ballGfx.rpx !== rpx) {
+        releaseBalls();
+        ballGfx = { rpx, sph: { D: 0 }, overlay: null, shadows: [], k: g.r / rpx };
+      }
+      return;
     }
     if (!woodTex) woodTex = WOODS.map(bakeWood);
     // Ball raster size: the ball's radius in device pixels, capped.
@@ -3305,7 +3323,7 @@ export function createView({ geo, tuning }) {
       }
     }
     st.seen = frameNo;
-    if (st.D !== ballGfx.sph.D) {
+    if (st.D !== ballGfx.sph.D && !cosmic) {
       st.D = ballGfx.sph.D;
       st.canvas = makeCanvas(st.D, st.D);
       st.cctx = st.canvas.getContext('2d');
@@ -3364,7 +3382,7 @@ export function createView({ geo, tuning }) {
   }
 
   function raster(st) {
-    if (!st.dirty) return;
+    if (!st.dirty || cosmic) return;
     rasterBall(ballGfx.sph, woodTex[(((st.id - 1) % 9) + 9) % 9], st.m, st.u32);
     st.cctx.putImageData(st.img, 0, 0);
     st.dirty = false;
@@ -3401,7 +3419,8 @@ export function createView({ geo, tuning }) {
 
   // The lamp is up and to the left, so every shadow falls down and to the right, by 0.35 x height.
   // (x, y) is the ground point as drawn; the box it covers is returned. `flat` squashes it onto the slanted board.
-  function drawShadow(ctx, x, y, h, fade, flat) {
+  function drawShadow(ctx, x, y, h, fade, flat, st) {
+    if (cosmic) return cosmic.shadow(ctx, st, x, y, h, fade, flat, g.r);
     const r = g.r;
     const ky = flat === undefined ? 1 : flat;
     const up = Math.max(0, h);
@@ -3425,7 +3444,11 @@ export function createView({ geo, tuning }) {
     return box;
   }
 
-  function drawBallBody(ctx, st, x, y, f, dark) {
+  function drawBallBody(ctx, st, x, y, f, dark, rolling) {
+    if (cosmic) {
+      cosmic.body(ctx, st, x, y, f, dark, g.r, rolling);
+      return;
+    }
     const side = st.D * ballGfx.k * f;
     ctx.drawImage(st.canvas, x - side / 2, y - side / 2, side, side);
     ctx.drawImage(ballGfx.overlay, x - side / 2, y - side / 2, side, side);
@@ -3603,7 +3626,11 @@ export function createView({ geo, tuning }) {
       const depth = 4 * g.r * u * u;
       const cyd = gy - ballLift(b.y, 0) + LEAN * depth;
       const f = 1 - 0.1 * u;
-      const rr = g.r * f + 1;
+      let rr = g.r * f + 1;
+      if (cosmic) {
+        cosmic.sink(ctx, st, b, ring, g, b.x, cyd, f, u);
+        rr = cosmic.reach(st, rr);
+      }
       ctx.save();
       ctx.beginPath();
       if (hole) {
@@ -3626,12 +3653,12 @@ export function createView({ geo, tuning }) {
     const h = b.z - groundZ(b.y);
     const ob = overBoard(b.y);
     const inGap = b.y > g.boardY1 && b.y < g.lipY;
-    const sb = drawShadow(ctx, b.x, gy, h, inGap && b.st === ST.AIR ? 0.7 : 1, 1 - ob * (1 - TILT));
+    const sb = drawShadow(ctx, b.x, gy, h, inGap && b.st === ST.AIR ? 0.7 : 1, 1 - ob * (1 - TILT), st);
     const f = sizeFactor(h);
     const dy = gy - ballLift(b.y, h);
-    drawBallBody(ctx, st, b.x, dy, f, 0);
+    drawBallBody(ctx, st, b.x, dy, f, 0, true);
     if (b.y < g.boardY1) {
-      const rr = g.r * f + 1;
+      const rr = cosmic ? cosmic.reach(st, g.r * f + 1) : g.r * f + 1;
       wallsOver(ctx, b.x, b.y, unionBox(sb, [b.x - rr, dy - rr, b.x + rr, dy + rr]));
     }
   }
@@ -3670,6 +3697,7 @@ export function createView({ geo, tuning }) {
   const HIT_LIFE = 700;
   const HIT_MIN_POWER = 0.12;
   const HIT_MAX = 8;
+  const HIT_INK = { glow: '#fff6dc', arc: '#ffd88a', core: '#ffffff', ghost: '#efe6cf', shock: '#fff1cc' };
 
   function drawHits(ctx, fr) {
     const list = fr.hits;
@@ -3698,6 +3726,7 @@ export function createView({ geo, tuning }) {
         ctx.lineCap = 'round';
       }
       const p = h.power > 1 ? 1 : h.power;
+      const ink = cosmic ? cosmic.hitInk(ring) : HIT_INK;
       const R = ring.R;
       const cx = ring.cx;
       const cy = boardScreenY(g, ring.cy) - rise; // the rim's centre on the screen
@@ -3729,14 +3758,14 @@ export function createView({ geo, tuning }) {
         const k2 = k * k;
         if (p > 0.5 && age < 140) {
           ctx.globalAlpha = 0.3 * p * (1 - age / 140);
-          ctx.strokeStyle = '#fff6dc';
+          ctx.strokeStyle = ink.glow;
           rim(cx, cy, R, 0, TAU, rimW * 1.1);
         }
         const half = (0.3 + 0.55 * p) * (1 + 0.5 * (1 - k));
-        ctx.strokeStyle = '#ffd88a';
+        ctx.strokeStyle = ink.arc;
         ctx.globalAlpha = 0.62 * k * (0.45 + 0.55 * p);
         rim(cx, cy, R, a - half, a + half, rimW * (2.2 + 2.4 * p));
-        ctx.strokeStyle = '#ffffff';
+        ctx.strokeStyle = ink.core;
         ctx.globalAlpha = Math.min(1, 1.2 * k2) * (0.5 + 0.5 * p);
         rim(cx, cy, R, a - half * 0.7, a + half * 0.7, rimW * 1.15);
       }
@@ -3745,7 +3774,7 @@ export function createView({ geo, tuning }) {
       if (p > 0.35 && age < 300) {
         const u = age / 300;
         const dx = (2.5 + 4.5 * p) * s * (1 - u) * (1 - u) * Math.sin(age * 0.07);
-        ctx.strokeStyle = '#efe6cf';
+        ctx.strokeStyle = ink.ghost;
         ctx.globalAlpha = 0.5 * (1 - u);
         rim(cx + dx, cy, R, 0, TAU, Math.max(1, 1.6 * s));
         rim(cx - dx, cy, R, 0, TAU, Math.max(1, 1.6 * s));
@@ -3755,7 +3784,7 @@ export function createView({ geo, tuning }) {
       if (p > 0.6 && age < 340) {
         const u = age / 340;
         const e = 1 - (1 - u) * (1 - u);
-        ctx.strokeStyle = '#fff1cc';
+        ctx.strokeStyle = ink.shock;
         ctx.globalAlpha = 0.7 * (1 - u) * (1 - u) * ((p - 0.4) / 0.6);
         // On the horseshoe it opens as a half circle facing the board's middle, never a whole ellipse.
         rim(px, py, (8 + 95 * e * (0.6 + 0.4 * p)) * s, shoe ? a + Math.PI / 2 : 0, shoe ? a + 1.5 * Math.PI : TAU, (1.2 + 4.5 * (1 - u)) * s, true);
@@ -3774,7 +3803,7 @@ export function createView({ geo, tuning }) {
     spin(st, h.x, h.y, 'roll', fr.nowMs || 0);
     raster(st);
     const lift = 0.8 * g.r;
-    drawShadow(ctx, h.x, h.y, lift, 1);
+    drawShadow(ctx, h.x, h.y, lift, 1, 1, st);
     drawBallBody(ctx, st, h.x, h.y, sizeFactor(lift) * 1.07, 0);
   }
 
@@ -3920,6 +3949,21 @@ export function createView({ geo, tuning }) {
   }
 
   return {
+    /**
+     * The scene: what cosmic.js makes, or null for Classic. The machine is baked again at the next draw; the balls
+     * stay where they are. The caller owns the scene and disposes of it.
+     */
+    setScene(next) {
+      const c = next || null;
+      if (c === cosmic) return;
+      releaseMachine();
+      releaseBalls();
+      if (backdrop) drop(backdrop.canvas);
+      backdrop = null;
+      woodTex = null;
+      cosmic = c;
+    },
+
     /** New geometry: the machine is baked again at the next draw if anything changed. */
     setGeo(geo2, tuning2) {
       g = geo2;
@@ -3934,12 +3978,15 @@ export function createView({ geo, tuning }) {
       ensure(ctx);
       frameNo++;
       lastRasters = 0;
+      if (cosmic) cosmic.begin(fr, g, ballGfx.rpx, stateOf);
       drawMachine(ctx);
       drawGlass(ctx, fr);
       drawLever(ctx, fr);
+      if (cosmic) cosmic.under(ctx, g);
       drawWaiting(ctx, fr, trackWaiting(fr));
       drawBalls(ctx, fr);
       drawHits(ctx, fr);
+      if (cosmic) cosmic.over(ctx, g);
       drawHand(ctx, fr);
       drawCoin(ctx, fr);
       ctx.globalAlpha = 1;
@@ -3962,8 +4009,13 @@ export function createView({ geo, tuning }) {
      * @param {CanvasRenderingContext2D} ctx
      * @param {number} wPx canvas width in device pixels
      * @param {number} hPx canvas height in device pixels
+     * @param {{lane:object,cfg:object,w:number,h:number,solo:boolean}} [room] Cosmic only: where this screen looks in the room
      */
-    drawBackdrop(ctx, wPx, hPx) {
+    drawBackdrop(ctx, wPx, hPx, room) {
+      if (cosmic) {
+        cosmic.backdrop(ctx, wPx, hPx, room);
+        return;
+      }
       const w = Math.max(1, Math.round(wPx));
       const h = Math.max(1, Math.round(hPx));
       const key = `${w}x${h}`;
@@ -4014,7 +4066,7 @@ export function createView({ geo, tuning }) {
      * draw. The 3D glide (glide.js) fills the part of the machine this screen did not show from it. Read only.
      */
     machineBake() {
-      return machine ? { tiles: machine.tiles, scale: machine.scale } : null;
+      return machine ? { tiles: machine.tiles, scale: machine.scale, bg: machine.bg } : null;
     },
 
     /** Numbers for the art page. */
@@ -4034,3 +4086,9 @@ export function createView({ geo, tuning }) {
 
 /** Internals the node checks and the art page use; not part of the contract. */
 export const __test = { bakeWood, bakeSphere, rasterBall, bakeBallOverlay, TEX, DIGIT_MASK, boardScreenY, TILT, AIR_LIFT, LEAN, wallRise };
+
+/** What the Cosmic scene's machine shares with this one (cosmic-machine.js, cosmic-fx.js): measures and outlines, no paint. */
+export {
+  planTiles, makeCanvas, boardScreenY, toBoardPlane, wallRise, wallWidth, holeShift, railMetrics, railPartsOf, segmentPolys,
+  DIGIT_MASK, SLANT, lampSpecs, spacedWidth, spaced, WALL_LABELS, TILT,
+};

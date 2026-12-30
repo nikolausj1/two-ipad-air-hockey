@@ -14,6 +14,7 @@ export const HOT_AT = 3; // the third ball of a run is a hot hand
 export const HOT_BONUS = 3; // tickets for reaching three
 export const HOT_MORE = 2; // tickets for each further ball of the run
 export const TICKET_POINTS = 30;
+export const TOP_SCORE = 1000; // nine 100s, the last one the sun's (Classic: 900)
 export const MIN_TICKETS = 2; // as tickets/payout.js: nobody walks away with nothing
 
 /** @param {{balls?: number}} [opts] */
@@ -78,13 +79,15 @@ export function createGame({ balls = BALLS } = {}) {
     },
 
     /**
-     * A ball dropped in a ring worth `value`.
+     * A ball dropped in a ring worth `value`. `pays`: what it adds to the score, when that is not the same (Cosmic's
+     * sun, ../alley/rules.js pocketValue); the run goes by the ring.
      * @returns {{ value: number, score: number, run: number, hot: boolean, bonus: number }}
      *   `bonus`: the streak tickets this ball earned (3 on the third of a run, 2 on each after).
      */
-    onDrop(value) {
+    onDrop(value, pays = value) {
       const v = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
-      base.onScore(v);
+      const p = Number.isFinite(pays) && pays > 0 ? Math.floor(pays) : 0;
+      base.onScore(p);
       let bonus = 0;
       if (v >= RUN_FROM) {
         st.run += 1;
@@ -163,12 +166,12 @@ export function readBest(storage) {
     v = 0;
   }
   if (!Number.isFinite(v) || v < 0) v = 0;
-  return Math.max(Math.min(900, Math.floor(v)), memBest);
+  return Math.max(Math.min(TOP_SCORE, Math.floor(v)), memBest);
 }
 
 /** Keep `score` if it beats the best. True when it did (a new best). */
 export function saveBest(score, storage) {
-  const sc = Number.isFinite(score) ? Math.min(900, Math.floor(score)) : 0;
+  const sc = Number.isFinite(score) ? Math.min(TOP_SCORE, Math.floor(score)) : 0;
   const was = readBest(storage);
   if (sc <= 0 || sc <= was) return false;
   memBest = sc;

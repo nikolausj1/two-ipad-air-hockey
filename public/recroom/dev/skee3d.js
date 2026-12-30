@@ -6,6 +6,7 @@
 //   ?status=1     a status line (stage, score, view, fps)
 //   ?view=stand|top|ball   the view to start in (saved like the player's choice)
 //   ?seed=<n>     the sim's seed
+//   ?look=0|1     the scene: Classic or Cosmic (the buttons change it mid-game)
 //   ?<tuning key>=<number>  any key of TUNING laid over the saved tuning, not saved
 // Console: window.__h = { play, restart(), dispose(), roll(speed, aimDeg, spin, x), views, ... };
 // play.testRoll({ speed, aimDeg, spin }) rolls a ball without a finger.
@@ -94,6 +95,7 @@ function startRunner() {
     onNotice: (t) => toast(t),
     audio,
     bot: null,
+    look: Number(qs.get('look')) || 0,
     pass: false,
     tuningOverrides: overrides,
     seed: qs.has('seed') ? Number(qs.get('seed')) : undefined,
@@ -197,6 +199,7 @@ btn('New game', () => (play ? play.restart() : startRunner()));
 btn('Dispose', () => h.stop());
 btn('Start', () => !play && startRunner());
 for (const v of ['stand', 'top', 'ball']) btn(v, () => play && play.setViewKind(v));
+btn('Scene', () => play && toast(play.setLook(play.look ? 0 : 1)));
 btn('Roll a 40', () => play && play.testRoll(CANNED[40]));
 btn('Roll a 100', () => play && play.testRoll(CANNED[100]));
 btn('Roll soft', () => play && play.testRoll(CANNED.soft));

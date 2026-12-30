@@ -10,6 +10,16 @@ export function ticketsFor(score, tuning) {
 }
 
 /**
+ * Cosmic (CONTRACT-scenes section 9.6): the last ball of a nine-ball game is the sun, and a pocket is worth
+ * this many times its number to it. Classic, the other eight balls and a tie-break ball: once.
+ */
+export const SUN_TIMES = 2;
+/** What pocket `value` pays for the ball that is number `nth` (1 to `balls`) of a game of `balls`, in scene `look`. */
+export function pocketValue(value, nth, balls, look) {
+  return look === 1 && balls === BALLS && nth === BALLS ? value * SUN_TIMES : value;
+}
+
+/**
  * @param {{balls?:number}} [opts]
  */
 export function createGame({ balls = BALLS } = {}) {

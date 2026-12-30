@@ -14,6 +14,8 @@ import { createGlideScene, glSupported } from './glide.js';
 import { ST } from './sim.js';
 import { createView } from './view.js';
 import { NAME, TICKET_TITLE } from './name.js';
+import { LOOKS } from './theme.js';
+import { BALLS } from './rules.js';
 import { payout } from '../../tickets/payout.js';
 
 const TUNING_KEY = 'recRoom.alley.tuning.v1';
@@ -139,6 +141,7 @@ function worldFor(h) {
  * @param {(msg: object) => boolean} [o.send]
  * @param {() => number|null} [o.rtt]
  * @param {() => boolean} [o.peerPresent]
+ * @param {number} [o.look] the scene: 0 Classic, 1 Cosmic (a guest passes the host's)
  * @param {(text: string) => void} [o.onNotice] one line for the shell's toast
  * @param {object} [o.audio] the shell's audio object (this game plays into `audio.output`)
  * @param {object} [o.tickets] the ticket booth (tickets/booth.js); without it the card prints nothing
@@ -184,11 +187,69 @@ export function createPlay(o) {
     send: o.send,
     rtt: o.rtt,
     peerPresent: o.peerPresent,
+    look: o.look,
     on: onEvent,
   });
   const { sim, match, lane } = table;
   const me = table.localSeat();
   view = createView({ geo: sim.geo, tuning: table.tuning });
+
+  // --- the scene (CONTRACT-scenes section 9) ---
+  // Cosmic's modules load the first time the scene is Cosmic; until they are here the machine is drawn as Classic.
+  let cosmic = null; // what the view draws with now, or null
+  let cosmicMod = null;
+  let cosmicBad = false; // it could not load or start on this device
+  let loading = false;
+  const room = { lane, cfg: null, w: 0, h: 0, solo };
+
+  function cosmicFailed(err) {
+    console.error('alley: Cosmic unavailable', err);
+    cosmicBad = true;
+    // The host (or the only device) takes the scene back for both; a guest keeps the host's rules and its own look.
+    if (authority) table.setLook(0);
+    if (o.onNotice) o.onNotice('Cosmic could not load, so this stays Classic.');
+    applyLook();
+  }
+
+  function applyLook() {
+    if (disposed) return;
+    const want = table.look === 1 && !cosmicBad;
+    if (want && !cosmic) {
+      if (!cosmicMod) {
+        if (loading) return;
+        loading = true;
+        import('./cosmic.js').then(
+          (mod) => {
+            loading = false;
+            cosmicMod = mod;
+            applyLook();
+          },
+          (err) => {
+            loading = false;
+            if (!disposed) cosmicFailed(err);
+          },
+        );
+        return;
+      }
+      try {
+        cosmic = cosmicMod.createCosmic();
+      } catch (err) {
+        cosmicFailed(err);
+        return;
+      }
+      view.setScene(cosmic);
+    } else if (!want && cosmic) {
+      view.setScene(null);
+      cosmic.dispose();
+      cosmic = null;
+    } else return;
+    paintHud();
+    boardKey = '';
+    if (scene && typeof scene.reskin === 'function') {
+      if (cosmic) drawRoom(); // the front's wall is a picture of the sky, so there must be one
+      scene.reskin();
+    }
+  }
 
   /** flick.js compares finger speed with the caps, so the caps scale with the screen too. */
   function flickTuning() {
@@ -302,6 +363,19 @@ export function createPlay(o) {
   cells.them.label.textContent = 'Them';
   if (!solo) document.body.append(board);
 
+  /** The readouts in the scene's own dress: slate and brass, or smoked glass and cyan. */
+  function paintHud() {
+    for (const el of [hint, board]) {
+      el.style.background = cosmic ? 'rgba(5,5,20,0.86)' : 'var(--slate)';
+      el.style.border = cosmic ? '1px solid rgba(64,236,255,0.75)' : '1px solid var(--brass-dark)';
+      el.style.boxShadow = cosmic ? '0 0 14px rgba(64,236,255,0.35)' : '';
+      el.style.color = cosmic ? '#f0faff' : 'var(--chalk)';
+      el.style.fontFamily = cosmic ? '"Avenir Next", "Helvetica Neue", sans-serif' : 'var(--serif)';
+    }
+    for (const c of Object.values(cells)) c.label.style.color = cosmic ? 'rgba(150,190,220,0.95)' : 'var(--dim)';
+    cells.ball.value.style.color = cosmic ? '#ff7ade' : '';
+  }
+
   /** This screen shows the lane half (the roller's end) when the table faces this seat. */
   const showsLane = () => table.facing === me;
 
@@ -358,8 +432,10 @@ export function createPlay(o) {
     cells.ball.label.textContent = match.stage === 'tie' ? 'Tie ball' : 'Ball';
     cells.ball.value.textContent = ballText;
     const rolling = match.stage === 'over' ? -1 : match.turn;
-    cells.you.value.style.color = rolling === me ? 'var(--brass-light)' : 'var(--chalk)';
-    cells.them.value.style.color = rolling === 1 - me ? 'var(--brass-light)' : 'var(--chalk)';
+    const lit = cosmic ? '#40ecff' : 'var(--brass-light)';
+    const off = cosmic ? '#f0faff' : 'var(--chalk)';
+    cells.you.value.style.color = rolling === me ? lit : off;
+    cells.them.value.style.color = rolling === 1 - me ? lit : off;
   }
 
   // The result is the front of the machine (CONTRACT 33.5): the lane tips back and the lower front of the
@@ -410,7 +486,7 @@ export function createPlay(o) {
   function makeGl() {
     glMode = true;
     front = createFront3d(frontOpts);
-    scene = createGlideScene({ canvas, lane, geo: () => sim.geo, bake: () => view.machineBake(), size: viewInfo, front });
+    scene = createGlideScene({ canvas, lane, geo: () => sim.geo, bake: () => view.machineBake(), size: viewInfo, front, skin: () => (cosmic ? cosmic.frontSkin : null) });
     scene.onArrive = () => startPrint();
     scene.onFail = () => {
       // The 3D could not start: the front the lane always had, now.
@@ -647,6 +723,10 @@ export function createPlay(o) {
         placeHint();
         boardKey = '';
         break;
+      case 'look':
+        if (authority) cosmicBad = false; // asked for again: try again
+        applyLook();
+        break;
       case 'cancelInput':
         // The coin and the lever are left alone: a state that arrives while the lever is held
         // keeps this roller's prep, and `arcade.sync` lets go by itself when it no longer applies.
@@ -751,9 +831,18 @@ export function createPlay(o) {
     coin: null, lever: 0, lamps: { open: false, ready: false, winner: false }, hits, nowMs: 0,
   };
 
-  function draw(now, seat) {
+  function drawRoom() {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    view.drawBackdrop(ctx, canvas.width, canvas.height);
+    if (cosmic) {
+      room.cfg = table.cfg;
+      room.w = viewW;
+      room.h = viewH;
+      view.drawBackdrop(ctx, canvas.width, canvas.height, room);
+    } else view.drawBackdrop(ctx, canvas.width, canvas.height);
+  }
+
+  function draw(now, seat) {
+    drawRoom();
     lane.applyLaneTransform(ctx, pixelRatio);
     const m = frameModel;
     const run = match.game;
@@ -773,6 +862,12 @@ export function createPlay(o) {
     m.lamps.winner = overShown && (solo ? newBest : true);
     while (hits.length && !(now - hits[0].t0 <= HIT_MS)) hits.shift();
     m.nowMs = now;
+    if (cosmic) {
+      m.total = run.balls;
+      m.order = table.order();
+      m.nthOf = table.nthOf;
+      m.sunUp = table.sunUp;
+    }
     view.draw(ctx, m);
     if (table.calibOn) {
       // A ring and a cross centred on the seam. They line up when the gap is right.
@@ -784,6 +879,7 @@ export function createPlay(o) {
   function step(now) {
     clockMs = now;
     table.tick(now);
+    if (table.look === 1) table.holdSun(!!hand && match.game.balls === BALLS && table.nextNth === BALLS);
     const seat = countUp(now);
     if (table.phase === 'over') {
       if (!overShown) {
@@ -808,6 +904,7 @@ export function createPlay(o) {
   }
 
   placeHint();
+  applyLook();
 
   return {
     table,
@@ -827,6 +924,26 @@ export function createPlay(o) {
       return saved || table.tuning;
     },
     tuningMeta: TUNING_META,
+
+    /** The scene (CONTRACT-scenes sections 2 and 9). */
+    looks: LOOKS,
+    lookLabel: 'Scene',
+    /** The one on this screen. */
+    get look() {
+      return cosmicBad ? 0 : table.look;
+    },
+    /**
+     * Change it, at any time: nothing on the table moves or starts again. A guest asks the host. Returns the
+     * scene's name, or '' where there is no such scene.
+     */
+    setLook(i) {
+      const n = Number(i);
+      if (!LOOKS[n]) return '';
+      if (cosmicBad) cosmicBad = false;
+      table.setLook(n);
+      if (!authority) applyLook();
+      return LOOKS[n];
+    },
     get calibOn() {
       return table.calibOn;
     },
@@ -962,6 +1079,8 @@ export function createPlay(o) {
       front.dispose();
       if (strip) strip.dispose();
       view.dispose();
+      if (cosmic) cosmic.dispose();
+      cosmic = null;
       hint.remove();
       board.remove();
     },

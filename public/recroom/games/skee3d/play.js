@@ -20,6 +20,7 @@
 import { TUNING_META, sanitizeTuning, geometry } from './tuning.js';
 import { VIEWS, soloWorld, viewCamera, ballCamera, blendCamera, project } from './camera.js';
 import { createSim, DT } from './sim.js';
+import { pocketValue } from '../alley/rules.js';
 import { createGame, readBest, saveBest, forgetMemBest, BEST_KEY } from './rules.js';
 import { createThrow } from './throw.js';
 import { createView, lookCamera } from './view.js';
@@ -31,6 +32,7 @@ import { createAlleySounds } from '../alley/sounds.js';
 import { NAME, TICKET_TITLE } from '../alley/name.js';
 import { createFrontResult } from '../hoops/result.js';
 import { createDuoPlay } from './playduo.js';
+import { LOOKS, cleanLook } from './theme.js';
 
 export const VIEW_KEY = 'recRoom.skee3d.view';
 export const TUNING_KEY = 'recRoom.skee3d.tuning';
@@ -79,6 +81,7 @@ const copyCam = (a, out) => blendCamera(a, a, 0, out || {});
  * @param {object} [o.audio] the shell's audio (this game plays into `audio.output`)
  * @param {object} [o.tickets] the ticket booth (tickets/booth.js)
  * @param {(text: string) => void} [o.onNotice]
+ * @param {number} [o.look] the scene to start in (theme.js LOOKS; anything but 0 or 1: Classic)
  * @param {object} [o.tuningOverrides] dev only: values laid over the saved tuning, not saved
  * @param {number} [o.seed] dev only: the sim's seed
  */
@@ -114,15 +117,23 @@ export function createPlay(o) {
   if (canvas && canvas.parentNode) canvas.after(glCanvas);
   else document.body.prepend(glCanvas);
 
+  let look = cleanLook(o.look); // the scene (theme.js LOOKS)
   let view;
   try {
-    view = createView({ canvas: glCanvas, geo, tuning: tune });
+    view = createView({ canvas: glCanvas, geo, tuning: tune, scene: look, onSceneFail });
   } catch (err) {
     glCanvas.remove(); // no WebGL2: do not leave a canvas over the lobby
     throw err;
   }
   const lights = createLights({ geo });
   view.setLights(lights);
+  /** Cosmic could not be loaded or built: the machine stays Classic. */
+  function onSceneFail() {
+    if (disposed) return;
+    look = 0;
+    hud.setLook(0);
+    if (o.onNotice) o.onNotice('Cosmic did not load. The scene stays Classic.');
+  }
   const sim = createSim({ geo, tuning: tune, seed: o.seed != null ? o.seed : (Date.now() ^ 0x5bd1e995) >>> 0 });
   let rules = createGame();
   const rec = createRecorder(12);
@@ -273,6 +284,7 @@ export function createPlay(o) {
   // --- the HUD -----------------------------------------------------------------------------------
   const VIEW_LIST = reducedMotion ? VIEWS.filter((v) => v !== 'ball') : VIEWS;
   const hud = createSkeeHud({ onView: () => cycleView(), reducedMotion });
+  hud.setLook(look);
   hud.showPlate(true);
   hud.showView(true);
   hud.setView(viewKind);
@@ -368,10 +380,12 @@ export function createPlay(o) {
   const results = []; // how each ball ended: { t: 'drop' | 'back', ring, value, speed } (for tests and the console)
 
   function onDrop(e) {
-    results.push({ t: 'drop', ring: e.ring, value: e.value });
-    const res = rules.onDrop(e.value);
+    const pays = pocketValue(e.value, ballNo + 1, rules.balls, look); // the sun's pockets pay double
+    results.push({ t: 'drop', ring: e.ring, value: e.value, pays });
+    const res = rules.onDrop(e.value, pays);
     rec.markNow();
     lights.ring(e.ring);
+    view.drop(e.ring, e.value, ballNo);
     sfx.drop(e.value);
     hud.setBalls(rules.left);
     hud.setRun(res.run);
@@ -380,7 +394,7 @@ export function createPlay(o) {
     later(delayPop, () => {
       if (ep !== epoch) return;
       const p = ringScreen(e.ring, { x: 0, y: 0 });
-      hud.pop(`+${e.value}`, p.x, p.y - 8, e.value >= 100 ? 'big' : '');
+      hud.pop(`+${pays}`, p.x, p.y - 8, pays >= 100 ? 'big' : '');
     });
     if (res.bonus > 0) {
       const first = res.bonus === 3;
@@ -405,7 +419,7 @@ export function createPlay(o) {
       else lights.ring('c100l');
       sfx.bell('hundred');
     } else if (e.value >= 50) sfx.bell('fifty');
-    hud.announce(`${e.value} points. Score ${rules.score}.${res.bonus ? ` ${res.bonus} bonus tickets.` : ''}`);
+    hud.announce(`${pays} points. Score ${rules.score}.${res.bonus ? ` ${res.bonus} bonus tickets.` : ''}`);
     // what comes next
     if (rules.over) lights.dimRoom(false);
     if (e.value >= 100 && !reducedMotion && rec.count >= 12) {
@@ -655,6 +669,7 @@ export function createPlay(o) {
     acc = 0;
     rules = createGame();
     rec.reset();
+    view.clearFx();
     lights.reset();
     lights.dimRoom(false);
     shownScore = 0;
@@ -827,6 +842,8 @@ export function createPlay(o) {
       sceneBalls.push(bp);
     }
     scene.waiting = Math.max(0, Math.min(geo.rack.length, rules.left - (handReady ? 1 : 0)));
+    // the sun is the ball in hand, or on its way: the numbers are what they pay it
+    scene.sunHand = !rules.over && pocketValue(1, ballNo + 1, rules.balls, look) > 1;
     scene.score = shownScore;
     scene.ballsLeft = rules.left;
     scene.time = now / 1000;
@@ -947,6 +964,21 @@ export function createPlay(o) {
     },
     get lastTick() {
       return lastTick;
+    },
+
+    /** The scenes (CONTRACT-scenes section 9): the shell shows `lookLabel` and `looks`, and keeps the choice. */
+    looks: LOOKS,
+    lookLabel: 'Scene',
+    get look() {
+      return look;
+    },
+    /** Another scene, at any time: the game and the balls go on. Returns its name, '' for no such scene. */
+    setLook(i) {
+      if (disposed || !LOOKS[i]) return '';
+      look = cleanLook(i);
+      hud.setLook(look);
+      view.setScene(look);
+      return LOOKS[look];
     },
 
     /** One animation frame. `blocked`: a menu or sheet is open; everything waits (one iPad). */
