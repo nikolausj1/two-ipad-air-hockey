@@ -44,7 +44,9 @@ export const arcade = {
     }
     let boards;
     if (lay.view === 0) {
-      const by = Math.max(-3.4, Math.min(-2.62, (lay.bottomY + 0.1) * 1.03));
+      // Behind the player, at the screen's bottom edge. Two devices draw the table longer than it is (view-layout.js),
+      // so the edge is nearer in metres: the barrier comes in with it, and a paddle that far back is over its top.
+      const by = Math.max(-3.4, Math.min(lay.ky > 1 ? -1.6 : -2.62, (lay.bottomY + 0.1) * 1.03));
       if (lay.duo) o.box(3, [0, by, -H + 0.35], [4, 0.022, 0.35], 5, 0.01, 0, 3);
       const bx = sideBarrierX(lay);
       for (const x of [-1, 1]) o.box(3, [x * bx, 0, -H + 0.35], [0.022, 3.4, 0.35], 5, 0.01, 0, 3);

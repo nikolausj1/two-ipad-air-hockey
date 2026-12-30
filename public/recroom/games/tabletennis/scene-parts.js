@@ -38,7 +38,8 @@ export function boardPlaces(lay, z) {
   const x = (lay.nearFloor ? Math.max(edge + 0.05, foot, -COURT.REACH_X - 0.05 - w0) : beside ? -W / 2 - w0 - 0.2 : Math.max(edge + 0.05, -W / 2 - 0.02)) + hw;
   const room = -L / 2 - lay.bottomY; // floor behind the end line
   const y = lay.nearFloor ? lay.bottomY + hh + 0.075 : lay.duo ? -L / 2 - Math.min(room - hh - 0.3, 0.86) : -L / 2 - Math.max(hh + 0.075, room / 2);
-  const near = { c: [x * k, y * k, z], r: [hw * k, 0, 0], u: [0, hh * k, 0], near: true };
+  const ey = lay.eyeY || 0; // the camera's foot: over the net, but on two devices
+  const near = { c: [x * k, ey + (y - ey) * k, z], r: [hw * k, 0, 0], u: [0, hh * k, 0], near: true };
   if (one) return [near];
   return [near, { c: [-x * k, -y * k, z], r: [-hw * k, 0, 0], u: [0, -hh * k, 0], near: false }];
 }

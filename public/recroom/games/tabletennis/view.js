@@ -261,6 +261,7 @@ export function createView(stage, o = {}) {
     p.set = frameNo;
     gl.uniformMatrix4fv(u.uVP, false, lay.vp);
     if (u.uEye) gl.uniform3fv(u.uEye, lay.eye);
+    if (u.uWarp) gl.uniform2f(u.uWarp, 1 / (lay.ky || 1), lay.eyeY || 0);
     if (u.uExposure) gl.uniform1f(u.uExposure, S.exposure);
     if (u.uAbove) gl.uniform1f(u.uAbove, cur.view === 0 ? 1 : 0);
     if (u.uLP) { gl.uniform3fv(u.uLP, lamps.flat('p')); gl.uniform3fv(u.uLN, lamps.flat('n')); gl.uniform3fv(u.uLI, lamps.flat('i')); }
@@ -517,6 +518,8 @@ export function createView(stage, o = {}) {
       const p = toPlane(lay, (px - fit.x) / fit.k, (py - fit.y) / fit.k);
       return { x: p[0] * sgn, y: p[1] * sgn };
     },
+    /** The middle of the seam between two devices, CSS px: off this screen by half the gap. (The net is drawn inside it.) */
+    seam() { return { x: fit.x + (W / 2) * fit.k, y: fit.y - (gapPx / 2) * fit.k }; },
     toScreen(x, y, z = 0) { if (!lay) return { x: W / 2, y: H / 2 }; const p = toPx(lay, x * sgn, y * sgn, z); return { x: fit.x + p[0] * fit.k, y: fit.y + p[1] * fit.k }; },
     boardRects() {
       return (built ? built.boards : []).map((b) => {

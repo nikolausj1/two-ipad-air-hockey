@@ -96,7 +96,7 @@ function warmUp() {
  * One finger on one side's paddle. World positions come through `view.toWorld`. The path of the last moments
  * is kept with its times, so a long frame can play a quick stroke slice by slice instead of losing it.
  */
-export function createFinger(side, toWorld, pxPerMps) {
+export function createFinger(side, toWorld, pxPerMps, lengthways = () => 1) {
   const end = endOf(side);
   let id = null;
   let path = []; // { t, px, py, x, y, first }: the newest last
@@ -127,11 +127,14 @@ export function createFinger(side, toWorld, pxPerMps) {
     const a = path[j];
     // A finger that has just stopped sends nothing more: the time since counts once it is longer than a frame.
     const ms = Math.max(8, b.t - a.t + Math.max(0, t - b.t - 20));
-    const m = Math.hypot(b.x - a.x, b.y - a.y);
+    // The stroke points where the finger went on the glass: a table drawn longer than it is (two devices, Above)
+    // has fewer metres under a px along it than across it.
+    const dx = b.x - a.x, dy = (b.y - a.y) * lengthways();
+    const m = Math.hypot(dx, dy);
     if (m < 1e-5) return STILL;
     let v = ((Math.hypot(b.px - a.px, b.py - a.py) / ms) * 1000) / pxPerMps();
     if (v > FAST) v = FAST + (v - FAST) * FAST_GAIN;
-    return { vx: (v * (b.x - a.x)) / m, vy: (v * (b.y - a.y)) / m };
+    return { vx: (v * dx) / m, vy: (v * dy) / m };
   }
   return {
     get id() {
@@ -312,7 +315,7 @@ export function createPlay(o) {
   const pxPerMps = () => PX_PER_MPS[seenView()] * clamp(Math.min(window.innerWidth, window.innerHeight) / 820, SMALL, 1.15);
   const lift = {}; // pointer id -> px the paddle is ahead of the finger, up the screen
   const fingers = {};
-  for (const side of mine) fingers[side] = createFinger(side, (px, py) => view.toWorld(px, py), pxPerMps);
+  for (const side of mine) fingers[side] = createFinger(side, (px, py) => view.toWorld(px, py), pxPerMps, () => (view.layout && view.layout.ky) || 1);
   const hands = createHands(fingers);
   const evTime = (e, now) => (Number.isFinite(e.timeStamp) && Math.abs(e.timeStamp - now) < 1000 ? e.timeStamp : now);
 
@@ -542,7 +545,7 @@ export function createPlay(o) {
     slide = null;
     for (const s of mine) fingers[s].forget();
     hud.place(view, seenView());
-    hud.ring(cal && seenView() === 0 ? { ...view.toScreen(0, 0, 0), r: 0.31 * Math.min(world.W || 700, 700) } : null);
+    hud.ring(cal && seenView() === 0 ? { ...(view.seam ? view.seam() : view.toScreen(0, 0, 0)), r: 0.31 * Math.min(world.W || 700, 700) } : null);
   }
   function setGap(G) {
     if (!duo || !Number.isFinite(G) || G < 0 || G === world.G) return;

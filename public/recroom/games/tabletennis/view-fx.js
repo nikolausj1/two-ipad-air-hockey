@@ -120,12 +120,13 @@ const N = 12, MAXV = 7200; // floats a corner, corners at most
 const VS = `#version 300 es
 precision highp float;
 layout(location = 0) in vec3 aP; layout(location = 1) in vec3 aC; layout(location = 2) in vec3 aK; layout(location = 3) in vec3 aQ;
-uniform mat4 uVP; uniform float uAbove; out vec3 vK, vQ;
+uniform mat4 uVP; uniform float uAbove, uEyeY; out vec3 vK, vQ;
 void main() {
   vec3 P = aP; vK = aK; vQ = aQ;
   if (uAbove > 0.5) { // as a ball or a paddle is placed: straight over its spot (view-live.js WARP)
     float k = aC.z < 0.0 ? ${ABOVE_EYE.toFixed(1)} / (${ABOVE_EYE.toFixed(1)} - aC.z) : 1.0, s = aC.z < 0.0 ? k : 1.0 / (1.0 - min(aC.z, 1.1) / 1.9);
-    P.xy = (aC.xy * k + (P.xy - aC.xy) * s) * (${ABOVE_EYE.toFixed(1)} - P.z) / ${ABOVE_EYE.toFixed(1)};
+    vec2 e = vec2(0.0, uEyeY);
+    P.xy = e + ((aC.xy - e) * k + (P.xy - aC.xy) * s) * (${ABOVE_EYE.toFixed(1)} - P.z) / ${ABOVE_EYE.toFixed(1)};
   }
   gl_Position = uVP * vec4(P, 1.0);
 }`;
@@ -264,7 +265,7 @@ export function createFxGL(kit) {
     draw(vp, near) {
       const a = near ? split : 0, c = near ? n - split : split;
       if (!c) return;
-      prog.use(); gl.uniformMatrix4fv(prog.u.uVP, false, vp); gl.uniform1f(prog.u.uAbove, above ? 1 : 0);
+      prog.use(); gl.uniformMatrix4fv(prog.u.uVP, false, vp); gl.uniform1f(prog.u.uAbove, above ? 1 : 0); gl.uniform1f(prog.u.uEyeY, eye[1]);
       gl.depthMask(false); gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, a, c); gl.depthMask(true);
     },
     rim(vp, r) {

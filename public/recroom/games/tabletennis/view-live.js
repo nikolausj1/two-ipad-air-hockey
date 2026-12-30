@@ -65,12 +65,13 @@ vec3 lit(vec3 P, vec3 N, vec3 V, vec3 alb, float rough, float f0, float wrap) {
 // each thing), so a finger and its paddle never part. The fixed picture has one camera over the net: give it
 // the point it shows in the same place.
 const WARP = `
-uniform mat4 uVP;
+uniform mat4 uVP; uniform vec2 uWarp; // 1 / lay.ky, lay.eyeY (view-layout.js)
 vec4 place(vec3 P, vec3 C) {
   if (uAbove > 0.5) {
     float k = C.z < 0.0 ? ${f(ABOVE_EYE)} / (${f(ABOVE_EYE)} - C.z) : 1.0;
     float s = C.z < 0.0 ? k : 1.0 / (1.0 - min(C.z, 1.1) / 1.9);
-    P.xy = (C.xy * k + (P.xy - C.xy) * s) * (${f(ABOVE_EYE)} - P.z) / ${f(ABOVE_EYE)};
+    vec2 e = vec2(0.0, uWarp.y), d = (P.xy - C.xy) * s; d.y *= uWarp.x; // a table drawn longer than it is keeps round things round
+    P.xy = e + ((C.xy - e) * k + d) * (${f(ABOVE_EYE)} - P.z) / ${f(ABOVE_EYE)};
   }
   return uVP * vec4(P, 1.0);
 }

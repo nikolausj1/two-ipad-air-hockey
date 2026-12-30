@@ -8,7 +8,9 @@
 //   layoutOf({ w, h, role, view, gapPx, sgn, floor }) -> lay
 //     lay.eye, lay.c0, lay.cx, lay.cy   a pixel's ray: c0 + ndcX * cx + ndcY * cy (not normalised)
 //     lay.vp                            the same camera as a GL matrix
-//     Above only: lay.s (CSS px per metre on the playing surface), lay.netY (CSS px of the net's line)
+//     Above only: lay.s (CSS px per metre across the playing surface), lay.sy (along it: lay.s * lay.ky, and
+//     ky is over 1 on two devices only), lay.netY (CSS px of the net's line), lay.eyeY (the camera's Y: 0, over
+//     the net, but on two devices)
 
 import { COURT } from './court.js';
 import { mat4 } from '../../gl/kit.js';
@@ -26,6 +28,19 @@ export function layoutOf({ w, h, role, view, gapPx, sgn, floor }) {
   return lay;
 }
 
+/**
+ * Two devices, Above: the table is drawn longer than it is, so that a half fills most of a tall screen and not
+ * half of it. Lengths along the table take lay.ky times the px that lengths across it take; the world, the
+ * physics and every other view keep the true table. The end line comes to this share of the screen's height ...
+ */
+const DUO_END = 0.7, DUO_KY_MAX = 1.4; // ... as far as this much stretch brings it
+/**
+ * ... and the net, which stands on the seam, is on both screens: its foot this far inside each (CSS px on an
+ * iPad), and the camera this far back from it (metres, towards the player), so that the net shows its mesh as
+ * a band with the tape along the top, and not as a line seen from straight above.
+ */
+const DUO_NET_PX = 36, DUO_EYE_BACK = 1.4;
+
 function above(lay, gap) {
   const { w, h, duo } = lay;
   const HL = COURT.L / 2;
@@ -33,15 +48,17 @@ function above(lay, gap) {
   lay.s = duo
     ? Math.min((w * 0.86) / COURT.W, (h + gap / 2) / (HL + 0.62))
     : Math.min((w * 0.86) / COURT.W, h / (COURT.L + (lay.nearFloor ? FAR_FLOOR + NEAR_FLOOR : 0.84)));
-  lay.netY = duo ? -gap / 2 : lay.nearFloor ? (HL + FAR_FLOOR) * lay.s : h / 2;
-  const s = lay.s, E = ABOVE_EYE;
-  const midY = (lay.netY - h / 2) / s; // the Y at the middle of the screen
-  lay.eye = [0, 0, E];
-  lay.c0 = [0, midY, -E];
+  lay.netY = duo ? Math.round(DUO_NET_PX * Math.max(0.6, Math.min(1.3, w / 820))) : lay.nearFloor ? (HL + FAR_FLOOR) * lay.s : h / 2;
+  lay.ky = duo ? Math.max(1, Math.min(DUO_KY_MAX, (DUO_END * h - lay.netY) / (HL * lay.s))) : 1;
+  const s = lay.s, sy = (lay.sy = s * lay.ky), E = ABOVE_EYE;
+  const midY = (lay.netY - h / 2) / sy; // the Y at the middle of the screen
+  lay.eyeY = duo ? -DUO_EYE_BACK : 0;
+  lay.eye = [0, lay.eyeY, E];
+  lay.c0 = [0, midY - lay.eyeY, -E];
   lay.cx = [w / 2 / s, 0, 0];
-  lay.cy = [0, h / 2 / s, 0];
-  lay.bottomY = (lay.netY - h) / s; // the playing surface's height plane at the screen's bottom edge
-  lay.topY = lay.netY / s;
+  lay.cy = [0, h / 2 / sy, 0];
+  lay.bottomY = (lay.netY - h) / sy; // the playing surface's height plane at the screen's bottom edge
+  lay.topY = lay.netY / sy;
   lay.halfX = w / 2 / s;
   lay.pxPerM = s;
   matrices(lay);
@@ -104,7 +121,7 @@ function matrices(lay) {
 
 /** CSS px to the view frame's X, Y on the paddle plane, or null. */
 export function toPlane(lay, px, py) {
-  if (lay.view === 0) return [(px - lay.w / 2) / lay.s, (lay.netY - py) / lay.s];
+  if (lay.view === 0) return [(px - lay.w / 2) / lay.s, (lay.netY - py) / lay.sy];
   const u = (px / lay.w) * 2 - 1, v = 1 - (py / lay.h) * 2;
   const dx = lay.c0[0] + u * lay.cx[0] + v * lay.cy[0];
   const dy = lay.c0[1] + u * lay.cx[1] + v * lay.cy[1];
@@ -122,7 +139,7 @@ export function toPlane(lay, px, py) {
 export function toPx(lay, X, Y, Z) {
   if (lay.view === 0) {
     const k = Z < 0 ? ABOVE_EYE / (ABOVE_EYE - Z) : 1;
-    return [lay.w / 2 + X * k * lay.s, lay.netY - Y * k * lay.s];
+    return [lay.w / 2 + X * k * lay.s, lay.netY - (lay.eyeY + (Y - lay.eyeY) * k) * lay.sy];
   }
   const p = mat4.transformPoint(lay.vp, X, Y, Z);
   return [((p[0] + 1) / 2) * lay.w, ((1 - p[1]) / 2) * lay.h];
